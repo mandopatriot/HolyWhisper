@@ -1,0 +1,86 @@
+# Builds the intel image from the fork's all-fixes branch and publishes it to GHCR.
+#
+# This file exists only on all-fixes, a local integration branch (every open fix merged
+# together) that is never proposed upstream. It must never be added to a PR branch: the
+# upstream repository publishes to its own registry from ci.yml, and this workflow would
+# run there too. The job is also guarded on the repository and ref, so a copy that did
+# land elsewhere would do nothing.
+name: all-fixes image
+
+on:
+  push:
+    branches:
+      - all-fixes
+  workflow_dispatch:
+
+concurrency:
+  group: all-fixes-image
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  intel:
+    name: Build and push intel (all-fixes)
+    if: github.repository == 'mandopatriot/Whisper-Pro-ASR' && github.ref == 'refs/heads/all-fixes'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/mandopatriot/whisper-pro-asr
+      # Same base the upstream pipeline gives Intel-bearing targets (ci.yml, publish-images).
+      RUNTIME_BASE: >-
+        openvino/ubuntu24_runtime:2026.3.1@sha256:fdfa0f1c42f69b4cbf010999482a32279ac04a07b2fb53f449e67246dcb5f1df
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The intel image is ~5.2 GB and its build needs more than a hosted runner has free.
+      - name: Free disk space
+        run: |
+          df -h /
+          sudo swapoff -a || true
+          sudo rm -f /swapfile /mnt/swapfile || true
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup \
+            /usr/lib/jvm /usr/share/swift /usr/local/share/boost /usr/local/share/powershell \
+            /usr/local/share/vcpkg /usr/local/share/chromium /usr/local/share/edge \
+            /usr/local/julia* /usr/local/aws-cli /usr/local/aws-sam-cli /opt/hostedtoolcache \
+            /opt/microsoft/powershell /var/cache/apt/* /var/lib/apt/lists/*
+          sudo apt-get clean || true
+          docker system prune -af --volumes || true
+          docker builder prune -af || true
+          df -h /
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@37fe631027851001ddb9b187196cc803df7f5f0e  # v4.3.0
+
+      - name: Log in to GHCR
+        uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f  # v4.6.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Short commit
+        id: sha
+        run: echo "short=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
+      - name: Build and push
+        uses: docker/build-push-action@53b7df96c91f9c12dcc8a07bcb9ccacbed38856a  # v7.3.0
+        with:
+          context: .
+          target: intel
+          push: true
+          build-args: |
+            RUNTIME_BASE=${{ env.RUNTIME_BASE }}
+          tags: |
+            ${{ env.IMAGE }}:all-fixes
+            ${{ env.IMAGE }}:all-fixes-${{ steps.sha.outputs.short }}
+          cache-from: type=gha,scope=all-fixes-intel
+          cache-to: type=gha,scope=all-fixes-intel,mode=max
+          labels: |
+            org.opencontainers.image.source=${{ github.event.repository.html_url }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.description=Whisper Pro ASR intel image built from the all-fixes branch
