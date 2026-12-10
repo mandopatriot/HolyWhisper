@@ -159,6 +159,10 @@ services:
       - INTEL_WORD_TIMESTAMPS=${INTEL_WORD_TIMESTAMPS:-false}
       # Correct INTEL-WHISPER segment times after decoding (transcripts unchanged; false = raw decoder times)
       - INTEL_SEGMENT_TIMING=${INTEL_SEGMENT_TIMING:-true}
+      # Greedy-decoding repetition penalty (1.0 = off, 1.0-2.0); never used under beam search.
+      - INTEL_REPETITION_PENALTY=${INTEL_REPETITION_PENALTY:-1.15}
+      # Beam search (ASR_BEAM_SIZE) on an Intel GPU instead of greedy; measure before enabling.
+      - INTEL_GPU_BEAM_SEARCH=${INTEL_GPU_BEAM_SEARCH:-false}
 
       # --- [SUBTITLE PROMO CARD] ---
       # Enable a promo subtitle card "Made with Whisper Pro ASR" for the first 3 seconds of SRT/VTT.

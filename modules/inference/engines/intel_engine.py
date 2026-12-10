@@ -440,7 +440,7 @@ class IntelWhisperEngine:
         if requested <= 1 or config_intel.beam_search_runs_on(self.device):
             return requested
         logger.warning(
-            "[Intel] Beam search (beam_size=%d) is unsupported by OpenVINO GenAI on %s; falling back to greedy decoding.",
+            "[Intel] Beam search (beam_size=%d) is off on %s (INTEL_GPU_BEAM_SEARCH enables it on a GPU); decoding greedily.",
             requested,
             self.device,
         )
