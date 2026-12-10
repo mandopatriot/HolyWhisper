@@ -538,8 +538,16 @@ The marker expressions those stages select (`real_audio and smoke`, and the whol
 live in `tests/run_suite.sh`; the table further down maps each stage to its budget.
 
 The rendered clips in `test_data/` stay out of the test image (`.dockerignore`); both
-stages mount `test_data/` read-only from the checkout, so render them on the host first
-(`scripts/generate_fixtures_docker.sh`).
+stages mount `test_data/` read-only from the checkout, so render them on the host first.
+`scripts/generate_fixtures_docker.sh` renders inside the local `whisper-pro-asr-test`
+image and never pulls it, so on a fresh checkout build that image first, then render, then
+run the stage:
+
+```bash
+scripts/ci/build-and-test.sh                                # builds whisper-pro-asr-test
+scripts/generate_fixtures_docker.sh                         # renders into test_data/
+RUN_REAL_ASR=1 PIPELINE_STAGE=real-audio scripts/ci/build-and-test.sh
+```
 
 The committed core tier (`tests/e2e/fixtures/audio_matrix/core/*.flac`) needs no tooling.
 To generate the rest -- the long tail, code-switched clips, adversarial audio and the
