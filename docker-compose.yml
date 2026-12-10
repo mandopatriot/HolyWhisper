@@ -166,8 +166,9 @@ services:
       - SUBTITLE_PROMO_TEXT=Made with Whisper Pro ASR
       - SUBTITLE_PROMO_DURATION=3.0
 
-      # --- [SUBTITLE LAYOUT] (SRT/VTT from /asr when the request sets no max_line_width) ---
-      # 2 balanced lines of 42, cues 1-5 s at <=20 cps with 84 ms gaps; false = one cue per segment.
+      # --- [SUBTITLE LAYOUT] (SRT/VTT from /asr without max_line_width or word highlighting) ---
+      # Targets, applied as cue spacing and word timings allow: 2 balanced lines of 42,
+      # cues 1-5 s at <=20 cps, 84 ms gaps. false = one cue per segment.
       - SUBTITLE_DEFAULT_LAYOUT=${SUBTITLE_DEFAULT_LAYOUT:-true}
       - SUBTITLE_MAX_LINE_WIDTH=${SUBTITLE_MAX_LINE_WIDTH:-42}
       - SUBTITLE_MAX_LINES=${SUBTITLE_MAX_LINES:-2}
