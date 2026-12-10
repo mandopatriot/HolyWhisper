@@ -147,6 +147,8 @@ graph TD
     end
 ```
 
+When no sample gives a confident vote (all silent, say), detection falls back to the whole file (`language_detection_core.run_language_detection`). Every engine reads one 30-second window for language ID, so that fallback cuts its window from the first speech the VAD finds (`speech_window`, from the start of the first padded region) instead of reading the opening 30 seconds. A file that opens on silence, music or a logo is then identified from its first dialog. When the VAD finds no speech the fallback answers "no speech" (confidence 0) without asking the model, as before; with VAD skipped the window starts at 0 s. The montage votes, batch windows and gap-fill slices keep reading their own input from its start.
+
 ---
 
 ## 🔒 Granular Resource Orchestration

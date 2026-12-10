@@ -2,8 +2,10 @@
 Core Single-Segment Language Detection Logic.
 """
 
+import contextlib
 import gc
 import logging
+import os
 import sys
 import time
 
@@ -19,6 +21,12 @@ _MODEL_MANAGER_MODULE = "modules.inference.runtime.model_manager"
 # Deliberately broad handlers catch through this name: pylint flags a bare `except Exception` and inline disables are banned.
 _ANY_EXCEPTION: tuple[type[Exception], ...] = (Exception,)
 
+#: One Whisper encoder window, which is all language ID reads on every engine: faster-whisper
+#: and openai-whisper (pad_or_trim) take the first 30 s, and IntelWhisperEngine cuts to it
+#: because OpenVINO GenAI hangs on more (upstream issue 30).
+LANGUAGE_WINDOW_SEC = 30.0
+_SAMPLE_RATE = 16000
+
 
 def run_language_detection(audio_path):
     """Optimized language detection using the faster detect_language API."""
@@ -26,7 +34,7 @@ def run_language_detection(audio_path):
     start_time = time.time()
     with model_manager.model_lock_ctx() as (model, _):
         scheduler.update_task_progress(5, "Detection")
-        res = model_manager.run_language_detection_core(model, audio_path)
+        res = model_manager.run_language_detection_core(model, audio_path, from_first_speech=True)
         res["performance"] = {"inference_sec": round(time.time() - start_time, 2)}
         res["segments_processed"] = 1
         scheduler.update_task_metadata(result=res)
@@ -112,11 +120,51 @@ def _cleanup_batch_detection(full_audio):
     gc.collect()
 
 
-def run_language_detection_core(model, audio_input, skip_vad=False):
-    """Internal core using detect_language optimization."""
-    speech_sec, no_speech_result = _resolve_speech_duration(audio_input, skip_vad)
+def run_language_detection_core(model, audio_input, skip_vad=False, *, from_first_speech=False):
+    """Internal core using detect_language optimization.
+
+    ``from_first_speech`` (the whole-file fallback) detects on the window that starts at the
+    first speech the VAD found, instead of on the opening 30 s every engine would otherwise
+    read: a file that opens on silence, music or a logo would be identified from that.
+    """
+    speech_ts, speech_sec, no_speech_result = _resolve_speech(audio_input, skip_vad)
     if no_speech_result is not None:
         return no_speech_result
+    if not from_first_speech:
+        return _detect(model, audio_input, speech_sec)
+    with speech_window(audio_input, first_speech_start(speech_ts)) as window:
+        return _detect(model, window, speech_sec)
+
+
+def first_speech_start(speech_ts) -> float:
+    """Where the first VAD speech region starts (its pad included), 0 s when there is none."""
+    return float(speech_ts[0]["start"]) if speech_ts else 0.0
+
+
+@contextlib.contextmanager
+def speech_window(audio_input, start: float):
+    """``LANGUAGE_WINDOW_SEC`` of ``audio_input`` from ``start``.
+
+    At 0 s the input passes through as it was. A path is cut to its own temp file, which an
+    isolated engine can be handed, and removed on exit; samples (16 kHz) are sliced.
+    """
+    if start <= 0:
+        yield audio_input
+    elif isinstance(audio_input, str):
+        logger.info("[Engine] Detecting language from the first speech at %.2fs", start)
+        window_path = vad.extract_slice_to_file(audio_input, start, LANGUAGE_WINDOW_SEC)
+        try:
+            yield window_path
+        finally:
+            with contextlib.suppress(OSError):
+                os.remove(window_path)
+    else:
+        first = int(start * _SAMPLE_RATE)
+        last = first + int(LANGUAGE_WINDOW_SEC * _SAMPLE_RATE)
+        yield audio_input[first:last]
+
+
+def _detect(model, audio_input, speech_sec: float) -> dict:
     if _should_detect_over_the_pipe(model, audio_input):
         # The same fallback the in-process path gets. Without it a detect_language failure in
         # the worker propagated out of run_batch_language_detection_direct's per-window loop
@@ -227,14 +275,15 @@ def _overlapping(covered: list[tuple[float, float]], start: float, end: float) -
     return [(c_start, c_end) for c_start, c_end in covered if c_end > start and c_start < end]
 
 
-def _resolve_speech_duration(audio_input, skip_vad: bool) -> tuple[float, dict | None]:
+def _resolve_speech(audio_input, skip_vad: bool) -> tuple[list | None, float, dict | None]:
+    """The VAD regions (``None`` when skipped), the speech seconds, and the no-speech result."""
     if skip_vad:
-        return 30.0, None
+        return None, LANGUAGE_WINDOW_SEC, None
     speech_ts = _get_ld_speech_ts(audio_input)
     if not speech_ts:
-        return 0.0, _no_speech_detection_result()
+        return speech_ts, 0.0, _no_speech_detection_result()
     speech_sec = sum(ts["end"] - ts["start"] for ts in speech_ts)
-    return speech_sec, None
+    return speech_ts, speech_sec, None
 
 
 def _no_speech_detection_result() -> dict:

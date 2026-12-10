@@ -134,14 +134,15 @@ class TestSpeechDurationResolution:
 
     def test_skip_vad_assumes_a_full_window_without_scanning(self):
         """Skip vad assumes a full window without scanning."""
-        assert ldc._resolve_speech_duration("/clip.wav", skip_vad=True) == (30.0, None)
+        assert ldc._resolve_speech("/clip.wav", skip_vad=True) == (None, 30.0, None)
 
     def test_no_speech_returns_the_neutral_english_result(self, monkeypatch):
         """A silent clip must not be reported as confidently English."""
         monkeypatch.setattr(ldc, "_get_ld_speech_ts", lambda _a: [])
 
-        speech_sec, result = ldc._resolve_speech_duration("/clip.wav", skip_vad=False)
+        speech_ts, speech_sec, result = ldc._resolve_speech("/clip.wav", skip_vad=False)
 
+        assert speech_ts == []
         assert speech_sec == 0.0
         assert result["confidence"] == 0.0
         assert result["speech_duration"] == 0.0
@@ -149,7 +150,8 @@ class TestSpeechDurationResolution:
     def test_speech_regions_are_summed(self, monkeypatch):
         """Speech regions are summed."""
         monkeypatch.setattr(ldc, "_get_ld_speech_ts", lambda _a: [{"start": 0.0, "end": 2.0}, {"start": 5.0, "end": 6.5}])
-        speech_sec, result = ldc._resolve_speech_duration("/clip.wav", skip_vad=False)
+        speech_ts, speech_sec, result = ldc._resolve_speech("/clip.wav", skip_vad=False)
+        assert speech_ts[0] == {"start": 0.0, "end": 2.0}
         assert speech_sec == pytest.approx(3.5)
         assert result is None
 
