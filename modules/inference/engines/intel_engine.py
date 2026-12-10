@@ -427,15 +427,14 @@ class IntelWhisperEngine:
         logger.warning("[Intel] Language '%s' not found in model map. Using auto-detection.", language)
 
     def _resolve_num_beams(self, requested: int) -> int:
-        """Clamp beam search to greedy on Intel GPU/NPU devices.
+        """Clamp beam search to greedy on the NPU, and on a GPU unless INTEL_GPU_BEAM_SEARCH.
 
-        OpenVINO GenAI's WhisperPipeline cannot run beam search on a non-CPU device:
-        the beam scorer reads logits through ov::Tensor::data(), which is unimplemented
-        for the remote tensors a GPU/NPU pipeline produces. It surfaces as
+        Up to 2026.4, OpenVINO GenAI's WhisperPipeline could not run beam search on a
+        non-CPU device: the beam scorer reads logits through ov::Tensor::data(), which is
+        unimplemented for a GPU/NPU pipeline's remote tensors. It surfaces as
         "iremote_tensor.hpp:32: Not Implemented" (or, with timestamps enabled, as a beam
-        vs. logits batch-size mismatch). Greedy decoding is the only working mode, and
-        it supports timestamps. Verified on openvino-genai 2026.3.1 / Intel UHD Graphics.
-        INTEL_GPU_BEAM_SEARCH=true lets a GPU try it (2026.5 handles remote encoder states).
+        vs. logits batch-size mismatch); verified on 2026.3.1 / Intel UHD Graphics. 2026.5
+        handles remote encoder states, so INTEL_GPU_BEAM_SEARCH=true lets a GPU keep it.
         """
         if requested <= 1 or config_intel.beam_search_runs_on(self.device):
             return requested
@@ -471,7 +470,7 @@ class IntelWhisperEngine:
         #     1.0f, but got 1.15
         #
         # which is a hard RuntimeError on every request, not a warning. It never showed on
-        # an Intel GPU or NPU because _resolve_num_beams already clamps those to greedy;
+        # an NPU, or a GPU without INTEL_GPU_BEAM_SEARCH, as those are clamped to greedy;
         # the CPU path keeps beam search, so it surfaced only there -- including the
         # NPU-cannot-execute fallback, which rewrites self.device to CPU and thereby
         # re-enables beam search on a config built for greedy. Verified on the Intel NUC.
