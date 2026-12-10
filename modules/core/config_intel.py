@@ -6,6 +6,8 @@ directly, the way config_segmentation and config_nemo are read.
 
 import os
 
+from modules.core import config_paths
+
 
 def _flag(name: str, default: str) -> bool:
     return os.environ.get(name, default).strip().lower() in ("true", "1", "yes")
@@ -23,3 +25,13 @@ def _flag(name: str, default: str) -> bool:
 #: runs for requests that ask. Turn this on when a client needs word timings (subtitle
 #: alignment, karaoke highlighting); leave it off for plain transcription.
 INTEL_WORD_TIMESTAMPS = _flag("INTEL_WORD_TIMESTAMPS", "false")
+
+#: The repetition penalty greedy decoding gets (OpenVINO GenAI's ``repetition_penalty``).
+#:
+#: 1.15 broke a runaway loop on the Spanish long-form clip (15 repeats of one phrase down to
+#: 10), but it applies to every token the window has already produced, so ordinary speech
+#: that repeats a word pays it too, and its cost to accuracy was never measured. Setting it
+#: is how that is measured: 1.0 turns it off. It never applies under beam search, which
+#: OpenVINO GenAI rejects it with. Values below 1.0 would reward repeats and are refused,
+#: as is anything above 2.0, which suppresses common words outright.
+INTEL_REPETITION_PENALTY = config_paths.float_env("INTEL_REPETITION_PENALTY", 1.15, minimum=1.0, maximum=2.0)
