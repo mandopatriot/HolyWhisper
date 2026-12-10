@@ -93,6 +93,8 @@ graph TD
     FMT --> OUT["SRT / VTT / JSON / TXT / TSV"]
 ```
 
+**Speech check** (`modules/inference/pipeline/speech_check.py`, `SPEECH_CHECK`, on by default) runs on the decoded segments before the post-processing filters. A segment whose whole text is a stock phrase Whisper invents over silence ("you", "Thank you.", "I'm sorry.", "Thanks for watching" and so on) is dropped when Silero (at `VAD_THRESHOLD`, unpadded) finds no speech within `SPEECH_CHECK_PAD_SEC` (0.3 s) of it. The VAD pass runs only when such a segment exists. An empty VAD result keeps everything, since it can't be told apart from a VAD failure. Measured on the A380 runs, it removed 13 invented segments and no real line on S01E05; dropping every segment without speech would have cost 64 real lines on Cars, where Silero misses shouts over the score.
+
 **Post-processing filters** (`modules/inference/pipeline/post_processing.py`) run on the assembled segments before any output is formatted. They drop low-confidence segments (below `HALLUCINATION_SILENCE_THRESHOLD`) and segments containing a `HALLUCINATION_PHRASES` entry. They also collapse a run of `HALLUCINATION_REPETITION_THRESHOLD` (default 3) or more back-to-back segments with the same text, ignoring case and punctuation, to its first segment. Text with no letters or digits (`♪`, `♫`) is compared as written, so different symbols are not one run. Shorter runs stay, so at the default a doubled line (ordinary dialogue) survives. Values below 2 count as 2, which collapses doubled lines too. Measured on the A380 runs, 2 of 14 collapsed runs were real repeated shouts ("Customers." ×4, "Harv!" ×3 in Cars); the other 12 were decoder loops. A segment a filter empties is removed from the result, not kept with blank text. The SRT, VTT and TXT writers apply the same rule, a segment's own `text` (word lists alone do not count), so no cue ever has a time and nothing to show. When a result has a `segments` list and none has text, SRT and VTT write their `[No dialogue detected]` placeholder and TXT is empty. The top-level `text` is used only when there is no `segments` list, because by the time a route renders the result, the pipeline has already stored the rendered SRT there.
 
 ### Speaker Diarization Pipeline
@@ -350,6 +352,7 @@ graph TD
 │   │   │   ├── language_detection.py
 │   │   │   ├── language_detection_core.py
 │   │   │   ├── diarization.py
+│   │   │   ├── speech_check.py
 │   │   │   └── post_processing.py
 │   │   └── engines/         # Backend-specific ASR engines
 │   │       ├── base.py
