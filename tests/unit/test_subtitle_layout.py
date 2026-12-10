@@ -118,6 +118,12 @@ class TestReview:
         assert subtitle_layout._break_kind("No.", "Wait") == "sentence"
         assert subtitle_layout._break_cost(["No.", "Wait"], 0) == 0.0
 
+    def test_an_over_width_word_lifts_the_bound(self):
+        """A cue holding a word longer than a line is still a candidate when it fits."""
+        tokens = ["x" * 50, "y" * 40]
+        context = subtitle_layout._ChunkContext(tokens, None, 42, 2, 91)
+        assert not context.too_long(0, 1)
+
     def test_two_full_lines_are_a_candidate(self):
         """A cue of two full 42-character lines (85 characters joined) is not pruned."""
         line = "x" * 20 + " " + "y" * 21

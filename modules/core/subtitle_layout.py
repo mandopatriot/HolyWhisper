@@ -204,8 +204,11 @@ class _ChunkContext:
         self.max_line_width = max_line_width
         self.max_lines = max_lines
         self.target = max(target, 1.0)
-        # The joined text also holds a space where each line break will go.
-        self.capacity = max_line_width * max_lines + max_lines - 1
+        # The joined text also holds a space where each line break will go. A word longer
+        # than a line takes a line of its own and can push a fitting cue past that count, so
+        # a segment with one is searched without the bound.
+        longest = max((len(token) for token in tokens), default=0)
+        self.capacity = max_line_width * max_lines + max_lines - 1 if longest <= max_line_width else math.inf
         self.offsets = [0]
         for token in tokens:
             self.offsets.append(self.offsets[-1] + len(token) + 1)
