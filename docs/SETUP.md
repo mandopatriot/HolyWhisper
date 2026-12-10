@@ -102,6 +102,8 @@ esac
 docker compose -f docker-compose.yml $OVERLAYS up -d --build
 ```
 
+`docker-compose.yml` passes only the variables it lists into the container; a variable set in `.env` or on the command line but not listed there has no effect. The subtitle layout (`SUBTITLE_DEFAULT_LAYOUT`, `SUBTITLE_MAX_LINE_WIDTH`, `SUBTITLE_MAX_LINES`, `SUBTITLE_LAYOUT_WORDS`) and the hallucination filters (`HALLUCINATION_REPETITION_THRESHOLD`, `SPEECH_CHECK`) are listed with their defaults.
+
 The audit verifies NVIDIA availability with both `nvidia-smi` and a real Docker GPU
 probe. This is authoritative even when a Docker daemon configuration file does not list
 an `nvidia` runtime explicitly.
