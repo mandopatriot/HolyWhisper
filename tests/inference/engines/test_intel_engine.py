@@ -408,6 +408,19 @@ class TestRepetitionPenaltyIsScopedToGreedy:
 
         assert getattr(config, "repetition_penalty", 1.0) == 1.0
 
+    def test_gpu_beam_search_when_enabled_drops_the_penalty(self):
+        with mock.patch.object(intel_engine.config_intel, "INTEL_GPU_BEAM_SEARCH", True):
+            config = self._config_for("GPU.0", beam_size=5)
+
+        assert config.num_beams == 5, "the switch lets the GPU keep beam search"
+        assert getattr(config, "repetition_penalty", 1.0) == 1.0, "OpenVINO GenAI rejects the penalty under beam search"
+
+    def test_npu_stays_greedy_with_the_gpu_switch_on(self):
+        with mock.patch.object(intel_engine.config_intel, "INTEL_GPU_BEAM_SEARCH", True):
+            config = self._config_for("NPU", beam_size=5)
+
+        assert config.num_beams == 1
+
 
 def _only_for_model_path(monkeypatch, model_path: str, *, listdir_result: list) -> None:
     """Fake os.path.isdir/os.listdir for ``model_path`` alone, delegating everywhere else.

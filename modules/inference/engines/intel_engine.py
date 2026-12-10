@@ -435,8 +435,9 @@ class IntelWhisperEngine:
         "iremote_tensor.hpp:32: Not Implemented" (or, with timestamps enabled, as a beam
         vs. logits batch-size mismatch). Greedy decoding is the only working mode, and
         it supports timestamps. Verified on openvino-genai 2026.3.1 / Intel UHD Graphics.
+        INTEL_GPU_BEAM_SEARCH=true lets a GPU try it (2026.5 handles remote encoder states).
         """
-        if requested <= 1 or self.device.upper().startswith("CPU"):
+        if requested <= 1 or config_intel.beam_search_runs_on(self.device):
             return requested
         logger.warning(
             "[Intel] Beam search (beam_size=%d) is unsupported by OpenVINO GenAI on %s; falling back to greedy decoding.",
