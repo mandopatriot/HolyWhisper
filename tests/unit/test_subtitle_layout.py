@@ -114,8 +114,15 @@ class TestReview:
     """Edge cases raised in review."""
 
     def test_no_is_a_sentence_end(self):
-        """A sentence-final "No." is a real sentence end, not an abbreviation."""
+        """A sentence-final "No." is a real sentence end, with no weak-ending penalty."""
         assert subtitle_layout._break_kind("No.", "Wait") == "sentence"
+        assert subtitle_layout._break_cost(["No.", "Wait"], 0) == 0.0
+
+    def test_two_full_lines_are_a_candidate(self):
+        """A cue of two full 42-character lines (85 characters joined) is not pruned."""
+        line = "x" * 20 + " " + "y" * 21
+        context = subtitle_layout._ChunkContext((line + " " + line).split(), None, 42, 2, 85)
+        assert not context.too_long(0, 3)
 
     def test_speaker_prefix_is_counted_in_the_width(self):
         """With a speaker label, the label plus the first line stays within 42 characters."""

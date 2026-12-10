@@ -204,7 +204,8 @@ class _ChunkContext:
         self.max_line_width = max_line_width
         self.max_lines = max_lines
         self.target = max(target, 1.0)
-        self.capacity = max_line_width * max_lines
+        # The joined text also holds a space where each line break will go.
+        self.capacity = max_line_width * max_lines + max_lines - 1
         self.offsets = [0]
         for token in tokens:
             self.offsets.append(self.offsets[-1] + len(token) + 1)
@@ -275,8 +276,10 @@ def _break_cost(tokens: list[str], last: int) -> float:
     if last >= len(tokens) - 1:
         return 0.0
     word = tokens[last]
-    weak = _WEAK_ENDING_COST if word.lower().strip(_STRIP) in _WEAK_ENDINGS else 0.0
-    return _BREAK_COST[_break_kind(word, tokens[last + 1])] + weak
+    kind = _break_kind(word, tokens[last + 1])
+    # A sentence end is never a weak ending, even when the word is one ("No.", "Not this.").
+    weak = _WEAK_ENDING_COST if kind != "sentence" and word.lower().strip(_STRIP) in _WEAK_ENDINGS else 0.0
+    return _BREAK_COST[kind] + weak
 
 
 def _break_kind(word: str, following: str) -> str:
