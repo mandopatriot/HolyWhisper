@@ -472,8 +472,8 @@ class IntelWhisperEngine:
         # which is a hard RuntimeError on every request, not a warning. It never showed on
         # an NPU, or a GPU without INTEL_GPU_BEAM_SEARCH, as those are clamped to greedy;
         # the CPU path keeps beam search, so it surfaced only there -- including the
-        # NPU-cannot-execute fallback, which rewrites self.device to CPU and thereby
-        # re-enables beam search on a config built for greedy. Verified on the Intel NUC.
+        # NPU-cannot-execute fallback, which rewrites self.device to CPU once at init, so
+        # every later request resolves to CPU beam search. Verified on the Intel NUC.
         #
         # Beam search is the better accuracy trade where it is available, so it wins here
         # and the loop guard applies to the greedy paths, which is where the runaway
