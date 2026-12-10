@@ -154,3 +154,21 @@ def test_post_process_collapse_log_has_no_transcript_text(caplog):
 
     assert "Collapsed a run of 3 identical segments to one" in caplog.text
     assert "Secret phrase" not in caplog.text
+
+
+def test_post_process_drops_punctuation_only_segments():
+    """A "." or "..." segment is as empty as a blank one; a music note is not."""
+    with (
+        mock.patch("modules.core.config.HALLUCINATION_PHRASES", []),
+        mock.patch("modules.core.config.HALLUCINATION_SILENCE_THRESHOLD", 0.5),
+    ):
+        segments = [
+            {"start": 0.0, "end": 1.0, "text": "Real.", "probability": 0.9},
+            {"start": 1.0, "end": 30.0, "text": ".", "probability": 0.9},
+            {"start": 30.0, "end": 31.0, "text": " ... ", "probability": 0.9},
+            {"start": 31.0, "end": 32.0, "text": "♪", "probability": 0.9},
+            {"start": 32.0, "end": 33.0, "text": "42", "probability": 0.9},
+        ]
+        processed = model_manager._post_process_results({"segments": segments}, "dummy")
+
+    assert [seg["text"] for seg in processed["segments"]] == ["Real.", "♪", "42"]
