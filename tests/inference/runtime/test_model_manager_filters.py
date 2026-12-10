@@ -68,7 +68,7 @@ def test_post_process_runs_count_across_dropped_segments():
 
 
 def test_post_process_threshold_below_two_is_treated_as_two():
-    """A threshold of 1 would delete every segment's neighbours; it is clamped to 2."""
+    """A threshold of 1 is clamped to 2, which collapses a doubled line as well."""
     with mock.patch("modules.core.config.HALLUCINATION_REPETITION_THRESHOLD", 1):
         with mock.patch("modules.core.config.HALLUCINATION_PHRASES", []):
             segments = [{"text": "A", "probability": 0.9}, {"text": "B", "probability": 0.9}, {"text": "B", "probability": 0.9}]
@@ -124,3 +124,26 @@ def test_post_process_dropping_every_segment_leaves_an_empty_list():
         processed = model_manager._post_process_results({"segments": [{"text": "you", "probability": 0.9}]}, "dummy")
 
     assert processed["segments"] == []
+
+
+def test_post_process_punctuation_inside_words_is_ignored():
+    """Hyphens and apostrophes are removed, not turned into word breaks, before comparing."""
+    with mock.patch("modules.core.config.HALLUCINATION_PHRASES", []):
+        segments = [
+            {"text": "hello-world", "probability": 0.9},
+            {"text": "helloworld", "probability": 0.9},
+            {"text": "Hello world", "probability": 0.9},
+        ]
+        processed = model_manager._post_process_results({"segments": segments}, "dummy")
+
+    assert [seg["text"] for seg in processed["segments"]] == ["hello-world", "helloworld", "Hello world"]
+
+
+def test_post_process_collapse_log_has_no_transcript_text(caplog):
+    """The service log records how many segments were collapsed, never what was said."""
+    with mock.patch("modules.core.config.HALLUCINATION_PHRASES", []), caplog.at_level("INFO"):
+        segments = [{"text": "Secret phrase", "probability": 0.9} for _ in range(3)]
+        model_manager._post_process_results({"segments": segments}, "dummy")
+
+    assert "Collapsed a run of 3 identical segments to one" in caplog.text
+    assert "Secret phrase" not in caplog.text

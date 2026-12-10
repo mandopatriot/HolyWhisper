@@ -9,7 +9,8 @@ from modules.core import config
 
 logger = logging.getLogger(__name__)
 
-# Everything but letters, digits and spaces, removed before two segments are compared as repeats.
+# Everything but letters, digits and spaces, removed before two segments are compared as repeats
+# ("hello-world" and "helloworld", "I'm" and "Im" compare equal).
 _WORD_CHARS = re.compile(r"[^\w\s]")
 
 
@@ -65,13 +66,10 @@ def _contains_hallucination_phrase(text: str) -> bool:
 def _collapse_repeated_runs(segments):
     """Keep only the first of ``HALLUCINATION_REPETITION_THRESHOLD`` or more identical segments in a row.
 
-    This is the shape greedy decoding falls into when it loses the audio: "I'm sorry." fifteen
-    times at one-second spacing, four times in one episode, and "you" eight times in a row on
-    the film. The filter used to act only from the fifteenth copy, and then blanked the text
-    rather than dropping it, so fourteen copies plus fourteen empty cues reached the subtitle.
-    A run is collapsed to its first segment, times unchanged; shorter runs are left alone,
-    because a doubled line ("No! No!", "Mater! Mater!") is ordinary dialogue. Texts are
-    compared case- and punctuation-insensitively, so "I'm sorry." and "I'm sorry" are one run.
+    Texts are compared ignoring case and punctuation. The first segment keeps its own times;
+    shorter runs are left alone. At the default of 3 a doubled line ("No! No!") survives and a
+    tripled one collapses; the threshold is clamped to at least 2, which collapses doubled
+    lines too.
     """
     threshold = max(2, int(config.HALLUCINATION_REPETITION_THRESHOLD))
     kept = []
@@ -83,7 +81,8 @@ def _collapse_repeated_runs(segments):
             end += 1
         run = end - index
         if run >= threshold:
-            logger.info("[Filter] Collapsed %d repeats of %r to one segment", run, segments[index].get("text", "").strip())
+            # The count only: transcript text stays out of the service log.
+            logger.info("[Filter] Collapsed a run of %d identical segments to one", run)
             kept.append(segments[index])
         else:
             kept.extend(segments[index:end])
@@ -93,7 +92,7 @@ def _collapse_repeated_runs(segments):
 
 def _repeat_key(seg) -> str:
     text = seg.get("text", "").strip()
-    folded = " ".join(_WORD_CHARS.sub(" ", text.lower()).split())
+    folded = " ".join(_WORD_CHARS.sub("", text.lower()).split())
     return folded or text
 
 
