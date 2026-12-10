@@ -41,7 +41,7 @@ _WEAK_ENDINGS = frozenset(
     "you're we're they're he's she's it's not very".split()
 )
 #: A full stop that ends an abbreviation, not a sentence: "U.S.", "Mr.", "Dr.", "etc.".
-_ABBREVIATION = re.compile(r"^(?:[A-Za-z]\.){2,}$|^(?:mr|mrs|ms|dr|st|jr|sr|vs|etc|no|mt|lt|sgt|capt|gen|col)\.$", re.IGNORECASE)
+_ABBREVIATION = re.compile(r"^(?:[A-Za-z]\.){2,}$|^(?:mr|mrs|ms|dr|st|jr|sr|vs|etc|mt|lt|sgt|capt|gen|col)\.$", re.IGNORECASE)
 _BREAK_COST = {"sentence": 0.0, "clause": 1.0, "phrase": 2.0, "other": 4.0}
 _WEAK_ENDING_COST = 4.0
 #: How much uneven cue lengths cost against a poorer break: a squared relative deviation.
@@ -53,6 +53,8 @@ _LINE_BALANCE_WEIGHT = 6.0
 _TOP_HEAVY_COST = 0.5
 #: Shortest cue a gap or a cap may leave, so a cue never collapses to nothing.
 _MIN_CUE_SEC = 0.1
+#: Narrowest line a speaker prefix may leave for the text.
+_MIN_LINE_WIDTH = 10
 #: Keys a split cue gets its own value for; words are dropped, the cue's times come from them.
 _PER_CUE_KEYS = ("words", "text", "start", "end")
 _STRIP = "\"'.,;:!?…—–()[]"
@@ -87,9 +89,11 @@ def _merge_short(cues: list[dict], max_line_width: int) -> list[dict]:
 
 
 def _can_merge(first: dict, second: dict, max_line_width: int) -> bool:
+    """Squeezed, one line each, one speaker, and short enough together."""
     room = _start_of(second) - config_subtitles.SUBTITLE_MIN_GAP - _start_of(first)
     span = _span(second)[1] - _start_of(first)
-    fits = _is_one_line(first, max_line_width) and _is_one_line(second, max_line_width)
+    width = _width_for(first, max_line_width)
+    fits = first.get("speaker") == second.get("speaker") and _is_one_line(first, width) and _is_one_line(second, width)
     return room < config_subtitles.SUBTITLE_MIN_DURATION and fits and span <= config_subtitles.SUBTITLE_MAX_DURATION
 
 
@@ -130,6 +134,7 @@ def _split(segment: dict, max_line_width: int, max_lines: int) -> list[dict]:
     tokens = str(segment.get("text") or "").split()
     if not tokens:
         return [dict(segment)]
+    max_line_width = _width_for(segment, max_line_width)
     word_times = _word_times(segment, tokens)
     chunks = _best_chunks(tokens, word_times, max_line_width, max_lines)
     if len(chunks) == 1:
@@ -140,6 +145,13 @@ def _split(segment: dict, max_line_width: int, max_lines: int) -> list[dict]:
         {**shared, "start": start, "end": end, "text": _format_lines(_through(tokens, first, last), max_line_width, max_lines)}
         for (first, last), (start, end) in zip(chunks, bounds)
     ]
+
+
+def _width_for(cue: dict, max_line_width: int) -> int:
+    """Line width left for the text once the writer's ``[speaker]: `` prefix is counted."""
+    speaker = cue.get("speaker")
+    prefix = len(f"[{speaker}]: ") if speaker else 0
+    return max(max_line_width - prefix, _MIN_LINE_WIDTH)
 
 
 def _shared_fields(segment: dict) -> dict:
@@ -192,6 +204,14 @@ class _ChunkContext:
         self.max_line_width = max_line_width
         self.max_lines = max_lines
         self.target = max(target, 1.0)
+        self.capacity = max_line_width * max_lines
+        self.offsets = [0]
+        for token in tokens:
+            self.offsets.append(self.offsets[-1] + len(token) + 1)
+
+    def too_long(self, first: int, last: int) -> bool:
+        """Whether tokens ``first``..``last`` hold more characters than any cue can, a long word aside."""
+        return first < last and self.offsets[last + 1] - self.offsets[first] - 1 > self.capacity
 
     def cost(self, first: int, last: int) -> float | None:
         """Cost of a cue holding tokens ``first``..``last``, or ``None`` if it does not fit."""
@@ -221,11 +241,21 @@ def _search(context: _ChunkContext, count: int) -> list[tuple[int, int]] | None:
 
 
 def _relax(context: _ChunkContext, best: dict, cues: int, end: int) -> None:
-    for start in range(cues - 1, end):
-        previous = best.get((start, cues - 1))
-        cost = context.cost(start, end - 1) if previous else None
-        if cost is not None and previous[0] + cost < best.get((end, cues), (math.inf, 0))[0]:
-            best[(end, cues)] = (previous[0] + cost, start)
+    # Walk starts backwards and stop once the cue holds more characters than any cue can:
+    # each end then tries at most a cue's worth of starts, not every earlier token.
+    for start in range(end - 1, cues - 2, -1):
+        if context.too_long(start, end - 1):
+            break
+        _try(context, best, (start, end, cues))
+
+
+def _try(context: _ChunkContext, best: dict, candidate: tuple[int, int, int]) -> None:
+    """Keep cue ``start``..``end - 1`` as the last of ``cues`` cues if it lowers the cost."""
+    start, end, cues = candidate
+    previous = best.get((start, cues - 1))
+    cost = context.cost(start, end - 1) if previous else None
+    if cost is not None and previous[0] + cost < best.get((end, cues), (math.inf, 0))[0]:
+        best[(end, cues)] = (previous[0] + cost, start)
 
 
 def _backtrack(best: dict, size: int, count: int) -> list[tuple[int, int]] | None:
@@ -353,7 +383,9 @@ def _settled_end(cue: dict, limit: float) -> float:
     chars = len(str(cue.get("text") or "").replace("\n", " "))
     wanted = max(config_subtitles.SUBTITLE_MIN_DURATION, chars / config_subtitles.SUBTITLE_MAX_CPS)
     held = min(max(end, start + wanted), start + config_subtitles.SUBTITLE_MAX_DURATION)
-    return max(min(held, limit), start + _MIN_CUE_SEC)
+    # The gap wins over any minimum length; only a cue whose successor starts with it (or
+    # within the gap) cannot keep both, and gets a token length instead of none.
+    return min(held, limit) if limit > start else start + _MIN_CUE_SEC
 
 
 # --- helpers ------------------------------------------------------------------------------

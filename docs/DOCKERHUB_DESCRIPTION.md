@@ -180,7 +180,7 @@ To use this service with **Bazarr**:
 - **16kHz WAV Standardization**: High-performance audio normalization layer for consistent cross-format results.
 - **Global VAD & In-Memory Batch ID**: Optimized language identification using a single VAD pass and zero-I/O NumPy slicing.
 - **Customizable ASR Parameters**: Fine-tune transcription with `initial_prompt`, `vad_filter`, and `word_timestamps`.
-- **Subtitle Layout Control**: Custom character-per-line wrapping (`max_line_width`) and max line limits (`max_line_count`) for SRT/VTT output; without them, cues are laid out to 42 characters × 2 lines with readable durations (`SUBTITLE_DEFAULT_LAYOUT`).
+- **Subtitle Layout Control**: Custom character-per-line wrapping (`max_line_width`) and max line limits (`max_line_count`) for SRT/VTT output; without `max_line_width` (and without word highlighting), cues are laid out to 42 characters × 2 balanced lines with readable durations (`SUBTITLE_DEFAULT_LAYOUT`).
 - **Plex-Compatible AI Subtitle Tagging**: Subtitle files are named `<source>.<language>-ai.<format>` (e.g. `movie.en-ai.srt`). Plex maps the `-ai` suffix (ISO 3166-1 code for Anguilla) to display tracks as `<Language> (AI)` — for every language, for both transcription and translation, without falling back to `xx (Unknown)`.
 - **Subtitle Word Highlighting**: `subtitle_highlight_words=true` highlights the active spoken word in SRT/VTT output with karaoke-style per-word timing.
 - **Smart Model Lifecycle**: Configurable idle timeout (`MODEL_IDLE_TIMEOUT`) keeps models warm in memory for rapid response to bursty workloads. A deferred cleanup timer starts after the last task completes and is cancelled when new tasks arrive.
@@ -238,6 +238,7 @@ for testing was an integrated `gfx1036`, which upstream rocBLAS does not support
 | **MODEL_IDLE_TIMEOUT** | `300` | Seconds to keep models loaded after last task (0 = immediate offload) |
 | **INTEL_ASR_CHUNK_DURATION** | `300` | Chunk duration in seconds for Intel Whisper transcription |
 | **INTEL_WORD_TIMESTAMPS** | `false` | Word-level timestamps on `INTEL-WHISPER` (opt-in; the word-timing pipeline decodes slower on every request) |
+| **SUBTITLE_DEFAULT_LAYOUT** | `true` | Lay out SRT/VTT when the request sets no `max_line_width` and no word highlighting: 42 × 2 balanced lines, cues targeting 1–5 s at ≤20 characters per second, 84 ms gaps (`false` restores one cue per segment) |
 | **INTEL_SEGMENT_TIMING** | `true` | Correct `INTEL-WHISPER` segment times after decoding (starts in VAD-silenced audio, whole-second grid segments on word requests); transcripts are unchanged |
 | **INITIAL_PROMPT** | *(multilingual)* | Default context prompt for guiding transcription |
 | **AGGRESSIVE_OFFLOAD** | `false` | Immediately unload models when idle (overridden by `MODEL_IDLE_TIMEOUT`) |

@@ -26,7 +26,10 @@ def _params(query):
 )
 def test_word_timings_requested_only_for_laid_out_subtitles(query, expected):
     """Bazarr's SRT request gets words; formats or widths the layout does not touch do not."""
-    with mock.patch.multiple("modules.core.config_subtitles", SUBTITLE_DEFAULT_LAYOUT=True, SUBTITLE_LAYOUT_WORDS=True):
+    with (
+        mock.patch.multiple("modules.core.config_subtitles", SUBTITLE_DEFAULT_LAYOUT=True, SUBTITLE_LAYOUT_WORDS=True),
+        mock.patch("modules.core.config.ASR_ENGINE", "INTEL-WHISPER"),
+    ):
         assert _params(query)["word_timestamps"] is expected
 
 
@@ -46,3 +49,18 @@ def test_an_explicit_request_for_words_is_kept():
     """A request that asks for words keeps them whatever the layout does."""
     with mock.patch.multiple("modules.core.config_subtitles", SUBTITLE_DEFAULT_LAYOUT=False, SUBTITLE_LAYOUT_WORDS=False):
         assert _params({"output": "json", "word_timestamps": "true"})["word_timestamps"] is True
+
+
+def test_an_explicit_false_is_kept():
+    """A request that turns word timings off keeps them off, layout or not."""
+    with mock.patch.multiple("modules.core.config_subtitles", SUBTITLE_DEFAULT_LAYOUT=True, SUBTITLE_LAYOUT_WORDS=True):
+        assert _params({"output": "srt", "word_timestamps": "false"})["word_timestamps"] is False
+
+
+def test_whisperx_is_never_asked_for_words():
+    """WhisperX returns no words and warns about the option, so the layout does not ask."""
+    with (
+        mock.patch.multiple("modules.core.config_subtitles", SUBTITLE_DEFAULT_LAYOUT=True, SUBTITLE_LAYOUT_WORDS=True),
+        mock.patch("modules.core.config.ASR_ENGINE", "WHISPERX"),
+    ):
+        assert _params({"output": "srt"})["word_timestamps"] is False

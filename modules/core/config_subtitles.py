@@ -35,3 +35,6 @@ SUBTITLE_MIN_GAP = config_paths.float_env("SUBTITLE_MIN_GAP", 0.084, minimum=0.0
 #: Ask the engine for word timings when laying out, so a split segment's cues are timed from
 #: its words rather than from their share of the characters. Costs the engine's word pass.
 SUBTITLE_LAYOUT_WORDS = _flag("SUBTITLE_LAYOUT_WORDS", "true")
+
+#: A minimum above the maximum would be silently capped by it; keep the pair consistent.
+SUBTITLE_MIN_DURATION = min(SUBTITLE_MIN_DURATION, SUBTITLE_MAX_DURATION)

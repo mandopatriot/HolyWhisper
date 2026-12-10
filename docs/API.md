@@ -159,16 +159,22 @@ Use `max_line_width` and `max_line_count` to control subtitle layout for SRT and
 - `max_line_width=42` wraps text at 42 characters per line.
 - `max_line_count=2` limits each subtitle block to 2 lines maximum.
 
-When a request sets no `max_line_width` (Bazarr sends none), `/asr` lays the SRT/VTT cues out itself (`SUBTITLE_DEFAULT_LAYOUT`, on by default), following common professional subtitle rules:
+When a request sets no `max_line_width` and doesn't ask for word highlighting (Bazarr does neither), `/asr` lays the SRT/VTT cues out itself (`SUBTITLE_DEFAULT_LAYOUT`, on by default), following common professional subtitle rules. The limits below are configurable defaults, applied as far as the cue spacing and the words allow:
 
-- **Lines:** at most `SUBTITLE_MAX_LINES` (2) of `SUBTITLE_MAX_LINE_WIDTH` (42) characters, or the request's `max_line_count`. Text that fits one line stays on one line. A two-line cue is balanced, slightly bottom-heavy, and broken at punctuation or between phrases, never right after an article or a preposition.
-- **Cues:** a segment that doesn't fit is split into more cues at word boundaries, never cut. Breaks are chosen over the whole segment: evenly filled cues, broken at a sentence end, else a clause end, else before a conjunction or preposition. Abbreviations such as "U.S." don't count as sentence ends.
-  - When the segment has word timings, each cue is timed from its words, and a segment whose speech runs past `SUBTITLE_MAX_DURATION` (5 s) is split by time too.
-  - Without word timings, cues are timed by their share of the characters.
-  - For a request the server lays out, `/asr` asks the engine for word timings itself (`SUBTITLE_LAYOUT_WORDS`, on by default). That costs the engine's word pass, and engines without word timings fall back to the character share.
-- **Times:** cues are sorted by start and last 1–5 s (`SUBTITLE_MIN_DURATION`, `SUBTITLE_MAX_DURATION`). Each cue is held to at most `SUBTITLE_MAX_CPS` (20) characters per second where the next cue allows, and ends `SUBTITLE_MIN_GAP` (84 ms, two frames at 24 fps) before the next one starts.
-- **Merging:** a one-line cue the next cue leaves no time for (under 1 s plus the gap) is joined with that next one-line cue as a two-line cue, when the pair lasts at most 5 s.
-- **Promo card:** it ends where the first cue starts, and is left out if that leaves it less than the minimum duration.
+- **Lines:** at most `SUBTITLE_MAX_LINES` (2) of `SUBTITLE_MAX_LINE_WIDTH` (42) characters, or the request's `max_line_count`.
+  - A single word longer than the line gets a line of its own.
+  - A speaker label such as `[SPEAKER_00]:` is counted in the width.
+  - Text that fits one line stays on one line. A two-line cue is balanced and slightly bottom-heavy.
+  - Lines are broken at punctuation or between phrases where possible; breaks right after an article or a preposition are avoided.
+- **Cues:** a segment that doesn't fit is split into more cues at word boundaries, never cut.
+  - Breaks are chosen over the whole segment: evenly filled cues, broken at a sentence end, else a clause end, else before a conjunction or preposition. Abbreviations such as "U.S." don't count as sentence ends.
+  - When word timings are available, each cue is timed from its words, and a segment whose speech runs past `SUBTITLE_MAX_DURATION` (5 s) is split by time too. Otherwise cues are timed by their share of the characters.
+  - For a request the server lays out, `/asr` asks the engine for word timings itself (`SUBTITLE_LAYOUT_WORDS`, on by default) unless the request sets `word_timestamps=false`. That costs the engine's word pass. WhisperX isn't asked, and engines without word timings fall back to the character share.
+- **Times:** cues are sorted by start.
+  - A cue targets 1–5 s (`SUBTITLE_MIN_DURATION`, `SUBTITLE_MAX_DURATION`) and at most `SUBTITLE_MAX_CPS` (20) characters per second. It is held longer only as far as the next cue allows, so a cue followed closely by another can stay under 1 s.
+  - A cue ends `SUBTITLE_MIN_GAP` (84 ms, two frames at 24 fps) before the next one starts. The only exception is a cue whose successor starts at the same moment.
+- **Merging:** a one-line cue the next cue leaves no time for (under 1 s plus the gap) is joined with that next one-line cue as a two-line cue. That happens only when both have the same speaker and the pair lasts at most 5 s.
+- **Promo card:** it lasts `SUBTITLE_PROMO_DURATION` (3 s) but ends no later than the first cue's start, and is left out if that leaves it less than the minimum duration.
 
 A request that sets `max_line_width` gets exactly the old behaviour: one cue per segment, wrapped as asked. Word highlighting (`subtitle_highlight_words`) is never laid out.
 

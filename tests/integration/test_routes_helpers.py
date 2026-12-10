@@ -102,9 +102,7 @@ class TestHelperFunctions:
             {
                 "initial_prompt": None,
                 "vad_filter": True,
-                # The default SRT request is laid out by the server, which asks for word
-                # timings to time split cues (SUBTITLE_LAYOUT_WORDS).
-                "word_timestamps": True,
+                # Covered by test_routes_layout_words.py, which pins the layout flags.
                 "max_line_width": None,
                 "max_line_count": None,
             },

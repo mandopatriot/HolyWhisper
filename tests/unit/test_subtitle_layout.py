@@ -1,10 +1,11 @@
 """Default subtitle layout (modules/core/subtitle_layout.py) and its use by the SRT/VTT writers."""
 
+import importlib
 from unittest import mock
 
 import pytest
 
-from modules.core import subtitle_layout, subtitles
+from modules.core import config_subtitles, subtitle_layout, subtitles
 
 _LONG = (
     "Was that floating like a Cadillac or was that stinging like a beamer I'm confused "
@@ -107,6 +108,43 @@ class TestCues:
     def test_word_longer_than_a_line_gets_its_own_line(self):
         """Greedy wrap never drops a word longer than the line."""
         assert subtitle_layout.wrap_lines(["a", "x" * 50, "b"], 42) == ["a", "x" * 50, "b"]
+
+
+class TestReview:
+    """Edge cases raised in review."""
+
+    def test_no_is_a_sentence_end(self):
+        """A sentence-final "No." is a real sentence end, not an abbreviation."""
+        assert subtitle_layout._break_kind("No.", "Wait") == "sentence"
+
+    def test_speaker_prefix_is_counted_in_the_width(self):
+        """With a speaker label, the label plus the first line stays within 42 characters."""
+        text = "Was that floating like a Cadillac or was that stinging like a beamer"
+        cue = _cues([{"start": 0.0, "end": 4.0, "text": text, "speaker": "SPEAKER_00"}])[0]
+        assert len("[SPEAKER_00]: " + _lines(cue)[0]) <= 42
+
+    def test_different_speakers_are_not_joined(self):
+        """A squeezed line is not joined with the next speaker's line."""
+        segments = [
+            {"start": 0.0, "end": 0.5, "text": "Hey.", "speaker": "A"},
+            {"start": 0.6, "end": 2.0, "text": "What up?", "speaker": "B"},
+        ]
+        assert len(_cues(segments)) == 2
+
+    def test_the_gap_wins_over_the_minimum_length(self):
+        """A cue squeezed by the next keeps the gap, even if that leaves it under 0.1 s."""
+        segments = [
+            {"start": 0.0, "end": 0.5, "text": "A long first line that will not merge with the next one"},
+            {"start": 0.15, "end": 2.0, "text": "Next."},
+        ]
+        cues = _cues(segments)
+        assert cues[0]["end"] == pytest.approx(0.15 - 0.084)
+
+    def test_long_segment_search_stays_bounded(self):
+        """A 400-word segment is laid out quickly: the search only tries a cue's worth of starts."""
+        text = " ".join(["word"] * 400)
+        cues = _cues([{"start": 0.0, "end": 200.0, "text": text}])
+        assert sum(len(cue["text"].split()) for cue in cues) == 400
 
 
 class TestLines:
@@ -300,3 +338,15 @@ class TestPromo:
             srt = subtitles.generate_srt({"segments": []}, default_layout=True)
         assert "[No dialogue detected]" in srt
         assert "00:00:03,000 --> 00:00:08,000" in srt
+
+
+def test_minimum_duration_is_kept_within_the_maximum(monkeypatch):
+    """SUBTITLE_MIN_DURATION above SUBTITLE_MAX_DURATION is clamped to it."""
+    monkeypatch.setenv("SUBTITLE_MIN_DURATION", "4")
+    monkeypatch.setenv("SUBTITLE_MAX_DURATION", "2")
+    try:
+        reloaded = importlib.reload(config_subtitles)
+        assert reloaded.SUBTITLE_MIN_DURATION == 2.0
+    finally:
+        monkeypatch.undo()
+        importlib.reload(config_subtitles)
