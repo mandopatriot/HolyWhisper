@@ -33,8 +33,11 @@ SUBTITLE_MAX_DURATION = config_paths.float_env("SUBTITLE_MAX_DURATION", 5.0, min
 #: a player shows a change of cue rather than one block that changes text.
 SUBTITLE_MIN_GAP = config_paths.float_env("SUBTITLE_MIN_GAP", 0.084, minimum=0.0, maximum=1.0)
 #: Ask the engine for word timings when laying out, so a split segment's cues are timed from
-#: its words rather than from their share of the characters. Costs the engine's word pass.
-SUBTITLE_LAYOUT_WORDS = _flag("SUBTITLE_LAYOUT_WORDS", "true")
+#: its words rather than from their share of the characters. Off by default: on the A380
+#: (INTEL-WHISPER, Cars) it moved cue starts after a pause early (104 more than 0.3 s early,
+#: against 61 without), because DTW word times run about 0.2 s early, and added 5-8% decode
+#: time, for nearly the same readability. A client that wants words asks for them itself.
+SUBTITLE_LAYOUT_WORDS = _flag("SUBTITLE_LAYOUT_WORDS", "false")
 
 #: A minimum above the maximum would be silently capped by it; keep the pair consistent.
 SUBTITLE_MIN_DURATION = min(SUBTITLE_MIN_DURATION, SUBTITLE_MAX_DURATION)
