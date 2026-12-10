@@ -8,7 +8,10 @@ loops. The phrase filter cannot simply drop them everywhere, because people say 
 
 So a segment is dropped only when both hold: its whole text is one of those phrases, and
 Silero finds no speech within ``SPEECH_CHECK_PAD_SEC`` of it. Measured against Parakeet and
-the human subtitle on the A380 runs, with repeats already collapsed:
+the human subtitle on the A380 runs, with repeats collapsed first. In the service the check
+runs before the post-processing collapse, so a run of a stock phrase with no speech under it
+is removed whole rather than collapsed to one copy first; the counts below are per segment
+after the collapse:
 
     rule                                   S01E05 removed      Cars removed
                                            invented / real     invented / real
@@ -74,7 +77,7 @@ def drop_unspoken_stock_phrases(segments: list, audio_path: str) -> list:
 
 
 def _without_unspoken(segments: list, regions: list) -> list:
-    kept = [seg for seg in segments if _has_speech(seg, regions) or not is_stock_phrase(seg)]
+    kept = [seg for seg in segments if not is_stock_phrase(seg) or _has_speech(seg, regions)]
     if len(kept) < len(segments):
         logger.info("[Filter] Dropped %d stock-phrase segment(s) with no speech under them", len(segments) - len(kept))
     return kept

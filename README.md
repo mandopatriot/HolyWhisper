@@ -418,9 +418,9 @@ The service is highly tunable via environment variables in `docker-compose.yml`.
 | `INTEL_WORD_TIMESTAMPS` | `false` | `INTEL-WHISPER` only. Builds the OpenVINO pipeline with word-level timestamps, so `word_timestamps=true` (and `subtitle_highlight_words`) return a `words` list per segment, as the other engines do. Off by default: the word-timing pipeline runs a decomposed decoder cross-attention on every request, including ones that ask for no words. Requires `alignment_heads` in the model's `generation_config.json` (the default `OpenVINO/whisper-large-v3-fp16-ov` export has them); without them, or if the device cannot build that pipeline, it is logged at ERROR and the engine starts without word timings. |
 | `INTEL_SEGMENT_TIMING` | `true` | `INTEL-WHISPER` only. Corrects segment times after decoding. A segment start that falls where VAD heard no speech (the audio the engine silenced before decoding) moves to the detector's speech start less 300 ms. Segments the decoder placed on a whole-second grid (a whole number of seconds long (at least 1 s, within 5 ms)) take their edges from their words, when they carry word timings. The audio the model hears is unchanged, so transcripts are identical either way; set `false` for the decoder's raw times. See [docs/TUNING.md](docs/TUNING.md#intel-segment-timing). |
 | `AGGRESSIVE_OFFLOAD` | `false` | Immediately unload models when idle (overridden by `MODEL_IDLE_TIMEOUT`). |
-| **Subtitle Promo** | | |
 | `SPEECH_CHECK` | `true` | After decoding, drop a segment whose whole text is a stock hallucination ("you", "Thank you.", "I'm sorry.") when Silero finds no speech near it. |
 | `SPEECH_CHECK_PAD_SEC` | `0.3` | How far either side of a segment speech may lie and still count for the speech check. |
+| **Subtitle Promo** | | |
 | `SUBTITLE_PROMO_ENABLED` | `true` | Prepend a promo card "Made with Whisper Pro ASR" to SRT/VTT. |
 | `SUBTITLE_PROMO_TEXT` | `Made with Whisper Pro ASR` | Text to display in the promo card. |
 | `SUBTITLE_PROMO_DURATION` | `3.0` | Duration (in seconds) to display the promo card. |

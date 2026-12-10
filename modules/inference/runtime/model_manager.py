@@ -402,12 +402,14 @@ def _execute_transcription_pipeline(model, processed_path, *, params, unit_id, p
             preemption_check=check_preemption,
         )
 
+    # Inside the timed span: the speech check's VAD pass is part of producing the transcript.
+    results = speech_check.drop_unspoken_stock_phrases(results, processed_path)
     perf["dur_inf"] = time.time() - perf["start_inf"]
     perf["dur_queue"] = _get_queue_duration_from_registry()
 
     res = {
         "text": "",  # Placeholder
-        "segments": speech_check.drop_unspoken_stock_phrases(results, processed_path),
+        "segments": results,
         "language": info.language,
         "language_probability": info.language_probability,
         "video_duration_sec": info.duration,
