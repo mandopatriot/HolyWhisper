@@ -128,7 +128,10 @@ def test_post_process_dropping_every_segment_leaves_an_empty_list():
 
 def test_post_process_punctuation_inside_words_is_ignored():
     """Hyphens and apostrophes are removed, not turned into word breaks, before comparing."""
-    with mock.patch("modules.core.config.HALLUCINATION_PHRASES", []):
+    with (
+        mock.patch("modules.core.config.HALLUCINATION_PHRASES", []),
+        mock.patch("modules.core.config.HALLUCINATION_REPETITION_THRESHOLD", 3),
+    ):
         segments = [
             {"text": "hello-world", "probability": 0.9},
             {"text": "helloworld", "probability": 0.9},
@@ -141,7 +144,11 @@ def test_post_process_punctuation_inside_words_is_ignored():
 
 def test_post_process_collapse_log_has_no_transcript_text(caplog):
     """The service log records how many segments were collapsed, never what was said."""
-    with mock.patch("modules.core.config.HALLUCINATION_PHRASES", []), caplog.at_level("INFO"):
+    with (
+        mock.patch("modules.core.config.HALLUCINATION_REPETITION_THRESHOLD", 3),
+        mock.patch("modules.core.config.HALLUCINATION_PHRASES", []),
+        caplog.at_level("INFO"),
+    ):
         segments = [{"text": "Secret phrase", "probability": 0.9} for _ in range(3)]
         model_manager._post_process_results({"segments": segments}, "dummy")
 
