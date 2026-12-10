@@ -109,6 +109,7 @@ After implementing changes, verify the following areas have test coverage:
 
 - **Speaker Diarization**: `tests/inference/pipeline/test_diarization.py` — WhisperX orchestration, caching, fallbacks.
 - **ASR Improvements**: `tests/inference/test_improvements.py` — parameter forwarding, idle timeout, subtitle wrapping.
+- **Speech Check**: `tests/inference/pipeline/test_speech_check.py` — stock-phrase segments with no Silero speech near them are dropped (`SPEECH_CHECK`); real lines and phrases with speech under them stay.
 - **Priority Concurrency**: `tests/inference/scheduler/priority/test_priority_concurrency.py`, `tests/inference/scheduler/priority/test_priority_concurrency_core_tests.py`, `tests/inference/scheduler/priority/test_priority_concurrency_extended_tests.py` — hardware pool configurations, yielding, and targeted preemption regressions.
 
 ### 6. Audit the Local Machine FIRST (Before Any Hardware Validation)

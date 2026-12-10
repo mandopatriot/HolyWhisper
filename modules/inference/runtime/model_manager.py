@@ -13,7 +13,7 @@ import typing
 from modules.core import config, engine_registry, logging_setup, utils
 from modules.inference import scheduler
 from modules.inference.engines import engine_factory
-from modules.inference.pipeline import diarization, language_detection, post_processing, preprocessing, vad
+from modules.inference.pipeline import diarization, language_detection, post_processing, preprocessing, speech_check, vad
 from modules.inference.pipeline.language_detection_core import (
     run_batch_language_detection,
     run_batch_language_detection_direct,
@@ -402,6 +402,8 @@ def _execute_transcription_pipeline(model, processed_path, *, params, unit_id, p
             preemption_check=check_preemption,
         )
 
+    # Inside the timed span: the speech check's VAD pass is part of producing the transcript.
+    results = speech_check.drop_unspoken_stock_phrases(results, processed_path)
     perf["dur_inf"] = time.time() - perf["start_inf"]
     perf["dur_queue"] = _get_queue_duration_from_registry()
 
