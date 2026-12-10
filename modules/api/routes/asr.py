@@ -15,7 +15,7 @@ from fastapi.responses import JSONResponse
 
 from modules.api.support import request_utils as routes_utils
 from modules.api.support.local_path import normalize_bazarr_request_params
-from modules.core import config, languages, utils
+from modules.core import config, config_subtitles, engine_registry, languages, subtitles, utils
 from modules.inference.pipeline import language_detection
 from modules.inference.runtime import model_manager
 from modules.inference.runtime.concurrency import _check_preemption
@@ -292,7 +292,27 @@ def get_request_params(request: Request, form_data: FormData) -> RequestParams:
     _apply_batch_and_diarization_params(params, query_params, form_data, request)
     _apply_prompt_and_format_flags(params, query_params, form_data)
     _apply_subtitle_layout_params(params, query_params, form_data)
+    _request_words_for_layout(params)
     return params
+
+
+def _request_words_for_layout(params: RequestParams) -> None:
+    """Ask the engine for word timings when the server will lay the subtitles out.
+
+    A segment split into several cues is then timed from its words, not from each cue's
+    share of the characters. Bazarr never asks for words itself. Only SRT/VTT without
+    ``max_line_width`` qualifies, an explicit ``word_timestamps=false`` is kept, and an
+    engine that cannot give words falls back to the character share, as it always did.
+    """
+    if params.get("word_timestamps") is None:
+        params["word_timestamps"] = _layout_wants_words(params)
+
+
+def _layout_wants_words(params: RequestParams) -> bool:
+    # WhisperX returns no word timings and warns about the option on every call.
+    if not config_subtitles.SUBTITLE_LAYOUT_WORDS or config.ASR_ENGINE == engine_registry.ENGINE_WHISPERX:
+        return False
+    return subtitles.server_lays_out(params, _normalize_output_format(params.get("output_format", "srt")))
 
 
 def _build_base_request_params(
@@ -353,7 +373,8 @@ def _apply_prompt_and_format_flags(
     params["initial_prompt"] = _pick_first(query_params, form_data, ["initial_prompt", "prompt"])
     params["subtitle_highlight_words"] = _parse_subtitle_highlight(query_params, form_data)
     params["vad_filter"] = _parse_bool_param(query_params, form_data, "vad_filter", True)
-    params["word_timestamps"] = _parse_bool_param(query_params, form_data, "word_timestamps", False)
+    # None until settled: an explicit false must stay false (see _request_words_for_layout).
+    params["word_timestamps"] = _parse_bool_param(query_params, form_data, "word_timestamps", None)
     # None means "the deployment's ASR_FORCE_TRANSCRIPTION"; a request may turn it either way.
     params["force_transcription"] = _parse_bool_param(query_params, form_data, "force_transcription", None)
     clean_audio = _parse_bool_param(query_params, form_data, "clean_audio", None)
@@ -542,6 +563,7 @@ def _generate_formatted_content(result: dict[str, Any], params: RequestParams, f
             max_line_width=params.get("max_line_width"),
             max_line_count=params.get("max_line_count"),
             highlight_words=params.get("subtitle_highlight_words", False),
+            default_layout=True,
         )
     if fmt == "txt":
         return utils.generate_txt(result)
@@ -552,6 +574,7 @@ def _generate_formatted_content(result: dict[str, Any], params: RequestParams, f
         max_line_width=params.get("max_line_width"),
         max_line_count=params.get("max_line_count"),
         highlight_words=params.get("subtitle_highlight_words", False),
+        default_layout=True,
     )
 
 

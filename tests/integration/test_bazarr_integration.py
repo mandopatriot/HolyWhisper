@@ -388,7 +388,8 @@ def _assert_json_output_preserves_non_ascii_text(resp: Any) -> None:
 def _assert_text_output_preserves_non_ascii_text(resp: Any, *, expect_no_bom: bool) -> None:
     if expect_no_bom:
         assert not resp.data.startswith(b"\xef\xbb\xbf"), "SRT output must not have a UTF-8 BOM"
-    assert _NON_ASCII_MIXED_TEXT in resp.data.decode("utf-8")
+    # The default layout may break the line; the text must survive whole either way.
+    assert _NON_ASCII_MIXED_TEXT in resp.data.decode("utf-8").replace("\n", " ")
 
 
 @pytest.mark.parametrize("output", ["json", "srt", "vtt"])

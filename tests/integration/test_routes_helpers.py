@@ -102,7 +102,7 @@ class TestHelperFunctions:
             {
                 "initial_prompt": None,
                 "vad_filter": True,
-                "word_timestamps": False,
+                # Covered by test_routes_layout_words.py, which pins the layout flags.
                 "max_line_width": None,
                 "max_line_count": None,
             },

@@ -2,7 +2,7 @@
 Subtitle generation and text wrapping helper utilities.
 """
 
-from modules.core import config
+from modules.core import config, config_subtitles, subtitle_layout
 
 
 def wrap_text(text, max_line_width, max_line_count=None):
@@ -93,16 +93,63 @@ def _render_highlighted_word(word_text: str, is_active: bool) -> str:
     return f"{space_prefix}{clean_word}"
 
 
-def _get_normalized_segments(result):
-    """Normalize the result segments and prepend the promo segment if enabled."""
+def _get_normalized_segments(result, layout=None):
+    """Normalize the result segments and prepend the promo segment if enabled.
+
+    ``layout`` is ``(max_line_width, max_lines)`` when the server lays the cues out (see
+    :func:`_resolve_layout`), else ``None``. Laid-out cues also keep the promo card clear of
+    the first line: it ends where the first cue starts and is left out when that leaves it
+    less than the minimum cue duration, where it used to sit on top of the first line.
+    """
     original_segments, used_fallback = _extract_or_build_fallback_segments(result)
     segments = [dict(seg) for seg in original_segments]
+    if layout and not used_fallback:
+        return _laid_out_with_promo(segments, layout)
+    return _with_fixed_promo(segments, used_fallback)
+
+
+def _with_fixed_promo(segments: list, used_fallback: bool) -> list:
     if not _promo_is_enabled():
         return segments
     if used_fallback and segments:
         _shift_fallback_segment_after_promo(segments[0])
     promo_seg = {"start": 0.0, "end": config.SUBTITLE_PROMO_DURATION, "text": config.SUBTITLE_PROMO_TEXT}
     return [promo_seg] + segments
+
+
+def _laid_out_with_promo(segments: list, layout: tuple) -> list:
+    cues = subtitle_layout.lay_out(segments, max_line_width=layout[0], max_lines=layout[1])
+    if not _promo_is_enabled():
+        return cues
+    promo_end = config.SUBTITLE_PROMO_DURATION
+    if cues:
+        promo_end = min(promo_end, float(cues[0].get("start") or 0.0))
+    if promo_end < config_subtitles.SUBTITLE_MIN_DURATION:
+        return cues
+    return [{"start": 0.0, "end": promo_end, "text": config.SUBTITLE_PROMO_TEXT}] + cues
+
+
+def _resolve_layout(default_layout, max_line_width, max_line_count, highlight_words):
+    """``(max_line_width, max_line_count, layout)`` for a writer call.
+
+    The server lays the cues out only for a caller that opted in with ``default_layout`` and
+    did not set ``max_line_width`` itself, and never for word highlighting, which is one cue
+    per word already. A caller that sets the width gets exactly what it asked for.
+    """
+    if not _server_lays_out(default_layout, max_line_width, highlight_words):
+        return max_line_width, max_line_count, None
+    width = config_subtitles.SUBTITLE_MAX_LINE_WIDTH
+    lines = max_line_count or config_subtitles.SUBTITLE_MAX_LINES
+    # The layout breaks the lines itself (balanced, at phrase boundaries); the writer must not
+    # re-wrap them greedily, so it gets no width.
+    return None, None, (width, lines)
+
+
+def server_lays_out(params: dict, output_format: str) -> bool:
+    """Whether an SRT/VTT request with these parameters gets the server's default layout."""
+    if str(output_format or "").lower() not in ("srt", "vtt"):
+        return False
+    return _server_lays_out(True, params.get("max_line_width"), params.get("subtitle_highlight_words"))
 
 
 def _extract_or_build_fallback_segments(result) -> tuple[list, bool]:
@@ -153,13 +200,20 @@ def _shift_fallback_segment_after_promo(segment: dict):
     segment["end"] = config.SUBTITLE_PROMO_DURATION + 5.0
 
 
-def generate_srt(result, max_line_width=None, max_line_count=None, highlight_words=False):
+def _server_lays_out(default_layout, max_line_width, highlight_words) -> bool:
+    return bool(default_layout and config_subtitles.SUBTITLE_DEFAULT_LAYOUT) and max_line_width is None and not highlight_words
+
+
+def generate_srt(result, max_line_width=None, max_line_count=None, highlight_words=False, *, default_layout=False):
     """
     Compose industrial-standard SubRip (SRT) content from segment metadata.
 
-    Handles time formatting, sequence indexing, and empty signal fallbacks.
+    Handles time formatting, sequence indexing, and empty signal fallbacks. With
+    ``default_layout`` and no ``max_line_width``, the cues are laid out by the server
+    (``subtitle_layout``).
     """
-    segments = _get_normalized_segments(result)
+    max_line_width, max_line_count, layout = _resolve_layout(default_layout, max_line_width, max_line_count, highlight_words)
+    segments = _get_normalized_segments(result, layout)
     srt_lines, block_idx = [], 1
     for segment in segments:
         block_idx = _append_srt_segment_blocks(
@@ -225,11 +279,12 @@ def _format_vtt_karaoke(words, default_start_ts):
     return "".join(words_formatted).strip()
 
 
-def generate_vtt(result, max_line_width=None, max_line_count=None, highlight_words=False):
+def generate_vtt(result, max_line_width=None, max_line_count=None, highlight_words=False, *, default_layout=False):
     """
-    Generate WebVTT content for web-native subtitles.
+    Generate WebVTT content for web-native subtitles. ``default_layout`` as for :func:`generate_srt`.
     """
-    segments = _get_normalized_segments(result)
+    max_line_width, max_line_count, layout = _resolve_layout(default_layout, max_line_width, max_line_count, highlight_words)
+    segments = _get_normalized_segments(result, layout)
 
     vtt_lines = ["WEBVTT", ""]
     for idx, segment in enumerate(segments, start=1):

@@ -18,7 +18,7 @@ Protect external API compatibility for:
 1. Verify media input modes: `audio_file` and `local_path`.
 2. Verify standardization assumptions: 16kHz mono WAV pipeline for ASR and detect flow.
 3. Verify `/asr` parameter forwarding (`initial_prompt`, `vad_filter`, `word_timestamps`, diarization fields).
-4. Verify subtitle controls (`max_line_width`, `max_line_count`) affect SRT/VTT output, and that no SRT/VTT cue is ever empty: segments a post-processing filter empties are removed, and the writers skip any segment without text.
+4. Verify subtitle controls (`max_line_width`, `max_line_count`) affect SRT/VTT output exactly as asked; that without `max_line_width` and with highlighting off the `/asr` default layout applies (`subtitle_layout`, configurable targets applied as cue spacing allows: ≤42 characters × 2 balanced lines, split at word boundaries not truncated, cues 1–5 s, ≤20 cps, 84 ms gaps; word timings requested unless `word_timestamps=false`; tests: `tests/unit/test_subtitle_layout.py`, `tests/integration/test_routes_layout_words.py`); `SUBTITLE_DEFAULT_LAYOUT=false` turns it off); and that no SRT/VTT cue is ever empty: segments a post-processing filter empties are removed, and the writers skip any segment without text.
 5. Verify expected status codes & access controls:
    - `400` for malformed input, invalid/disallowed `ASR_MODEL`, invalid `ASR_DEVICE`, out-of-bounds retention settings, or media handling failures
    - `401` for missing/invalid API key when `API_KEY` or `ADMIN_API_KEY` is configured, including `GET /logs/download` when `ADMIN_API_KEY` protection is enabled. `ADMIN_API_KEY` is a distinct credential with no `API_KEY` fallback.
@@ -42,7 +42,7 @@ Protect external API compatibility for:
 docker build -f Dockerfile.test --target test -t whisper-pro-asr-test .
 docker run --rm -e CI=true -v "$PWD/assets:/app/assets" -v "$PWD/reports:/reports" \
   whisper-pro-asr-test /bin/bash -lc \
-  "python3 -m pytest tests/integration/test_routes.py tests/integration/test_routes_helpers.py tests/integration/test_server.py tests/integration/test_system_routes.py"
+  "python3 -m pytest tests/integration/test_routes.py tests/integration/test_routes_helpers.py tests/integration/test_routes_layout_words.py tests/integration/test_server.py tests/integration/test_system_routes.py"
 ```
 
 ## Done Criteria
