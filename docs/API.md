@@ -121,7 +121,7 @@ local-path optimisation must then list their media roots explicitly.
 | `min_speakers` | int | - | Minimum expected speakers (diarization) |
 | `max_speakers` | int | - | Maximum expected speakers (diarization) |
 | `hf_token` | string | config | Hugging Face token (required for diarization) |
-| `max_line_width` | int | - | Max characters per subtitle line |
+| `max_line_width` | int | - | Max characters per subtitle line. When omitted, `/asr` lays SRT/VTT out itself (42 characters, 2 lines, see below) |
 | `max_line_count` | int | - | Max lines per subtitle block |
 | `clean_audio` | bool | - | Enable/disable vocal isolation (WhisperX prep). Canonical parameter: overrides `vocal_separation` and `enable_vocal_separation`. If omitted, falls back to `ENABLE_VOCAL_SEPARATION`. |
 | `encode` | bool | `true` | When `false`, the input is treated as raw 16 kHz mono s16le PCM (Bazarr compatibility); FFmpeg still runs, using the raw-PCM input flags instead of format auto-detection |
@@ -158,6 +158,19 @@ Use `max_line_width` and `max_line_count` to control subtitle layout for SRT and
 
 - `max_line_width=42` wraps text at 42 characters per line.
 - `max_line_count=2` limits each subtitle block to 2 lines maximum.
+
+When a request sets no `max_line_width` (Bazarr sends none), `/asr` lays the SRT/VTT cues out itself (`SUBTITLE_DEFAULT_LAYOUT`, on by default), following common professional subtitle rules:
+
+- **Lines:** at most `SUBTITLE_MAX_LINES` (2) of `SUBTITLE_MAX_LINE_WIDTH` (42) characters, or the request's `max_line_count`. Text that fits one line stays on one line. A two-line cue is balanced, slightly bottom-heavy, and broken at punctuation or between phrases, never right after an article or a preposition.
+- **Cues:** a segment that doesn't fit is split into more cues at word boundaries, never cut. Breaks are chosen over the whole segment: evenly filled cues, broken at a sentence end, else a clause end, else before a conjunction or preposition. Abbreviations such as "U.S." don't count as sentence ends.
+  - When the segment has word timings, each cue is timed from its words, and a segment whose speech runs past `SUBTITLE_MAX_DURATION` (5 s) is split by time too.
+  - Without word timings, cues are timed by their share of the characters.
+  - For a request the server lays out, `/asr` asks the engine for word timings itself (`SUBTITLE_LAYOUT_WORDS`, on by default). That costs the engine's word pass, and engines without word timings fall back to the character share.
+- **Times:** cues are sorted by start and last 1–5 s (`SUBTITLE_MIN_DURATION`, `SUBTITLE_MAX_DURATION`). Each cue is held to at most `SUBTITLE_MAX_CPS` (20) characters per second where the next cue allows, and ends `SUBTITLE_MIN_GAP` (84 ms, two frames at 24 fps) before the next one starts.
+- **Merging:** a one-line cue the next cue leaves no time for (under 1 s plus the gap) is joined with that next one-line cue as a two-line cue, when the pair lasts at most 5 s.
+- **Promo card:** it ends where the first cue starts, and is left out if that leaves it less than the minimum duration.
+
+A request that sets `max_line_width` gets exactly the old behaviour: one cue per segment, wrapped as asked. Word highlighting (`subtitle_highlight_words`) is never laid out.
 
 **Subtitle Filename & Plex AI Tagging**:
 All subtitle responses are returned with a structured filename of the form `<source>.<language>-ai.<format>` (e.g. `movie.en-ai.srt`, `episode.es-ai.vtt`). The `-ai` regional suffix uses the ISO 3166-1 country code for **Anguilla** (`AI`), which Plex maps via its regional layout parser to display as **`<Language> (AI)`** — e.g. `English (AI)`, `Spanish (AI)`. This correctly labels both transcriptions and translations in all target languages without falling back to `xx (Unknown)`.

@@ -1,0 +1,302 @@
+"""Default subtitle layout (modules/core/subtitle_layout.py) and its use by the SRT/VTT writers."""
+
+from unittest import mock
+
+import pytest
+
+from modules.core import subtitle_layout, subtitles
+
+_LONG = (
+    "Was that floating like a Cadillac or was that stinging like a beamer I'm confused "
+    "and I want to know which one of those it was before the race starts again"
+)
+
+
+def _cues(segments, width=42, lines=2):
+    return subtitle_layout.lay_out(segments, max_line_width=width, max_lines=lines)
+
+
+def _blocks(srt):
+    return [block.split("\n") for block in srt.strip().split("\n\n")]
+
+
+def _lines(cue):
+    return cue["text"].split("\n")
+
+
+@pytest.fixture(autouse=True)
+def _defaults():
+    with mock.patch.multiple(
+        "modules.core.config_subtitles",
+        SUBTITLE_DEFAULT_LAYOUT=True,
+        SUBTITLE_MAX_LINE_WIDTH=42,
+        SUBTITLE_MAX_LINES=2,
+        SUBTITLE_MIN_DURATION=1.0,
+        SUBTITLE_MAX_CPS=20.0,
+        SUBTITLE_MAX_DURATION=5.0,
+        SUBTITLE_MIN_GAP=0.084,
+    ):
+        yield
+
+
+class TestCues:
+    """Splitting a segment into cues: fit, balance, break quality, timing."""
+
+    def test_short_segment_is_one_cue_with_its_fields(self):
+        """A segment that fits keeps its fields, words included."""
+        cues = _cues([{"start": 1.0, "end": 3.0, "text": "Hello there.", "speaker": "A", "words": [{"word": "Hello"}]}])
+        assert cues == [{"start": 1.0, "end": 3.0, "text": "Hello there.", "speaker": "A", "words": [{"word": "Hello"}]}]
+
+    def test_long_segment_splits_into_cues_that_fit_and_keeps_every_word(self):
+        """Every cue fits 2 x 42, and no word is lost or reordered."""
+        cues = _cues([{"start": 10.0, "end": 20.0, "text": _LONG}])
+        assert len(cues) > 1
+        assert " ".join(" ".join(_lines(cue)) for cue in cues) == _LONG
+        for cue in cues:
+            assert len(_lines(cue)) <= 2
+            assert all(len(line) <= 42 for line in _lines(cue))
+        assert cues[0]["start"] == 10.0
+
+    def test_cue_break_prefers_a_sentence_end(self):
+        """Two sentences that need two cues are split between them."""
+        text = "I told you I had a plan for taking the earth as our own. The heroes of Earth will react to it quickly"
+        cues = _cues([{"start": 0.0, "end": 9.0, "text": text}])
+        assert " ".join(_lines(cues[0])) == "I told you I had a plan for taking the earth as our own."
+
+    def test_cue_never_ends_on_an_article(self):
+        """A break right after "the" or "a" is avoided when another fits."""
+        cues = _cues([{"start": 0.0, "end": 9.0, "text": _LONG}])
+        for cue in cues[:-1]:
+            assert cue["text"].split()[-1].lower() not in {"a", "the", "an"}
+
+    def test_an_abbreviation_is_not_a_sentence_end(self):
+        """An abbreviation like "U.S." does not attract a break the way a full stop does."""
+        cue = _cues([{"start": 0.0, "end": 3.0, "text": "There are scrolls inside the U.S. government."}])[0]
+        assert _lines(cue)[0].split()[-1] != "U.S."
+
+    def test_of_does_not_start_a_cue(self):
+        """ "of" binds to the noun before it, so a cue break avoids "... manor | of yours"."""
+        text = "One of the two occupants of that lovely country manor of yours is catching a bullet today."
+        cues = _cues([{"start": 0.0, "end": 7.0, "text": text}])
+        assert all(not cue["text"].startswith("of ") for cue in cues[1:])
+
+    def test_split_times_follow_the_words_when_they_spell_the_text(self):
+        """Word timings time each part; the first cue keeps the segment start."""
+        tokens = _LONG.split()
+        words = [{"word": f" {token}", "start": 10.0 + i * 0.3, "end": 10.25 + i * 0.3} for i, token in enumerate(tokens)]
+        cues = _cues([{"start": 9.9, "end": 30.0, "text": _LONG, "words": words}])
+        second_first = len(" ".join(_lines(cues[0])).split())
+        assert cues[1]["start"] == pytest.approx(10.0 + second_first * 0.3)
+        assert cues[0]["start"] == 9.9
+        assert all("words" not in cue for cue in cues), "split cues drop the words they no longer match"
+
+    def test_word_timed_speech_over_five_seconds_is_split(self):
+        """A short text spoken over more than 5 s becomes cues of at most 5 s of speech."""
+        text = "Well I suppose we could try that one more time"
+        words = [{"word": token, "start": i * 1.0, "end": i * 1.0 + 0.8} for i, token in enumerate(text.split())]
+        cues = _cues([{"start": 0.0, "end": 9.8, "text": text, "words": words}])
+        assert len(cues) == 2
+        assert all(cue["end"] - cue["start"] <= 5.0 for cue in cues)
+
+    def test_split_times_share_characters_when_words_do_not_match(self):
+        """Without matching words, each cue gets its share of the characters."""
+        cues = _cues([{"start": 0.0, "end": 10.0, "text": _LONG, "words": [{"word": "x", "start": 0, "end": 1}]}])
+        first_text = " ".join(_lines(cues[0]))
+        assert cues[1]["start"] == pytest.approx(10.0 * (len(first_text) + 1) / (len(_LONG) + 1), abs=0.01)
+
+    def test_word_longer_than_a_line_gets_its_own_line(self):
+        """Greedy wrap never drops a word longer than the line."""
+        assert subtitle_layout.wrap_lines(["a", "x" * 50, "b"], 42) == ["a", "x" * 50, "b"]
+
+
+class TestLines:
+    """Breaking a cue into lines."""
+
+    def test_text_that_fits_one_line_stays_one_line(self):
+        """Forty-two characters or fewer is a single line."""
+        cue = _cues([{"start": 0.0, "end": 3.0, "text": "This line is exactly forty-two characters"}])[0]
+        assert "\n" not in cue["text"]
+
+    def test_two_lines_are_balanced(self):
+        """The two lines of a cue differ by little, not filled top-first."""
+        text = "Was that floating like a Cadillac or was that stinging like a beamer"
+        top, bottom = _lines(_cues([{"start": 0.0, "end": 4.0, "text": text}])[0])
+        assert abs(len(top) - len(bottom)) <= 10
+        assert max(len(top), len(bottom)) <= 42
+
+    def test_line_break_prefers_a_comma(self):
+        """A clause end near the middle wins over the exact middle."""
+        text = "If you want to win this race, you are going to need a crew chief"
+        assert _lines(_cues([{"start": 0.0, "end": 4.0, "text": text}])[0])[0] == "If you want to win this race,"
+
+    def test_writer_keeps_the_layout_line_breaks(self):
+        """The SRT writer does not re-wrap the balanced lines greedily."""
+        text = "Was that floating like a Cadillac or was that stinging like a beamer"
+        with mock.patch("modules.core.config.SUBTITLE_PROMO_ENABLED", False):
+            srt = subtitles.generate_srt({"segments": [{"start": 0.0, "end": 4.0, "text": text}]}, default_layout=True)
+        assert _blocks(srt)[0][2:] == _lines(_cues([{"start": 0.0, "end": 4.0, "text": text}])[0])
+
+
+class TestTimes:
+    """Holding cues readable, capped, in order and apart."""
+
+    def test_short_cue_is_held_to_the_minimum_when_the_gap_allows(self):
+        """A 0.3 s cue is held to 1 s when the next cue is far away."""
+        cues = _cues([{"start": 0.0, "end": 0.3, "text": "Hi."}, {"start": 5.0, "end": 6.0, "text": "Later."}])
+        assert cues[0]["end"] == 1.0
+
+    def test_cue_ends_a_gap_before_the_next(self):
+        """A cue ends 84 ms before the next one starts."""
+        cues = _cues([{"start": 0.0, "end": 3.0, "text": "First line."}, {"start": 3.0, "end": 5.0, "text": "Second line."}])
+        assert cues[0]["end"] == pytest.approx(3.0 - 0.084)
+
+    def test_fast_cue_is_held_toward_the_reading_speed(self):
+        """A cue faster than 20 characters per second is held longer."""
+        text = "This line has sixty characters and it says so in the test"
+        cues = _cues([{"start": 0.0, "end": 1.5, "text": text}])
+        assert cues[0]["end"] == pytest.approx(len(text) / 20.0)
+
+    def test_cues_are_sorted_by_start(self):
+        """Out-of-order segments come out in order."""
+        cues = _cues([{"start": 569.3, "end": 570.3, "text": "Thank you."}, {"start": 554.8, "end": 556.8, "text": "You"}])
+        assert [cue["start"] for cue in cues] == [554.8, 569.3]
+
+    def test_no_cue_lasts_longer_than_five_seconds(self):
+        """A 24-second segment is capped at 5 s."""
+        cues = _cues([{"start": 3792.0, "end": 3815.7, "text": "I gotta get out of here."}])
+        assert cues[0]["end"] == 3797.0
+
+
+class TestMerge:
+    """Short one-line cues joined with the next."""
+
+    def test_squeezed_line_is_joined_with_the_next(self):
+        """A line the next one leaves under a second for becomes line one of a two-line cue."""
+        cues = _cues([{"start": 0.0, "end": 0.5, "text": "Hey."}, {"start": 0.6, "end": 2.0, "text": "What up?"}])
+        assert cues == [{"start": 0.0, "end": 2.0, "text": "Hey.\nWhat up?"}]
+
+    def test_lines_with_room_are_not_joined(self):
+        """Lines far enough apart stay separate cues."""
+        cues = _cues([{"start": 0.0, "end": 0.5, "text": "Hey."}, {"start": 1.5, "end": 2.0, "text": "What up?"}])
+        assert len(cues) == 2
+
+    def test_a_two_line_cue_is_never_joined(self):
+        """Only one-line cues are joined, so a joined cue never needs a third line."""
+        long = "Was that floating like a Cadillac or was that stinging like a beamer"
+        cues = _cues([{"start": 0.0, "end": 0.5, "text": long}, {"start": 0.6, "end": 2.0, "text": "What up?"}])
+        assert len(cues) == 2
+
+    def test_a_join_that_would_last_over_five_seconds_is_skipped(self):
+        """The pair must fit the maximum duration."""
+        cues = _cues([{"start": 0.0, "end": 0.5, "text": "Hey."}, {"start": 0.6, "end": 6.0, "text": "What up?"}])
+        assert len(cues) == 2
+
+    def test_one_line_requests_are_never_joined(self):
+        """With one line per cue there is no room to join."""
+        segments = [{"start": 0.0, "end": 0.5, "text": "Hey."}, {"start": 0.6, "end": 2.0, "text": "What up?"}]
+        assert len(_cues(segments, lines=1)) == 2
+
+
+class TestWriters:
+    """When the SRT/VTT writers lay out, and when they leave the caller's layout alone."""
+
+    def test_srt_without_width_is_laid_out(self):
+        """No line over 42, no cue over 2 lines."""
+        with mock.patch("modules.core.config.SUBTITLE_PROMO_ENABLED", False):
+            srt = subtitles.generate_srt({"segments": [{"start": 10.0, "end": 20.0, "text": _LONG}]}, default_layout=True)
+        blocks = _blocks(srt)
+        assert len(blocks) > 1
+        assert all(len(line) <= 42 for block in blocks for line in block[2:])
+        assert all(len(block) - 2 <= 2 for block in blocks)
+
+    def test_request_width_is_left_exactly_as_asked(self):
+        """The caller's own layout wins: no split, no holds, only its wrap."""
+        result = {"segments": [{"start": 10.0, "end": 11.0, "text": _LONG}]}
+        with mock.patch("modules.core.config.SUBTITLE_PROMO_ENABLED", False):
+            laid_out = subtitles.generate_srt(result, max_line_width=60, default_layout=True)
+            assert laid_out == subtitles.generate_srt(result, max_line_width=60)
+
+    def test_without_opt_in_output_is_unchanged(self):
+        """Callers that did not opt in get one cue per segment."""
+        result = {"segments": [{"start": 10.0, "end": 11.0, "text": _LONG}]}
+        with mock.patch("modules.core.config.SUBTITLE_PROMO_ENABLED", False):
+            srt = subtitles.generate_srt(result)
+        assert _blocks(srt) == [["1", "00:00:10,000 --> 00:00:11,000", _LONG]]
+
+    def test_switch_off_restores_one_cue_per_segment(self):
+        """SUBTITLE_DEFAULT_LAYOUT=false turns the layout off."""
+        result = {"segments": [{"start": 10.0, "end": 11.0, "text": _LONG}]}
+        with (
+            mock.patch("modules.core.config.SUBTITLE_PROMO_ENABLED", False),
+            mock.patch("modules.core.config_subtitles.SUBTITLE_DEFAULT_LAYOUT", False),
+        ):
+            assert subtitles.generate_srt(result, default_layout=True) == subtitles.generate_srt(result)
+
+    def test_highlighting_is_not_laid_out(self):
+        """Word highlighting keeps its one-cue-per-word output."""
+        words = [{"word": "Hi", "start": 0.0, "end": 0.2}]
+        result = {"segments": [{"start": 0.0, "end": 0.2, "text": "Hi", "words": words}]}
+        with mock.patch("modules.core.config.SUBTITLE_PROMO_ENABLED", False):
+            laid = subtitles.generate_srt(result, highlight_words=True, default_layout=True)
+            assert laid == subtitles.generate_srt(result, highlight_words=True)
+
+    def test_request_line_count_is_kept_with_the_default_width(self):
+        """max_line_count=1 without a width gives one-line cues."""
+        segments = [{"start": 0.0, "end": 9.0, "text": _LONG}]
+        with mock.patch("modules.core.config.SUBTITLE_PROMO_ENABLED", False):
+            srt = subtitles.generate_srt({"segments": segments}, max_line_count=1, default_layout=True)
+        assert all(len(block) == 3 for block in _blocks(srt))
+
+    def test_vtt_is_laid_out_too(self):
+        """VTT gets the same layout."""
+        with mock.patch("modules.core.config.SUBTITLE_PROMO_ENABLED", False):
+            vtt = subtitles.generate_vtt({"segments": [{"start": 10.0, "end": 20.0, "text": _LONG}]}, default_layout=True)
+        assert all(len(line) <= 42 for line in vtt.split("\n"))
+
+    @pytest.mark.parametrize(
+        ("params", "fmt", "expected"),
+        [
+            ({}, "srt", True),
+            ({}, "vtt", True),
+            ({}, "json", False),
+            ({"max_line_width": 42}, "srt", False),
+            ({"subtitle_highlight_words": True}, "srt", False),
+        ],
+    )
+    def test_server_lays_out(self, params, fmt, expected):
+        """Only SRT/VTT without a width and without highlighting."""
+        assert subtitles.server_lays_out(params, fmt) is expected
+
+
+class TestPromo:
+    """The promo card with laid-out cues."""
+
+    def _srt(self, first_start):
+        with (
+            mock.patch("modules.core.config.SUBTITLE_PROMO_ENABLED", True),
+            mock.patch("modules.core.config.SUBTITLE_PROMO_TEXT", "Made with Whisper Pro ASR"),
+            mock.patch("modules.core.config.SUBTITLE_PROMO_DURATION", 3.0),
+        ):
+            segments = [{"start": first_start, "end": first_start + 2, "text": "Line."}]
+            return subtitles.generate_srt({"segments": segments}, default_layout=True)
+
+    def test_promo_ends_where_the_first_line_starts(self):
+        """The promo is cut at the first line's start."""
+        assert _blocks(self._srt(1.5))[0] == ["1", "00:00:00,000 --> 00:00:01,500", "Made with Whisper Pro ASR"]
+
+    def test_promo_keeps_its_duration_when_there_is_room(self):
+        """With room, the promo keeps its 3 s."""
+        assert _blocks(self._srt(10.0))[0][1] == "00:00:00,000 --> 00:00:03,000"
+
+    def test_promo_is_left_out_when_speech_starts_at_once(self):
+        """Under a second of room leaves the promo out."""
+        blocks = _blocks(self._srt(0.4))
+        assert blocks[0][2] == "Line."
+        assert len(blocks) == 1
+
+    def test_fallback_placeholder_still_follows_the_promo(self):
+        """No dialogue: the placeholder comes after the promo, as before."""
+        with mock.patch("modules.core.config.SUBTITLE_PROMO_ENABLED", True), mock.patch("modules.core.config.SUBTITLE_PROMO_DURATION", 3.0):
+            srt = subtitles.generate_srt({"segments": []}, default_layout=True)
+        assert "[No dialogue detected]" in srt
+        assert "00:00:03,000 --> 00:00:08,000" in srt

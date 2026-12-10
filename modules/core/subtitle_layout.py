@@ -1,0 +1,369 @@
+"""Default cue layout for SRT/VTT, following common professional subtitle rules.
+
+Applied by the writers only when the request leaves the layout to the server (no
+``max_line_width``; see ``config_subtitles``). Text is never changed, only distributed:
+
+1. **Cues.** A segment becomes as few cues as fit ``SUBTITLE_MAX_LINES`` lines of
+   ``SUBTITLE_MAX_LINE_WIDTH`` characters and, when it carries word timings, as many as keep
+   each cue's speech within ``SUBTITLE_MAX_DURATION``. Where to break is chosen over the
+   whole segment (:func:`_best_chunks`): evenly filled cues, broken at a sentence end, else a
+   clause end, else before a conjunction or preposition, and not right after an article or
+   a preposition. Each cue is timed from its words when the segment's words spell its text,
+   and from its share of the characters otherwise; the first cue keeps the segment's start
+   and the last its end, so earlier timing corrections are never undone.
+2. **Lines.** A cue that does not fit one line is broken into two of balanced length, at the
+   best break available, slightly bottom-heavy (:func:`_line_break`).
+3. **Times.** Cues are sorted by start. A cue is held to ``SUBTITLE_MIN_DURATION`` and to
+   ``SUBTITLE_MAX_CPS`` characters per second where the next cue allows, never lasts longer
+   than ``SUBTITLE_MAX_DURATION``, and ends ``SUBTITLE_MIN_GAP`` before the next one starts.
+"""
+
+from __future__ import annotations
+
+import math
+import re
+
+from modules.core import config_subtitles
+
+_SENTENCE_END = (".", "?", "!", "…", '."', '?"', '!"')
+_CLAUSE_END = (",", ";", ":", "—", "–", '",')
+#: Words a new phrase usually starts with; breaking just before one keeps the phrase whole.
+_PHRASE_STARTERS = frozenset(
+    "and but or nor so because although though while when whenever where if unless until "
+    "before after since that which who whom whose what how why to in on at for with from "
+    "into onto about than then".split()
+)
+#: Not a phrase starter: "of" binds to the noun before it ("one of", "a manor of yours").
+#: Words a line or cue should not end on: they belong with what follows.
+_WEAK_ENDINGS = frozenset(
+    "a an the my your his her its our their this these those some any no every each "
+    "to of in on at for with from into by as and or but nor if i i'm i'll i've i'd "
+    "you're we're they're he's she's it's not very".split()
+)
+#: A full stop that ends an abbreviation, not a sentence: "U.S.", "Mr.", "Dr.", "etc.".
+_ABBREVIATION = re.compile(r"^(?:[A-Za-z]\.){2,}$|^(?:mr|mrs|ms|dr|st|jr|sr|vs|etc|no|mt|lt|sgt|capt|gen|col)\.$", re.IGNORECASE)
+_BREAK_COST = {"sentence": 0.0, "clause": 1.0, "phrase": 2.0, "other": 4.0}
+_WEAK_ENDING_COST = 4.0
+#: How much uneven cue lengths cost against a poorer break: a squared relative deviation.
+_FILL_WEIGHT = 6.0
+#: Per second of word-timed speech over the maximum cue duration.
+_OVERLONG_WEIGHT = 10.0
+_LINE_BALANCE_WEIGHT = 6.0
+#: A top-heavy two-line cue costs this much more than the bottom-heavy one.
+_TOP_HEAVY_COST = 0.5
+#: Shortest cue a gap or a cap may leave, so a cue never collapses to nothing.
+_MIN_CUE_SEC = 0.1
+#: Keys a split cue gets its own value for; words are dropped, the cue's times come from them.
+_PER_CUE_KEYS = ("words", "text", "start", "end")
+_STRIP = "\"'.,;:!?…—–()[]"
+
+
+def lay_out(segments: list[dict], *, max_line_width: int, max_lines: int) -> list[dict]:
+    """The segments as cues: split to fit, broken into lines, readable, in order, never touching."""
+    ordered = sorted(segments, key=_start_of)
+    cues = [cue for segment in ordered for cue in _split(segment, max_line_width, max_lines)]
+    cues.sort(key=_start_of)
+    if max_lines >= 2:
+        cues = _merge_short(cues, max_line_width)
+    _settle_times(cues)
+    return cues
+
+
+def _merge_short(cues: list[dict], max_line_width: int) -> list[dict]:
+    """Join a one-line cue the next cue leaves no time for with that cue, one line each.
+
+    A line that starts less than ``SUBTITLE_MIN_DURATION`` (plus the gap) after the one
+    before it cannot be held long enough to read; shown together as a two-line cue, both get
+    the time. Only one-line cues are joined, and only when the pair lasts at most
+    ``SUBTITLE_MAX_DURATION``, so a joined cue never needs a line split of its own.
+    """
+    merged: list[dict] = []
+    for cue in cues:
+        if merged and _can_merge(merged[-1], cue, max_line_width):
+            merged[-1] = _joined(merged[-1], cue)
+        else:
+            merged.append(cue)
+    return merged
+
+
+def _can_merge(first: dict, second: dict, max_line_width: int) -> bool:
+    room = _start_of(second) - config_subtitles.SUBTITLE_MIN_GAP - _start_of(first)
+    span = _span(second)[1] - _start_of(first)
+    fits = _is_one_line(first, max_line_width) and _is_one_line(second, max_line_width)
+    return room < config_subtitles.SUBTITLE_MIN_DURATION and fits and span <= config_subtitles.SUBTITLE_MAX_DURATION
+
+
+def _is_one_line(cue: dict, max_line_width: int) -> bool:
+    text = str(cue.get("text") or "")
+    return "\n" not in text and len(text) <= max_line_width
+
+
+def _joined(first: dict, second: dict) -> dict:
+    joined = {key: value for key, value in first.items() if key != "words"}
+    joined.update(text=f"{first.get('text') or ''}\n{second.get('text') or ''}", end=max(_span(first)[1], _span(second)[1]))
+    return joined
+
+
+def wrap_lines(words: list[str], max_line_width: int) -> list[str]:
+    """Greedy word wrap, the same rule as ``subtitles.wrap_text``; a long word gets its own line."""
+    lines: list[str] = []
+    for word in words:
+        if lines and len(lines[-1]) + 1 + len(word) <= max_line_width:
+            lines[-1] += " " + word
+        else:
+            lines.append(word)
+    return lines
+
+
+def _fits(words: list[str], max_line_width: int, max_lines: int) -> bool:
+    return len(wrap_lines(words, max_line_width)) <= max_lines
+
+
+def _start_of(item: dict) -> float:
+    return float(item.get("start") or 0.0)
+
+
+# --- cues ---------------------------------------------------------------------------------
+
+
+def _split(segment: dict, max_line_width: int, max_lines: int) -> list[dict]:
+    tokens = str(segment.get("text") or "").split()
+    if not tokens:
+        return [dict(segment)]
+    word_times = _word_times(segment, tokens)
+    chunks = _best_chunks(tokens, word_times, max_line_width, max_lines)
+    if len(chunks) == 1:
+        return [{**segment, "text": _format_lines(tokens, max_line_width, max_lines)}]
+    shared = _shared_fields(segment)
+    bounds = _chunk_times(segment, tokens, chunks, word_times)
+    return [
+        {**shared, "start": start, "end": end, "text": _format_lines(_through(tokens, first, last), max_line_width, max_lines)}
+        for (first, last), (start, end) in zip(chunks, bounds)
+    ]
+
+
+def _shared_fields(segment: dict) -> dict:
+    """What every cue split from ``segment`` inherits: everything but its own text, times and words."""
+    return {key: value for key, value in segment.items() if key not in _PER_CUE_KEYS}
+
+
+def _cue_count(tokens: list[str], word_times, max_line_width: int, max_lines: int) -> int:
+    """Fewest cues that fit, raised to keep word-timed speech within the maximum duration."""
+    by_size = len(_greedy_chunks(tokens, max_line_width, max_lines))
+    if not word_times:
+        return by_size
+    spoken = word_times[-1][1] - word_times[0][0]
+    by_time = math.ceil(spoken / config_subtitles.SUBTITLE_MAX_DURATION)
+    return min(max(by_size, by_time), len(tokens))
+
+
+def _greedy_chunks(tokens: list[str], max_line_width: int, max_lines: int) -> list[tuple[int, int]]:
+    chunks = []
+    first = 0
+    while first < len(tokens):
+        last = first
+        while last + 1 < len(tokens) and _fits(_through(tokens, first, last + 1), max_line_width, max_lines):
+            last += 1
+        chunks.append((first, last))
+        first = last + 1
+    return chunks
+
+
+def _best_chunks(tokens: list[str], word_times, max_line_width: int, max_lines: int) -> list[tuple[int, int]]:
+    """Token ranges ``(first, last)``, one per cue, chosen at the lowest total cost.
+
+    Dynamic programming over break positions for a fixed number of cues: each cue must fit,
+    and costs its deviation from an even share of the characters, how good the break after
+    it is, and any word-timed speech over the maximum duration.
+    """
+    count = _cue_count(tokens, word_times, max_line_width, max_lines)
+    if count == 1:
+        return [(0, len(tokens) - 1)]
+    context = _ChunkContext(tokens, word_times, max_line_width, max_lines, _text_len(tokens) / count)
+    return _search(context, count) or _greedy_chunks(tokens, max_line_width, max_lines)
+
+
+class _ChunkContext:
+    """What every candidate cue is judged against, for one segment."""
+
+    def __init__(self, tokens, word_times, max_line_width, max_lines, target):
+        self.tokens = tokens
+        self.word_times = word_times
+        self.max_line_width = max_line_width
+        self.max_lines = max_lines
+        self.target = max(target, 1.0)
+
+    def cost(self, first: int, last: int) -> float | None:
+        """Cost of a cue holding tokens ``first``..``last``, or ``None`` if it does not fit."""
+        words = _through(self.tokens, first, last)
+        if not _fits(words, self.max_line_width, self.max_lines):
+            return None
+        fill = ((_text_len(words) - self.target) / self.target) ** 2 * _FILL_WEIGHT
+        return fill + self.overlong(first, last) + _break_cost(self.tokens, last)
+
+    def overlong(self, first: int, last: int) -> float:
+        """Cost of word-timed speech in tokens ``first``..``last`` beyond the maximum cue duration."""
+        if not self.word_times:
+            return 0.0
+        spoken = self.word_times[last][1] - self.word_times[first][0]
+        return max(0.0, spoken - config_subtitles.SUBTITLE_MAX_DURATION) * _OVERLONG_WEIGHT
+
+
+def _search(context: _ChunkContext, count: int) -> list[tuple[int, int]] | None:
+    """Exactly ``count`` cues covering every token, at the lowest summed cost."""
+    size = len(context.tokens)
+    # best[(end, cues)] = (cost, start of the last cue) for tokens[:end] split into ``cues``.
+    best: dict[tuple[int, int], tuple[float, int]] = {(0, 0): (0.0, 0)}
+    for cues in range(1, count + 1):
+        for end in range(cues, size + 1):
+            _relax(context, best, cues, end)
+    return _backtrack(best, size, count)
+
+
+def _relax(context: _ChunkContext, best: dict, cues: int, end: int) -> None:
+    for start in range(cues - 1, end):
+        previous = best.get((start, cues - 1))
+        cost = context.cost(start, end - 1) if previous else None
+        if cost is not None and previous[0] + cost < best.get((end, cues), (math.inf, 0))[0]:
+            best[(end, cues)] = (previous[0] + cost, start)
+
+
+def _backtrack(best: dict, size: int, count: int) -> list[tuple[int, int]] | None:
+    if (size, count) not in best:
+        return None
+    chunks = []
+    end = size
+    for cues in range(count, 0, -1):
+        start = best[(end, cues)][1]
+        chunks.append((start, end - 1))
+        end = start
+    return chunks[::-1]
+
+
+def _break_cost(tokens: list[str], last: int) -> float:
+    """How good a break after token ``last`` is; the end of the segment is a free break."""
+    if last >= len(tokens) - 1:
+        return 0.0
+    word = tokens[last]
+    weak = _WEAK_ENDING_COST if word.lower().strip(_STRIP) in _WEAK_ENDINGS else 0.0
+    return _BREAK_COST[_break_kind(word, tokens[last + 1])] + weak
+
+
+def _break_kind(word: str, following: str) -> str:
+    if word.endswith(_SENTENCE_END) and not _ABBREVIATION.match(word):
+        return "sentence"
+    if word.endswith(_CLAUSE_END):
+        return "clause"
+    if following.lower().strip(_STRIP) in _PHRASE_STARTERS:
+        return "phrase"
+    return "other"
+
+
+# --- lines --------------------------------------------------------------------------------
+
+
+def _format_lines(words: list[str], max_line_width: int, max_lines: int) -> str:
+    """The cue's text with its line breaks: one line if it fits, else balanced lines."""
+    text = " ".join(words)
+    if len(text) <= max_line_width or len(words) < 2:
+        return text
+    split = _line_break(words, max_line_width) if max_lines == 2 else None
+    if split is None:
+        return "\n".join(wrap_lines(words, max_line_width))
+    return " ".join(words[:split]) + "\n" + " ".join(words[split:])
+
+
+def _line_break(words: list[str], max_line_width: int) -> int | None:
+    """Index of the first word on line two, for the best-balanced two-line split that fits."""
+    costs = [(_line_cost(words, index, max_line_width), index) for index in range(1, len(words))]
+    fitting = [(cost, index) for cost, index in costs if cost is not None]
+    return min(fitting)[1] if fitting else None
+
+
+def _line_cost(words: list[str], index: int, max_line_width: int) -> float | None:
+    top = _text_len(words[:index])
+    bottom = _text_len(words[index:])
+    if max(top, bottom) > max_line_width:
+        return None
+    balance = abs(top - bottom) / max_line_width * _LINE_BALANCE_WEIGHT
+    heavy = _TOP_HEAVY_COST if top > bottom else 0.0
+    return balance + heavy + _break_cost(words, index - 1)
+
+
+# --- times --------------------------------------------------------------------------------
+
+
+def _chunk_times(segment: dict, tokens: list[str], chunks: list[tuple[int, int]], word_times) -> list[tuple[float, float]]:
+    start, end = _span(segment)
+    token_times = word_times or _char_share_times(tokens, start, end)
+    bounds = [[token_times[first][0], token_times[last][1]] for first, last in chunks]
+    bounds[0][0], bounds[-1][1] = start, end
+    return _in_order(bounds)
+
+
+def _span(segment: dict) -> tuple[float, float]:
+    start = _start_of(segment)
+    return start, max(float(segment.get("end") or start), start)
+
+
+def _in_order(bounds: list[list[float]]) -> list[tuple[float, float]]:
+    """Word times can step back across a re-decoded boundary; keep cues in order."""
+    for index in range(1, len(bounds)):
+        bounds[index][0] = max(bounds[index][0], bounds[index - 1][0])
+    return [(round(a, 3), round(max(a, b), 3)) for a, b in bounds]
+
+
+def _char_share_times(tokens: list[str], start: float, end: float) -> list[tuple[float, float]]:
+    """Per-token times spread over the segment by character count, for segments without words."""
+    total = sum(len(token) + 1 for token in tokens)
+    times = []
+    elapsed = 0
+    for token in tokens:
+        token_start = start + (end - start) * elapsed / total
+        elapsed += len(token) + 1
+        times.append((token_start, start + (end - start) * elapsed / total))
+    return times
+
+
+def _word_times(segment: dict, tokens: list[str]) -> list[tuple[float, float]] | None:
+    """Per-token ``(start, end)`` from the segment's words, if they spell the same tokens."""
+    spoken = _spoken_words(segment)
+    if [str(word["word"]).strip() for word in spoken] != tokens:
+        return None
+    try:
+        return [(float(word["start"]), float(word["end"])) for word in spoken]
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def _spoken_words(segment: dict) -> list[dict]:
+    return [word for word in segment.get("words") or [] if str(word.get("word") or "").strip()]
+
+
+def _settle_times(cues: list[dict]) -> None:
+    gap = config_subtitles.SUBTITLE_MIN_GAP
+    for index, cue in enumerate(cues):
+        limit = _start_of(cues[index + 1]) - gap if index + 1 < len(cues) else math.inf
+        cue["end"] = round(_settled_end(cue, limit), 3)
+
+
+def _settled_end(cue: dict, limit: float) -> float:
+    """The cue's end: held to its readable length, capped, and ``SUBTITLE_MIN_GAP`` before the next cue."""
+    start, end = _span(cue)
+    chars = len(str(cue.get("text") or "").replace("\n", " "))
+    wanted = max(config_subtitles.SUBTITLE_MIN_DURATION, chars / config_subtitles.SUBTITLE_MAX_CPS)
+    held = min(max(end, start + wanted), start + config_subtitles.SUBTITLE_MAX_DURATION)
+    return max(min(held, limit), start + _MIN_CUE_SEC)
+
+
+# --- helpers ------------------------------------------------------------------------------
+
+
+def _through(tokens: list[str], first: int, last: int) -> list[str]:
+    """Tokens ``first`` to ``last``, both included."""
+    stop = last + 1
+    return tokens[first:stop]
+
+
+def _text_len(tokens: list[str]) -> int:
+    return len(" ".join(tokens))

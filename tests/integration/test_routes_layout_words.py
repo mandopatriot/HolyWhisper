@@ -1,0 +1,48 @@
+"""/asr asks the engine for word timings when the server lays the subtitles out."""
+
+from unittest import mock
+
+import pytest
+
+from modules.api.routes.asr import get_request_params
+
+
+def _params(query):
+    request = mock.MagicMock()
+    request.query_params = query
+    request.url.path = "/asr"
+    return get_request_params(request, {})
+
+
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        ({"output": "srt", "encode": "false"}, True),
+        ({"output": "vtt"}, True),
+        ({"output": "json"}, False),
+        ({"output": "txt"}, False),
+        ({"output": "srt", "max_line_width": "60"}, False),
+    ],
+)
+def test_word_timings_requested_only_for_laid_out_subtitles(query, expected):
+    """Bazarr's SRT request gets words; formats or widths the layout does not touch do not."""
+    with mock.patch.multiple("modules.core.config_subtitles", SUBTITLE_DEFAULT_LAYOUT=True, SUBTITLE_LAYOUT_WORDS=True):
+        assert _params(query)["word_timestamps"] is expected
+
+
+def test_layout_words_switch_off_leaves_the_request_alone():
+    """SUBTITLE_LAYOUT_WORDS=false keeps word timings off unless the request asks."""
+    with mock.patch.multiple("modules.core.config_subtitles", SUBTITLE_DEFAULT_LAYOUT=True, SUBTITLE_LAYOUT_WORDS=False):
+        assert _params({"output": "srt"})["word_timestamps"] is False
+
+
+def test_layout_off_leaves_the_request_alone():
+    """With the default layout off there is nothing to time, so no words are asked for."""
+    with mock.patch.multiple("modules.core.config_subtitles", SUBTITLE_DEFAULT_LAYOUT=False, SUBTITLE_LAYOUT_WORDS=True):
+        assert _params({"output": "srt"})["word_timestamps"] is False
+
+
+def test_an_explicit_request_for_words_is_kept():
+    """A request that asks for words keeps them whatever the layout does."""
+    with mock.patch.multiple("modules.core.config_subtitles", SUBTITLE_DEFAULT_LAYOUT=False, SUBTITLE_LAYOUT_WORDS=False):
+        assert _params({"output": "json", "word_timestamps": "true"})["word_timestamps"] is True

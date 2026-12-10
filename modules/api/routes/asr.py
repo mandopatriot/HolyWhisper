@@ -15,7 +15,7 @@ from fastapi.responses import JSONResponse
 
 from modules.api.support import request_utils as routes_utils
 from modules.api.support.local_path import normalize_bazarr_request_params
-from modules.core import config, languages, utils
+from modules.core import config, config_subtitles, languages, subtitles, utils
 from modules.inference.pipeline import language_detection
 from modules.inference.runtime import model_manager
 from modules.inference.runtime.concurrency import _check_preemption
@@ -292,7 +292,22 @@ def get_request_params(request: Request, form_data: FormData) -> RequestParams:
     _apply_batch_and_diarization_params(params, query_params, form_data, request)
     _apply_prompt_and_format_flags(params, query_params, form_data)
     _apply_subtitle_layout_params(params, query_params, form_data)
+    _request_words_for_layout(params)
     return params
+
+
+def _request_words_for_layout(params: RequestParams) -> None:
+    """Ask the engine for word timings when the server will lay the subtitles out.
+
+    A segment split into several cues is then timed from its words, not from each cue's
+    share of the characters. Bazarr never asks for words itself. Only SRT/VTT without
+    ``max_line_width`` qualifies, and an engine that cannot give words falls back to the
+    character share, as it always did.
+    """
+    if params.get("word_timestamps") or not config_subtitles.SUBTITLE_LAYOUT_WORDS:
+        return
+    if subtitles.server_lays_out(params, _normalize_output_format(params.get("output_format", "srt"))):
+        params["word_timestamps"] = True
 
 
 def _build_base_request_params(
@@ -542,6 +557,7 @@ def _generate_formatted_content(result: dict[str, Any], params: RequestParams, f
             max_line_width=params.get("max_line_width"),
             max_line_count=params.get("max_line_count"),
             highlight_words=params.get("subtitle_highlight_words", False),
+            default_layout=True,
         )
     if fmt == "txt":
         return utils.generate_txt(result)
@@ -552,6 +568,7 @@ def _generate_formatted_content(result: dict[str, Any], params: RequestParams, f
         max_line_width=params.get("max_line_width"),
         max_line_count=params.get("max_line_count"),
         highlight_words=params.get("subtitle_highlight_words", False),
+        default_layout=True,
     )
 
 

@@ -24,6 +24,7 @@ All core runtime modules are consolidated under `modules/core/` for improved org
 | `modules/core/constants.py` | Static constants such as `HALLUCINATION_PHRASES` used across the codebase. |
 | `modules/core/utils.py` | Managed FFmpeg normalization, **16kHz WAV Standardization**, subtitle generation with `wrap_text()` layout control, speaker label formatting, and cross-platform utilities. |
 | `modules/core/subtitles.py` | Subtitle format generation (SRT, VTT, TSV, TXT) with text wrapping, speaker labels, and layout customization. |
+| `modules/core/subtitle_layout.py` | Default SRT/VTT cue layout for `/asr` requests without `max_line_width`: professional rules: 2 balanced lines of 42, phrase-aware breaks, word-timed splits, cues 1–5 s at ≤20 cps with 84 ms gaps (settings in `config_subtitles.py`). |
 
 ### Application Modules
 
@@ -314,6 +315,8 @@ graph TD
 │   │   ├── logging_setup.py # Task-specific logging
 │   │   ├── process_exec.py  # Subprocess execution helpers
 │   │   ├── subtitles.py     # Subtitle formatting (SRT/VTT wrapping, promo card)
+│   │   ├── subtitle_layout.py  # Default SRT/VTT cue layout (no max_line_width)
+│   │   ├── config_subtitles.py # SUBTITLE_DEFAULT_LAYOUT and its limits
 │   │   ├── utils.py         # System & audio utilities
 │   │   └── utils_helpers.py # Low-level utility helpers
 │   ├── api/                 # API Layer
