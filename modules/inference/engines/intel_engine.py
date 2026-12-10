@@ -538,10 +538,8 @@ class IntelWhisperEngine:
         # Ensure sanitized numpy array
         audio_data = self.sanitize_audio(audio_data)
 
-        # Only the first 30s window. With max_new_tokens=1, WhisperPipeline.generate() on
-        # anything longer never returns (reproduced on CPU and an Arc A310 GPU with
-        # openvino-genai 2026.3.1: 30.0s answers in seconds, 31s spins indefinitely). Every
-        # full-file detection fallback therefore hung the unit and starved the queue behind it.
+        # Only the first 30s window: with max_new_tokens=1, generate() never returns on longer
+        # audio (openvino-genai 2026.3.1, CPU and GPU), so the full-file fallback hung the unit.
         # The first window is what faster-whisper and openai-whisper (pad_or_trim) detect on.
         audio_data = audio_data[:_LANGUAGE_ID_WINDOW_SAMPLES]
 
