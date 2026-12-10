@@ -537,6 +537,10 @@ RUN_REAL_ASR=1 PIPELINE_STAGE=real-audio-stress scripts/ci/build-and-test.sh
 The marker expressions those stages select (`real_audio and smoke`, and the whole matrix)
 live in `tests/run_suite.sh`; the table further down maps each stage to its budget.
 
+The rendered clips in `test_data/` stay out of the test image (`.dockerignore`); both
+stages mount `test_data/` read-only from the checkout, so render them on the host first
+(`scripts/generate_fixtures_docker.sh`).
+
 The committed core tier (`tests/e2e/fixtures/audio_matrix/core/*.flac`) needs no tooling.
 To generate the rest -- the long tail, code-switched clips, adversarial audio and the
 long-form stress clip -- install the fixture generator and run it once:

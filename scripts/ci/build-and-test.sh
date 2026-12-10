@@ -164,6 +164,12 @@ case "${PIPELINE_STAGE:-}" in
 real-audio | real-audio-stress)
 	# Host networking, because these drive a container the operator started separately.
 	STAGE_ARGS+=(--network host)
+	# The rendered audio matrix is kept out of the image (.dockerignore), so these stages
+	# read it from the checkout. Read-only: rendering is generate_fixtures_docker.sh's job,
+	# and a render from inside the container would leave root-owned files in test_data/.
+	if [[ -d "${PROJECT_ROOT}/test_data" ]]; then
+		STAGE_ARGS+=(-v "${PROJECT_ROOT}/test_data:/app/test_data:ro")
+	fi
 	;;
 *)
 	# Every other stage runs self-contained on the default bridge network.
