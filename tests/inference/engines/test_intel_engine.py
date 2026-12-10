@@ -396,6 +396,18 @@ class TestRepetitionPenaltyIsScopedToGreedy:
         assert config.num_beams == 1
         assert config.repetition_penalty == 1.15
 
+    def test_greedy_penalty_comes_from_the_setting(self):
+        with mock.patch.object(intel_engine.config_intel, "INTEL_REPETITION_PENALTY", 1.0):
+            config = self._config_for("GPU", beam_size=5)
+
+        assert config.repetition_penalty == 1.0
+
+    def test_cpu_beam_search_ignores_the_setting(self):
+        with mock.patch.object(intel_engine.config_intel, "INTEL_REPETITION_PENALTY", 1.3):
+            config = self._config_for("CPU", beam_size=5)
+
+        assert getattr(config, "repetition_penalty", 1.0) == 1.0
+
 
 def _only_for_model_path(monkeypatch, model_path: str, *, listdir_result: list) -> None:
     """Fake os.path.isdir/os.listdir for ``model_path`` alone, delegating everywhere else.

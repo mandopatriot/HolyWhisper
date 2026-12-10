@@ -14,7 +14,7 @@ from typing import Any, List, Optional, Tuple
 
 import numpy as np
 
-from modules.core import config, model_integrity, model_provisioning, utils
+from modules.core import config, config_intel, model_integrity, model_provisioning, utils
 from modules.inference.engines import intel_timing, intel_words
 from modules.inference.pipeline import vad
 
@@ -479,7 +479,7 @@ class IntelWhisperEngine:
         # and the loop guard applies to the greedy paths, which is where the runaway
         # decoding was actually recorded.
         if gen_config.num_beams <= 1:
-            gen_config.repetition_penalty = kwargs.get("repetition_penalty", 1.15)
+            gen_config.repetition_penalty = kwargs.get("repetition_penalty", config_intel.INTEL_REPETITION_PENALTY)
 
     def _apply_initial_prompt(self, gen_config: Any, initial_prompt: Optional[str]):
         if not initial_prompt:
