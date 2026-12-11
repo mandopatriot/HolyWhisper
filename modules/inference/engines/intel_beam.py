@@ -51,7 +51,21 @@ def generate(engine: Any, audio: Any, gen_config: Any) -> Any:
 def make_greedy(gen_config: Any, penalty: float) -> None:
     """Switch a generation config to greedy decoding with the request's loop guard."""
     gen_config.num_beams = 1
-    gen_config.repetition_penalty = penalty
+    apply_loop_guard(gen_config, penalty)
+
+
+def apply_loop_guard(gen_config: Any, penalty: float) -> None:
+    """The loop guard for the config's decoding mode.
+
+    Greedy gets ``repetition_penalty``. Beam search cannot: OpenVINO GenAI rejects any
+    penalty but 1.0 with it. It gets ``no_repeat_ngram_size`` when
+    ``INTEL_BEAM_NO_REPEAT_NGRAM_SIZE`` sets one; on the A380 (2026.5.1, Cars and Bubble
+    Guppies) beam search without a guard wrote segments that repeat one phrase 200 times.
+    """
+    if gen_config.num_beams <= 1:
+        gen_config.repetition_penalty = penalty
+    elif config_intel.INTEL_BEAM_NO_REPEAT_NGRAM_SIZE:
+        gen_config.no_repeat_ngram_size = config_intel.INTEL_BEAM_NO_REPEAT_NGRAM_SIZE
 
 
 def _is_beam_failure(error: RuntimeError, gen_config: Any, device: str) -> bool:

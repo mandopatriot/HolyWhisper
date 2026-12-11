@@ -49,6 +49,13 @@ INTEL_REPETITION_PENALTY = config_paths.float_env("INTEL_REPETITION_PENALTY", 1.
 INTEL_GPU_BEAM_SEARCH = _flag("INTEL_GPU_BEAM_SEARCH", "false")
 
 
+#: Beam search's loop guard: no n-gram of this many tokens is decoded twice in one window
+#: (OpenVINO GenAI's ``no_repeat_ngram_size``). 0 leaves it unset. Beam search cannot take
+#: ``INTEL_REPETITION_PENALTY``, which OpenVINO GenAI rejects with it, and greedy decoding
+#: ignores this one (measured on 2026.3.1), so each mode gets its own guard.
+INTEL_BEAM_NO_REPEAT_NGRAM_SIZE = int(config_paths.float_env("INTEL_BEAM_NO_REPEAT_NGRAM_SIZE", 0, minimum=0, maximum=20))
+
+
 def beam_search_runs_on(device: str) -> bool:
     """Whether the Intel engine may decode with beam search on ``device`` ("CPU", "GPU.0", ...)."""
     name = str(device or "").strip().upper()

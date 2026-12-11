@@ -474,11 +474,9 @@ class IntelWhisperEngine:
         # NPU-cannot-execute fallback, which rewrites self.device to CPU once at init, so
         # every later request resolves to CPU beam search. Verified on the Intel NUC.
         #
-        # Beam search is the better accuracy trade where it is available, so it wins here
-        # and the loop guard applies to the greedy paths, which is where the runaway
-        # decoding was actually recorded.
-        if gen_config.num_beams <= 1:
-            gen_config.repetition_penalty = self.greedy_penalty
+        # Beam search is the better accuracy trade where it is available, so it wins here;
+        # under beam search the guard is no_repeat_ngram_size instead (intel_beam).
+        intel_beam.apply_loop_guard(gen_config, self.greedy_penalty)
 
     def _apply_initial_prompt(self, gen_config: Any, initial_prompt: Optional[str]):
         if not initial_prompt:

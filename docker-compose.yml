@@ -168,6 +168,8 @@ services:
       - INTEL_REPETITION_PENALTY=${INTEL_REPETITION_PENALTY:-1.15}
       # Beam search (ASR_BEAM_SIZE) on an Intel GPU instead of greedy; measure before enabling.
       - INTEL_GPU_BEAM_SEARCH=${INTEL_GPU_BEAM_SEARCH:-false}
+      # Beam search's loop guard: no_repeat_ngram_size (0 = unset); greedy uses the penalty.
+      - INTEL_BEAM_NO_REPEAT_NGRAM_SIZE=${INTEL_BEAM_NO_REPEAT_NGRAM_SIZE:-0}
 
       # --- [SUBTITLE PROMO CARD] ---
       # Enable a promo subtitle card "Made with Whisper Pro ASR" for the first 3 seconds of SRT/VTT.
@@ -188,6 +190,8 @@ services:
       # --- [HALLUCINATION FILTERS] ---
       # Collapse this many identical segments in a row to one (min 2).
       - HALLUCINATION_REPETITION_THRESHOLD=${HALLUCINATION_REPETITION_THRESHOLD:-3}
+      # Drop a segment whose text compresses more than this (a decoder loop); 0 = off.
+      - HALLUCINATION_COMPRESSION_RATIO=${HALLUCINATION_COMPRESSION_RATIO:-4.0}
       # Drop stock phrases ("you", "Thank you.") with no Silero speech near them.
       - SPEECH_CHECK=${SPEECH_CHECK:-true}
 

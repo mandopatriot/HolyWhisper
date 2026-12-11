@@ -13,9 +13,11 @@ Applied by the writers only when the request leaves the layout to the server (no
    and the last its end, so earlier timing corrections are never undone.
 2. **Lines.** A cue that does not fit one line is broken into two of balanced length, at the
    best break available, slightly bottom-heavy (:func:`_line_break`).
-3. **Times.** Cues are sorted by start. A cue is held to ``SUBTITLE_MIN_DURATION`` and to
-   ``SUBTITLE_MAX_CPS`` characters per second where the next cue allows, never lasts longer
-   than ``SUBTITLE_MAX_DURATION``, and ends ``SUBTITLE_MIN_GAP`` before the next one starts.
+3. **Times.** Cues are sorted by start, and a cue that repeats the one before it at the
+   same start (a split decoder loop) is dropped. A cue is held to ``SUBTITLE_MIN_DURATION``
+   and to ``SUBTITLE_MAX_CPS`` characters per second where the next cue allows, never lasts
+   longer than ``SUBTITLE_MAX_DURATION``, and ends ``SUBTITLE_MIN_GAP`` before the next one
+   starts.
 """
 
 from __future__ import annotations
@@ -64,11 +66,31 @@ def lay_out(segments: list[dict], *, max_line_width: int, max_lines: int) -> lis
     """The segments as cues: split to fit, broken into lines, readable, in order, never touching."""
     ordered = sorted(segments, key=_start_of)
     cues = [cue for segment in ordered for cue in _split(segment, max_line_width, max_lines)]
-    cues.sort(key=_start_of)
+    cues = _without_stacked_repeats(sorted(cues, key=_start_of))
     if max_lines >= 2:
         cues = _merge_short(cues, max_line_width)
     _settle_times(cues)
     return cues
+
+
+def _without_stacked_repeats(cues: list[dict]) -> list[dict]:
+    """``cues`` without a cue that repeats the one before it at the same start.
+
+    A decoder loop that got past post-processing is one long segment of a repeated phrase;
+    split by character share, it becomes a stack of identical cues within a few
+    milliseconds of each other (on the A380, 14 cues of "you love her, you love her" at
+    58:44.119). Only the first is kept.
+    """
+    kept: list[dict] = []
+    for cue in cues:
+        if kept and _start_of(cue) - _start_of(kept[-1]) < _MIN_CUE_SEC and _cue_key(cue) == _cue_key(kept[-1]):
+            continue
+        kept.append(cue)
+    return kept
+
+
+def _cue_key(cue: dict) -> str:
+    return " ".join(re.sub(r"[^\w\s]", "", str(cue.get("text") or "").lower()).split())
 
 
 def _merge_short(cues: list[dict], max_line_width: int) -> list[dict]:
