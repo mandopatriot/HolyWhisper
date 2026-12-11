@@ -15,7 +15,7 @@ from typing import Any, List, Optional, Tuple
 import numpy as np
 
 from modules.core import config, config_intel, model_integrity, model_provisioning, utils
-from modules.inference.engines import intel_timing, intel_words
+from modules.inference.engines import intel_compact, intel_timing, intel_words
 from modules.inference.pipeline import vad
 
 logger = logging.getLogger(__name__)
@@ -267,25 +267,27 @@ class IntelWhisperEngine:
         total_duration = len(audio_data) / 16000.0
         unpadded, speech_ts = self._get_speech_ts_safe(audio_data, **kwargs)
         speech_ts_for_split = [] if speech_ts is _VAD_FAILURE_SENTINEL else speech_ts
-        audio_data = self._apply_vad_filter_if_requested(audio_data, speech_ts_for_split, **kwargs)
         empty_result = self._empty_result_if_no_vad_speech(kwargs, speech_ts, language)
         if empty_result is not None:
             return empty_result
+        chunk_sec, vad_filter = float(config.INTEL_ASR_CHUNK_DURATION), kwargs.get("vad_filter", False)
+        decode = intel_compact.plan(
+            audio_data, speech_ts_for_split, vad_filter=vad_filter, chunk_sec=chunk_sec, split=find_split_points, mask=self._apply_vad_mask
+        )
 
         gen_config = self.prepare_gen_config(language, task, **kwargs)
         info = Namespace(language=language or "en", language_probability=1.0, duration=total_duration)
-        split_points = find_split_points(total_duration, speech_ts_for_split, float(config.INTEL_ASR_CHUNK_DURATION))
-        total_chunks = len(split_points) - 1
+        total_chunks = len(decode.split_points) - 1
         generator = self._build_segment_generator(
-            audio_data,
-            split_points,
+            decode.audio,
+            decode.split_points,
             total_chunks,
             gen_config=gen_config,
             info=info,
             language=language,
             **kwargs,
         )
-        return intel_timing.corrected(generator, unpadded, vad_filter=kwargs.get("vad_filter", False), padded=speech_ts_for_split), info
+        return intel_timing.corrected(decode.to_original(generator), unpadded, vad_filter=vad_filter, padded=speech_ts_for_split), info
 
     def _empty_result_if_no_vad_speech(self, kwargs, speech_ts, language):
         if not _should_return_empty_vad_result(kwargs, speech_ts):
@@ -307,12 +309,6 @@ class IntelWhisperEngine:
         except (RuntimeError, ValueError) as e:
             logger.warning("[Intel] VAD detection failed: %s", e)
             return None, _VAD_FAILURE_SENTINEL
-
-    def _apply_vad_filter_if_requested(self, audio_data, speech_ts, **kwargs):
-        if kwargs.get("vad_filter", False) and speech_ts:
-            audio_data = self._apply_vad_mask(audio_data, speech_ts)
-            logger.debug("[Intel] VAD suppression applied to %d speech segments.", len(speech_ts))
-        return audio_data
 
     def _lock_first_chunk_language(self, detected_lang, gen_config, info):
         info.language = detected_lang

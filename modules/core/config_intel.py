@@ -51,3 +51,9 @@ def beam_search_runs_on(device: str) -> bool:
     """Whether the Intel engine may decode with beam search on ``device`` ("CPU", "GPU.0", ...)."""
     name = str(device or "").strip().upper()
     return name.startswith("CPU") or (INTEL_GPU_BEAM_SEARCH and name.startswith("GPU"))
+
+
+#: What the engine decodes when ``vad_filter`` is on (``intel_compact``). ``mask`` zeroes
+#: non-speech in place and decodes the full timeline; ``compact`` joins the padded speech
+#: regions, decodes that, and maps times back, as faster-whisper does. Anything else is mask.
+INTEL_VAD_MODE = os.environ.get("INTEL_VAD_MODE", "mask").strip().lower()
