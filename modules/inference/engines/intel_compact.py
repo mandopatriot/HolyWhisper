@@ -11,7 +11,8 @@ cut out and joined, the joined signal is decoded, and every segment and word tim
 mapped back to the original timeline. The decoder never sees a long silence. Chunks are cut
 in the silence between regions, so a chunk never splits a word.
 
-Regions are not butted together: ``INTEL_COMPACT_GAP_SEC`` of silence separates them. Back to back,
+By default regions are not butted together: ``INTEL_COMPACT_GAP_SEC`` (0.5 s) of silence
+separates them (0 joins them back to back). Back to back,
 the decoder had no boundary to put an edge on, and a word or segment it placed a little
 before a join mapped to the end of the previous region, tens of seconds early on the
 original timeline (S01E05: "I remember" spoken at 815.8 s came out at 756.2 s). In the gap,
@@ -40,15 +41,17 @@ SAMPLE_RATE = 16000
 #: A chunk is cut at the region join closest to the target length within this window, then
 #: twice it, the same search the masked timeline uses for its silences.
 _JOIN_WINDOWS_SEC = (30.0, 60.0)
-#: The default silence between joined regions (``INTEL_COMPACT_GAP_SEC``): enough for the
-#: decoder to end a segment and place a timestamp there, short enough not to become the long
-#: silence the decoder skips after.
-JOIN_GAP_SEC = 0.5
 
 
 def gap_sec() -> float:
-    """The configured silence between joined regions, read per request."""
-    return config_intel.INTEL_COMPACT_GAP_SEC
+    """The silence between joined regions, in seconds, rounded to whole samples.
+
+    ``INTEL_COMPACT_GAP_SEC`` is read from the environment at startup. The default 0.5 s is
+    enough for the decoder to end a segment and place a timestamp there, and short enough not
+    to become the long silence the decoder skips after. Rounded so the offset table and the
+    inserted zeros agree exactly.
+    """
+    return round(config_intel.INTEL_COMPACT_GAP_SEC * SAMPLE_RATE) / SAMPLE_RATE
 
 
 #: A start this close to its region's end, on a span that runs past that end, belongs to the
@@ -94,7 +97,7 @@ def _samples(audio: np.ndarray, start: float, length: float) -> np.ndarray:
 
 
 def _with_gaps(pieces: list, dtype: Any) -> list:
-    gap = np.zeros(int(round(gap_sec() * SAMPLE_RATE)), dtype=dtype)
+    gap = np.zeros(round(gap_sec() * SAMPLE_RATE), dtype=dtype)
     joined = []
     for index, piece in enumerate(pieces):
         if index:
