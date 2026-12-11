@@ -17,6 +17,12 @@ before a join mapped to the end of the previous region, tens of seconds early on
 original timeline (S01E05: "I remember" spoken at 815.8 s came out at 756.2 s). In the gap,
 a start snaps forward to the next region and an end back to the previous region's end, and
 a word never stretches across a gap.
+
+The gap alone did not stop a start landing just before a join. With only a short pause,
+Whisper often begins the next segment where the previous one ended, so its start fell in
+the last half second of the old region ("Professor Davis", spoken at 1139.2 s, came out at
+1085.4 s). A segment or word that starts in the last ``TAIL_SEC`` of a region and runs on
+past that region's end therefore starts at the next region instead.
 """
 
 from __future__ import annotations
@@ -37,6 +43,9 @@ _JOIN_WINDOWS_SEC = (30.0, 60.0)
 #: Silence put between joined regions: enough for the decoder to end a segment and place a
 #: timestamp there, short enough not to become the long silence the decoder skips after.
 JOIN_GAP_SEC = 0.5
+#: A start this close to its region's end, on a span that runs past that end, belongs to the
+#: next region: real speech that short at a region's tail does not continue across a join.
+TAIL_SEC = 0.6
 
 
 @dataclass
@@ -144,11 +153,27 @@ def _region_index(t: float, table: List[tuple]) -> int:
     return max(bisect.bisect_right(starts, t) - 1, 0)
 
 
-def region_end(t: float, table: List[tuple]) -> float:
-    """The original end of the region a joined-timeline start ``t`` maps into."""
-    index = _region_index(t, table)
-    if t - table[index][0] >= table[index][2] and index + 1 < len(table):
-        index += 1
+def span_start(start: float, end: float, table: List[tuple]) -> tuple[float, int]:
+    """``(original start, region index)`` for a span starting at ``start`` on the joined timeline.
+
+    A start in a gap, or in the last ``TAIL_SEC`` of a region when the span runs past that
+    region's end, opens the next region.
+    """
+    index = _region_index(start, table)
+    if index + 1 < len(table) and _opens_next_region(start, end, table[index]):
+        return round(table[index + 1][1], 3), index + 1
+    return to_original(start, table), index
+
+
+def _opens_next_region(start: float, end: float, region: tuple) -> bool:
+    """In the gap after ``region``, or in its tail on a span that runs past its end."""
+    compact_start, _, length = region
+    left = compact_start + length - start
+    return left <= 0 or (left < TAIL_SEC and end > compact_start + length)
+
+
+def region_end(index: int, table: List[tuple]) -> float:
+    """The original end of region ``index``."""
     _, original_start, length = table[index]
     return round(original_start + length, 3)
 
@@ -160,7 +185,7 @@ def map_segment(segment: Any, table: List[tuple]) -> Any:
     its last word's end.
     """
     words = [_map_word(word, table) for word in (getattr(segment, "words", None) or [])] or None
-    start = to_original(float(segment.start), table)
+    start, _ = span_start(float(segment.start), float(segment.end), table)
     end = _segment_end(to_original(float(segment.end), table, is_end=True), start, words)
     return intel_timing.replace_fields(segment, start=start, end=end, words=words)
 
@@ -173,9 +198,12 @@ def _segment_end(end: float, start: float, words: list | None) -> float:
 
 def _map_word(word: Any, table: List[tuple]) -> Any:
     """A word stays in the region it starts in: its end never crosses a gap."""
-    start = to_original(float(word.start), table)
-    end = min(to_original(float(word.end), table, is_end=True), region_end(float(word.start), table))
-    return intel_timing.replace_fields(word, start=start, end=max(end, start))
+    start, index = span_start(float(word.start), float(word.end), table)
+    end = min(to_original(float(word.end), table, is_end=True), region_end(index, table))
+    if end <= start:
+        # Moved to the next region: keep the word's own length there.
+        end = min(start + max(float(word.end) - float(word.start), 0.0), region_end(index, table))
+    return intel_timing.replace_fields(word, start=start, end=round(max(end, start), 3))
 
 
 def iter_mapped(segments: Iterable[Any], table: List[tuple]) -> Iterator[Any]:
