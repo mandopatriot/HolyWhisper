@@ -2783,36 +2783,40 @@ typing-extensions = ">=4.5.0"
 
 [[package]]
 name = "openvino"
-version = "2026.4.1"
+version = "2026.5.1"
 description = "OpenVINO(TM) Runtime"
 optional = false
-python-versions = ">=3.10"
+python-versions = ">=3.11"
 groups = ["ml"]
 files = [
-    {file = "openvino-2026.4.1-22982-cp310-cp310-macosx_11_0_arm64.whl", hash = "sha256:6c6ad38aefc3b0a7d1dbc7189c2be92bb876853f4681e1b1b9fbe1a382d5876f"},
-    {file = "openvino-2026.4.1-22982-cp310-cp310-manylinux_2_28_x86_64.whl", hash = "sha256:47dcccbab40a23aed1dc4af7c43a9c813cc61f684d66498e1627d407d5f2770b"},
-    {file = "openvino-2026.4.1-22982-cp310-cp310-manylinux_2_35_aarch64.whl", hash = "sha256:c9fed6c278b3f0314a53b4366fe8811bd784f24a60335b318dff1e3ae3bbb5c0"},
-    {file = "openvino-2026.4.1-22982-cp310-cp310-win_amd64.whl", hash = "sha256:45ad6947f404049cb54807638ad35a67c66c0c90d1e89ee6cc45f92021cb6c45"},
-    {file = "openvino-2026.4.1-22982-cp311-cp311-macosx_11_0_arm64.whl", hash = "sha256:d3740853691ae4a9003bc3417a4625d848e2cc3251af4b815c59199b38be252a"},
-    {file = "openvino-2026.4.1-22982-cp311-cp311-manylinux_2_28_x86_64.whl", hash = "sha256:2d22b1da03f7caf74df30e9f6417d0ab2f637e4a38e08e1dcd294d2c37407aaf"},
-    {file = "openvino-2026.4.1-22982-cp311-cp311-manylinux_2_35_aarch64.whl", hash = "sha256:bea1eb3733c34ef331adc945da0ccda5937865031139073663be84c517ffda22"},
-    {file = "openvino-2026.4.1-22982-cp311-cp311-win_amd64.whl", hash = "sha256:bfddae6d6d3ad240157b946f180c33d0ddfaaae7487995d929a4e6b4bc12b283"},
-    {file = "openvino-2026.4.1-22982-cp312-cp312-macosx_11_0_arm64.whl", hash = "sha256:726ac547b8474a5e7b145bc1ae5a8bb6fbcbb60b79bd9a611c67eec2c74b7a5f"},
-    {file = "openvino-2026.4.1-22982-cp312-cp312-manylinux_2_28_x86_64.whl", hash = "sha256:6b4375c17ddcac83a5180349e2e2bb811185c261066e2a920659892d58ef0e3b"},
-    {file = "openvino-2026.4.1-22982-cp312-cp312-manylinux_2_35_aarch64.whl", hash = "sha256:82efccb2f9f1bdc7e5a1996e05a3b719ebff9232dd54b44150d6d2e983a86b7d"},
-    {file = "openvino-2026.4.1-22982-cp312-cp312-win_amd64.whl", hash = "sha256:4e04316abff1b99e29b8cbd38deaef9bde4739eba216d982d4b3981e456ecd87"},
-    {file = "openvino-2026.4.1-22982-cp313-cp313-macosx_11_0_arm64.whl", hash = "sha256:60496e3153122913c8a2fa69d86b3a77ccc4e2469db87d76eb8acb49a5d22d63"},
-    {file = "openvino-2026.4.1-22982-cp313-cp313-manylinux_2_28_x86_64.whl", hash = "sha256:a9b637846c579d7b81b17b6585e0c7b1947574e8d13cf83d7307ce50cd2c352e"},
-    {file = "openvino-2026.4.1-22982-cp313-cp313-manylinux_2_35_aarch64.whl", hash = "sha256:fc45339ff7d539de76e6d7b04135c120504c797cfc8c2a0dde3d2d616b30c758"},
-    {file = "openvino-2026.4.1-22982-cp313-cp313-win_amd64.whl", hash = "sha256:37c270c99d6de23439965e97cb5106389d3c8985f3b8bb90909a6ea0270db3f2"},
-    {file = "openvino-2026.4.1-22982-cp314-cp314-macosx_11_0_arm64.whl", hash = "sha256:f57d1cc75c77c18b2be8ab628d8e0a8e01f4be44f521823b6fba7ede31d708d3"},
-    {file = "openvino-2026.4.1-22982-cp314-cp314-manylinux_2_28_x86_64.whl", hash = "sha256:3631dd889dccf3d5087775948590a6609a662f90c24a9cf85bb4dfa0cdd7fd2f"},
-    {file = "openvino-2026.4.1-22982-cp314-cp314-manylinux_2_35_aarch64.whl", hash = "sha256:b70a01f6961bf8fe4b647b14fb122be4d30ece02292a9831f9241a64be089676"},
-    {file = "openvino-2026.4.1-22982-cp314-cp314-win_amd64.whl", hash = "sha256:96d5ecb8cca4d61a3eee754c9e477702509cf782eb45596c653a00ddb2176d96"},
-    {file = "openvino-2026.4.1-22982-cp314-cp314t-macosx_11_0_arm64.whl", hash = "sha256:24c73d3c61a8b71c09bf512a294d37ff8ea6e4b0c65c1b136bb842bbbd6c9c31"},
-    {file = "openvino-2026.4.1-22982-cp314-cp314t-manylinux_2_28_x86_64.whl", hash = "sha256:645e8788370b1037cc21d19078f2f235478292e23938b00ab4fe0d2614a5f7d0"},
-    {file = "openvino-2026.4.1-22982-cp314-cp314t-manylinux_2_35_aarch64.whl", hash = "sha256:6c5672d6cc0fba4e22fd8d1352ffd7e395f6135da741e002bfad7a0344c183f2"},
-    {file = "openvino-2026.4.1-22982-cp314-cp314t-win_amd64.whl", hash = "sha256:c383422d3e7e457441ec88911da0b16ed5132f55b8c9fb21411749d3eff90a60"},
+    {file = "openvino-2026.5.1-23908-cp311-cp311-macosx_11_0_arm64.whl", hash = "sha256:13cb7eac01e97aae446c1312346d1ed06e420bf35a0cb04d0bcfac084aa72515"},
+    {file = "openvino-2026.5.1-23908-cp311-cp311-manylinux_2_28_x86_64.whl", hash = "sha256:edbdf0c106b3bd6c303efb890994cb3c9e5d603c0b694aa4b5e18f7205ac99e6"},
+    {file = "openvino-2026.5.1-23908-cp311-cp311-manylinux_2_35_aarch64.whl", hash = "sha256:089ae7a6e2a0b934056e2ac89f447b667e07a328e9ba72a7671425794bbc9b4e"},
+    {file = "openvino-2026.5.1-23908-cp311-cp311-win_amd64.whl", hash = "sha256:f5a3de8eca410d150e807a40118e67331b0053e133a375dfce87dc8b7aa914fb"},
+    {file = "openvino-2026.5.1-23908-cp312-cp312-macosx_11_0_arm64.whl", hash = "sha256:f3274e86f2c6d8ac4d8af999c466864e36e170e427c01decf88eca8bd56e7141"},
+    {file = "openvino-2026.5.1-23908-cp312-cp312-manylinux_2_28_x86_64.whl", hash = "sha256:e5861b1d6cc8ad199fe47700a5fe30b181d33363c8ad01663ee76f414b558d00"},
+    {file = "openvino-2026.5.1-23908-cp312-cp312-manylinux_2_35_aarch64.whl", hash = "sha256:1361d53a3a0c9f1f4b320c0c009cd68cca50ef78267f5577d6f86da7d396a8c3"},
+    {file = "openvino-2026.5.1-23908-cp312-cp312-win_amd64.whl", hash = "sha256:4820625a8b4e1070738ada559b0007200e6942fd73694102cef897397a1aa969"},
+    {file = "openvino-2026.5.1-23908-cp313-cp313-macosx_11_0_arm64.whl", hash = "sha256:aef6556c2417a8d49d9928b4cb141c27a1af941670936277d71f01d4cd27b5ae"},
+    {file = "openvino-2026.5.1-23908-cp313-cp313-manylinux_2_28_x86_64.whl", hash = "sha256:8a237a208e312063189f97240c7f706382c6e5044ea5d30a0fc1c0ffe7df2d06"},
+    {file = "openvino-2026.5.1-23908-cp313-cp313-manylinux_2_35_aarch64.whl", hash = "sha256:0d64efef1ce27dc08f43b2bdbb10f6a667876dc60f11d9697c55ce6e9405be4b"},
+    {file = "openvino-2026.5.1-23908-cp313-cp313-win_amd64.whl", hash = "sha256:1640e3b5c5c9b43c74ad75b6bd04da657b1302f3bab6cdb46372b3a362bb6b6d"},
+    {file = "openvino-2026.5.1-23908-cp314-cp314-macosx_11_0_arm64.whl", hash = "sha256:41e43c2a91f5373b42e4fd1be08fdcf10d8fcb8608bd7a744b64bf1a44a881a6"},
+    {file = "openvino-2026.5.1-23908-cp314-cp314-manylinux_2_28_x86_64.whl", hash = "sha256:709dbaabd833f09168af59236409db0862e2a825b028de3c0bcdc5f48a4a1ac8"},
+    {file = "openvino-2026.5.1-23908-cp314-cp314-manylinux_2_35_aarch64.whl", hash = "sha256:8ae760eeddc21c590c6fdacdf183948dc08f2493ddbbe8d86d80806b047f6399"},
+    {file = "openvino-2026.5.1-23908-cp314-cp314-win_amd64.whl", hash = "sha256:77ffbdfc64d50c2fe8a003d2b138a2d65b937f542bf8fcaa7f7a0fb5d8d7f592"},
+    {file = "openvino-2026.5.1-23908-cp314-cp314t-macosx_11_0_arm64.whl", hash = "sha256:ca81b5e6b6f4db0cdfe27d916a0f9d06fe0750e8e8b71099828b248ebbe1f67c"},
+    {file = "openvino-2026.5.1-23908-cp314-cp314t-manylinux_2_28_x86_64.whl", hash = "sha256:a603dabd766b5f5feb2e95932a5e04726bb953e8dbab1de63ef5e1ec8cf49c8c"},
+    {file = "openvino-2026.5.1-23908-cp314-cp314t-manylinux_2_35_aarch64.whl", hash = "sha256:1f24ced2b503525a399c46d2118f8a0751a5d3af437972610b5f4dbac36be839"},
+    {file = "openvino-2026.5.1-23908-cp314-cp314t-win_amd64.whl", hash = "sha256:b2a957a4740d15d6021fc3ce8ef8f4f6f5f03b6bb5527069f377fe5f103bc016"},
+    {file = "openvino-2026.5.1-23908-cp315-cp315-macosx_11_0_arm64.whl", hash = "sha256:e67adac0495c8076e6b37de59d19db0c3ee6db3021ef68be2c747e4bc36560ca"},
+    {file = "openvino-2026.5.1-23908-cp315-cp315-manylinux_2_28_x86_64.whl", hash = "sha256:ee778c817e408d29066f42c3d2b2cb98d770e3d1b3e00dcfe20d9f6f71434431"},
+    {file = "openvino-2026.5.1-23908-cp315-cp315-manylinux_2_35_aarch64.whl", hash = "sha256:6ba424c50767979144a3536284ad24f715aab3c3c2ba441ec8010a6c4c69ebb8"},
+    {file = "openvino-2026.5.1-23908-cp315-cp315-win_amd64.whl", hash = "sha256:06546af15841186970f91d3f816b1dde4f3b0b58eb2d85f6030ff654316d69c2"},
+    {file = "openvino-2026.5.1-23908-cp315-cp315t-macosx_11_0_arm64.whl", hash = "sha256:3987f2c69807cf89da5deb22af59f5cd1206549f3a59f49a9ec55fa9d7e1c5b1"},
+    {file = "openvino-2026.5.1-23908-cp315-cp315t-manylinux_2_28_x86_64.whl", hash = "sha256:f9faaf28ac94892b60e5cc6c1ee9597744ee4b49ccf4b14859d92bcd2fc26b4f"},
+    {file = "openvino-2026.5.1-23908-cp315-cp315t-manylinux_2_35_aarch64.whl", hash = "sha256:2664f0beb356839ba274964fd713c32fe84bca697ce4e5837e4e65bb303ef6dc"},
+    {file = "openvino-2026.5.1-23908-cp315-cp315t-win_amd64.whl", hash = "sha256:199efe46eb8dd85451abd7c440c0416cce9cb9882dc9ce618a56edbd0d7d01fa"},
 ]
 
 [package.dependencies]
@@ -2821,42 +2825,47 @@ openvino-telemetry = ">=2023.2.1"
 
 [[package]]
 name = "openvino-genai"
-version = "2026.4.1.0"
+version = "2026.5.1.0"
 description = "Library of the most popular Generative AI model pipelines, optimized execution methods, and samples"
 optional = false
-python-versions = ">=3.10"
+python-versions = ">=3.11"
 groups = ["ml"]
 files = [
-    {file = "openvino_genai-2026.4.1.0-2636-cp310-cp310-macosx_11_0_arm64.whl", hash = "sha256:7af4409bdd814f435b697c951d0d02a9512d9f793f1b981c3f0098d2ccdbe317"},
-    {file = "openvino_genai-2026.4.1.0-2636-cp310-cp310-manylinux_2_28_x86_64.whl", hash = "sha256:3adb2e1fdb0743dc30d8496da493c33ec082f304360926fe9451f207860188bb"},
-    {file = "openvino_genai-2026.4.1.0-2636-cp310-cp310-manylinux_2_31_aarch64.whl", hash = "sha256:d94c0406cd134708bc6098b66170299ddc3bb6f27ec37271887c84abeb4a6837"},
-    {file = "openvino_genai-2026.4.1.0-2636-cp310-cp310-win_amd64.whl", hash = "sha256:6cb45aa0f001236cd72a2a66b852d5cc050bc8ae02461e179d9bf55bd5e164fa"},
-    {file = "openvino_genai-2026.4.1.0-2636-cp311-cp311-macosx_11_0_arm64.whl", hash = "sha256:eb2d934fef0434c81092456da6b024218ade5d19a42d0bbe153286d08343b10e"},
-    {file = "openvino_genai-2026.4.1.0-2636-cp311-cp311-manylinux_2_28_x86_64.whl", hash = "sha256:445b96c75983847feb4543db49336f67b8eba7c20d00252ef6b930aa5d5d787d"},
-    {file = "openvino_genai-2026.4.1.0-2636-cp311-cp311-manylinux_2_31_aarch64.whl", hash = "sha256:ada28be6ca488ebc63f5efb95a4ad07e8eb1af5b5244157e9995a012159352d2"},
-    {file = "openvino_genai-2026.4.1.0-2636-cp311-cp311-win_amd64.whl", hash = "sha256:3c5a00b75f1f7d66f1fd13aa61547f1ab5002862a9dcc03657977e2dacd59ac4"},
-    {file = "openvino_genai-2026.4.1.0-2636-cp312-cp312-macosx_11_0_arm64.whl", hash = "sha256:9b6a415bc2d57ddfe21f0c54352f0254816cf0038f9939e571cf29c1b7ae2a25"},
-    {file = "openvino_genai-2026.4.1.0-2636-cp312-cp312-manylinux_2_28_x86_64.whl", hash = "sha256:9ac9caa404931598c1ad1af4aa5a009409483095e97ee55888c6055bd97394fb"},
-    {file = "openvino_genai-2026.4.1.0-2636-cp312-cp312-manylinux_2_31_aarch64.whl", hash = "sha256:e930948fd0f19ba9732d86e5c99ff1b6ac589e27ea8a3900a085298629462a6a"},
-    {file = "openvino_genai-2026.4.1.0-2636-cp312-cp312-win_amd64.whl", hash = "sha256:9ca3545173020d758693d7e484ec6660fb5665ee149d0de0fb6b126d95f881c5"},
-    {file = "openvino_genai-2026.4.1.0-2636-cp313-cp313-macosx_11_0_arm64.whl", hash = "sha256:5a2d622b42ac80bb23ca2e5b0a3e36d34193b46b1bfe8d32f5032f13ba4fdb93"},
-    {file = "openvino_genai-2026.4.1.0-2636-cp313-cp313-manylinux_2_28_x86_64.whl", hash = "sha256:60c6262c5da56601e17e1e37c1f42b41467bfe8493b4c562220f1a34f80b82a9"},
-    {file = "openvino_genai-2026.4.1.0-2636-cp313-cp313-manylinux_2_31_aarch64.whl", hash = "sha256:c34f043ac8139640e7f5bca971918c4d24aeb66e25b860f51b561d7cad8822a8"},
-    {file = "openvino_genai-2026.4.1.0-2636-cp313-cp313-win_amd64.whl", hash = "sha256:0c5e18cc9ca1f24332044fb76aba9c6c26a6cf5c25f44dd3189458fbb7c2eadd"},
-    {file = "openvino_genai-2026.4.1.0-2636-cp314-cp314-macosx_11_0_arm64.whl", hash = "sha256:8c317d9df4cb650f4236674e0dd6e725d0cb9446d926cc04f0e7a31a3ed5ca79"},
-    {file = "openvino_genai-2026.4.1.0-2636-cp314-cp314-manylinux_2_28_x86_64.whl", hash = "sha256:1d05fd35ede9a84bb61bdaec513093e7a8f11cc5f5b4819845f83970dc3c027f"},
-    {file = "openvino_genai-2026.4.1.0-2636-cp314-cp314-manylinux_2_31_aarch64.whl", hash = "sha256:9f0776b644d204712516a76a3d6bdd16ecfbf0bf4ba5bd91dd3c309460d0e538"},
-    {file = "openvino_genai-2026.4.1.0-2636-cp314-cp314-win_amd64.whl", hash = "sha256:10a77036e3953a4e73f08b93dccfc1cc95604dc140925b1060da8ae994966edd"},
-    {file = "openvino_genai-2026.4.1.0-2636-cp314-cp314t-macosx_11_0_arm64.whl", hash = "sha256:c93d257d7607b00d35a53b2762ab4a836a1eaec2617af12ad6ad8fb3d1cc4ae7"},
-    {file = "openvino_genai-2026.4.1.0-2636-cp314-cp314t-manylinux_2_28_x86_64.whl", hash = "sha256:b35ecf0f3986be9ba7b6cd843402b40735e4625a948379fb30eb8c366a4da2b0"},
-    {file = "openvino_genai-2026.4.1.0-2636-cp314-cp314t-manylinux_2_31_aarch64.whl", hash = "sha256:db331ce1d9f18ff781a54788785934cd720df52da9d47a1e4f760c93ea581798"},
-    {file = "openvino_genai-2026.4.1.0-2636-cp314-cp314t-win_amd64.whl", hash = "sha256:a520400994ead1e8c63ba529592a32d55f142e7d578b453e1b6e8f5c414ef587"},
+    {file = "openvino_genai-2026.5.1.0-2906-cp311-cp311-macosx_11_0_arm64.whl", hash = "sha256:7f63f5f3862813b943365983077ed868b3f83d5eafbf47bc2eb907c0843fa046"},
+    {file = "openvino_genai-2026.5.1.0-2906-cp311-cp311-manylinux_2_28_x86_64.whl", hash = "sha256:1f8ed1d16a2b9b709ba038e7d0bc4af079d0b5e4159fb8051c6b53677d2e80d1"},
+    {file = "openvino_genai-2026.5.1.0-2906-cp311-cp311-manylinux_2_31_aarch64.whl", hash = "sha256:946e9065545b9cce1b277e66d84359d49247f7622ac9e11865e47db93e54020a"},
+    {file = "openvino_genai-2026.5.1.0-2906-cp311-cp311-win_amd64.whl", hash = "sha256:d23e0a4d4029e9ea5cfbd3c0bda0ea0bfb65d77eba78c654af9446093a4bf8ce"},
+    {file = "openvino_genai-2026.5.1.0-2906-cp312-cp312-macosx_11_0_arm64.whl", hash = "sha256:255c74fea06b255df422642f1f340080c1422fbd212e004e87d0a59f62444449"},
+    {file = "openvino_genai-2026.5.1.0-2906-cp312-cp312-manylinux_2_28_x86_64.whl", hash = "sha256:4d1e409ffbc0bf5013011ae21cec1c709c64827739160f13e20bb9d40d3ea164"},
+    {file = "openvino_genai-2026.5.1.0-2906-cp312-cp312-manylinux_2_31_aarch64.whl", hash = "sha256:f76c7adfe838d8e05cf0eccbe42575e2cf376519b5199106b3a8623e0f4ef161"},
+    {file = "openvino_genai-2026.5.1.0-2906-cp312-cp312-win_amd64.whl", hash = "sha256:d13075bbe54acee19f07a4349ba60b9146f467a51851f5f34285667b7a0b16fd"},
+    {file = "openvino_genai-2026.5.1.0-2906-cp313-cp313-macosx_11_0_arm64.whl", hash = "sha256:e9711f3c7c46c914aa0956303fefad60398538a5aaf47773cea633fdc6418713"},
+    {file = "openvino_genai-2026.5.1.0-2906-cp313-cp313-manylinux_2_28_x86_64.whl", hash = "sha256:77765cfd4710f6e2658d64dec2b3b09a82ac18b8ff4032a332fbc3b700c9dd77"},
+    {file = "openvino_genai-2026.5.1.0-2906-cp313-cp313-manylinux_2_31_aarch64.whl", hash = "sha256:a909407023cca99b24bc90ceb31b47eba9d44f7d17279166a5a09bc6f9e0e2d4"},
+    {file = "openvino_genai-2026.5.1.0-2906-cp313-cp313-win_amd64.whl", hash = "sha256:6fed06c07fd4254aef96986277a8c2eea34e3947f5937fb66661f6a905f101d9"},
+    {file = "openvino_genai-2026.5.1.0-2906-cp314-cp314-macosx_11_0_arm64.whl", hash = "sha256:ff2203709f1ad40d4a426ba835b84979ae63862e94c491018351536ba593b1f5"},
+    {file = "openvino_genai-2026.5.1.0-2906-cp314-cp314-manylinux_2_28_x86_64.whl", hash = "sha256:d363761d874bc5e7db0aa23ab5c8e5647f9c7c19f95b8cbc87de320e5333bc8e"},
+    {file = "openvino_genai-2026.5.1.0-2906-cp314-cp314-manylinux_2_31_aarch64.whl", hash = "sha256:01432dcfdb7283bb8b5350864b915ade9392c93ac68ee78a80d68af5d91ba783"},
+    {file = "openvino_genai-2026.5.1.0-2906-cp314-cp314-win_amd64.whl", hash = "sha256:0013ee8d7b448d52a61ba3092a59b92e4977b5b8405ed3f4a8dff035ae855604"},
+    {file = "openvino_genai-2026.5.1.0-2906-cp314-cp314t-macosx_11_0_arm64.whl", hash = "sha256:b8e6e5256ac4ac89a5964c05e0a3c04d7ebbdc90d7fa510a81374af7a8202181"},
+    {file = "openvino_genai-2026.5.1.0-2906-cp314-cp314t-manylinux_2_28_x86_64.whl", hash = "sha256:c2e802feef2640a78548a12ebb924c7a0fcfe12ebe9a624d6fbccdeda7cdb8c0"},
+    {file = "openvino_genai-2026.5.1.0-2906-cp314-cp314t-manylinux_2_31_aarch64.whl", hash = "sha256:3ddc8e821fb82102e0f91a03ec284ef6ea147702db3be5ec67e740e6ffa80216"},
+    {file = "openvino_genai-2026.5.1.0-2906-cp314-cp314t-win_amd64.whl", hash = "sha256:7236f4b39a0be527f810f1fa2179e2492a5d0e718cabd8d98ace1adf86c59952"},
+    {file = "openvino_genai-2026.5.1.0-2906-cp315-cp315-macosx_11_0_arm64.whl", hash = "sha256:277124d59cec2fc95b25ea42a613301373e1091746c35343bb2866359f6ae7d2"},
+    {file = "openvino_genai-2026.5.1.0-2906-cp315-cp315-manylinux_2_28_x86_64.whl", hash = "sha256:b0700e2884b99ed89bc0cf73e6d38b5c974812a61b634adc1ca0c6662d135102"},
+    {file = "openvino_genai-2026.5.1.0-2906-cp315-cp315-manylinux_2_31_aarch64.whl", hash = "sha256:5e04cbeaf55a4250e1d655e68f892199b9a278a1df4fbe822312a76058336438"},
+    {file = "openvino_genai-2026.5.1.0-2906-cp315-cp315-win_amd64.whl", hash = "sha256:e9d67d64ad89f5a35a1407af4cb52426ecbaeccc2d2390d9e59671355655b7e4"},
+    {file = "openvino_genai-2026.5.1.0-2906-cp315-cp315t-macosx_11_0_arm64.whl", hash = "sha256:37fb86b1d98f5651dffb55451eb3e798ba248d0a5d04f5b4a14523ae76930297"},
+    {file = "openvino_genai-2026.5.1.0-2906-cp315-cp315t-manylinux_2_28_x86_64.whl", hash = "sha256:1a739057cceb42f8fe9cccbcdfb11119f986df86df626b3b9bf13901abf7b4b6"},
+    {file = "openvino_genai-2026.5.1.0-2906-cp315-cp315t-manylinux_2_31_aarch64.whl", hash = "sha256:2f8dccb7109f18c97eecf9d384b09650738d1eaf54aa0730ae0456c79934a2e1"},
+    {file = "openvino_genai-2026.5.1.0-2906-cp315-cp315t-win_amd64.whl", hash = "sha256:c33d0d2b7b16b3cb184b062d969629207c6537ac96857d87805442541e78a10a"},
 ]
 
 [package.dependencies]
-openvino_tokenizers = "==2026.4.1.*"
+openvino_tokenizers = "==2026.5.1.*"
 
 [package.extras]
+export = ["huggingface_hub", "nncf", "packaging", "torch (>=2.6)", "torchvision", "transformers", "uv (>=0.13.4)"]
 testing = ["pytest (>=6.0)"]
 
 [[package]]
@@ -2873,20 +2882,20 @@ files = [
 
 [[package]]
 name = "openvino-tokenizers"
-version = "2026.4.1.0"
+version = "2026.5.1.0"
 description = "Convert tokenizers into OpenVINO models"
 optional = false
-python-versions = ">=3.10"
+python-versions = ">=3.11"
 groups = ["ml"]
 files = [
-    {file = "openvino_tokenizers-2026.4.1.0-py3-none-macosx_11_0_arm64.whl", hash = "sha256:ebdf1c297aa12abc15b1cccf13c1c47c46308d4b7527d4f05e68cd3e7743ec53"},
-    {file = "openvino_tokenizers-2026.4.1.0-py3-none-manylinux_2_28_x86_64.whl", hash = "sha256:f30dc9d6dd9e485b10495bcf72fc257f33bf35938da783fbb8f17c98c5ab517f"},
-    {file = "openvino_tokenizers-2026.4.1.0-py3-none-manylinux_2_31_aarch64.whl", hash = "sha256:3281bb8ba2347b3be23b77ac1c9d8ea93b52b66a4ae781d9e0e4ee2b71dea313"},
-    {file = "openvino_tokenizers-2026.4.1.0-py3-none-win_amd64.whl", hash = "sha256:e6250eae9d00704249d21bfd8ad1600de2e49635aa2dcbb6e54a6aa9087f052d"},
+    {file = "openvino_tokenizers-2026.5.1.0-py3-none-macosx_11_0_arm64.whl", hash = "sha256:cd29db95c10a65078f49407f7d3e1b530ba486466f9042d3280bc732fa9b0802"},
+    {file = "openvino_tokenizers-2026.5.1.0-py3-none-manylinux_2_28_x86_64.whl", hash = "sha256:dfd4801accf119134a7edc6706b7f35e62784efabcebc1a98a7577eaba5288d7"},
+    {file = "openvino_tokenizers-2026.5.1.0-py3-none-manylinux_2_31_aarch64.whl", hash = "sha256:b4ecb8cf6f8fd5b54a594491d429b44fa17037494e8b9ef82ad2ed28a94519cf"},
+    {file = "openvino_tokenizers-2026.5.1.0-py3-none-win_amd64.whl", hash = "sha256:882d5d4a399a6ab72a8b7c5c0d1afacb4ef59d9d6797e27f86219a628e9947e7"},
 ]
 
 [package.dependencies]
-openvino = ">=2026.4.1.dev0,<2026.5.0"
+openvino = ">=2026.5.1.dev0,<2026.6.0"
 
 [package.extras]
 transformers = ["tiktoken (>=0.3.0)", "transformers[sentencepiece] (>=4.36.0)"]
@@ -5810,4 +5819,4 @@ dev = ["doc8", "flake8", "flake8-import-order", "rstcheck[sphinx]", "ruff", "sph
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.12,<3.14"
-content-hash = "23978b86b0d3d049f14351518395cec391c941bcd42f4a8fa3db32300f7fdd83"
+content-hash = "f992533dd656dfe5e7e4c8ac76749429399ff425752a78b2d0f1dd17b0d8ce63"

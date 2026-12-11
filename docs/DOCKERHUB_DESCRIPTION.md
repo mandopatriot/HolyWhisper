@@ -239,6 +239,7 @@ for testing was an integrated `gfx1036`, which upstream rocBLAS does not support
 | **INTEL_ASR_CHUNK_DURATION** | `300` | Chunk duration in seconds for Intel Whisper transcription |
 | **INTEL_WORD_TIMESTAMPS** | `false` | Word-level timestamps on `INTEL-WHISPER` (opt-in; the word-timing pipeline decodes slower on every request) |
 | **INTEL_REPETITION_PENALTY** | `1.15` | Greedy-decoding repetition penalty on `INTEL-WHISPER` (`1.0` turns it off; 1.0–2.0) |
+| **INTEL_GPU_BEAM_SEARCH** | `false` | Beam search instead of greedy decoding on an Intel GPU (`INTEL-WHISPER`), at `ASR_BEAM_SIZE` width; the repetition penalty then no longer applies on the GPU. The NPU device itself stays greedy; the NPU-to-CPU fallback decodes with beam search on CPU. Slower, so measure before enabling |
 | **SUBTITLE_DEFAULT_LAYOUT** | `true` | Lay out SRT/VTT when the request sets no `max_line_width` and no word highlighting: 42 × 2 balanced lines, cues targeting 1–5 s at ≤20 characters per second, 84 ms gaps (`false` restores one cue per segment) |
 | **INTEL_SEGMENT_TIMING** | `true` | Correct `INTEL-WHISPER` segment times after decoding (starts in VAD-silenced audio, whole-second grid segments on word requests); transcripts are unchanged |
 | **INITIAL_PROMPT** | *(multilingual)* | Default context prompt for guiding transcription |

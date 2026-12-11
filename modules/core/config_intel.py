@@ -35,3 +35,19 @@ INTEL_WORD_TIMESTAMPS = _flag("INTEL_WORD_TIMESTAMPS", "false")
 #: OpenVINO GenAI rejects it with. Values below 1.0 would reward repeats and are refused,
 #: as is anything above 2.0, which suppresses common words outright.
 INTEL_REPETITION_PENALTY = config_paths.float_env("INTEL_REPETITION_PENALTY", 1.15, minimum=1.0, maximum=2.0)
+
+#: Let beam search run on an Intel GPU instead of being clamped to greedy decoding.
+#:
+#: Up to OpenVINO GenAI 2026.4 the Whisper beam scorer read logits through
+#: ov::Tensor::data(), which a GPU pipeline's remote tensors do not implement
+#: ("iremote_tensor.hpp:32: Not Implemented"), so every non-CPU device decoded greedily.
+#: 2026.5.0 lists "[Whisper] Handle remote encoder states in beam search". Off until a GPU has
+#: been measured with it: beam 5 costs decode time, and the A380 comparison against subgen
+#: (whisper.cpp, beam 5) is what decides whether the accuracy is worth it. The NPU stays greedy.
+INTEL_GPU_BEAM_SEARCH = _flag("INTEL_GPU_BEAM_SEARCH", "false")
+
+
+def beam_search_runs_on(device: str) -> bool:
+    """Whether the Intel engine may decode with beam search on ``device`` ("CPU", "GPU.0", ...)."""
+    name = str(device or "").strip().upper()
+    return name.startswith("CPU") or (INTEL_GPU_BEAM_SEARCH and name.startswith("GPU"))
