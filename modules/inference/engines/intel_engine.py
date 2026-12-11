@@ -15,7 +15,7 @@ from typing import Any, List, Optional, Tuple
 import numpy as np
 
 from modules.core import config, config_intel, model_integrity, model_provisioning, utils
-from modules.inference.engines import intel_compact, intel_timing, intel_words
+from modules.inference.engines import intel_beam, intel_compact, intel_timing, intel_words
 from modules.inference.pipeline import vad
 
 logger = logging.getLogger(__name__)
@@ -351,7 +351,7 @@ class IntelWhisperEngine:
 
         try:
             logger.info("[Intel] Detecting: Beam: %d, Timestamps: True", gen_config.num_beams)
-            result = self.pipeline.generate(chunk_audio, gen_config)
+            result = intel_beam.generate(self, chunk_audio, gen_config)
             res_segments, res_info = self._parse_response(result, info.language)
 
             if lock_language:
@@ -425,14 +425,14 @@ class IntelWhisperEngine:
     def _resolve_num_beams(self, requested: int) -> int:
         """Clamp beam search to greedy on the NPU, and on a GPU unless INTEL_GPU_BEAM_SEARCH.
 
-        Up to 2026.4, OpenVINO GenAI's WhisperPipeline could not run beam search on a
-        non-CPU device: the beam scorer reads logits through ov::Tensor::data(), which is
-        unimplemented for a GPU/NPU pipeline's remote tensors. It surfaces as
-        "iremote_tensor.hpp:32: Not Implemented" (or, with timestamps enabled, as a beam
-        vs. logits batch-size mismatch); verified on 2026.3.1 / Intel UHD Graphics. 2026.5
-        handles remote encoder states, so INTEL_GPU_BEAM_SEARCH=true lets a GPU keep it.
+        OpenVINO GenAI's WhisperPipeline has failed beam search on Intel GPUs: the beam
+        scorer reads logits through ov::Tensor::data(), unimplemented for a GPU pipeline's
+        remote tensors ("iremote_tensor.hpp:32: Not Implemented", or with timestamps a beam
+        vs. logits batch-size mismatch); verified on 2026.3.1 (UHD Graphics, Arc A380).
+        INTEL_GPU_BEAM_SEARCH=true tries it anyway; intel_beam falls back to greedy on
+        either error and keeps this engine greedy (beam_disabled) from then on.
         """
-        if requested <= 1 or config_intel.beam_search_runs_on(self.device):
+        if requested <= 1 or (config_intel.beam_search_runs_on(self.device) and not getattr(self, "beam_disabled", False)):
             return requested
         logger.warning(
             "[Intel] Beam search (beam_size=%d) is off on %s (INTEL_GPU_BEAM_SEARCH enables it on a GPU); decoding greedily.",
