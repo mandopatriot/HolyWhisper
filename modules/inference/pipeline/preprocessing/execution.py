@@ -2,7 +2,7 @@
 
 import logging
 
-from modules.core import config, utils
+from modules.core import config, config_uvr, utils
 from modules.inference.pipeline import openvino_provider_dispatch, openvino_resolver
 
 logger = logging.getLogger(__name__)
@@ -24,6 +24,7 @@ def create_separator(lazy_import_separator, output_dir: str):
         normalization_threshold=0.9,
         output_single_stem="Vocals",
         chunk_duration=config.UVR_CHUNK_DURATION,
+        mdx_params=config_uvr.mdx_params(),
         log_level=logging.INFO,
     )
 
@@ -56,6 +57,10 @@ def try_openvino_candidate_load(separator, device_id: str, candidate: str, first
         return False, first_error
 
     providers, options = openvino_provider_dispatch.openvino_provider_config(candidate)
+    # The retry gets the same UVR_OPENVINO_PRECISION and UVR_OPENVINO_OPTIONS as the first
+    # attempt. Its base options (cache_dir, num_streams) still come from the dispatch config,
+    # as before this setting existed.
+    options = [config_uvr.with_openvino_options(options[0])] + list(options[1:])
     separator.onnx_execution_provider = providers
     openvino_resolver.set_openvino_context_options(options)
 
