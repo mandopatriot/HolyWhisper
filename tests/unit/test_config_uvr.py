@@ -2,6 +2,8 @@
 
 import importlib
 import os
+import re
+from pathlib import Path
 from unittest import mock
 
 import pytest
@@ -36,7 +38,7 @@ def test_values_are_parsed_and_passed_through():
         UVR_MDX_BATCH_SIZE="4",
         UVR_MDX_OVERLAP="0.1",
         UVR_OPENVINO_PRECISION="fp16",
-        UVR_OPENVINO_OPTIONS="num_streams=2; a=b ;bad",
+        UVR_OPENVINO_OPTIONS="num_streams=2; a=b ;bad;device_type=CPU;cache_dir=/x",
     )
     assert module.mdx_params()["batch_size"] == 4
     assert module.mdx_params()["overlap"] == pytest.approx(0.1)
@@ -46,7 +48,7 @@ def test_values_are_parsed_and_passed_through():
 @pytest.mark.parametrize(("env", "field", "expected"), [("UVR_MDX_BATCH_SIZE", "batch_size", 1), ("UVR_MDX_OVERLAP", "overlap", 0.25)])
 def test_out_of_range_values_fall_back(env, field, expected):
     """A batch of 0 or 99, or an overlap of 0.9, falls back to the default."""
-    for raw in ("0", "99", "0.9", "x"):
+    for raw in ("0", "99", "0.9", "x", "1.5"):
         assert _load(**{env: raw}).mdx_params()[field] == pytest.approx(expected)
 
 
@@ -60,7 +62,48 @@ def test_the_provider_gets_the_options_and_the_separator_the_params():
     _load(UVR_OPENVINO_PRECISION="FP16", UVR_MDX_BATCH_SIZE="4")
     with mock.patch.object(provider, "resolve_openvino_device_type_for_preprocessing", return_value="GPU"):
         _, options = provider.openvino_provider_config_for_preprocessing("GPU", "", ["GPU"], 1)
-    assert options[0]["precision"] == "FP16" and options[0]["num_streams"] == "1"
+    assert options[0]["precision"] == "FP16" and options[0]["num_streams"] == "1" and options[0]["device_type"] == "GPU"
     separator = mock.Mock()
     execution.create_separator(lambda: separator, "/tmp/out")
     assert separator.call_args.kwargs["mdx_params"]["batch_size"] == 4
+
+
+def test_rejected_values_are_logged(caplog):
+    """A precision typo and a reserved or malformed option each leave a warning."""
+    with caplog.at_level("WARNING"):
+        _load(UVR_OPENVINO_PRECISION="fp8", UVR_OPENVINO_OPTIONS="device_type=CPU;oops")
+    messages = " ".join(record.getMessage() for record in caplog.records)
+    assert "UVR_OPENVINO_PRECISION" in messages and "device_type=CPU" in messages and "oops" in messages
+
+
+def test_the_retry_on_another_device_gets_the_same_tuning():
+    """try_openvino_candidate_load applies the precision too, keeping the candidate device."""
+    _load(UVR_OPENVINO_PRECISION="FP16")
+    separator = mock.Mock()
+    with (
+        mock.patch.object(execution.openvino_resolver, "is_openvino_family_disabled", return_value=False),
+        mock.patch.object(execution.openvino_resolver, "set_openvino_context_options") as applied,
+    ):
+        execution.try_openvino_candidate_load(separator, "GPU.1", "GPU.0", RuntimeError("x"))
+    options = applied.call_args.args[0][0]
+    assert options["precision"] == "FP16" and options["device_type"].startswith("GPU")
+
+
+_COMPOSE_DEFAULT = re.compile(r"^\s*- (?P<name>[A-Z_]+)=\$\{(?P=name):-(?P<default>[^}]*)\}\s*$", re.MULTILINE)
+
+
+_COMPOSE_CASES = [("UVR_MDX_BATCH_SIZE", 1), ("UVR_MDX_OVERLAP", 0.25), ("UVR_OPENVINO_PRECISION", ""), ("UVR_OPENVINO_OPTIONS", "")]
+
+
+@pytest.mark.parametrize(("name", "default"), _COMPOSE_CASES)
+def test_compose_forwards_each_setting_with_the_code_default(name, default):
+    """docker-compose.yml forwards every setting, and its default matches the code's."""
+    text = (Path(__file__).resolve().parents[2] / "docker-compose.yml").read_text(encoding="utf-8")
+    defaults = {match["name"]: match["default"] for match in _COMPOSE_DEFAULT.finditer(text)}
+    assert name in defaults, f"docker-compose.yml does not forward {name}"
+    assert type(default)(defaults[name]) == default
+    module = _load()
+    if name == "UVR_MDX_BATCH_SIZE":
+        assert module.UVR_MDX_BATCH_SIZE == default
+    if name == "UVR_MDX_OVERLAP":
+        assert module.UVR_MDX_OVERLAP == pytest.approx(default)

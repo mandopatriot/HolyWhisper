@@ -88,9 +88,7 @@ def openvino_provider_config_for_preprocessing(
     resolved = resolve_openvino_device_type_for_preprocessing(device_id, available_devices)
     provider_options = openvino_resolver.normalize_openvino_provider_options(
         {
-            "device_type": resolved,
-            "num_streams": "1",
-            **config_uvr.openvino_options(),
+            **config_uvr.with_openvino_options({"device_type": resolved, "num_streams": "1"}),
         }
     )
 

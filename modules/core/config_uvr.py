@@ -4,31 +4,70 @@ Kept out of config.py, which is at its module-length limit. The defaults are wha
 service always ran: audio-separator's MDX defaults and OpenVINO's own precision choice. They
 exist so the cost of isolation can be measured and tuned on a device: on the Arc A380 the
 default path isolated at about 0.2x the audio's duration, only about 1.6x faster than a
-4-core CPU, which points at batching or precision.
+4-core CPU, which points at batching or precision. A value that is not used is logged, so a
+benchmark run shows which settings took effect.
 """
 
+import logging
 import os
 
 from modules.core import config_paths
 
-#: Spectrogram segments per model call. 1 is audio-separator's default; a GPU may run several
-#: at once for little more than the cost of one.
-UVR_MDX_BATCH_SIZE = int(config_paths.float_env("UVR_MDX_BATCH_SIZE", 1, minimum=1, maximum=16))
+logger = logging.getLogger(__name__)
+
+_PRECISIONS = ("FP16", "FP32", "ACCURACY")
+#: Provider options the free-form setting may not set: the device is resolved per unit, and an
+#: on-disk kernel cache is deliberately not used for separation (provider.py).
+_RESERVED_OPTIONS = ("device_type", "cache_dir")
+
+
+def _whole(name: str, default: int, *, minimum: int, maximum: int) -> int:
+    value = config_paths.float_env(name, default, minimum=minimum, maximum=maximum)
+    if value != int(value):
+        logger.warning("[Config] %s=%s is not a whole number; using the default %s.", name, value, default)
+        return default
+    return int(value)
+
+
+def _precision() -> str:
+    raw = os.environ.get("UVR_OPENVINO_PRECISION", "").strip().upper()
+    if raw and raw not in _PRECISIONS:
+        logger.warning("[Config] UVR_OPENVINO_PRECISION=%r is not one of %s; using the device default.", raw, ", ".join(_PRECISIONS))
+        return ""
+    return raw
+
+
+def _options() -> dict:
+    options = {}
+    for item in filter(str.strip, os.environ.get("UVR_OPENVINO_OPTIONS", "").split(";")):
+        pair = _option(item)
+        if pair:
+            options[pair[0]] = pair[1]
+    return options
+
+
+def _option(item: str) -> tuple | None:
+    key, _, value = (part.strip() for part in item.partition("="))
+    if key and value and key not in _RESERVED_OPTIONS:
+        return key, value
+    reserved = ", ".join(_RESERVED_OPTIONS)
+    logger.warning("[Config] UVR_OPENVINO_OPTIONS entry %r ignored (needs key=value; %s are not allowed).", item.strip(), reserved)
+    return None
+
+
+#: Spectrogram segments per model call. 1 is audio-separator's default; whether a GPU runs
+#: several at once faster is what this setting is for measuring.
+UVR_MDX_BATCH_SIZE = _whole("UVR_MDX_BATCH_SIZE", 1, minimum=1, maximum=16)
 #: Overlap between neighbouring segments (audio-separator default 0.25). Less overlap means
-#: fewer model calls (0.1: about 18% less time on a CPU) and more risk of seams.
+#: fewer model calls (0.1: about 18% less time on a 4-core CPU) and more risk of seams.
 UVR_MDX_OVERLAP = config_paths.float_env("UVR_MDX_OVERLAP", 0.25, minimum=0.05, maximum=0.75)
 #: OpenVINO execution-provider precision for separation: FP16, FP32 or ACCURACY. Empty leaves
 #: OpenVINO's default for the device.
-_PRECISION = os.environ.get("UVR_OPENVINO_PRECISION", "").strip().upper()
-UVR_OPENVINO_PRECISION = _PRECISION if _PRECISION in ("FP16", "FP32", "ACCURACY") else ""
+UVR_OPENVINO_PRECISION = _precision()
 #: Extra OpenVINO execution-provider options for separation, ``key=value`` pairs separated by
-#: ``;`` (for example ``num_streams=2;reshape_input=input[1,4,3072,256]``). For measurement;
-#: a value OpenVINO rejects makes the separator fall back as any provider error does.
-UVR_OPENVINO_OPTIONS = {
-    key.strip(): value.strip()
-    for key, _, value in (item.partition("=") for item in os.environ.get("UVR_OPENVINO_OPTIONS", "").split(";"))
-    if key.strip() and value.strip()
-}
+#: ``;`` (for example ``num_streams=2``), for measurement. ``device_type`` and ``cache_dir``
+#: are refused.
+UVR_OPENVINO_OPTIONS = _options()
 
 
 def mdx_params() -> dict:
@@ -37,7 +76,12 @@ def mdx_params() -> dict:
 
 
 def openvino_options() -> dict:
-    """Extra OpenVINO provider options for separation (precision first, then the free-form ones)."""
+    """Extra OpenVINO provider options for separation (precision, then the free-form ones)."""
     options = {"precision": UVR_OPENVINO_PRECISION} if UVR_OPENVINO_PRECISION else {}
     options.update(UVR_OPENVINO_OPTIONS)
     return options
+
+
+def with_openvino_options(options: dict) -> dict:
+    """``options`` (a resolved provider config) with the tuning applied, its device kept."""
+    return {**options, **openvino_options(), "device_type": options.get("device_type")}

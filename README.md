@@ -446,10 +446,10 @@ The service is highly tunable via environment variables in `docker-compose.yml`.
 | **Preprocessing** | | |
 | `ENABLE_VOCAL_SEPARATION` | `false` | UVR background removal. Off by default -- measured on an RTX 5090 as 76% slower (RTF 0.063 -> 0.110) with no gain on clean speech and 1.7 points lost on harder audio. Enable for music-heavy source material. |
 | `UVR_CHUNK_DURATION` | `600` | Chunk duration in seconds for UVR separation (0 to disable). |
-| `UVR_MDX_BATCH_SIZE` | `1` | Spectrogram segments per separation model call (1–16). A GPU may run several at once for little more than the cost of one. |
+| `UVR_MDX_BATCH_SIZE` | `1` | Spectrogram segments per separation model call (whole number, 1–16). For measuring whether a GPU separates faster in batches; the effect is not measured yet. |
 | `UVR_MDX_OVERLAP` | `0.25` | Overlap between separation segments (0.05–0.75). Less overlap means fewer model calls (0.1 took about 18% less time on a CPU) and more risk of seams. |
 | `UVR_OPENVINO_PRECISION` | *(device default)* | OpenVINO precision for separation: `FP16`, `FP32` or `ACCURACY`. Empty leaves OpenVINO's default for the device. |
-| `UVR_OPENVINO_OPTIONS` | *(empty)* | Extra OpenVINO execution-provider options for separation, `key=value` pairs separated by `;`, for measurement (e.g. `num_streams=2`). |
+| `UVR_OPENVINO_OPTIONS` | *(empty)* | Extra OpenVINO execution-provider options for separation, `key=value` pairs separated by `;`, for measurement (e.g. `num_streams=2`). `device_type` and `cache_dir` are refused; rejected entries are logged. |
 | `ENABLE_LD_PREPROCESSING` | `true` | Toggles UVR background removal engine for language detection. |
 | `LD_VAD_THRESHOLD` | `0.3` | Aggressiveness of VAD during language identification (0.0 to 1.0). |
 | `SMART_SAMPLING_SEARCH` | `true` | Enables localized entropy-based signal searching in sparse audio. |
