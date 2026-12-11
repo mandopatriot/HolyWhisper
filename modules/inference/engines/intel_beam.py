@@ -2,7 +2,7 @@
 
 ``INTEL_GPU_BEAM_SEARCH`` lets a GPU keep ``ASR_BEAM_SIZE``. Where OpenVINO GenAI's Whisper
 beam search does not work on that device, ``generate()`` raises on every request: on the
-Arc A380 (openvino-genai 2026.3.1) as
+Arc A380 with openvino-genai 2026.3.1 (2026.5.1 works there) as
 
     Exception from runtime/iremote_tensor.hpp:32: Not Implemented          (word-timestamp pipeline)
     Logits batch size doesn't match the number of beams                      (plain pipeline)

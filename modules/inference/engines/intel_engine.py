@@ -430,8 +430,8 @@ class IntelWhisperEngine:
         OpenVINO GenAI's WhisperPipeline has failed beam search on Intel GPUs: the beam
         scorer reads logits through ov::Tensor::data(), unimplemented for a GPU pipeline's
         remote tensors ("iremote_tensor.hpp:32: Not Implemented", or with timestamps a beam
-        vs. logits batch-size mismatch); verified on 2026.3.1 (UHD Graphics, Arc A380).
-        INTEL_GPU_BEAM_SEARCH=true tries it anyway; intel_beam falls back to greedy on
+        vs. logits batch-size mismatch) on 2026.3.1 (UHD Graphics, Arc A380); 2026.5.1
+        works on the A380. INTEL_GPU_BEAM_SEARCH=true turns it on; intel_beam falls back to greedy on
         either error and keeps this engine greedy (beam_disabled) from then on.
         """
         if requested <= 1 or (config_intel.beam_search_runs_on(self.device) and not self.beam_disabled):
