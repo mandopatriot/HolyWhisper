@@ -194,7 +194,7 @@ On `INTEL-WHISPER`, with `vad_filter` on, `mask` (the default) zeroes everything
 | Derry Girls S01E01 | SDH | 0.170 → 0.169 | 0 → 2 of 12 | within 0.2 s: **60% → 51%** |
 | Bubble Guppies S01E01 | roll-up captions | 0.375 → 0.368 | 17 → 22 of 107 | within 0.2 s: **52% → 38%** |
 
-So compact transcribes as well or better, never loses songs (it keeps more sung lines than mask), and its gap and tail rules hold Secret Invasion's starts. On other material its line starts are less exact: Cars has more lines starting far too early, where a line opens inside a noise-only region joined in front of the speech, and Derry Girls and Bubble Guppies have fewer starts within 0.2 s. That is why `mask` stays the default. Choose `compact` when the words matter more than the start times, for example for search or for subtitles a person will re-time.
+In these samples compact transcribed as well or better and kept more sung lines than mask (both modes still miss most sung lines), and its gap and tail rules hold Secret Invasion's starts. On other material its line starts are less exact: Cars has more lines starting far too early, where a line opens inside a noise-only region joined in front of the speech, and Derry Girls and Bubble Guppies have fewer starts within 0.2 s. That is why `mask` stays the default. Choose `compact` when the words matter more than the start times, for example for search or for subtitles a person will re-time.
 
 ### Word Timestamps
 
