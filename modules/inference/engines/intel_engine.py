@@ -144,6 +144,8 @@ class IntelWhisperEngine:
         self.device = device
         self.model_path = model_path
         self.pipeline = None
+        self.greedy_penalty = config_intel.INTEL_REPETITION_PENALTY  # the request's, set per decode
+        self.beam_disabled = False  # set by intel_beam when a GPU beam decode fails
 
         logger.info("[Intel] Initializing OpenVINO GenAI pipeline on %s...", device)
         try:
@@ -432,7 +434,7 @@ class IntelWhisperEngine:
         INTEL_GPU_BEAM_SEARCH=true tries it anyway; intel_beam falls back to greedy on
         either error and keeps this engine greedy (beam_disabled) from then on.
         """
-        if requested <= 1 or (config_intel.beam_search_runs_on(self.device) and not getattr(self, "beam_disabled", False)):
+        if requested <= 1 or (config_intel.beam_search_runs_on(self.device) and not self.beam_disabled):
             return requested
         logger.warning(
             "[Intel] Beam search (beam_size=%d) is off on %s (INTEL_GPU_BEAM_SEARCH enables it on a GPU); decoding greedily.",
