@@ -2,7 +2,7 @@
 
 import logging
 
-from modules.core import config, utils
+from modules.core import config, config_uvr, utils
 from modules.inference.pipeline import openvino_provider_dispatch, openvino_resolver
 
 logger = logging.getLogger(__name__)
@@ -24,6 +24,7 @@ def create_separator(lazy_import_separator, output_dir: str):
         normalization_threshold=0.9,
         output_single_stem="Vocals",
         chunk_duration=config.UVR_CHUNK_DURATION,
+        mdx_params=config_uvr.mdx_params(),
         log_level=logging.INFO,
     )
 

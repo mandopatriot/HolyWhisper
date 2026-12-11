@@ -234,7 +234,13 @@ services:
       - ASR_ISOLATE_ENGINES=${ASR_ISOLATE_ENGINES:-1}
       - ASR_ISOLATE_PREPROCESSING=${ASR_ISOLATE_PREPROCESSING:-${ASR_ISOLATE_ENGINES:-1}}
       # Isolation Model Filename
-      - VOCAL_SEPARATION_MODEL=UVR-MDX-NET-Inst_HQ_3.onnx
+      - VOCAL_SEPARATION_MODEL=${VOCAL_SEPARATION_MODEL:-UVR-MDX-NET-Inst_HQ_3.onnx}
+      # Separation tuning (measurement): segments per model call, segment overlap,
+      # OpenVINO precision (FP16 | FP32 | ACCURACY; empty = device default), extra EP options.
+      - UVR_MDX_BATCH_SIZE=${UVR_MDX_BATCH_SIZE:-1}
+      - UVR_MDX_OVERLAP=${UVR_MDX_OVERLAP:-0.25}
+      - UVR_OPENVINO_PRECISION=${UVR_OPENVINO_PRECISION:-}
+      - UVR_OPENVINO_OPTIONS=${UVR_OPENVINO_OPTIONS:-}
       # Vocal Separation Logic Toggles
       #
       # Off by default, and configurable rather than hardcoded -- a bare `true` here

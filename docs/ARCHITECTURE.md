@@ -320,6 +320,7 @@ graph TD
 │   │   ├── subtitle_layout.py  # Default SRT/VTT cue layout (no max_line_width)
 │   │   ├── config_subtitles.py # SUBTITLE_DEFAULT_LAYOUT and its limits
 │   │   ├── config_loop_guards.py # HALLUCINATION_COMPRESSION_RATIO
+│   │   ├── config_uvr.py    # UVR_MDX_BATCH_SIZE, UVR_MDX_OVERLAP, UVR_OPENVINO_PRECISION/OPTIONS
 │   │   ├── utils.py         # System & audio utilities
 │   │   └── utils_helpers.py # Low-level utility helpers
 │   ├── api/                 # API Layer
