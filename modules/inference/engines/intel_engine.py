@@ -454,9 +454,9 @@ class IntelWhisperEngine:
         # repeats of 'el lujo de la luna' -- a phrase absent from the ground truth -- all
         # inside one chunk, 357s to 373s, the same five words back to back.
         #
-        # repetition_penalty, NOT no_repeat_ngram_size. WhisperGenerationConfig exposes
-        # no_repeat_ngram_size and accepts the assignment (it reads back as 3, from a
-        # default of 2**64-1), but OpenVINO GenAI's WhisperPipeline does not act on it:
+        # Greedy: repetition_penalty, NOT no_repeat_ngram_size. WhisperGenerationConfig
+        # accepts no_repeat_ngram_size (it reads back as 3, from a default of 2**64-1), but
+        # greedy decoding in WhisperPipeline (2026.3.1) does not act on it:
         # setting it left the loop at exactly 15 repeats, unchanged. Its presence on the
         # config object makes it look supported, so this comment is the only warning.
         # repetition_penalty is honoured -- the same run dropped to 10 repeats of a real
@@ -474,11 +474,9 @@ class IntelWhisperEngine:
         # NPU-cannot-execute fallback, which rewrites self.device to CPU once at init, so
         # every later request resolves to CPU beam search. Verified on the Intel NUC.
         #
-        # Beam search is the better accuracy trade where it is available, so it wins here
-        # and the loop guard applies to the greedy paths, which is where the runaway
-        # decoding was actually recorded.
-        if gen_config.num_beams <= 1:
-            gen_config.repetition_penalty = self.greedy_penalty
+        # Beam search is the better accuracy trade where it is available, so it wins here;
+        # under beam search the guard is no_repeat_ngram_size instead (intel_beam).
+        intel_beam.apply_loop_guard(gen_config, self.greedy_penalty)
 
     def _apply_initial_prompt(self, gen_config: Any, initial_prompt: Optional[str]):
         if not initial_prompt:
