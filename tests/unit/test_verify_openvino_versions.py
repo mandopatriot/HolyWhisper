@@ -93,3 +93,7 @@ def test_a_wheel_missing_from_the_venv_is_a_mismatch(monkeypatch):
     """No wheel in the venv means nothing to match."""
     monkeypatch.setattr(verify.importlib.metadata, "distributions", lambda name, path: iter([]))
     assert verify.installed_wheel_version("openvino") == ""
+    modules = {name: SimpleNamespace(__version__="2026.5.1", __file__="/x") for name, _ in verify.PACKAGES}
+    problems = verify.mismatches(import_module=modules.__getitem__)
+    assert len(problems) == len(verify.PACKAGES)
+    assert all("pip installed " in line for line in problems)
