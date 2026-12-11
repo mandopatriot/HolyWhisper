@@ -176,8 +176,9 @@ services:
       - SUBTITLE_DEFAULT_LAYOUT=${SUBTITLE_DEFAULT_LAYOUT:-true}
       - SUBTITLE_MAX_LINE_WIDTH=${SUBTITLE_MAX_LINE_WIDTH:-42}
       - SUBTITLE_MAX_LINES=${SUBTITLE_MAX_LINES:-2}
-      # Ask the engine for word timings to time split cues (costs the word pass, ~8% on Intel GPU).
-      - SUBTITLE_LAYOUT_WORDS=${SUBTITLE_LAYOUT_WORDS:-true}
+      # Ask the engine for word timings to time split cues. Off: on Intel GPU it costs ~5-8%
+      # and moved cue starts early; split cues are timed by character share instead.
+      - SUBTITLE_LAYOUT_WORDS=${SUBTITLE_LAYOUT_WORDS:-false}
 
       # --- [HALLUCINATION FILTERS] ---
       # Collapse this many identical segments in a row to one (min 2).

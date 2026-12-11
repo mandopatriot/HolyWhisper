@@ -1,10 +1,12 @@
 """/asr asks the engine for word timings when the server lays the subtitles out."""
 
+import importlib
 from unittest import mock
 
 import pytest
 
 from modules.api.routes.asr import get_request_params
+from modules.core import config_subtitles
 
 
 def _params(query):
@@ -64,3 +66,15 @@ def test_whisperx_is_never_asked_for_words():
         mock.patch("modules.core.config.ASR_ENGINE", "WHISPERX"),
     ):
         assert _params({"output": "srt"})["word_timestamps"] is False
+
+
+def test_layout_words_are_off_by_default(monkeypatch):
+    """With the shipped default, a plain Bazarr SRT request asks for no word timings."""
+    monkeypatch.delenv("SUBTITLE_LAYOUT_WORDS", raising=False)
+    try:
+        reloaded = importlib.reload(config_subtitles)
+        assert reloaded.SUBTITLE_LAYOUT_WORDS is False
+        assert _params({"output": "srt", "encode": "false"})["word_timestamps"] is False
+    finally:
+        monkeypatch.undo()
+        importlib.reload(config_subtitles)
