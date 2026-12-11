@@ -87,6 +87,23 @@ class TestSegments:
         assert [(w.start, w.end) for w in out.words] == [(10.0, 10.06), (10.1, 10.5)]
         assert out.start == 10.0
 
+    def test_a_tail_segment_ending_in_the_gap_keeps_a_positive_length(self):
+        """Moved from a tail with its end in the gap, it keeps its decoded length in the new region."""
+        out = intel_compact.map_segment(SegmentWrapper(start=1.7, end=2.3, text=" Hm"), TABLE)
+        assert (out.start, out.end) == (10.0, 10.6)
+
+    def test_a_tail_word_ending_in_the_next_region_keeps_its_decoded_end(self):
+        """Its end is the decoder's own time in the new region; only the tail and the gap are dropped."""
+        seg = SegmentWrapper(start=1.8, end=2.8, text=" word", words=[_word(1.8, 2.8)])
+        out = intel_compact.map_segment(seg, TABLE)
+        assert (out.words[0].start, out.words[0].end) == (10.0, 10.3)
+
+    def test_a_word_wholly_in_the_gap_collapses_at_the_next_region(self):
+        """A gap-only word is not given a length it never had in audio."""
+        seg = SegmentWrapper(start=2.1, end=2.4, text=" uh", words=[_word(2.1, 2.4)])
+        out = intel_compact.map_segment(seg, TABLE)
+        assert (out.words[0].start, out.words[0].end) == (10.0, 10.0)
+
     def test_a_word_never_stretches_across_a_gap(self):
         """A word starting in one region ends with that region, not 7 s later in the next."""
         seg = SegmentWrapper(start=1.0, end=3.0, text=" long", words=[_word(1.0, 3.0)])

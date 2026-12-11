@@ -153,23 +153,30 @@ def _region_index(t: float, table: List[tuple]) -> int:
     return max(bisect.bisect_right(starts, t) - 1, 0)
 
 
-def span_start(start: float, end: float, table: List[tuple]) -> tuple[float, int]:
-    """``(original start, region index)`` for a span starting at ``start`` on the joined timeline.
+def span_start(start: float, end: float, table: List[tuple]) -> tuple[float, int, bool]:
+    """``(original start, region index, moved from a tail)`` for a span on the joined timeline.
 
-    A start in a gap, or in the last ``TAIL_SEC`` of a region when the span runs past that
-    region's end, opens the next region.
+    A start in a gap opens the next region. So does a start in the last ``TAIL_SEC`` of a
+    region when the span runs past that region's end; that is the move the third value
+    reports, so the span's end can be kept positive (:func:`_moved_end`).
     """
     index = _region_index(start, table)
-    if index + 1 < len(table) and _opens_next_region(start, end, table[index]):
-        return round(table[index + 1][1], 3), index + 1
-    return to_original(start, table), index
-
-
-def _opens_next_region(start: float, end: float, region: tuple) -> bool:
-    """In the gap after ``region``, or in its tail on a span that runs past its end."""
-    compact_start, _, length = region
+    if index + 1 >= len(table):
+        return to_original(start, table), index, False
+    compact_start, _, length = table[index]
     left = compact_start + length - start
-    return left <= 0 or (left < TAIL_SEC and end > compact_start + length)
+    if left <= 0:
+        return round(table[index + 1][1], 3), index + 1, False
+    if left < TAIL_SEC and end > compact_start + length:
+        return round(table[index + 1][1], 3), index + 1, True
+    return to_original(start, table), index, False
+
+
+def _moved_end(end: float, start: float, compact_length: float, limit: float) -> float:
+    """A tail-moved span whose decoded end did not reach its new region keeps its decoded length there."""
+    if end > start:
+        return end
+    return min(start + max(compact_length, 0.0), limit)
 
 
 def region_end(index: int, table: List[tuple]) -> float:
@@ -185,9 +192,12 @@ def map_segment(segment: Any, table: List[tuple]) -> Any:
     its last word's end.
     """
     words = [_map_word(word, table) for word in (getattr(segment, "words", None) or [])] or None
-    start, _ = span_start(float(segment.start), float(segment.end), table)
-    end = _segment_end(to_original(float(segment.end), table, is_end=True), start, words)
-    return intel_timing.replace_fields(segment, start=start, end=end, words=words)
+    seg_start, seg_end = float(segment.start), float(segment.end)
+    start, index, moved = span_start(seg_start, seg_end, table)
+    end = to_original(seg_end, table, is_end=True)
+    if moved:
+        end = _moved_end(end, start, seg_end - seg_start, region_end(index, table))
+    return intel_timing.replace_fields(segment, start=start, end=round(_segment_end(end, start, words), 3), words=words)
 
 
 def _segment_end(end: float, start: float, words: list | None) -> float:
@@ -198,11 +208,11 @@ def _segment_end(end: float, start: float, words: list | None) -> float:
 
 def _map_word(word: Any, table: List[tuple]) -> Any:
     """A word stays in the region it starts in: its end never crosses a gap."""
-    start, index = span_start(float(word.start), float(word.end), table)
-    end = min(to_original(float(word.end), table, is_end=True), region_end(index, table))
-    if end <= start:
-        # Moved to the next region: keep the word's own length there.
-        end = min(start + max(float(word.end) - float(word.start), 0.0), region_end(index, table))
+    word_start, word_end = float(word.start), float(word.end)
+    start, index, moved = span_start(word_start, word_end, table)
+    end = min(to_original(word_end, table, is_end=True), region_end(index, table))
+    if moved:
+        end = _moved_end(end, start, word_end - word_start, region_end(index, table))
     return intel_timing.replace_fields(word, start=start, end=round(max(end, start), 3))
 
 
