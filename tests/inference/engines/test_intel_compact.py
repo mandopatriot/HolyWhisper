@@ -11,7 +11,7 @@ import pytest
 from modules.inference.engines import intel_compact
 from modules.inference.engines.base import SegmentWrapper
 
-# Two regions with a long gap: 1-3 s and 10-12 s. Joined, they are 0-2 s and 2-4 s.
+# Two regions with a long gap: 1-3 s and 10-12 s. Joined with a 0.5 s gap: 0-2 s and 2.5-4.5 s.
 TABLE = intel_compact.offset_table([{"start": 1.0, "end": 3.0}, {"start": 10.0, "end": 12.0}])
 
 
@@ -24,20 +24,23 @@ class TestOffsets:
 
     def test_table_records_compact_and_original_starts(self):
         """Each region gets its place on the joined timeline and its original start."""
-        assert TABLE == [(0.0, 1.0, 2.0), (2.0, 10.0, 2.0)]
+        assert TABLE == [(0.0, 1.0, 2.0), (2.5, 10.0, 2.0)]
 
-    @pytest.mark.parametrize(("t", "expected"), [(0.0, 1.0), (1.5, 2.5), (2.5, 10.5), (4.0, 12.0)])
+    @pytest.mark.parametrize(("t", "expected"), [(0.0, 1.0), (1.5, 2.5), (3.0, 10.5), (4.5, 12.0)])
     def test_times_inside_regions_map_to_the_original(self, t, expected):
         """A time inside a region keeps its offset from the region start."""
         assert intel_compact.to_original(t, TABLE) == expected
 
-    def test_a_start_on_a_join_belongs_to_the_next_region(self):
-        """A segment starting exactly at the join starts at the second region, not the first one's end."""
-        assert intel_compact.to_original(2.0, TABLE) == 10.0
+    @pytest.mark.parametrize("t", [2.0, 2.2, 2.5])
+    def test_a_start_in_the_gap_belongs_to_the_next_region(self, t):
+        """A start at a region's end, in the inserted silence, or at the next start opens the next region."""
+        expected = 3.0 if t == 2.0 else 10.0
+        assert intel_compact.to_original(t, TABLE) == expected
 
-    def test_an_end_on_a_join_belongs_to_the_previous_region(self):
-        """A segment ending exactly at the join ends at the first region's end, not across the gap."""
-        assert intel_compact.to_original(2.0, TABLE, is_end=True) == 3.0
+    @pytest.mark.parametrize("t", [2.2, 2.5])
+    def test_an_end_in_the_gap_or_at_the_next_start_closes_the_previous_region(self, t):
+        """An end never lands in the removed silence or jumps to the next region."""
+        assert intel_compact.to_original(t, TABLE, is_end=True) == 3.0
 
     def test_a_first_region_not_at_zero_and_times_past_the_end_are_clamped(self):
         """Times outside the joined audio clamp to the region bounds."""
@@ -51,20 +54,33 @@ class TestSegments:
 
     def test_segment_and_words_inside_one_region(self):
         """Everything shifts by the region's offset."""
-        seg = SegmentWrapper(start=2.2, end=3.0, text=" Hi", words=[_word(2.2, 2.6), _word(2.6, 3.0)])
+        seg = SegmentWrapper(start=2.7, end=3.5, text=" Hi", words=[_word(2.7, 3.1), _word(3.1, 3.5)])
         out = intel_compact.map_segment(seg, TABLE)
         assert (out.start, out.end) == (10.2, 11.0)
         assert [(w.start, w.end) for w in out.words] == [(10.2, 10.6), (10.6, 11.0)]
 
+    def test_the_756_case_a_word_started_in_the_gap_lands_in_the_next_region(self):
+        """S01E05: "I remember" placed in the silence before a region came out 59 s early; now it opens the region."""
+        seg = SegmentWrapper(start=2.3, end=3.4, text=" I remember", words=[_word(2.3, 2.6), _word(2.7, 3.4)])
+        out = intel_compact.map_segment(seg, TABLE)
+        assert out.start == 10.0
+        assert [w.start for w in out.words] == [10.0, 10.2]
+
+    def test_a_word_never_stretches_across_a_gap(self):
+        """A word starting in one region ends with that region, not 7 s later in the next."""
+        seg = SegmentWrapper(start=1.5, end=3.0, text=" long", words=[_word(1.5, 3.0)])
+        out = intel_compact.map_segment(seg, TABLE)
+        assert (out.words[0].start, out.words[0].end) == (2.5, 3.0)
+
     def test_a_segment_spanning_a_join_ends_at_its_last_word(self):
         """Its words sit in the first region, so the cue does not hang across the 7 s gap."""
-        seg = SegmentWrapper(start=1.0, end=2.4, text=" Hello", words=[_word(1.0, 1.8)])
+        seg = SegmentWrapper(start=1.0, end=2.9, text=" Hello", words=[_word(1.0, 1.8)])
         out = intel_compact.map_segment(seg, TABLE)
         assert (out.start, out.end) == (2.0, 2.8)
 
     def test_a_segment_spanning_a_join_without_words_covers_the_gap(self):
         """Without words there is nothing better than mapping both ends, as faster-whisper does."""
-        out = intel_compact.map_segment(SegmentWrapper(start=1.5, end=2.5, text=" x"), TABLE)
+        out = intel_compact.map_segment(SegmentWrapper(start=1.5, end=3.0, text=" x"), TABLE)
         assert (out.start, out.end) == (2.5, 10.5)
         assert out.words is None
 
@@ -92,14 +108,14 @@ class TestSplits:
         assert intel_compact.join_split_points(TABLE, 4.0, 300.0) == [0.0, 4.0]
 
     def test_cuts_land_on_joins_near_the_target(self):
-        """With regions every 50 s, a 300 s target cuts at the join at 300 s."""
+        """With regions every 50 s, cuts fall in the middle of the gap before a region."""
         regions = [{"start": i * 60.0, "end": i * 60.0 + 50.0} for i in range(20)]
         table = intel_compact.offset_table(regions)
         points = intel_compact.join_split_points(table, 1000.0, 300.0)
-        joins = {start for start, _, _ in table}
+        gaps = {start - 0.25 for start, _, _ in table[1:]}
         assert points[0] == 0.0 and points[-1] == 1000.0
-        assert all(p in joins for p in points[1:-1])
-        assert points[1] == 300.0
+        assert all(p in gaps for p in points[1:-1])
+        assert points[1] == pytest.approx(302.75)
 
     def test_one_long_region_is_cut_at_the_target(self):
         """A single region with no join nearby is cut at the target, as the masked timeline does."""
@@ -126,11 +142,11 @@ class TestPlan:
         split.assert_called_once()
 
     def test_compact_mode_joins_the_regions(self):
-        """Only the two regions' samples are decoded, back to back."""
+        """Only the two regions' samples are decoded, with 0.5 s of silence between them."""
         plan, audio, split, mask = self._plan("compact")
-        expected = np.concatenate([audio[16000:48000], audio[160000:192000]])
+        expected = np.concatenate([audio[16000:48000], np.zeros(8000, dtype=np.float32), audio[160000:192000]])
         assert np.array_equal(plan.audio, expected)
-        assert plan.split_points == [0.0, 4.0]
+        assert plan.split_points == [0.0, 4.5]
         mask.assert_not_called()
         split.assert_not_called()
 
@@ -148,13 +164,13 @@ def fixture_engine(monkeypatch):
     monkeypatch.setitem(sys.modules, "openvino_genai", mock.MagicMock())
     module = importlib.reload(importlib.import_module("modules.inference.engines.intel_engine"))
     engine = module.IntelWhisperEngine("/path/to/model", "CPU")
-    chunk = SimpleNamespace(start_ts=2.2, end_ts=3.0, text=" Hello")
+    chunk = SimpleNamespace(start_ts=2.7, end_ts=3.5, text=" Hello")
     engine.pipeline.generate.return_value = SimpleNamespace(chunks=[chunk], language="en")
     return engine
 
 
 def test_engine_decodes_the_joined_regions_and_returns_original_times(engine):
-    """In compact mode the model hears 4 s of speech and the segment lands at 10.2 s."""
+    """In compact mode the model hears 4 s of speech plus the 0.5 s join; the segment lands at 10.2 s."""
     detector = mock.Mock(return_value=[{"start": 1.5, "end": 2.5}, {"start": 10.5, "end": 11.5}])
     with (
         mock.patch("modules.core.config_intel.INTEL_VAD_MODE", "compact"),
@@ -165,7 +181,7 @@ def test_engine_decodes_the_joined_regions_and_returns_original_times(engine):
         segments, _ = engine.transcribe(audio, language="en", vad_filter=True, speech_pad_ms=500)
         (segment,) = list(segments)
     heard = engine.pipeline.generate.call_args[0][0]
-    assert len(heard) == 16000 * 4
+    assert len(heard) == 16000 * 4 + 8000
     assert segment.start == pytest.approx(10.2)
     assert segment.end == pytest.approx(11.0)
     assert segment.text == " Hello"
