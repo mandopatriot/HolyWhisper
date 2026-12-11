@@ -253,6 +253,11 @@ def _last_word_to(words: List[Any], end: float) -> List[Any]:
     return [*words[:-1], _replace(last, end=round(end, 3))]
 
 
+def replace_fields(obj: Any, **changes: Any) -> Any:
+    """Public name for :func:`_replace`, used by ``intel_compact`` to map segments and words."""
+    return _replace(obj, **changes)
+
+
 def _replace(obj: Any, **changes: Any) -> Any:
     """A copy of a dataclass or Namespace segment/word with ``changes`` applied."""
     if dataclasses.is_dataclass(obj):

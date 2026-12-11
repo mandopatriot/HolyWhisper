@@ -159,6 +159,9 @@ services:
       - INTEL_WORD_TIMESTAMPS=${INTEL_WORD_TIMESTAMPS:-false}
       # Correct INTEL-WHISPER segment times after decoding (transcripts unchanged; false = raw decoder times)
       - INTEL_SEGMENT_TIMING=${INTEL_SEGMENT_TIMING:-true}
+      # mask = zero non-speech and decode the full timeline; compact = decode the joined speech
+      # regions and map times back (faster-whisper's vad_filter approach).
+      - INTEL_VAD_MODE=${INTEL_VAD_MODE:-mask}
       # Greedy-decoding repetition penalty (1.0 = off, 1.0-2.0); never used under beam search.
       - INTEL_REPETITION_PENALTY=${INTEL_REPETITION_PENALTY:-1.15}
       # Beam search (ASR_BEAM_SIZE) on an Intel GPU instead of greedy; measure before enabling.
