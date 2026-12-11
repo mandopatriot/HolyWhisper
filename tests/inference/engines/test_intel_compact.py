@@ -65,11 +65,50 @@ class TestSegments:
         assert out.start == 10.0
         assert [w.start for w in out.words] == [10.0, 10.2]
 
+    def test_a_segment_starting_in_a_region_tail_and_running_on_opens_the_next_region(self):
+        """S01E05 "Professor Davis": a start 0.4 s before the region's end on a span that crosses the join."""
+        out = intel_compact.map_segment(SegmentWrapper(start=1.6, end=3.5, text=" Professor Davis"), TABLE)
+        assert (out.start, out.end) == (10.0, 11.0)
+
+    def test_a_segment_ending_inside_its_region_keeps_a_tail_start(self):
+        """Real speech in a region's last half second stays there when it ends there."""
+        out = intel_compact.map_segment(SegmentWrapper(start=1.6, end=1.95, text=" Yes"), TABLE)
+        assert (out.start, out.end) == (2.6, 2.95)
+
+    def test_a_segment_starting_earlier_in_the_region_keeps_its_start(self):
+        """A span starting well inside the region and crossing the join is left as faster-whisper maps it."""
+        out = intel_compact.map_segment(SegmentWrapper(start=1.0, end=3.5, text=" Long line"), TABLE)
+        assert out.start == 2.0
+
+    def test_the_hey_case_a_word_at_a_region_tail_moves_and_keeps_its_length(self):
+        """Probe "Hey,": placed in the last 20 ms of a region, running into the gap; it opens the next region."""
+        seg = SegmentWrapper(start=1.98, end=3.2, text=" Hey, you", words=[_word(1.98, 2.04), _word(2.6, 3.0)])
+        out = intel_compact.map_segment(seg, TABLE)
+        assert [(w.start, w.end) for w in out.words] == [(10.0, 10.06), (10.1, 10.5)]
+        assert out.start == 10.0
+
+    def test_a_tail_segment_ending_in_the_gap_keeps_a_positive_length(self):
+        """Moved from a tail with its end in the gap, it keeps its decoded length in the new region."""
+        out = intel_compact.map_segment(SegmentWrapper(start=1.7, end=2.3, text=" Hm"), TABLE)
+        assert (out.start, out.end) == (10.0, 10.6)
+
+    def test_a_tail_word_ending_in_the_next_region_keeps_its_decoded_end(self):
+        """Its end is the decoder's own time in the new region; only the tail and the gap are dropped."""
+        seg = SegmentWrapper(start=1.8, end=2.8, text=" word", words=[_word(1.8, 2.8)])
+        out = intel_compact.map_segment(seg, TABLE)
+        assert (out.words[0].start, out.words[0].end) == (10.0, 10.3)
+
+    def test_a_word_wholly_in_the_gap_collapses_at_the_next_region(self):
+        """A gap-only word is not given a length it never had in audio."""
+        seg = SegmentWrapper(start=2.1, end=2.4, text=" uh", words=[_word(2.1, 2.4)])
+        out = intel_compact.map_segment(seg, TABLE)
+        assert (out.words[0].start, out.words[0].end) == (10.0, 10.0)
+
     def test_a_word_never_stretches_across_a_gap(self):
         """A word starting in one region ends with that region, not 7 s later in the next."""
-        seg = SegmentWrapper(start=1.5, end=3.0, text=" long", words=[_word(1.5, 3.0)])
+        seg = SegmentWrapper(start=1.0, end=3.0, text=" long", words=[_word(1.0, 3.0)])
         out = intel_compact.map_segment(seg, TABLE)
-        assert (out.words[0].start, out.words[0].end) == (2.5, 3.0)
+        assert (out.words[0].start, out.words[0].end) == (2.0, 3.0)
 
     def test_a_segment_spanning_a_join_ends_at_its_last_word(self):
         """Its words sit in the first region, so the cue does not hang across the 7 s gap."""
@@ -79,8 +118,8 @@ class TestSegments:
 
     def test_a_segment_spanning_a_join_without_words_covers_the_gap(self):
         """Without words there is nothing better than mapping both ends, as faster-whisper does."""
-        out = intel_compact.map_segment(SegmentWrapper(start=1.5, end=3.0, text=" x"), TABLE)
-        assert (out.start, out.end) == (2.5, 10.5)
+        out = intel_compact.map_segment(SegmentWrapper(start=1.0, end=3.0, text=" x"), TABLE)
+        assert (out.start, out.end) == (2.0, 10.5)
         assert out.words is None
 
     def test_namespace_segments_keep_their_shape(self):
