@@ -43,8 +43,9 @@ INTEL_REPETITION_PENALTY = config_paths.float_env("INTEL_REPETITION_PENALTY", 1.
 #: A380 with openvino-genai 2026.3.1 every beam request failed ("iremote_tensor.hpp:32: Not
 #: Implemented" with word timestamps, "Logits batch size doesn't match the number of beams"
 #: without). 2026.5.0 lists "[Whisper] Handle remote encoder states in beam search"; whether
-#: that fixes a GPU is measured once the image really runs 2026.5.1. If beam search fails,
-#: intel_beam decodes greedily and keeps the engine greedy, so requests do not fail.
+#: that fixes a GPU is measured once the image really runs 2026.5.1. If beam search fails on
+#: a GPU with one of those errors, intel_beam decodes the chunk again greedily and keeps the
+#: engine greedy; the request then succeeds if that greedy decode does.
 INTEL_GPU_BEAM_SEARCH = _flag("INTEL_GPU_BEAM_SEARCH", "false")
 
 

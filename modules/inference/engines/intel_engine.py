@@ -442,6 +442,7 @@ class IntelWhisperEngine:
         return 1
 
     def _apply_generation_quality_params(self, gen_config: Any, **kwargs):
+        self.greedy_penalty = kwargs.get("repetition_penalty", config_intel.INTEL_REPETITION_PENALTY)  # for intel_beam's retry
         gen_config.num_beams = self._resolve_num_beams(kwargs.get("beam_size", config.DEFAULT_BEAM_SIZE))
         gen_config.max_new_tokens = kwargs.get("max_new_tokens", 448)
         gen_config.temperature = kwargs.get("temperature", 0.0)
@@ -475,7 +476,7 @@ class IntelWhisperEngine:
         # and the loop guard applies to the greedy paths, which is where the runaway
         # decoding was actually recorded.
         if gen_config.num_beams <= 1:
-            gen_config.repetition_penalty = kwargs.get("repetition_penalty", config_intel.INTEL_REPETITION_PENALTY)
+            gen_config.repetition_penalty = self.greedy_penalty
 
     def _apply_initial_prompt(self, gen_config: Any, initial_prompt: Optional[str]):
         if not initial_prompt:

@@ -4,6 +4,8 @@ import importlib.util
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
 _PATH = Path(__file__).resolve().parents[2] / "scripts" / "docker" / "verify_openvino_versions.py"
 _SPEC = importlib.util.spec_from_file_location("verify_openvino_versions", _PATH)
 verify = importlib.util.module_from_spec(_SPEC)
@@ -56,3 +58,38 @@ def test_main_returns_zero_when_everything_matches(monkeypatch, capsys):
     monkeypatch.setattr(verify, "mismatches", lambda: [])
     assert verify.main() == 0
     assert "match" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("imported", "installed", "same"),
+    [
+        ("2026.5.1", "2026.5.1", True),
+        ("2026.5.1-23000-abc", "2026.5.1", True),
+        ("2026.5.10", "2026.5.1", False),
+        ("2026.5.1.1", "2026.5.1", False),
+        ("x", "", False),
+    ],
+)
+def test_same_release_needs_an_exact_version_or_a_build_suffix(imported, installed, same):
+    """A shared prefix is not enough: 2026.5.10 is not 2026.5.1."""
+    assert verify.same_release(imported, installed) is same
+
+
+def test_installed_version_is_read_from_the_venv_site_packages_only(monkeypatch):
+    """The wheel's metadata comes from this interpreter's purelib, not from whatever is first on sys.path."""
+    seen = {}
+
+    def distributions(name, path):
+        seen.update(name=name, path=path)
+        return iter([SimpleNamespace(version="2026.5.1")])
+
+    monkeypatch.setattr(verify.importlib.metadata, "distributions", distributions)
+    monkeypatch.setattr(verify.sysconfig, "get_paths", lambda: {"purelib": "/opt/venv/lib/python3.12/site-packages"})
+    assert verify.installed_wheel_version("openvino") == "2026.5.1"
+    assert seen == {"name": "openvino", "path": ["/opt/venv/lib/python3.12/site-packages"]}
+
+
+def test_a_wheel_missing_from_the_venv_is_a_mismatch(monkeypatch):
+    """No wheel in the venv means nothing to match."""
+    monkeypatch.setattr(verify.importlib.metadata, "distributions", lambda name, path: iter([]))
+    assert verify.installed_wheel_version("openvino") == ""

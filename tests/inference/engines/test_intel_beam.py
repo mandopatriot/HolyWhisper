@@ -23,15 +23,32 @@ def _engine(*effects):
 
 @pytest.mark.parametrize("error", [_REMOTE, _BATCH], ids=["remote-tensor", "batch-mismatch"])
 def test_a_known_beam_failure_is_retried_greedily(error, caplog):
-    """Either GPU beam error: one warning, the chunk decoded greedily, the engine marked."""
-    engine = _engine(error, "result")
+    """Either GPU beam error: one warning, the retry called greedy with the request's penalty, the engine marked."""
+    seen = []
+
+    def generate(_audio, config):
+        seen.append((config.num_beams, config.repetition_penalty))
+        if len(seen) == 1:
+            raise error
+        return "result"
+
+    engine = SimpleNamespace(pipeline=mock.Mock(generate=mock.Mock(side_effect=generate)), device="GPU.0", greedy_penalty=1.2)
     config = SimpleNamespace(num_beams=5, repetition_penalty=1.0)
-    with mock.patch("modules.core.config_intel.INTEL_REPETITION_PENALTY", 1.15), caplog.at_level("WARNING"):
+    with caplog.at_level("WARNING"):
         assert intel_beam.generate(engine, "audio", config) == "result"
-    assert (config.num_beams, config.repetition_penalty) == (1, 1.15)
+    assert seen == [(5, 1.0), (1, 1.2)]
     assert engine.beam_disabled is True
-    assert engine.pipeline.generate.call_count == 2
-    assert "decoding greedily from now on" in caplog.text
+    warnings = [record for record in caplog.records if "decoding greedily from now on" in record.getMessage()]
+    assert len(warnings) == 1
+
+
+def test_a_cpu_beam_error_propagates():
+    """Beam search works on CPU and is its default, so an error there is not swallowed."""
+    engine = _engine(_REMOTE)
+    engine.device = "CPU"
+    with pytest.raises(RuntimeError, match="iremote_tensor"):
+        intel_beam.generate(engine, "audio", SimpleNamespace(num_beams=5))
+    assert not hasattr(engine, "beam_disabled")
 
 
 def test_an_unrelated_error_propagates():
@@ -82,3 +99,4 @@ def test_engine_stays_greedy_after_a_beam_failure(gpu_engine):
         config = gpu_engine.prepare_gen_config("en", "transcribe", beam_size=5)
     assert config.num_beams == 1
     assert config.repetition_penalty == pytest.approx(1.15)
+    assert gpu_engine.greedy_penalty == pytest.approx(1.15)
