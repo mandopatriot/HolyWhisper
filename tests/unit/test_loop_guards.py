@@ -62,9 +62,12 @@ def test_empty_text_has_a_ratio_of_zero():
     assert post_processing.compression_ratio("") == 0.0
 
 
-@pytest.mark.parametrize(("raw", "expected"), [(None, 4.0), ("2.4", 2.4), ("0", 0.0), ("-1", 4.0), ("many", 4.0)])
+_RATIO_CASES = [(None, 4.0), ("2.4", 2.4), ("2", 2.0), ("0", 0.0), ("0.5", 4.0), ("1.9", 4.0), ("-1", 4.0), ("many", 4.0)]
+
+
+@pytest.mark.parametrize(("raw", "expected"), _RATIO_CASES)
 def test_the_ratio_setting_parses(raw, expected):
-    """0 turns it off; negative or unparsable values fall back to 4.0."""
+    """0 turns it off; values between 0 and 2, negative or unparsable fall back to 4.0."""
     env = {key: value for key, value in os.environ.items() if key != "HALLUCINATION_COMPRESSION_RATIO"}
     if raw is not None:
         env["HALLUCINATION_COMPRESSION_RATIO"] = raw
@@ -96,11 +99,29 @@ def test_each_decoding_mode_gets_its_own_loop_guard(beams, ngram, expected):
     assert (getattr(gen_config, "repetition_penalty", None), getattr(gen_config, "no_repeat_ngram_size", None)) == expected
 
 
-@pytest.mark.parametrize(("raw", "expected"), [(None, 0), ("3", 3), ("5", 5), ("21", 0), ("-2", 0), ("x", 0)])
+_NGRAM_CASES = [(None, 0), ("0", 0), ("1", 0), ("2", 0), ("3", 3), ("5", 5), ("20", 20), ("3.9", 0), ("21", 0), ("-2", 0), ("x", 0)]
+
+
+@pytest.mark.parametrize(("raw", "expected"), _NGRAM_CASES)
 def test_the_ngram_setting_parses(raw, expected):
-    """0-20 are taken; anything else leaves it unset."""
+    """0 or a whole 3-20 is taken; 1, 2, fractions and anything else leave it unset."""
     env = {key: value for key, value in os.environ.items() if key != "INTEL_BEAM_NO_REPEAT_NGRAM_SIZE"}
     if raw is not None:
         env["INTEL_BEAM_NO_REPEAT_NGRAM_SIZE"] = raw
     with mock.patch.dict(os.environ, env, clear=True):
         assert importlib.reload(config_intel).INTEL_BEAM_NO_REPEAT_NGRAM_SIZE == expected
+
+
+def test_the_layout_keeps_different_symbol_cues_and_different_speakers():
+    """Symbol-only cues compare as written, and the same words from two speakers are two cues."""
+    cues = subtitle_layout.lay_out(
+        [
+            {"start": 10.0, "end": 11.0, "text": "♪"},
+            {"start": 10.05, "end": 11.0, "text": "♫"},
+            {"start": 20.0, "end": 21.0, "text": "No way.", "speaker": "SPEAKER_00"},
+            {"start": 20.05, "end": 21.0, "text": "No way.", "speaker": "SPEAKER_01"},
+        ],
+        max_line_width=42,
+        max_lines=1,
+    )
+    assert len(cues) == 4

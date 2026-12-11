@@ -454,9 +454,9 @@ class IntelWhisperEngine:
         # repeats of 'el lujo de la luna' -- a phrase absent from the ground truth -- all
         # inside one chunk, 357s to 373s, the same five words back to back.
         #
-        # repetition_penalty, NOT no_repeat_ngram_size. WhisperGenerationConfig exposes
-        # no_repeat_ngram_size and accepts the assignment (it reads back as 3, from a
-        # default of 2**64-1), but OpenVINO GenAI's WhisperPipeline does not act on it:
+        # Greedy: repetition_penalty, NOT no_repeat_ngram_size. WhisperGenerationConfig
+        # accepts no_repeat_ngram_size (it reads back as 3, from a default of 2**64-1), but
+        # greedy decoding in WhisperPipeline (2026.3.1) does not act on it:
         # setting it left the loop at exactly 15 repeats, unchanged. Its presence on the
         # config object makes it look supported, so this comment is the only warning.
         # repetition_penalty is honoured -- the same run dropped to 10 repeats of a real

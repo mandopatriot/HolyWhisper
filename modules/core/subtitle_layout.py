@@ -13,8 +13,8 @@ Applied by the writers only when the request leaves the layout to the server (no
    and the last its end, so earlier timing corrections are never undone.
 2. **Lines.** A cue that does not fit one line is broken into two of balanced length, at the
    best break available, slightly bottom-heavy (:func:`_line_break`).
-3. **Times.** Cues are sorted by start, and a cue that repeats the one before it at the
-   same start (a split decoder loop) is dropped. A cue is held to ``SUBTITLE_MIN_DURATION``
+3. **Times.** Cues are sorted by start, and a cue that repeats the one before it within
+   0.1 s (a split decoder loop) is dropped. A cue is held to ``SUBTITLE_MIN_DURATION``
    and to ``SUBTITLE_MAX_CPS`` characters per second where the next cue allows, never lasts
    longer than ``SUBTITLE_MAX_DURATION``, and ends ``SUBTITLE_MIN_GAP`` before the next one
    starts.
@@ -74,7 +74,7 @@ def lay_out(segments: list[dict], *, max_line_width: int, max_lines: int) -> lis
 
 
 def _without_stacked_repeats(cues: list[dict]) -> list[dict]:
-    """``cues`` without a cue that repeats the one before it at the same start.
+    """``cues`` without a cue that repeats the one before it (same speaker) within 0.1 s.
 
     A decoder loop that got past post-processing is one long segment of a repeated phrase;
     split by character share, it becomes a stack of identical cues within a few
@@ -89,8 +89,11 @@ def _without_stacked_repeats(cues: list[dict]) -> list[dict]:
     return kept
 
 
-def _cue_key(cue: dict) -> str:
-    return " ".join(re.sub(r"[^\w\s]", "", str(cue.get("text") or "").lower()).split())
+def _cue_key(cue: dict) -> tuple:
+    """Text ignoring case and punctuation, and the speaker; symbol-only text (♪) as written."""
+    text = str(cue.get("text") or "")
+    folded = " ".join(re.sub(r"[^\w\s]", "", text.lower()).split())
+    return (cue.get("speaker"), folded or text.strip())
 
 
 def _merge_short(cues: list[dict], max_line_width: int) -> list[dict]:
