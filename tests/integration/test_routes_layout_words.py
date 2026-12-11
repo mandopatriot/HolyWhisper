@@ -1,7 +1,6 @@
 """/asr asks the engine for word timings when the server lays the subtitles out."""
 
 import importlib
-import os
 from unittest import mock
 
 import pytest
@@ -69,13 +68,13 @@ def test_whisperx_is_never_asked_for_words():
         assert _params({"output": "srt"})["word_timestamps"] is False
 
 
-def test_layout_words_are_off_by_default():
+def test_layout_words_are_off_by_default(monkeypatch):
     """With the shipped default, a plain Bazarr SRT request asks for no word timings."""
-    env = {key: value for key, value in os.environ.items() if key != "SUBTITLE_LAYOUT_WORDS"}
-    with mock.patch.dict(os.environ, env, clear=True):
+    monkeypatch.delenv("SUBTITLE_LAYOUT_WORDS", raising=False)
+    try:
         reloaded = importlib.reload(config_subtitles)
-        try:
-            assert reloaded.SUBTITLE_LAYOUT_WORDS is False
-            assert _params({"output": "srt", "encode": "false"})["word_timestamps"] is False
-        finally:
-            importlib.reload(config_subtitles)
+        assert reloaded.SUBTITLE_LAYOUT_WORDS is False
+        assert _params({"output": "srt", "encode": "false"})["word_timestamps"] is False
+    finally:
+        monkeypatch.undo()
+        importlib.reload(config_subtitles)
