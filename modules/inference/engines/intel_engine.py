@@ -430,8 +430,8 @@ class IntelWhisperEngine:
         OpenVINO GenAI's WhisperPipeline has failed beam search on Intel GPUs: the beam
         scorer reads logits through ov::Tensor::data(), unimplemented for a GPU pipeline's
         remote tensors ("iremote_tensor.hpp:32: Not Implemented", or with timestamps a beam
-        vs. logits batch-size mismatch); verified on 2026.3.1 (UHD Graphics, Arc A380).
-        INTEL_GPU_BEAM_SEARCH=true tries it anyway; intel_beam falls back to greedy on
+        vs. logits batch-size mismatch) on 2026.3.1 (UHD Graphics, Arc A380); 2026.5.1
+        works on the A380. INTEL_GPU_BEAM_SEARCH=true turns it on; intel_beam falls back to greedy on
         either error and keeps this engine greedy (beam_disabled) from then on.
         """
         if requested <= 1 or (config_intel.beam_search_runs_on(self.device) and not self.beam_disabled):
@@ -474,8 +474,8 @@ class IntelWhisperEngine:
         # NPU-cannot-execute fallback, which rewrites self.device to CPU once at init, so
         # every later request resolves to CPU beam search. Verified on the Intel NUC.
         #
-        # Beam search is the better accuracy trade where it is available, so it wins here;
-        # under beam search the guard is no_repeat_ngram_size instead (intel_beam).
+        # Beam search, where it runs (CPU, or a GPU opted in), keeps 1.0; it was not clearly
+        # more accurate on the A380 (docs/TUNING.md), and its guard is in intel_beam.
         intel_beam.apply_loop_guard(gen_config, self.greedy_penalty)
 
     def _apply_initial_prompt(self, gen_config: Any, initial_prompt: Optional[str]):

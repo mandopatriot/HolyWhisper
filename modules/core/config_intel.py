@@ -38,14 +38,14 @@ INTEL_REPETITION_PENALTY = config_paths.float_env("INTEL_REPETITION_PENALTY", 1.
 
 #: Let beam search run on an Intel GPU instead of being clamped to greedy decoding.
 #:
-#: Experimental. OpenVINO GenAI's Whisper beam scorer reads logits through
-#: ov::Tensor::data(), which a GPU pipeline's remote tensors do not implement. On the Arc
-#: A380 with openvino-genai 2026.3.1 every beam request failed ("iremote_tensor.hpp:32: Not
-#: Implemented" with word timestamps, "Logits batch size doesn't match the number of beams"
-#: without). 2026.5.0 lists "[Whisper] Handle remote encoder states in beam search"; whether
-#: that fixes a GPU is measured once the image really runs 2026.5.1. If beam search fails on
-#: a GPU with one of those errors, intel_beam decodes the chunk again greedily and keeps the
-#: engine greedy; the request then succeeds if that greedy decode does.
+#: Opt-in. On the Arc A380 with openvino-genai 2026.3.1 every GPU beam request failed
+#: ("iremote_tensor.hpp:32: Not Implemented" with word timestamps, "Logits batch size doesn't
+#: match the number of beams" without); with 2026.5.1 it works. It stays off by default:
+#: there it lowered WER on dialogue (Secret Invasion S01E05 0.162 -> 0.123 against the human
+#: subtitle) but lost lines on a children's show, roughly doubled the p90 line-start error and
+#: took 1.5-1.8x as long (docs/TUNING.md). If beam search fails on a GPU with one of those
+#: errors, intel_beam decodes the chunk again greedily and keeps the engine greedy; the
+#: request then succeeds if that greedy decode does.
 INTEL_GPU_BEAM_SEARCH = _flag("INTEL_GPU_BEAM_SEARCH", "false")
 
 

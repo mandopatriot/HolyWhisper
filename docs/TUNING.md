@@ -196,6 +196,22 @@ On `INTEL-WHISPER`, with `vad_filter` on, `mask` (the default) zeroes everything
 
 In these samples compact transcribed as well or better and kept more sung lines than mask (both modes still miss most sung lines), and its gap and tail rules hold Secret Invasion's starts. On other material its line starts are less exact: Cars has more lines starting far too early, where a line opens inside a noise-only region joined in front of the speech, and Derry Girls and Bubble Guppies have fewer starts within 0.2 s. That is why `mask` stays the default. Choose `compact` when the words matter more than the start times, for example for search or for subtitles a person will re-time.
 
+### Intel beam search (`INTEL_GPU_BEAM_SEARCH`)
+
+With openvino-genai 2026.5.1, `INTEL-WHISPER` runs beam search (`ASR_BEAM_SIZE`, default 5) on an Intel GPU; on 2026.3.1 every request failed. It is off by default. Measured on an Arc A380 (large-v3 fp16, mask mode, image all-fixes-13b5c53 with the loop guards on), each file run once:
+
+| file | reference | WER, greedy → beam | line starts after a pause, p90 / more than 5 s off | time |
+| --- | --- | --- | --- | --- |
+| Secret Invasion S01E05 | human subtitle / Parakeet | 0.162 → 0.123 / 0.141 → 0.110 | 0.43 → 1.04 s / 2 → 4 | 178 → 267 s |
+| Cars (2006) | human subtitle / Parakeet | 0.323 → 0.304 / 0.175 → 0.163 | 0.60 → 1.13 s / 6 → 11 | 654 → 1076 s |
+| Bubble Guppies S01E01 | roll-up captions | 0.375 → 0.396 (spoken lines kept 357 → 325 of 504) | – | 115 → 204 s |
+
+Beam search helps dialogue, but on the children's show it lost lines, its line starts were less exact on both films, and it took 1.5–1.8× as long. For subtitles, where timing and turnaround count, greedy stays the default; turn beam search on for dialogue-heavy material where the words matter most.
+
+**Loop guards.** Beam search cannot use an active `INTEL_REPETITION_PENALTY` (OpenVINO GenAI rejects any value but 1.0 with it, including the default 1.15), and without a guard it wrote segments repeating one phrase hundreds of times (Cars: 21 repeated cues; Bubble Guppies: "a," 220 times). `HALLUCINATION_COMPRESSION_RATIO` (default 4.0) drops those segments; the loops compressed 26–44 times, no real line went above 2.83, and repeated phrases said twice within 30 s kept both copies as often as greedy did (97% / 93% / 69%).
+
+`INTEL_BEAM_NO_REPEAT_NGRAM_SIZE` is not recommended. At 3 and 5 it blocked real repeats ("kill me", "have you"; both copies kept fell to 71–91% on S01E05), respelled repeated names ("Skrulls" → "Skruls"), and where beam search would have looped over silence it wrote a different invented line every two seconds instead ("I don't know anything.", "I don't know why you're here."), which no repeat filter catches: text in silence on S01E05 rose from 4 to 18–19. Leave it at 0.
+
 ### Word Timestamps
 
 Enable `word_timestamps=true` in API calls to get word-level timing information in JSON output. This is useful for precise subtitle alignment and karaoke-style displays.
