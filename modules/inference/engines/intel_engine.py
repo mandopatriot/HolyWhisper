@@ -474,8 +474,8 @@ class IntelWhisperEngine:
         # NPU-cannot-execute fallback, which rewrites self.device to CPU once at init, so
         # every later request resolves to CPU beam search. Verified on the Intel NUC.
         #
-        # Beam search is the better accuracy trade where it is available, so it wins here;
-        # under beam search the guard is no_repeat_ngram_size instead (intel_beam).
+        # Beam search, where it runs (CPU, or a GPU opted in), keeps 1.0; it was not clearly
+        # more accurate on the A380 (docs/TUNING.md), and its guard is in intel_beam.
         intel_beam.apply_loop_guard(gen_config, self.greedy_penalty)
 
     def _apply_initial_prompt(self, gen_config: Any, initial_prompt: Optional[str]):
