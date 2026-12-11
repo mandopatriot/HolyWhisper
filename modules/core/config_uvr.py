@@ -16,9 +16,10 @@ from modules.core import config_paths
 logger = logging.getLogger(__name__)
 
 _PRECISIONS = ("FP16", "FP32", "ACCURACY")
-#: Provider options the free-form setting may not set: the device is resolved per unit, and an
-#: on-disk kernel cache is deliberately not used for separation (provider.py).
-_RESERVED_OPTIONS = ("device_type", "cache_dir")
+#: Provider options the free-form setting may not set: the device is resolved per unit, an
+#: on-disk kernel cache is deliberately not used for separation (provider.py), and precision
+#: has its own checked setting.
+_RESERVED_OPTIONS = ("device_type", "cache_dir", "precision")
 
 
 def _whole(name: str, default: int, *, minimum: int, maximum: int) -> int:
@@ -65,8 +66,8 @@ UVR_MDX_OVERLAP = config_paths.float_env("UVR_MDX_OVERLAP", 0.25, minimum=0.05, 
 #: OpenVINO's default for the device.
 UVR_OPENVINO_PRECISION = _precision()
 #: Extra OpenVINO execution-provider options for separation, ``key=value`` pairs separated by
-#: ``;`` (for example ``num_streams=2``), for measurement. ``device_type`` and ``cache_dir``
-#: are refused.
+#: ``;`` (for example ``num_streams=2``), for measurement. ``device_type``, ``cache_dir`` and
+#: ``precision`` are refused.
 UVR_OPENVINO_OPTIONS = _options()
 
 

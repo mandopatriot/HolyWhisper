@@ -57,7 +57,9 @@ def try_openvino_candidate_load(separator, device_id: str, candidate: str, first
         return False, first_error
 
     providers, options = openvino_provider_dispatch.openvino_provider_config(candidate)
-    # The retry gets the same tuning as the first attempt, so a timed run is not a mix.
+    # The retry gets the same UVR_OPENVINO_PRECISION and UVR_OPENVINO_OPTIONS as the first
+    # attempt. Its base options (cache_dir, num_streams) still come from the dispatch config,
+    # as before this setting existed.
     options = [config_uvr.with_openvino_options(options[0])] + list(options[1:])
     separator.onnx_execution_provider = providers
     openvino_resolver.set_openvino_context_options(options)

@@ -38,7 +38,7 @@ def test_values_are_parsed_and_passed_through():
         UVR_MDX_BATCH_SIZE="4",
         UVR_MDX_OVERLAP="0.1",
         UVR_OPENVINO_PRECISION="fp16",
-        UVR_OPENVINO_OPTIONS="num_streams=2; a=b ;bad;device_type=CPU;cache_dir=/x",
+        UVR_OPENVINO_OPTIONS="num_streams=2; a=b ;bad;device_type=CPU;cache_dir=/x;precision=FP32",
     )
     assert module.mdx_params()["batch_size"] == 4
     assert module.mdx_params()["overlap"] == pytest.approx(0.1)
