@@ -11,7 +11,7 @@ cut out and joined, the joined signal is decoded, and every segment and word tim
 mapped back to the original timeline. The decoder never sees a long silence. Chunks are cut
 in the silence between regions, so a chunk never splits a word.
 
-Regions are not butted together: ``JOIN_GAP_SEC`` of silence separates them. Back to back,
+Regions are not butted together: ``INTEL_COMPACT_GAP_SEC`` of silence separates them. Back to back,
 the decoder had no boundary to put an edge on, and a word or segment it placed a little
 before a join mapped to the end of the previous region, tens of seconds early on the
 original timeline (S01E05: "I remember" spoken at 815.8 s came out at 756.2 s). In the gap,
@@ -40,9 +40,17 @@ SAMPLE_RATE = 16000
 #: A chunk is cut at the region join closest to the target length within this window, then
 #: twice it, the same search the masked timeline uses for its silences.
 _JOIN_WINDOWS_SEC = (30.0, 60.0)
-#: Silence put between joined regions: enough for the decoder to end a segment and place a
-#: timestamp there, short enough not to become the long silence the decoder skips after.
+#: The default silence between joined regions (``INTEL_COMPACT_GAP_SEC``): enough for the
+#: decoder to end a segment and place a timestamp there, short enough not to become the long
+#: silence the decoder skips after.
 JOIN_GAP_SEC = 0.5
+
+
+def gap_sec() -> float:
+    """The configured silence between joined regions, read per request."""
+    return config_intel.INTEL_COMPACT_GAP_SEC
+
+
 #: A start this close to its region's end, on a span that runs past that end, belongs to the
 #: next region: real speech that short at a region's tail does not continue across a join.
 TAIL_SEC = 0.6
@@ -86,7 +94,7 @@ def _samples(audio: np.ndarray, start: float, length: float) -> np.ndarray:
 
 
 def _with_gaps(pieces: list, dtype: Any) -> list:
-    gap = np.zeros(int(round(JOIN_GAP_SEC * SAMPLE_RATE)), dtype=dtype)
+    gap = np.zeros(int(round(gap_sec() * SAMPLE_RATE)), dtype=dtype)
     joined = []
     for index, piece in enumerate(pieces):
         if index:
@@ -102,13 +110,13 @@ def offset_table(padded: list) -> List[tuple]:
     for region in padded:
         length = max(0.0, float(region["end"]) - float(region["start"]))
         table.append((round(compact, 6), float(region["start"]), length))
-        compact += length + JOIN_GAP_SEC
+        compact += length + gap_sec()
     return table
 
 
 def join_split_points(table: List[tuple], total: float, chunk_sec: float) -> List[float]:
     """Chunk boundaries on the joined timeline, in the gap between regions, near ``chunk_sec``."""
-    joins = [start - JOIN_GAP_SEC / 2 for start, _, _ in table[1:]]
+    joins = [start - gap_sec() / 2 for start, _, _ in table[1:]]
     points = [0.0]
     while total - points[-1] > chunk_sec + 10.0:
         points.append(_nearest_join(joins, points[-1], points[-1] + chunk_sec))

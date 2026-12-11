@@ -223,3 +223,19 @@ def test_engine_decodes_the_joined_regions_and_returns_original_times(engine):
     assert segment.start == pytest.approx(10.2)
     assert segment.end == pytest.approx(11.0)
     assert segment.text == " Hello"
+
+
+@pytest.mark.parametrize("gap", [0.0, 2.0])
+def test_the_gap_follows_the_setting(gap):
+    """INTEL_COMPACT_GAP_SEC sets the silence between regions; 0 joins them back to back."""
+    regions = [{"start": 1.0, "end": 3.0}, {"start": 10.0, "end": 12.0}]
+    audio = np.ones(16000 * 14, dtype=np.float32)
+    with (
+        mock.patch("modules.core.config_intel.INTEL_COMPACT_GAP_SEC", gap),
+        mock.patch("modules.core.config_intel.INTEL_VAD_MODE", "compact"),
+    ):
+        table = intel_compact.offset_table(regions)
+        plan = intel_compact.plan(audio, regions, vad_filter=True, chunk_sec=300.0, split=mock.Mock(), mask=mock.Mock())
+    assert table == [(0.0, 1.0, 2.0), (2.0 + gap, 10.0, 2.0)]
+    assert len(plan.audio) == int(16000 * (4.0 + gap))
+    assert intel_compact.to_original(2.0 + gap + 0.5, table) == 10.5

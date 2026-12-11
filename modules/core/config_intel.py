@@ -57,3 +57,8 @@ def beam_search_runs_on(device: str) -> bool:
 #: non-speech in place and decodes the full timeline; ``compact`` joins the padded speech
 #: regions, decodes that, and maps times back, as faster-whisper does. Anything else is mask.
 INTEL_VAD_MODE = os.environ.get("INTEL_VAD_MODE", "mask").strip().lower()
+
+#: Silence (seconds) put between joined speech regions in ``compact`` mode. Longer gaps read
+#: to the decoder as a real pause, so it is less likely to start the next line where the
+#: previous one ended; 0 joins regions back to back. Accepted range 0-3 s.
+INTEL_COMPACT_GAP_SEC = config_paths.float_env("INTEL_COMPACT_GAP_SEC", 0.5, minimum=0.0, maximum=3.0)

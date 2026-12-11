@@ -243,6 +243,7 @@ for testing was an integrated `gfx1036`, which upstream rocBLAS does not support
 | **SUBTITLE_DEFAULT_LAYOUT** | `true` | Lay out SRT/VTT when the request sets no `max_line_width` and no word highlighting: 42 × 2 balanced lines, cues targeting 1–5 s at ≤20 characters per second, 84 ms gaps (`false` restores one cue per segment) |
 | **INTEL_SEGMENT_TIMING** | `true` | Correct `INTEL-WHISPER` segment times after decoding (starts in VAD-silenced audio, whole-second grid segments on word requests); transcripts are unchanged |
 | **INTEL_VAD_MODE** | `mask` | `INTEL-WHISPER`, requests with `vad_filter` on: `mask` zeroes non-speech; `compact` decodes the joined speech regions and maps times back (faster-whisper's approach) |
+| **INTEL_COMPACT_GAP_SEC** | `0.5` | Silence (s) between joined speech regions in `compact` mode (0–3) |
 | **INITIAL_PROMPT** | *(multilingual)* | Default context prompt for guiding transcription |
 | **AGGRESSIVE_OFFLOAD** | `false` | Immediately unload models when idle (overridden by `MODEL_IDLE_TIMEOUT`) |
 | **UVR_CHUNK_DURATION** | `600` | Chunk duration in seconds for UVR separation (0 to disable) |
