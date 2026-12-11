@@ -33,9 +33,8 @@ class TestOffsets:
 
     @pytest.mark.parametrize("t", [2.0, 2.2, 2.5])
     def test_a_start_in_the_gap_belongs_to_the_next_region(self, t):
-        """A start at a region's end, in the inserted silence, or at the next start opens the next region."""
-        expected = 3.0 if t == 2.0 else 10.0
-        assert intel_compact.to_original(t, TABLE) == expected
+        """A start at a region's end (the gap's first instant), inside the silence, or at the next start opens the next region."""
+        assert intel_compact.to_original(t, TABLE) == 10.0
 
     @pytest.mark.parametrize("t", [2.2, 2.5])
     def test_an_end_in_the_gap_or_at_the_next_start_closes_the_previous_region(self, t):
@@ -160,7 +159,7 @@ class TestPlan:
 
 @pytest.fixture(name="engine")
 def fixture_engine(monkeypatch):
-    """An engine on mocked OpenVINO; the decoder returns one segment at 2.2-3.0 s of what it hears."""
+    """An engine on mocked OpenVINO; the decoder returns one segment at 2.7-3.5 s of what it hears."""
     monkeypatch.setitem(sys.modules, "openvino_genai", mock.MagicMock())
     module = importlib.reload(importlib.import_module("modules.inference.engines.intel_engine"))
     engine = module.IntelWhisperEngine("/path/to/model", "CPU")

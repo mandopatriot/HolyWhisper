@@ -128,7 +128,7 @@ def to_original(t: float, table: List[tuple], *, is_end: bool = False) -> float:
     index = _end_region(t, table) if is_end else _region_index(t, table)
     compact_start, original_start, length = table[index]
     offset = t - compact_start
-    if offset > length and not is_end and index + 1 < len(table):
+    if offset >= length and not is_end and index + 1 < len(table):
         return round(table[index + 1][1], 3)
     return round(original_start + min(max(offset, 0.0), length), 3)
 
@@ -147,7 +147,7 @@ def _region_index(t: float, table: List[tuple]) -> int:
 def region_end(t: float, table: List[tuple]) -> float:
     """The original end of the region a joined-timeline start ``t`` maps into."""
     index = _region_index(t, table)
-    if t - table[index][0] > table[index][2] and index + 1 < len(table):
+    if t - table[index][0] >= table[index][2] and index + 1 < len(table):
         index += 1
     _, original_start, length = table[index]
     return round(original_start + length, 3)
