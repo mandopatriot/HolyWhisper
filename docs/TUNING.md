@@ -182,6 +182,20 @@ This can also be overridden per-request using the `initial_prompt` query paramet
 
 The `vad_filter` parameter (default: `true`) enables Voice Activity Detection to suppress silence and reduce hallucinations. You can disable it per-request with `vad_filter=false` if you need timestamps for silent segments.
 
+### Intel VAD mode: mask or compact (`INTEL_VAD_MODE`)
+
+On `INTEL-WHISPER`, with `vad_filter` on, `mask` (the default) zeroes everything outside the speech regions and decodes the full timeline. `compact` joins the speech regions with `INTEL_COMPACT_GAP_SEC` of silence between them, decodes that, and maps the times back. Measured on an Arc A380 (large-v3 fp16, greedy; image all-fixes-4c261f0, compact with a 1.0 s gap), each file run once per mode:
+
+| file | reference | WER, mask → compact | sung lines kept, mask → compact | starts, mask → compact |
+|---|---|---|---|---|
+| Secret Invasion S01E05 (tuning episode) | Parakeet | 0.141 → 0.097 | – | >5 s off: 2 → 1; median 0.121 → 0.121 s |
+| Cars (2006) | Parakeet | 0.175 → 0.151 | – | >5 s off: **6 → 14**; median 0.123 → 0.120 s |
+| Whose Line Is It Anyway! S01E01 | broadcast captions | 0.214 → 0.186 | 16 → 24 of 54 | within 0.2 s of the caption: 9% → 10% (captions trail the audio) |
+| Derry Girls S01E01 | SDH | 0.170 → 0.169 | 0 → 2 of 12 | within 0.2 s: **60% → 51%** |
+| Bubble Guppies S01E01 | roll-up captions | 0.375 → 0.368 | 17 → 22 of 107 | within 0.2 s: **52% → 38%** |
+
+So compact transcribes as well or better, never loses songs (it keeps more sung lines than mask), and its gap and tail rules hold Secret Invasion's starts. On other material its line starts are less exact: Cars has more lines starting far too early, where a line opens inside a noise-only region joined in front of the speech, and Derry Girls and Bubble Guppies have fewer starts within 0.2 s. That is why `mask` stays the default. Choose `compact` when the words matter more than the start times, for example for search or for subtitles a person will re-time.
+
 ### Word Timestamps
 
 Enable `word_timestamps=true` in API calls to get word-level timing information in JSON output. This is useful for precise subtitle alignment and karaoke-style displays.
