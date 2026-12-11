@@ -1,6 +1,6 @@
 # Declared globally because the shared application base consumes it in a FROM
 # instruction. Individual targets may override it at build time.
-ARG RUNTIME_BASE=openvino/ubuntu24_runtime:2026.3.1@sha256:fdfa0f1c42f69b4cbf010999482a32279ac04a07b2fb53f449e67246dcb5f1df
+ARG RUNTIME_BASE=openvino/ubuntu24_runtime:2026.5.1@sha256:10c6bdf111559f1022c50e1cce245e33cda9364433fdddfdb1d7f971425a71b0
 
 # Stage 0: Swagger UI Assets
 FROM swaggerapi/swagger-ui:v5.32.14@sha256:3d93169968848d371a6a56ca1ab18b47a8906ba461b8eba0688866354f5431d5 AS swagger-ui-source
@@ -272,6 +272,9 @@ USER root
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
   --mount=type=cache,target=/var/lib/apt,sharing=locked \
   /usr/local/build/install_intel.sh
+# The base image's OpenVINO Python packages come first on PYTHONPATH; fail here if they are
+# not the pinned wheels, instead of shipping an image that imports another version.
+RUN python3 /usr/local/build/verify_openvino_versions.py
 USER nobody
 
 FROM deps-cpu AS sys-amd
@@ -297,6 +300,7 @@ USER root
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
   --mount=type=cache,target=/var/lib/apt,sharing=locked \
   /usr/local/build/install_intel.sh
+RUN python3 /usr/local/build/verify_openvino_versions.py
 USER nobody
 
 FROM sys-nvidia-intel AS sys-full

@@ -15,7 +15,7 @@ from typing import Any, List, Optional, Tuple
 import numpy as np
 
 from modules.core import config, config_intel, model_integrity, model_provisioning, utils
-from modules.inference.engines import intel_compact, intel_timing, intel_words
+from modules.inference.engines import intel_beam, intel_compact, intel_timing, intel_words
 from modules.inference.pipeline import vad
 
 logger = logging.getLogger(__name__)
@@ -144,6 +144,8 @@ class IntelWhisperEngine:
         self.device = device
         self.model_path = model_path
         self.pipeline = None
+        self.greedy_penalty = config_intel.INTEL_REPETITION_PENALTY  # the request's, set per decode
+        self.beam_disabled = False  # set by intel_beam when a GPU beam decode fails
 
         logger.info("[Intel] Initializing OpenVINO GenAI pipeline on %s...", device)
         try:
@@ -351,7 +353,7 @@ class IntelWhisperEngine:
 
         try:
             logger.info("[Intel] Detecting: Beam: %d, Timestamps: True", gen_config.num_beams)
-            result = self.pipeline.generate(chunk_audio, gen_config)
+            result = intel_beam.generate(self, chunk_audio, gen_config)
             res_segments, res_info = self._parse_response(result, info.language)
 
             if lock_language:
@@ -425,14 +427,14 @@ class IntelWhisperEngine:
     def _resolve_num_beams(self, requested: int) -> int:
         """Clamp beam search to greedy on the NPU, and on a GPU unless INTEL_GPU_BEAM_SEARCH.
 
-        Up to 2026.4, OpenVINO GenAI's WhisperPipeline could not run beam search on a
-        non-CPU device: the beam scorer reads logits through ov::Tensor::data(), which is
-        unimplemented for a GPU/NPU pipeline's remote tensors. It surfaces as
-        "iremote_tensor.hpp:32: Not Implemented" (or, with timestamps enabled, as a beam
-        vs. logits batch-size mismatch); verified on 2026.3.1 / Intel UHD Graphics. 2026.5
-        handles remote encoder states, so INTEL_GPU_BEAM_SEARCH=true lets a GPU keep it.
+        OpenVINO GenAI's WhisperPipeline has failed beam search on Intel GPUs: the beam
+        scorer reads logits through ov::Tensor::data(), unimplemented for a GPU pipeline's
+        remote tensors ("iremote_tensor.hpp:32: Not Implemented", or with timestamps a beam
+        vs. logits batch-size mismatch); verified on 2026.3.1 (UHD Graphics, Arc A380).
+        INTEL_GPU_BEAM_SEARCH=true tries it anyway; intel_beam falls back to greedy on
+        either error and keeps this engine greedy (beam_disabled) from then on.
         """
-        if requested <= 1 or config_intel.beam_search_runs_on(self.device):
+        if requested <= 1 or (config_intel.beam_search_runs_on(self.device) and not self.beam_disabled):
             return requested
         logger.warning(
             "[Intel] Beam search (beam_size=%d) is off on %s (INTEL_GPU_BEAM_SEARCH enables it on a GPU); decoding greedily.",
@@ -442,6 +444,7 @@ class IntelWhisperEngine:
         return 1
 
     def _apply_generation_quality_params(self, gen_config: Any, **kwargs):
+        self.greedy_penalty = kwargs.get("repetition_penalty", config_intel.INTEL_REPETITION_PENALTY)  # for intel_beam's retry
         gen_config.num_beams = self._resolve_num_beams(kwargs.get("beam_size", config.DEFAULT_BEAM_SIZE))
         gen_config.max_new_tokens = kwargs.get("max_new_tokens", 448)
         gen_config.temperature = kwargs.get("temperature", 0.0)
@@ -475,7 +478,7 @@ class IntelWhisperEngine:
         # and the loop guard applies to the greedy paths, which is where the runaway
         # decoding was actually recorded.
         if gen_config.num_beams <= 1:
-            gen_config.repetition_penalty = kwargs.get("repetition_penalty", config_intel.INTEL_REPETITION_PENALTY)
+            gen_config.repetition_penalty = self.greedy_penalty
 
     def _apply_initial_prompt(self, gen_config: Any, initial_prompt: Optional[str]):
         if not initial_prompt:

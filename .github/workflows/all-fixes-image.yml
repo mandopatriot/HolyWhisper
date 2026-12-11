@@ -31,7 +31,7 @@ jobs:
       IMAGE: ghcr.io/mandopatriot/whisper-pro-asr
       # Same base the upstream pipeline gives Intel-bearing targets (ci.yml, publish-images).
       RUNTIME_BASE: >-
-        openvino/ubuntu24_runtime:2026.3.1@sha256:fdfa0f1c42f69b4cbf010999482a32279ac04a07b2fb53f449e67246dcb5f1df
+        openvino/ubuntu24_runtime:2026.5.1@sha256:10c6bdf111559f1022c50e1cce245e33cda9364433fdddfdb1d7f971425a71b0
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
