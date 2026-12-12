@@ -32,6 +32,7 @@ from dataclasses import dataclass, replace
 from typing import Any, Iterator, Optional
 
 from modules.core import config_intel
+from modules.inference.engines import intel_timing
 from modules.inference.engines.base import SegmentWrapper
 
 logger = logging.getLogger(__name__)
@@ -438,16 +439,68 @@ def _keep_within_segment(segment: Any, words: list[IntelWord], durations: _Durat
 FAR_OUTSIDE_SEC = 2.0
 
 
+#: How closely the segments of a drifted grid run must agree on how far their words are
+#: from them. A run the decoder slid off its speech moves as one: on Squid Game (2021) S01E02
+#: (Korean, Arc A380) fourteen 1-2 s grid segments sat about 6 s before the same lines,
+#: decoded on time elsewhere. Unrelated hallucinations do not agree: the only two adjacent
+#: far-off grid segments on Cars (2006) had words 17.3 s and 13.1 s away.
+DRIFT_AGREEMENT_SEC = 1.0
+
+
 def drop_far_segments(segments: list[Any], buckets: list[list[IntelWord]]) -> None:
     """Take the words off a segment when most of them sit more than FAR_OUTSIDE_SEC outside it.
 
     Runs after the word rules, on the times a client would get. The segment keeps its text
     and times and is returned like a segment of a plain request. A segment with only a word
     or two far out keeps all of its words.
+
+    A drifted grid run keeps its words (see _drifted_grid_runs): there the segment times are
+    the wrong ones, and the words are what lets segment timing put the run back on its speech.
     """
-    for index, (segment, words) in enumerate(zip(segments, buckets)):
-        if _mostly_far(segment, words):
+    far = [index for index, (segment, words) in enumerate(zip(segments, buckets)) if _mostly_far(segment, words)]
+    drifted = _drifted_grid_runs(segments, buckets, far)
+    for index in far:
+        if index not in drifted:
             buckets[index] = []
+
+
+def _drifted_grid_runs(segments: list[Any], buckets: list[list[IntelWord]], far: list[int]) -> set[int]:
+    """The far-off segments that are a whole-second grid run slid off its speech, words intact.
+
+    Whisper large-v3 decoding greedily can fall into a rhythm of whole-second timestamps that
+    drifts away from the speech while the words stay on it (intel_timing.is_grid). Past
+    FAR_OUTSIDE_SEC that looks like a hallucination, a lone "you" whose word DTW laid
+    somewhere else, and those must still lose their words. A run is told apart by three
+    things a hallucination does not have together: two or more adjacent far-off grid
+    segments, words lying over no other segment's words, and the same distance to their
+    words, within DRIFT_AGREEMENT_SEC, for every segment of the run.
+    """
+    far_set = set(far)
+    others = [w for index, words in enumerate(buckets) if index not in far_set for w in words]
+    candidates = [i for i in far if intel_timing.is_grid(segments[i]) and not _lies_over(buckets[i], others)]
+    drifted: set[int] = set()
+    for run in _adjacent_runs(candidates):
+        offsets = [buckets[i][0].start - segments[i].start for i in run]
+        if len(run) >= 2 and max(offsets) - min(offsets) <= DRIFT_AGREEMENT_SEC:
+            drifted.update(run)
+    return drifted
+
+
+def _lies_over(words: list[IntelWord], others: list[IntelWord]) -> bool:
+    """Whether any of ``words`` overlaps one of ``others`` by more than a 20 ms frame."""
+    return any(min(w.end, o.end) - max(w.start, o.start) > 0.02 for w in words for o in others)
+
+
+def _adjacent_runs(indices: list[int]) -> Iterator[list[int]]:
+    """``indices`` (ascending) split into runs of consecutive numbers."""
+    run: list[int] = []
+    for index in indices:
+        if run and index != run[-1] + 1:
+            yield run
+            run = []
+        run.append(index)
+    if run:
+        yield run
 
 
 def _mostly_far(segment: Any, words: list[IntelWord]) -> bool:
