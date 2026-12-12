@@ -26,9 +26,9 @@ def _load(**env):
 
 
 def test_defaults_are_audio_separators_and_the_devices():
-    """Unset, separation runs exactly as before: batch 1, overlap 0.25, no precision override."""
+    """Unset: batch 1, overlap 0.1 (the validated default), no precision override."""
     module = _load()
-    assert module.mdx_params() == {"hop_length": 1024, "segment_size": 256, "overlap": 0.25, "batch_size": 1, "enable_denoise": False}
+    assert module.mdx_params() == {"hop_length": 1024, "segment_size": 256, "overlap": 0.1, "batch_size": 1, "enable_denoise": False}
     assert module.openvino_options() == {}
 
 
@@ -36,16 +36,16 @@ def test_values_are_parsed_and_passed_through():
     """Batch, overlap, precision and free-form options reach the separator and the provider."""
     module = _load(
         UVR_MDX_BATCH_SIZE="4",
-        UVR_MDX_OVERLAP="0.1",
+        UVR_MDX_OVERLAP="0.3",
         UVR_OPENVINO_PRECISION="fp16",
         UVR_OPENVINO_OPTIONS="num_streams=2; a=b ;bad;device_type=CPU;cache_dir=/x;precision=FP32",
     )
     assert module.mdx_params()["batch_size"] == 4
-    assert module.mdx_params()["overlap"] == pytest.approx(0.1)
+    assert module.mdx_params()["overlap"] == pytest.approx(0.3)
     assert module.openvino_options() == {"precision": "FP16", "num_streams": "2", "a": "b"}
 
 
-@pytest.mark.parametrize(("env", "field", "expected"), [("UVR_MDX_BATCH_SIZE", "batch_size", 1), ("UVR_MDX_OVERLAP", "overlap", 0.25)])
+@pytest.mark.parametrize(("env", "field", "expected"), [("UVR_MDX_BATCH_SIZE", "batch_size", 1), ("UVR_MDX_OVERLAP", "overlap", 0.1)])
 def test_out_of_range_values_fall_back(env, field, expected):
     """A batch of 0 or 99, or an overlap of 0.9, falls back to the default."""
     for raw in ("0", "99", "0.9", "x", "1.5"):
@@ -92,7 +92,7 @@ def test_the_retry_on_another_device_gets_the_same_tuning():
 _COMPOSE_DEFAULT = re.compile(r"^\s*- (?P<name>[A-Z_]+)=\$\{(?P=name):-(?P<default>[^}]*)\}\s*$", re.MULTILINE)
 
 
-_COMPOSE_CASES = [("UVR_MDX_BATCH_SIZE", 1), ("UVR_MDX_OVERLAP", 0.25), ("UVR_OPENVINO_PRECISION", ""), ("UVR_OPENVINO_OPTIONS", "")]
+_COMPOSE_CASES = [("UVR_MDX_BATCH_SIZE", 1), ("UVR_MDX_OVERLAP", 0.1), ("UVR_OPENVINO_PRECISION", ""), ("UVR_OPENVINO_OPTIONS", "")]
 
 
 @pytest.mark.parametrize(("name", "default"), _COMPOSE_CASES)

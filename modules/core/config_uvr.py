@@ -1,11 +1,11 @@
 """Tuning settings for vocal separation (UVR / audio-separator MDX-Net).
 
-Kept out of config.py, which is at its module-length limit. The defaults are what the
-service always ran: audio-separator's MDX defaults and OpenVINO's own precision choice. They
-exist so the cost of isolation can be measured and tuned on a device: on the Arc A380 the
-default path isolated at about 0.2x the audio's duration, only about 1.6x faster than a
-4-core CPU, which points at batching or precision. A value that is not used is logged, so a
-benchmark run shows which settings took effect.
+Kept out of config.py, which is at its module-length limit. The baseline is audio-separator's
+MDX defaults (batch 1, overlap 0.25) and OpenVINO's own precision choice. The service
+default differs in one place: overlap 0.1, which was faster on an Arc A380 with accuracy
+equal or better on three test titles (one TV episode, one cartoon, one film). The settings
+exist so the cost of isolation can be measured and tuned on a device. A value that is not
+used is logged, so a benchmark run shows which settings took effect.
 """
 
 import logging
@@ -59,9 +59,10 @@ def _option(item: str) -> tuple | None:
 #: Spectrogram segments per model call. 1 is audio-separator's default; whether a GPU runs
 #: several at once faster is what this setting is for measuring.
 UVR_MDX_BATCH_SIZE = _whole("UVR_MDX_BATCH_SIZE", 1, minimum=1, maximum=16)
-#: Overlap between neighbouring segments (audio-separator default 0.25). Less overlap means
-#: fewer model calls (0.1: about 18% less time on a 4-core CPU) and more risk of seams.
-UVR_MDX_OVERLAP = config_paths.float_env("UVR_MDX_OVERLAP", 0.25, minimum=0.05, maximum=0.75)
+#: Overlap between neighbouring segments. 0.1, against audio-separator's 0.25: on an Arc A380
+#: it cut isolation of a 10-minute clip from 47.9 s to 40.5 s, with whole-file accuracy equal or
+#: better on the three test titles. Raise it if seams are heard.
+UVR_MDX_OVERLAP = config_paths.float_env("UVR_MDX_OVERLAP", 0.1, minimum=0.05, maximum=0.75)
 #: OpenVINO execution-provider precision for separation: FP16, FP32 or ACCURACY. Empty leaves
 #: OpenVINO's default for the device.
 UVR_OPENVINO_PRECISION = _precision()

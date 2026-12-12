@@ -238,7 +238,7 @@ services:
       # Separation tuning (measurement): segments per model call, segment overlap,
       # OpenVINO precision (FP16 | FP32 | ACCURACY; empty = device default), extra EP options.
       - UVR_MDX_BATCH_SIZE=${UVR_MDX_BATCH_SIZE:-1}
-      - UVR_MDX_OVERLAP=${UVR_MDX_OVERLAP:-0.25}
+      - UVR_MDX_OVERLAP=${UVR_MDX_OVERLAP:-0.1}
       - UVR_OPENVINO_PRECISION=${UVR_OPENVINO_PRECISION:-}
       - UVR_OPENVINO_OPTIONS=${UVR_OPENVINO_OPTIONS:-}
       # Isolate from the request's original media (44.1 kHz stereo) when it has some; false keeps the 16 kHz path.
