@@ -1,11 +1,11 @@
 """Tuning settings for vocal separation (UVR / audio-separator MDX-Net).
 
-Kept out of config.py, which is at its module-length limit. The defaults are what the
-service always ran: audio-separator's MDX defaults and OpenVINO's own precision choice. They
-exist so the cost of isolation can be measured and tuned on a device: on the Arc A380 the
-default path isolated at about 0.2x the audio's duration, only about 1.6x faster than a
-4-core CPU, which points at batching or precision. A value that is not used is logged, so a
-benchmark run shows which settings took effect.
+Kept out of config.py, which is at its module-length limit. The baseline is audio-separator's
+MDX defaults (batch 1, overlap 0.25) and OpenVINO's own precision choice. The service
+default differs in one place: overlap 0.1, which was faster on the Arc A380 with accuracy
+equal or better. The settings exist so the cost of isolation can be measured and tuned on a
+device. A value that is not used is logged, so a benchmark run shows which settings took
+effect.
 """
 
 import logging
