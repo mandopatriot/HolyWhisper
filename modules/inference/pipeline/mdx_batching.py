@@ -32,18 +32,18 @@ def _is_mdx(model_instance) -> bool:
     return model_instance is not None and all(callable(getattr(model_instance, name, None)) for name in needed)
 
 
-def _batch_axis_is_dynamic(model_path, loader=None) -> bool:
-    """True when the ONNX model's first input takes any batch size, read from the file.
+def _batch_axis_is_dynamic(model_path, loader=None) -> bool | None:
+    """Whether the ONNX model's first input takes any batch size, read from the file.
 
     Some MDX exports fix the batch axis at 1, and stacking windows would fail on them.
-    ``loader`` stands in for ``onnx.load`` in tests.
+    None when the file can't be read. ``loader`` stands in for ``onnx.load`` in tests.
     """
     try:
         load = loader or importlib.import_module("onnx").load
         dim = load(model_path, load_external_data=False).graph.input[0].type.tensor_type.shape.dim[0]
     except (ImportError, OSError, ValueError, IndexError, AttributeError) as exc:
         logger.warning("[UVR] Could not read the batch axis of %s (%s); keeping one window per model call", model_path, exc)
-        return False
+        return None
     return not dim.HasField("dim_value")
 
 
@@ -52,8 +52,10 @@ def install(model_instance, batch_size: int, loader=None) -> bool:
     if batch_size <= 1 or not _is_mdx(model_instance):
         return False
     model_path = getattr(model_instance, "model_path", None)
-    if not _batch_axis_is_dynamic(model_path, loader):
+    dynamic = _batch_axis_is_dynamic(model_path, loader)
+    if dynamic is False:
         logger.warning("[UVR] %s has a fixed batch axis; keeping one window per model call", model_path)
+    if not dynamic:
         return False
     single_window_demix = model_instance.demix
 

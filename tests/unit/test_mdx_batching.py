@@ -157,11 +157,24 @@ def test_fixed_batch_axis_keeps_the_library_loop(monkeypatch, caplog):
 
 
 def test_batch_axis_reading():
-    """A named axis is dynamic, a number is fixed, and an unreadable file counts as fixed."""
+    """A named axis is dynamic, a number is fixed, and an unreadable file is unknown (None)."""
     assert real_axis_check("m.onnx", _onnx_loader(None)) is True
     assert real_axis_check("m.onnx", _onnx_loader(1)) is False
 
     def broken(_path, load_external_data=True):
         raise OSError("gone")
 
-    assert real_axis_check("m.onnx", broken) is False
+    assert real_axis_check("m.onnx", broken) is None
+
+
+def test_unreadable_model_is_not_reported_as_fixed(monkeypatch, caplog):
+    """A read failure keeps the library loop with its own warning, not the fixed-axis one."""
+    monkeypatch.setattr(mdx_batching, "_batch_axis_is_dynamic", real_axis_check)
+
+    def broken(_path, load_external_data=True):
+        raise OSError("gone")
+
+    with caplog.at_level(logging.WARNING):
+        assert mdx_batching.install(RecordingMdx(), 4, loader=broken) is False
+    assert "Could not read the batch axis" in caplog.text
+    assert "fixed batch axis" not in caplog.text
