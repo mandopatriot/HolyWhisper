@@ -59,9 +59,10 @@ def _option(item: str) -> tuple | None:
 #: Spectrogram segments per model call. 1 is audio-separator's default; whether a GPU runs
 #: several at once faster is what this setting is for measuring.
 UVR_MDX_BATCH_SIZE = _whole("UVR_MDX_BATCH_SIZE", 1, minimum=1, maximum=16)
-#: Overlap between neighbouring segments (audio-separator default 0.25). Less overlap means
-#: fewer model calls (0.1: about 18% less time on a 4-core CPU) and more risk of seams.
-UVR_MDX_OVERLAP = config_paths.float_env("UVR_MDX_OVERLAP", 0.25, minimum=0.05, maximum=0.75)
+#: Overlap between neighbouring segments. 0.1, against audio-separator's 0.25: on an Arc A380
+#: it cut isolation of a 10-minute clip from 47.9 s to 40.5 s, with whole-file accuracy equal or
+#: better on the three test titles. Raise it if seams are heard.
+UVR_MDX_OVERLAP = config_paths.float_env("UVR_MDX_OVERLAP", 0.1, minimum=0.05, maximum=0.75)
 #: OpenVINO execution-provider precision for separation: FP16, FP32 or ACCURACY. Empty leaves
 #: OpenVINO's default for the device.
 UVR_OPENVINO_PRECISION = _precision()
