@@ -446,14 +446,53 @@ def _verified_local_uvr_model(model_filename, model_path):
     return None
 
 
+_UNLISTED_MODEL_ERROR = "not found in supported model files"
+
+
+def _is_plain_onnx_name(model_filename) -> bool:
+    """A bare .onnx filename: no directory part, so it can only name a file in the model folder."""
+    name = str(model_filename)
+    return name.endswith(".onnx") and name == os.path.basename(name) and name not in (".", "..") and "\\" not in name
+
+
+def _unlisted_local_mdx_model(model_filename, model_path):
+    """The model tuple for a local .onnx that audio-separator doesn't list, else None.
+
+    Lets VOCAL_SEPARATION_MODEL name a file placed in the model folder, such as an INT8
+    copy of HQ_3. It loads as an MDX model; its parameters come from the hash lookup, which
+    falls back to HQ_3's for a name containing UVR-MDX-NET-Inst_HQ_3.
+    """
+    if not _is_plain_onnx_name(model_filename) or not os.path.isfile(model_path):
+        return None
+    logger.warning(
+        "[UVR] %s is not in audio-separator's model list; loading the local file as an MDX model (no checksum to verify it against)",
+        model_path,
+    )
+    return (model_filename, "MDX", os.path.splitext(model_filename)[0], model_path, None)
+
+
+def _download_or_local(self, orig_download, model_filename, model_path):
+    """audio-separator's download, or the local file when the library doesn't list the name."""
+    if not orig_download:
+        return _unlisted_local_mdx_model(model_filename, model_path)
+    try:
+        return orig_download(self, model_filename)
+    except ValueError as exc:
+        local_model = _unlisted_local_mdx_model(model_filename, model_path) if _UNLISTED_MODEL_ERROR in str(exc) else None
+        if local_model is None:
+            raise
+        return local_model
+
+
 def _make_safe_download_model_files(orig_download):
     def safe_download_model_files(self, model_filename):
         model_path = os.path.join(self.model_file_dir, f"{model_filename}")
         local_model = _verified_local_uvr_model(model_filename, model_path)
         if local_model is not None:
             return local_model
-        if orig_download:
-            return orig_download(self, model_filename)
+        local_model = _download_or_local(self, orig_download, model_filename, model_path)
+        if local_model is not None:
+            return local_model
         raise FileNotFoundError(f"Model file {model_filename} not found at {model_path}")
 
     return safe_download_model_files
