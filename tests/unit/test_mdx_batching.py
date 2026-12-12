@@ -84,13 +84,21 @@ def test_every_call_gets_a_full_batch():
     assert len(sep.calls) == -(-len(single.calls) // 4)
 
 
+class RecordingMdx(FakeMdx):
+    """A FakeMdx whose library demix says it ran, to see which loop a call reaches."""
+
+    def demix(self, mix, is_match_mix=False):
+        """The library's loop, reduced to a marker."""
+        return ("library", is_match_mix)
+
+
 def test_install_replaces_demix_only_above_one():
-    """Batch 1 keeps the library loop; above 1 demix is the batched one, and match-mix stays the library's."""
-    sep = FakeMdx()
+    """Batch 1 keeps the library loop; above 1 demix is replaced, and match-mix stays the library's."""
+    sep = RecordingMdx()
     assert mdx_batching.install(sep, 1) is False
-    assert sep.demix.__func__ is FakeMdx.demix
-    sep.demix = types.MethodType(lambda self, mix, is_match_mix=False: ("library", is_match_mix), sep)
+    assert "demix" not in vars(sep)
     assert mdx_batching.install(sep, 4) is True
+    assert "demix" in vars(sep)
     assert sep.demix("mix", is_match_mix=True) == ("library", True)
 
 

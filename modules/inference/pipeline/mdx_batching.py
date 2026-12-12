@@ -76,7 +76,7 @@ def _window_batch(mixture: np.ndarray, starts: list[int], chunk: int, batch_size
     return batch
 
 
-def _accumulate(result, divider, outputs, starts, chunk: int, overlap: float) -> None:
+def _accumulate(result, divider, outputs, starts, *, chunk: int, overlap: float) -> None:
     """Overlap-add each window's output with demix's Hann weighting."""
     length = result.shape[-1]
     for row, start in enumerate(starts):
@@ -105,7 +105,7 @@ def batched_demix(model_instance, mix: np.ndarray, batch_size: int, to_tensor=No
     starts = list(range(0, mixture.shape[-1], int((1 - overlap) * chunk)))
     with context:
         for first in range(0, len(starts), batch_size):
-            group = starts[first : first + batch_size]
+            group = starts[first:][:batch_size]
             outputs = model_instance.run_model(to_tensor(_window_batch(mixture, group, chunk, batch_size)))
-            _accumulate(result, divider, outputs, group, chunk, overlap)
+            _accumulate(result, divider, outputs, group, chunk=chunk, overlap=overlap)
     return (result / divider)[:, trim:-trim][:, : mix.shape[-1]]
