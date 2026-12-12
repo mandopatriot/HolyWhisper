@@ -450,6 +450,7 @@ The service is highly tunable via environment variables in `docker-compose.yml`.
 | `UVR_MDX_OVERLAP` | `0.1` | Overlap between separation segments (0.05–0.75). audio-separator's own default is 0.25; 0.1 means fewer model calls (about 15% less isolation time on an Arc A380, 18% on a CPU) with equal or better accuracy in our tests. Raise it if seams are heard. |
 | `UVR_OPENVINO_PRECISION` | *(device default)* | OpenVINO precision for separation: `FP16`, `FP32` or `ACCURACY`. Empty leaves OpenVINO's default for the device. |
 | `UVR_OPENVINO_OPTIONS` | *(empty)* | Extra OpenVINO execution-provider options for separation, `key=value` pairs separated by `;`, for measurement (e.g. `num_streams=2`). `device_type`, `cache_dir` and `precision` are refused (precision has its own setting); rejected entries are logged. |
+| `UVR_FULL_BAND` | `false` | Isolate vocals from the request's original media (44.1 kHz stereo), when it has some (a container upload or a mapped `video_file`), instead of the 16 kHz mono WAV. It keeps more of every voice: in our tests that helped where the subtitles include songs, but added background lyrics and non-dialogue speech elsewhere, with dialogue accuracy about equal. Raw-PCM uploads always use the 16 kHz path. |
 | `ENABLE_LD_PREPROCESSING` | `true` | Toggles UVR background removal engine for language detection. |
 | `LD_VAD_THRESHOLD` | `0.3` | Aggressiveness of VAD during language identification (0.0 to 1.0). |
 | `SMART_SAMPLING_SEARCH` | `true` | Enables localized entropy-based signal searching in sparse audio. |

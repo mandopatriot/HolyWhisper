@@ -107,3 +107,24 @@ def test_compose_forwards_each_setting_with_the_code_default(name, default):
         assert module.UVR_MDX_BATCH_SIZE == default
     if name == "UVR_MDX_OVERLAP":
         assert module.UVR_MDX_OVERLAP == pytest.approx(default)
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [(None, False), ("", False), ("false", False), ("0", False), ("true", True), ("ON", True), ("1", True), ("yes", True)],
+)
+def test_full_band_is_off_unless_turned_on(monkeypatch, raw, expected):
+    """UVR_FULL_BAND defaults to off; only an explicit yes turns it on."""
+    if raw is None:
+        monkeypatch.delenv("UVR_FULL_BAND", raising=False)
+    else:
+        monkeypatch.setenv("UVR_FULL_BAND", raw)
+    assert importlib.reload(config_uvr).UVR_FULL_BAND is expected
+
+
+def test_compose_forwards_full_band_off():
+    """docker-compose.yml forwards UVR_FULL_BAND with the code's default, off."""
+    text = (Path(__file__).resolve().parents[2] / "docker-compose.yml").read_text(encoding="utf-8")
+    defaults = {match["name"]: match["default"] for match in _COMPOSE_DEFAULT.finditer(text)}
+    assert defaults.get("UVR_FULL_BAND") == "false"
+    assert _load().UVR_FULL_BAND is False
