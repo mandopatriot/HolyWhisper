@@ -69,6 +69,11 @@ UVR_OPENVINO_PRECISION = _precision()
 #: ``;`` (for example ``num_streams=2``), for measurement. ``device_type``, ``cache_dir`` and
 #: ``precision`` are refused.
 UVR_OPENVINO_OPTIONS = _options()
+#: Isolate from the request's original media (44.1 kHz stereo) when it has some, instead of
+#: the 16 kHz mono WAV the decoder gets. HQ_3 separates far better from full-band input
+#: (S01E05, 10 minutes: WER 0.100 against 0.164). Raw-PCM uploads such as Bazarr's have
+#: nothing more to read and keep the 16 kHz path.
+UVR_FULL_BAND = os.environ.get("UVR_FULL_BAND", "true").strip().lower() not in ("0", "false", "no", "off")
 
 
 def mdx_params() -> dict:

@@ -12,6 +12,7 @@ import time
 from typing import Optional
 
 from modules.core import utils
+from modules.inference.pipeline import full_band_isolation
 from modules.inference.runtime import model_manager
 
 logger = logging.getLogger(__name__)
@@ -197,6 +198,7 @@ def get_clean_wav_or_error(
     # success left them on the thread context after a failure, where the next request served
     # by that pooled thread inherited "-f s16le -ar 16000 -ac 1" and reinterpreted an
     # ordinary MP4 as headerless PCM.
+    full_band_isolation.forget_source()
     try:
         corrupt = _corrupt_file_error(source_path)
         if corrupt is not None:
@@ -207,6 +209,7 @@ def get_clean_wav_or_error(
         if err:
             return None, err
 
+        full_band_isolation.remember_source(source_path, flags, stream_index, delay_filter)
         _warn_on_truncated_standardization(source_path, clean_wav)
         logger.info(
             "[Prep] Standardization completed in %s",

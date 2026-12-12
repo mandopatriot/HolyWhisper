@@ -6,6 +6,7 @@ import logging
 import os
 import tempfile
 import threading
+import wave
 
 import psutil
 
@@ -333,6 +334,13 @@ STANDARD_AUDIO_FLAGS = ["-vn", "-acodec", "pcm_s16le", "-ar", "16000", "-ac", "1
 # High-quality audio parameters: 44.1kHz, stereo, 16-bit PCM (UVR optimized)
 HQ_AUDIO_FLAGS = ["-vn", "-acodec", "pcm_s16le", "-ar", "44100", "-ac", "2"]
 
+#: Name ending that marks a full-band preparation, so prepare_for_uvr (in the UVR worker)
+#: can tell it from any other 44.1 kHz stereo WAV.
+FULL_BAND_UVR_SUFFIX = ".uvr-full-band.wav"
+# UVR's full-band input: downmix and resample first, then normalize twice, so the level
+# matches what the 16 kHz path gives (normalized at 16 kHz, then again for UVR).
+FULL_BAND_UVR_FILTERS = f"aformat=channel_layouts=stereo,aresample=44100,{STANDARD_NORMALIZATION_FILTERS},{STANDARD_NORMALIZATION_FILTERS}"
+
 
 def convert_to_wav(source_path, input_flags=None, *, stream_index=None, delay_filter=None):
     """
@@ -352,7 +360,12 @@ def convert_to_wav(source_path, input_flags=None, *, stream_index=None, delay_fi
 def prepare_for_uvr(source_path, yield_cb=None, input_flags=None):
     """
     Standardize media into high-quality 2-channel, 44.1kHz PCM WAV for UVR.
+
+    A file prepare_full_band_for_uvr wrote is used as it is: converting it again would add
+    a third normalization pass. Any other input is converted, whatever its format.
     """
+    if is_uvr_ready_wav(source_path):
+        return source_path
     return track_file(
         _convert_base(
             source_path,
@@ -377,6 +390,7 @@ def _convert_base(
     input_flags=None,
     stream_index=None,
     delay_filter=None,
+    normalization_filters=None,
 ):
     """Internal base for audio conversion."""
     if not _validate_source_path_for_conversion(source_path, tag):
@@ -402,6 +416,7 @@ def _convert_base(
             yield_cb=yield_cb,
             stream_index=stream_index,
             delay_filter=delay_filter,
+            normalization_filters=normalization_filters,
         )
         _run_optional_yield(yield_cb)
         logger.info("[%s] Normalization sequence completed successfully.", tag)
@@ -452,6 +467,7 @@ def _run_ffmpeg_standardization(
     yield_cb=None,
     stream_index=None,
     delay_filter=None,
+    normalization_filters=None,
 ):
     """Compatibility wrapper delegating FFmpeg standardization to utils_helpers."""
     ffmpeg_env = {
@@ -460,7 +476,7 @@ def _run_ffmpeg_standardization(
         "standard_ffmpeg_cond": STANDARD_FFMPEG_COND,
         "standard_ffmpeg_state": STANDARD_FFMPEG_STATE,
         "standard_audio_flags": STANDARD_AUDIO_FLAGS,
-        "standard_normalization_filters": STANDARD_NORMALIZATION_FILTERS,
+        "standard_normalization_filters": normalization_filters or STANDARD_NORMALIZATION_FILTERS,
         "format_duration": format_duration,
     }
     run_ffmpeg_standardization(
@@ -489,3 +505,50 @@ def get_audio_duration(file_path: str, input_flags: list[str] | None = None) -> 
         getattr(THREAD_CONTEXT, "input_flags", None),
         process_exec.check_output_text,
     )
+
+
+def is_uvr_ready_wav(path) -> bool:
+    """True for a full-band preparation: marked by its name, and 16-bit 44.1 kHz stereo PCM.
+
+    The name is the mark because the check runs in the UVR worker, a separate process.
+    """
+    return str(path or "").endswith(FULL_BAND_UVR_SUFFIX) and _wav_format(path) == (2, 44100, 2)
+
+
+def _wav_format(path) -> tuple | None:
+    """(channels, rate, sample width) of a PCM WAV, or None when it can't be read as one."""
+    try:
+        with wave.open(path, "rb") as wav:
+            return wav.getnchannels(), wav.getframerate(), wav.getsampwidth()
+    except (OSError, EOFError, wave.Error):
+        return None
+
+
+def prepare_full_band_for_uvr(source_path, *, stream_index=None, delay_filter=None, yield_cb=None):
+    """Read UVR's 44.1 kHz stereo input straight from the original media.
+
+    The same stream and delay correction as the request's 16 kHz mono WAV, and the
+    normalization filter applied twice, as the 16 kHz path ends up doing (once to 16 kHz,
+    again in prepare_for_uvr). Only the 16 kHz mono intermediate is skipped.
+
+    The downmix happens in the filter chain, before both passes: with only ``-ac 2`` it
+    ran after them, and a 5.1 source came out about 7 dB quieter than the input HQ_3 was
+    measured on, which matters because HQ_3's separation depends on the input level.
+    """
+    prepared = _convert_base(
+        source_path,
+        HQ_AUDIO_FLAGS,
+        44100,
+        2,
+        tag="HQ-Prep full band",
+        yield_cb=yield_cb,
+        input_flags=[],
+        stream_index=stream_index,
+        delay_filter=delay_filter,
+        normalization_filters=FULL_BAND_UVR_FILTERS,
+    )
+    if not prepared:
+        return None
+    marked = prepared[: -len(".wav")] + FULL_BAND_UVR_SUFFIX
+    os.replace(prepared, marked)
+    return track_file(marked)
