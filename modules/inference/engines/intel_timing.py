@@ -190,7 +190,7 @@ def is_grid(segment: Any) -> bool:
 def _corrected_start(segment: Any, unpadded: Regions, starts: List[float], previous_end: Optional[float]) -> Any:
     words = getattr(segment, "words", None)
     start = _new_start(segment, words, unpadded, starts, previous_end)
-    if start == segment.start or float(segment.end) - start < MIN_SEGMENT_SEC:
+    if start == segment.start or _end_with_words(segment, words) - start < MIN_SEGMENT_SEC:
         return segment
     return _replace(segment, start=round(start, 3), words=_first_word_from(words, start))
 
@@ -203,6 +203,17 @@ def _new_start(segment: Any, words: Optional[List[Any]], unpadded: Regions, star
     if words:
         start = min(start, max(float(segment.start), words[0].end - FIRST_WORD_KEEP_SEC))
     return start
+
+
+def _end_with_words(segment: Any, words: Optional[List[Any]]) -> float:
+    """The end ``segment`` will have: a grid segment with words is extended to its last word.
+
+    A grid run that drifted early can end before its first word starts; judged by its own
+    end, moving it onto its words would look like leaving nothing of it.
+    """
+    if words and is_grid(segment):
+        return max(float(segment.end), float(words[-1].end))
+    return float(segment.end)
 
 
 def _start_from_words(words: List[Any], previous_end: Optional[float]) -> float:
@@ -224,7 +235,9 @@ def _start_after_silence(start: float, unpadded: Regions, starts: List[float]) -
 def _extended_end(segment: Any, next_start: float) -> Any:
     """A held grid segment ends at its last word, never before it did nor past the next start."""
     words = segment.words
-    end = min(max(float(segment.end), float(words[-1].end)), max(next_start, float(segment.end)))
+    # A segment moved onto words past its old end starts after that end; it may not end before it starts.
+    own_end = max(float(segment.end), float(segment.start))
+    end = min(max(own_end, float(words[-1].end)), max(next_start, own_end))
     clipped = _last_word_to(words, end)
     if end == segment.end and clipped is words:
         return segment
