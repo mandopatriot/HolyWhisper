@@ -9,6 +9,24 @@ import pytest
 from modules.inference.pipeline import mdx_batching, onnx_session_watch
 
 
+def _onnx_loader(dim_value=None):
+    """A stand-in for onnx.load whose first input has a fixed (dim_value) or named batch axis."""
+
+    dim = types.SimpleNamespace(HasField=lambda name: name == "dim_value" and dim_value is not None)
+    shape = types.SimpleNamespace(dim=[dim])
+    first_input = types.SimpleNamespace(type=types.SimpleNamespace(tensor_type=types.SimpleNamespace(shape=shape)))
+    return lambda _path, load_external_data=True: types.SimpleNamespace(graph=types.SimpleNamespace(input=[first_input]))
+
+
+_REAL_AXIS_CHECK = mdx_batching._batch_axis_is_dynamic
+
+
+@pytest.fixture(autouse=True)
+def _dynamic_batch_axis(monkeypatch):
+    """Models in these tests take any batch unless a test says otherwise."""
+    monkeypatch.setattr(mdx_batching, "_batch_axis_is_dynamic", lambda _path, _loader=None: True)
+
+
 class FakeMdx:
     """Stands in for audio-separator's MDXSeparator: small windows, a nonlinear 'model'."""
 
@@ -16,6 +34,7 @@ class FakeMdx:
         self.chunk_size, self.trim, self.overlap = chunk, trim, overlap
         self.calls = []
         self.uses_pytorch_inference = False
+        self.model_path = "hq3.onnx"
 
     def initialize_model_settings(self):
         """The library sets chunk_size and trim here; the fake has them already."""
@@ -125,3 +144,24 @@ def test_finish_load_warns_and_installs(monkeypatch, caplog):
         mdx_batching.finish_load(sep, onnx_session_watch.sessions_seen())
     assert "outside the patched InferenceSession" in caplog.text
     assert "Demixing 4 windows per model call" in caplog.text
+
+
+def test_fixed_batch_axis_keeps_the_library_loop(monkeypatch, caplog):
+    """A model whose batch axis is fixed at 1 isn't batched."""
+    monkeypatch.setattr(mdx_batching, "_batch_axis_is_dynamic", _REAL_AXIS_CHECK)
+    sep = RecordingMdx()
+    with caplog.at_level(logging.WARNING):
+        assert mdx_batching.install(sep, 4, loader=_onnx_loader(dim_value=1)) is False
+    assert "demix" not in vars(sep)
+    assert "fixed batch axis" in caplog.text
+
+
+def test_batch_axis_reading():
+    """A named axis is dynamic, a number is fixed, and an unreadable file counts as fixed."""
+    assert _REAL_AXIS_CHECK("m.onnx", _onnx_loader(None)) is True
+    assert _REAL_AXIS_CHECK("m.onnx", _onnx_loader(1)) is False
+
+    def broken(_path, load_external_data=True):
+        raise OSError("gone")
+
+    assert _REAL_AXIS_CHECK("m.onnx", broken) is False
