@@ -350,6 +350,7 @@ graph TD
 │   │   │   │   ├── helpers.py
 │   │   │   │   └── provider.py
 │   │   │   ├── openvino_provider_dispatch.py
+│   │   │   ├── mdx_batching.py  # UVR_MDX_BATCH_SIZE > 1: several MDX windows per model call
 │   │   │   ├── vad.py
 │   │   │   ├── language_detection.py
 │   │   │   ├── language_detection_core.py

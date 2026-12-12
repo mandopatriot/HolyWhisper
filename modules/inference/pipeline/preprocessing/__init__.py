@@ -19,7 +19,7 @@ import sys
 
 from modules.core import config, utils
 from modules.inference import scheduler
-from modules.inference.pipeline import onnx_session_watch, openvino_provider_dispatch, openvino_resolver
+from modules.inference.pipeline import mdx_batching, onnx_session_watch, openvino_provider_dispatch, openvino_resolver
 
 from . import execution as preprocessing_execution
 from . import init_locks, isolation_policy
@@ -409,7 +409,7 @@ class PreprocessingManager:
                 self._load_separator_model_openvino_serialized(separator)
             else:
                 self._load_separator_model_default(separator)
-            onnx_session_watch.warn_if_session_unseen(getattr(separator, "model_instance", None), seen_before)
+            mdx_batching.finish_load(getattr(separator, "model_instance", None), seen_before)
             return
         except Exception:
             self.separator = None

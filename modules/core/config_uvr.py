@@ -56,8 +56,11 @@ def _option(item: str) -> tuple | None:
     return None
 
 
-#: Spectrogram segments per model call. 1 is audio-separator's default; whether a GPU runs
-#: several at once faster is what this setting is for measuring.
+#: Overlapping windows per separation model call. audio-separator 0.48.0 never batches
+#: (its demix sends one window per call), so above 1 our own demix loop stacks this many
+#: (modules/inference/pipeline/mdx_batching.py). 1 keeps the library's loop, and so do
+#: models without MDX's demix/run_model, ONNX models with a fixed batch axis, and the
+#: match-mix demix pass (its own chunk size).
 UVR_MDX_BATCH_SIZE = _whole("UVR_MDX_BATCH_SIZE", 1, minimum=1, maximum=16)
 #: Overlap between neighbouring segments. 0.1, against audio-separator's 0.25: on an Arc A380
 #: it cut isolation of a 10-minute clip from 47.9 s to 40.5 s, with whole-file accuracy equal or
