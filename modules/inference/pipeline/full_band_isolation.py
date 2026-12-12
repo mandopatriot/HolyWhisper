@@ -45,11 +45,15 @@ def isolation_input(audio_path: str) -> str:
     source = _SOURCE.get()
     if source is None or not os.path.exists(source["path"]):
         return audio_path
-    prepared = utils.prepare_full_band_for_uvr(
-        source["path"],
-        stream_index=source["stream_index"],
-        delay_filter=source["delay_filter"],
-    )
+    try:
+        prepared = utils.prepare_full_band_for_uvr(
+            source["path"],
+            stream_index=source["stream_index"],
+            delay_filter=source["delay_filter"],
+        )
+    except (OSError, RuntimeError, ValueError) as exc:  # FFmpeg failures already come back as None
+        logger.warning("[UVR] Full-band preparation raised %s: %s", type(exc).__name__, exc)
+        prepared = None
     if not prepared:
         name = os.path.basename(source["path"])
         logger.warning("[UVR] Full-band preparation failed for %s; isolating the 16 kHz mono audio instead", name)

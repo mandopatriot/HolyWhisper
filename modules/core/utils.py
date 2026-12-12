@@ -334,6 +334,9 @@ STANDARD_AUDIO_FLAGS = ["-vn", "-acodec", "pcm_s16le", "-ar", "16000", "-ac", "1
 # High-quality audio parameters: 44.1kHz, stereo, 16-bit PCM (UVR optimized)
 HQ_AUDIO_FLAGS = ["-vn", "-acodec", "pcm_s16le", "-ar", "44100", "-ac", "2"]
 
+#: Name ending that marks a full-band preparation, so prepare_for_uvr (in the UVR worker)
+#: can tell it from any other 44.1 kHz stereo WAV.
+FULL_BAND_UVR_SUFFIX = ".uvr-full-band.wav"
 # UVR's full-band input: downmix and resample first, then normalize twice, so the level
 # matches what the 16 kHz path gives (normalized at 16 kHz, then again for UVR).
 FULL_BAND_UVR_FILTERS = f"aformat=channel_layouts=stereo,aresample=44100,{STANDARD_NORMALIZATION_FILTERS},{STANDARD_NORMALIZATION_FILTERS}"
@@ -358,8 +361,8 @@ def prepare_for_uvr(source_path, yield_cb=None, input_flags=None):
     """
     Standardize media into high-quality 2-channel, 44.1kHz PCM WAV for UVR.
 
-    A file already in that format (only prepare_full_band_for_uvr writes one) is used as
-    it is: converting it again would add a third normalization pass.
+    A file prepare_full_band_for_uvr wrote is used as it is: converting it again would add
+    a third normalization pass. Any other input is converted, whatever its format.
     """
     if is_uvr_ready_wav(source_path):
         return source_path
@@ -505,12 +508,20 @@ def get_audio_duration(file_path: str, input_flags: list[str] | None = None) -> 
 
 
 def is_uvr_ready_wav(path) -> bool:
-    """True for a 16-bit 44.1 kHz stereo PCM WAV, the format UVR is fed."""
+    """True for a full-band preparation: marked by its name, and 16-bit 44.1 kHz stereo PCM.
+
+    The name is the mark because the check runs in the UVR worker, a separate process.
+    """
+    return str(path or "").endswith(FULL_BAND_UVR_SUFFIX) and _wav_format(path) == (2, 44100, 2)
+
+
+def _wav_format(path) -> tuple | None:
+    """(channels, rate, sample width) of a PCM WAV, or None when it can't be read as one."""
     try:
         with wave.open(path, "rb") as wav:
-            return wav.getnchannels() == 2 and wav.getframerate() == 44100 and wav.getsampwidth() == 2
-    except (OSError, EOFError, wave.Error, TypeError):
-        return False
+            return wav.getnchannels(), wav.getframerate(), wav.getsampwidth()
+    except (OSError, EOFError, wave.Error):
+        return None
 
 
 def prepare_full_band_for_uvr(source_path, *, stream_index=None, delay_filter=None, yield_cb=None):
@@ -524,17 +535,20 @@ def prepare_full_band_for_uvr(source_path, *, stream_index=None, delay_filter=No
     ran after them, and a 5.1 source came out about 7 dB quieter than the input HQ_3 was
     measured on, which matters because HQ_3's separation depends on the input level.
     """
-    return track_file(
-        _convert_base(
-            source_path,
-            HQ_AUDIO_FLAGS,
-            44100,
-            2,
-            tag="HQ-Prep full band",
-            yield_cb=yield_cb,
-            input_flags=[],
-            stream_index=stream_index,
-            delay_filter=delay_filter,
-            normalization_filters=FULL_BAND_UVR_FILTERS,
-        )
+    prepared = _convert_base(
+        source_path,
+        HQ_AUDIO_FLAGS,
+        44100,
+        2,
+        tag="HQ-Prep full band",
+        yield_cb=yield_cb,
+        input_flags=[],
+        stream_index=stream_index,
+        delay_filter=delay_filter,
+        normalization_filters=FULL_BAND_UVR_FILTERS,
     )
+    if not prepared:
+        return None
+    marked = prepared[: -len(".wav")] + FULL_BAND_UVR_SUFFIX
+    os.replace(prepared, marked)
+    return track_file(marked)

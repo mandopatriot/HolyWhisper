@@ -97,7 +97,7 @@ def test_finish_decodes_the_16k_wav_when_isolation_handed_its_input_back(tmp_pat
 
 def test_prepare_for_uvr_leaves_a_ready_input_alone(tmp_path):
     """The full-band preparation is not normalized a third time."""
-    ready = _wav(tmp_path / "hq.wav", 2, 44100)
+    ready = _wav(tmp_path / f"hq{utils.FULL_BAND_UVR_SUFFIX}", 2, 44100)
     with mock.patch.object(utils, "_convert_base") as convert:
         assert utils.prepare_for_uvr(ready) == ready
     convert.assert_not_called()
@@ -139,3 +139,28 @@ def test_transcription_isolates_the_full_band_input_and_decodes_the_stem(tmp_pat
         assert model_manager._isolate_vocals_if_needed("/tmp/clean16k.wav", "GPU.0", {}) == "/tmp/vocals.wav"
     iso.assert_called_once_with(prepared, "GPU.0", force=True)
     assert not (tmp_path / "hq.wav").exists()
+
+
+def test_prepare_for_uvr_converts_an_unmarked_441k_stereo_wav(tmp_path):
+    """Only a file the full-band step wrote skips conversion, not any 44.1 kHz stereo WAV."""
+    other = _wav(tmp_path / "native.wav", 2, 44100)
+    with mock.patch.object(utils, "_convert_base", return_value=None) as convert:
+        utils.prepare_for_uvr(other)
+    convert.assert_called_once()
+
+
+def test_isolation_falls_back_when_preparation_raises(tmp_path):
+    """An error while preparing isolates the 16 kHz WAV instead of failing the request."""
+    full_band_isolation.remember_source(_wav(tmp_path / "film.wav", 2, 48000), [])
+    with mock.patch.object(utils, "prepare_full_band_for_uvr", side_effect=OSError("disk full")):
+        assert full_band_isolation.isolation_input("/tmp/clean16k.wav") == "/tmp/clean16k.wav"
+
+
+def test_full_band_preparation_is_marked_for_prepare_for_uvr(tmp_path):
+    """The preparation carries the marker name, so the UVR worker uses it as it is."""
+    converted = _wav(tmp_path / "tmpabc.wav", 2, 44100)
+    with mock.patch.object(utils, "_convert_base", return_value=converted):
+        marked = utils.prepare_full_band_for_uvr(str(tmp_path / "film.mkv"))
+    assert marked.endswith(utils.FULL_BAND_UVR_SUFFIX)
+    assert utils.is_uvr_ready_wav(marked)
+    assert not (tmp_path / "tmpabc.wav").exists()
