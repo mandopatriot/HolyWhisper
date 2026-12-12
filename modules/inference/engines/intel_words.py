@@ -52,7 +52,9 @@ REDECODE_TOLERANCE_SEC = 0.2
 #: 0.17 s and ends 0.19 s before Parakeet's (median, 8,619 matched words), inside phrases as
 #: well as after pauses, while Parakeet's first words sat within 0.03 s of the film's human
 #: subtitle. 0.17 s moved the median start error to 0.00 s and cut the mean absolute error
-#: from 0.20 s to 0.12 s; 0.12-0.20 s were all within 0.01 s of that.
+#: from 0.20 s to 0.12 s; 0.12-0.20 s were all within 0.01 s of that. Held out on a 37-minute
+#: episode (CPU): 0.15 s early at the start and 0.17 s at the end, and 0.17 s cut the mean
+#: absolute start error from 0.19 s to 0.13 s.
 DTW_LEAD_SEC = 0.17
 
 _WARNED_UNAVAILABLE: list[bool] = []
