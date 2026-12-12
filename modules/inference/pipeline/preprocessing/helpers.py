@@ -455,7 +455,10 @@ def _unlisted_local_mdx_model(model_filename, model_path):
     """
     if not (model_filename.endswith(".onnx") and os.path.isfile(model_path)):
         return None
-    logger.warning("[UVR] %s is not in audio-separator's model list; loading the local file as an MDX model (no checksum to verify it against)", model_path)
+    logger.warning(
+        "[UVR] %s is not in audio-separator's model list; loading the local file as an MDX model (no checksum to verify it against)",
+        model_path,
+    )
     return (model_filename, "MDX", os.path.splitext(model_filename)[0], model_path, None)
 
 

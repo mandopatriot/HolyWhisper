@@ -184,11 +184,17 @@ class TestUnlistedLocalMdxModel:
     def test_unlisted_local_file_loads_as_mdx(self, tmp_path, caplog):
         """The library refuses the name; the file in the model folder is used, with a warning."""
         (tmp_path / "UVR-MDX-NET-Inst_HQ_3-int8.onnx").write_bytes(b"onnx")
-        refuse = mock.MagicMock(side_effect=ValueError("Model file UVR-MDX-NET-Inst_HQ_3-int8.onnx not found in supported model files"))
+        refuse = mock.MagicMock(side_effect=ValueError("Model file X not found in supported model files"))
         instance = self._patched(tmp_path, refuse)
         with caplog.at_level("WARNING"):
             got = instance.download_model_files("UVR-MDX-NET-Inst_HQ_3-int8.onnx")
-        assert got == ("UVR-MDX-NET-Inst_HQ_3-int8.onnx", "MDX", "UVR-MDX-NET-Inst_HQ_3-int8", str(tmp_path / "UVR-MDX-NET-Inst_HQ_3-int8.onnx"), None)
+        assert got == (
+            "UVR-MDX-NET-Inst_HQ_3-int8.onnx",
+            "MDX",
+            "UVR-MDX-NET-Inst_HQ_3-int8",
+            str(tmp_path / "UVR-MDX-NET-Inst_HQ_3-int8.onnx"),
+            None,
+        )
         assert "not in audio-separator's model list" in caplog.text
 
     def test_listed_models_still_download(self, tmp_path):
