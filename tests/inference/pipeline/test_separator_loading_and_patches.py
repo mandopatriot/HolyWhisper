@@ -166,3 +166,53 @@ class TestAudioSeparatorPatches:
 
         with pytest.raises(ValueError, match="offline"):
             preprocessing_helpers._safe_load_model_data_using_hash(orig_fail, "other-model.onnx")
+
+
+class TestUnlistedLocalMdxModel:
+    """VOCAL_SEPARATION_MODEL naming a local .onnx that audio-separator doesn't list."""
+
+    @staticmethod
+    def _patched(tmp_path, orig_download):
+        fake_cls = type("FakeSeparator", (), {"is_patched": False, "download_model_files": orig_download})
+        with mock.patch("importlib.import_module") as mock_import:
+            mock_import.return_value = mock.MagicMock(Separator=fake_cls)
+            preprocessing_helpers._patch_audio_separator_onnx_check()
+        instance = fake_cls()
+        instance.model_file_dir = str(tmp_path)
+        return instance
+
+    def test_unlisted_local_file_loads_as_mdx(self, tmp_path, caplog):
+        """The library refuses the name; the file in the model folder is used, with a warning."""
+        (tmp_path / "UVR-MDX-NET-Inst_HQ_3-int8.onnx").write_bytes(b"onnx")
+        refuse = mock.MagicMock(side_effect=ValueError("Model file UVR-MDX-NET-Inst_HQ_3-int8.onnx not found in supported model files"))
+        instance = self._patched(tmp_path, refuse)
+        with caplog.at_level("WARNING"):
+            got = instance.download_model_files("UVR-MDX-NET-Inst_HQ_3-int8.onnx")
+        assert got == ("UVR-MDX-NET-Inst_HQ_3-int8.onnx", "MDX", "UVR-MDX-NET-Inst_HQ_3-int8", str(tmp_path / "UVR-MDX-NET-Inst_HQ_3-int8.onnx"), None)
+        assert "not in audio-separator's model list" in caplog.text
+
+    def test_listed_models_still_download(self, tmp_path):
+        """A name the library knows goes through its downloader even with a local file present."""
+        (tmp_path / "Kim_Vocal_2.onnx").write_bytes(b"onnx")
+        download = mock.MagicMock(return_value=("Kim_Vocal_2.onnx", "MDX", "Kim Vocal 2", "/dl/Kim_Vocal_2.onnx", None))
+        assert self._patched(tmp_path, download).download_model_files("Kim_Vocal_2.onnx")[3] == "/dl/Kim_Vocal_2.onnx"
+
+    def test_unlisted_name_without_a_local_file_keeps_the_library_error(self, tmp_path):
+        """No file, or not an .onnx: the library's own error stands."""
+        (tmp_path / "custom.ckpt").write_bytes(b"x")
+        refuse = mock.MagicMock(side_effect=ValueError("not found in supported model files"))
+        instance = self._patched(tmp_path, refuse)
+        for name in ("missing.onnx", "custom.ckpt"):
+            with pytest.raises(ValueError, match="supported model files"):
+                instance.download_model_files(name)
+
+    def test_no_library_downloader_still_finds_the_local_file(self, tmp_path):
+        """Without the library's downloader, a local unlisted .onnx is still loaded."""
+        (tmp_path / "UVR-MDX-NET-Inst_HQ_3-int8.onnx").write_bytes(b"onnx")
+        assert self._patched(tmp_path, None).download_model_files("UVR-MDX-NET-Inst_HQ_3-int8.onnx")[1] == "MDX"
+
+    def test_hq3_variant_gets_hq3_parameters(self):
+        """An unknown hash for an HQ_3-named file falls back to HQ_3's model data."""
+        orig_fail = mock.Mock(side_effect=ValueError("Unsupported Model File"))
+        data = preprocessing_helpers._safe_load_model_data_using_hash(orig_fail, "/models/UVR-MDX-NET-Inst_HQ_3-int8.onnx")
+        assert data["mdx_dim_f_set"] == 3072

@@ -404,7 +404,7 @@ The service is highly tunable via environment variables in `docker-compose.yml`.
 | `NEMO_COMPANION_DEVICE` | `AUTO` | Where the Whisper companion runs: `AUTO` = the same unit; `CPU` keeps it off a card too small for both models. |
 | `NEMO_GPU_MEM_LIMIT_MB` | `0` | Cap on ONNX Runtime's CUDA arena (0 = unbounded). On an 8 GB card set e.g. `3072` together with `NEMO_COMPANION_DEVICE=CPU`. |
 | `HYBRID_ENGINES` | `false` | Off by default. On a host with both a CUDA/AMD GPU **and** an Intel GPU/NPU, `true` lets each unit run its native engine in its own worker so both accelerators stay busy -- at the cost of the engine depending on which unit serves a request. Ignored on single-vendor hosts. |
-| `VOCAL_SEPARATION_MODEL` | `UVR-MDX-NET-Voc_FT` | Model ID (HuggingFace) or local path |
+| `VOCAL_SEPARATION_MODEL` | `UVR-MDX-NET-Inst_HQ_3.onnx` | audio-separator model filename. A name the library doesn't list loads as an MDX model from a `.onnx` of that name in the UVR model folder (`<model cache>/preprocessing_models`), for example an INT8 copy of HQ_3. Such a file has no checksum to verify against, and a name containing `UVR-MDX-NET-Inst_HQ_3` gets HQ_3's parameters. |
 | `ASR_BATCH_SIZE` | `1` | Number of segments processed per pass. |
 | `ASR_BEAM_SIZE` | `5` | Decoding beam width (Search depth). |
 | `DEBUG` | `false` | Enables verbose stack traces and debug logging. |

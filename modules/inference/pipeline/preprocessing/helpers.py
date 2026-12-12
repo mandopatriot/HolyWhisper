@@ -446,14 +446,41 @@ def _verified_local_uvr_model(model_filename, model_path):
     return None
 
 
+def _unlisted_local_mdx_model(model_filename, model_path):
+    """The model tuple for a local .onnx that audio-separator doesn't list, else None.
+
+    Lets VOCAL_SEPARATION_MODEL name a file placed in the model folder, such as an INT8
+    copy of HQ_3. It loads as an MDX model; its parameters come from the hash lookup, which
+    falls back to HQ_3's for a name containing UVR-MDX-NET-Inst_HQ_3.
+    """
+    if not (model_filename.endswith(".onnx") and os.path.isfile(model_path)):
+        return None
+    logger.warning("[UVR] %s is not in audio-separator's model list; loading the local file as an MDX model (no checksum to verify it against)", model_path)
+    return (model_filename, "MDX", os.path.splitext(model_filename)[0], model_path, None)
+
+
+def _download_or_local(self, orig_download, model_filename, model_path):
+    """audio-separator's download, or the local file when the library doesn't list the name."""
+    if not orig_download:
+        return _unlisted_local_mdx_model(model_filename, model_path)
+    try:
+        return orig_download(self, model_filename)
+    except ValueError:  # "Model file ... not found in supported model files"
+        local_model = _unlisted_local_mdx_model(model_filename, model_path)
+        if local_model is None:
+            raise
+        return local_model
+
+
 def _make_safe_download_model_files(orig_download):
     def safe_download_model_files(self, model_filename):
         model_path = os.path.join(self.model_file_dir, f"{model_filename}")
         local_model = _verified_local_uvr_model(model_filename, model_path)
         if local_model is not None:
             return local_model
-        if orig_download:
-            return orig_download(self, model_filename)
+        local_model = _download_or_local(self, orig_download, model_filename, model_path)
+        if local_model is not None:
+            return local_model
         raise FileNotFoundError(f"Model file {model_filename} not found at {model_path}")
 
     return safe_download_model_files
