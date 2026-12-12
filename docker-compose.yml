@@ -242,7 +242,7 @@ services:
       - UVR_OPENVINO_PRECISION=${UVR_OPENVINO_PRECISION:-}
       - UVR_OPENVINO_OPTIONS=${UVR_OPENVINO_OPTIONS:-}
       # Isolate from the request's original media (44.1 kHz stereo) when it has some; false keeps the 16 kHz path.
-      - UVR_FULL_BAND=${UVR_FULL_BAND:-true}
+      - UVR_FULL_BAND=${UVR_FULL_BAND:-false}
       # Vocal Separation Logic Toggles
       #
       # Off by default, and configurable rather than hardcoded -- a bare `true` here
