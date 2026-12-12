@@ -46,6 +46,15 @@ WORD_TIMESTAMPS = "word_timestamps"
 #: just before the re-decode, which the next window does not repeat.
 REDECODE_TOLERANCE_SEC = 0.2
 
+#: How early OpenVINO GenAI's DTW word times run, added back to every word. The DTW follows
+#: openai-whisper's exactly (the same alignment heads, median filter and 20 ms frames), and
+#: like it puts words early by a steady amount: on Cars (2006), Arc A380, word starts were
+#: 0.17 s and ends 0.19 s before Parakeet's (median, 8,619 matched words), inside phrases as
+#: well as after pauses, while Parakeet's first words sat within 0.03 s of the film's human
+#: subtitle. 0.17 s moved the median start error to 0.00 s and cut the mean absolute error
+#: from 0.20 s to 0.12 s; 0.12-0.20 s were all within 0.01 s of that.
+DTW_LEAD_SEC = 0.17
+
 _WARNED_UNAVAILABLE: list[bool] = []
 
 
@@ -154,11 +163,15 @@ def _warn_unavailable_once() -> None:
 
 
 def words_from_result(result: Any) -> list[IntelWord]:
-    """The result's words, in order, with any window's abandoned tail removed."""
+    """The result's words, in order, moved later by DTW_LEAD_SEC, with any window's abandoned tail removed.
+
+    The shift is the same for every word, so it changes no order or duration: re-decoded
+    tails are found exactly as before, and the word rules after this see corrected times.
+    """
     raw = getattr(result, "words", None)
     if not isinstance(raw, (list, tuple)):
         return []
-    words = [IntelWord(start=float(w.start_ts), end=float(w.end_ts), word=str(w.word)) for w in raw]
+    words = [IntelWord(start=float(w.start_ts) + DTW_LEAD_SEC, end=float(w.end_ts) + DTW_LEAD_SEC, word=str(w.word)) for w in raw]
     return drop_redecoded_tails(words)
 
 
