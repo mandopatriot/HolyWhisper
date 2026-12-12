@@ -18,7 +18,7 @@ def _onnx_loader(dim_value=None):
     return lambda _path, load_external_data=True: types.SimpleNamespace(graph=types.SimpleNamespace(input=[first_input]))
 
 
-_REAL_AXIS_CHECK = mdx_batching._batch_axis_is_dynamic
+real_axis_check = mdx_batching._batch_axis_is_dynamic
 
 
 @pytest.fixture(autouse=True)
@@ -148,7 +148,7 @@ def test_finish_load_warns_and_installs(monkeypatch, caplog):
 
 def test_fixed_batch_axis_keeps_the_library_loop(monkeypatch, caplog):
     """A model whose batch axis is fixed at 1 isn't batched."""
-    monkeypatch.setattr(mdx_batching, "_batch_axis_is_dynamic", _REAL_AXIS_CHECK)
+    monkeypatch.setattr(mdx_batching, "_batch_axis_is_dynamic", real_axis_check)
     sep = RecordingMdx()
     with caplog.at_level(logging.WARNING):
         assert mdx_batching.install(sep, 4, loader=_onnx_loader(dim_value=1)) is False
@@ -158,10 +158,10 @@ def test_fixed_batch_axis_keeps_the_library_loop(monkeypatch, caplog):
 
 def test_batch_axis_reading():
     """A named axis is dynamic, a number is fixed, and an unreadable file counts as fixed."""
-    assert _REAL_AXIS_CHECK("m.onnx", _onnx_loader(None)) is True
-    assert _REAL_AXIS_CHECK("m.onnx", _onnx_loader(1)) is False
+    assert real_axis_check("m.onnx", _onnx_loader(None)) is True
+    assert real_axis_check("m.onnx", _onnx_loader(1)) is False
 
     def broken(_path, load_external_data=True):
         raise OSError("gone")
 
-    assert _REAL_AXIS_CHECK("m.onnx", broken) is False
+    assert real_axis_check("m.onnx", broken) is False
