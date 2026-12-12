@@ -222,3 +222,23 @@ class TestUnlistedLocalMdxModel:
         orig_fail = mock.Mock(side_effect=ValueError("Unsupported Model File"))
         data = preprocessing_helpers._safe_load_model_data_using_hash(orig_fail, "/models/UVR-MDX-NET-Inst_HQ_3-int8.onnx")
         assert data["mdx_dim_f_set"] == 3072
+
+    def test_other_library_errors_are_not_masked(self, tmp_path):
+        """Only the unsupported-name error falls back; any other ValueError stands."""
+        (tmp_path / "UVR-MDX-NET-Inst_HQ_3-int8.onnx").write_bytes(b"onnx")
+        broken = mock.MagicMock(side_effect=ValueError("could not parse model list"))
+        with pytest.raises(ValueError, match="could not parse"):
+            self._patched(tmp_path, broken).download_model_files("UVR-MDX-NET-Inst_HQ_3-int8.onnx")
+
+    def test_names_with_a_directory_part_are_refused(self, tmp_path):
+        """A path in the name can't reach a .onnx outside the model folder."""
+        models = tmp_path / "models"
+        models.mkdir()
+        (tmp_path / "outside.onnx").write_bytes(b"onnx")
+        (models / "sub").mkdir()
+        (models / "sub" / "nested.onnx").write_bytes(b"onnx")
+        refuse = mock.MagicMock(side_effect=ValueError("Model file X not found in supported model files"))
+        instance = self._patched(models, refuse)
+        for name in ("../outside.onnx", str(tmp_path / "outside.onnx"), "sub/nested.onnx"):
+            with pytest.raises(ValueError, match="supported model files"):
+                instance.download_model_files(name)

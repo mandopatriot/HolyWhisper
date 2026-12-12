@@ -446,6 +446,15 @@ def _verified_local_uvr_model(model_filename, model_path):
     return None
 
 
+_UNLISTED_MODEL_ERROR = "not found in supported model files"
+
+
+def _is_plain_onnx_name(model_filename) -> bool:
+    """A bare .onnx filename: no directory part, so it can only name a file in the model folder."""
+    name = str(model_filename)
+    return name.endswith(".onnx") and name == os.path.basename(name) and name not in (".", "..") and "\\" not in name
+
+
 def _unlisted_local_mdx_model(model_filename, model_path):
     """The model tuple for a local .onnx that audio-separator doesn't list, else None.
 
@@ -453,7 +462,7 @@ def _unlisted_local_mdx_model(model_filename, model_path):
     copy of HQ_3. It loads as an MDX model; its parameters come from the hash lookup, which
     falls back to HQ_3's for a name containing UVR-MDX-NET-Inst_HQ_3.
     """
-    if not (model_filename.endswith(".onnx") and os.path.isfile(model_path)):
+    if not _is_plain_onnx_name(model_filename) or not os.path.isfile(model_path):
         return None
     logger.warning(
         "[UVR] %s is not in audio-separator's model list; loading the local file as an MDX model (no checksum to verify it against)",
@@ -468,8 +477,8 @@ def _download_or_local(self, orig_download, model_filename, model_path):
         return _unlisted_local_mdx_model(model_filename, model_path)
     try:
         return orig_download(self, model_filename)
-    except ValueError:  # "Model file ... not found in supported model files"
-        local_model = _unlisted_local_mdx_model(model_filename, model_path)
+    except ValueError as exc:
+        local_model = _unlisted_local_mdx_model(model_filename, model_path) if _UNLISTED_MODEL_ERROR in str(exc) else None
         if local_model is None:
             raise
         return local_model
