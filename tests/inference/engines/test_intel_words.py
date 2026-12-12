@@ -228,9 +228,21 @@ class TestWordsFromResult:
         assert not intel_words.words_from_result(mock.MagicMock())
 
     def test_converts_the_binding_shape(self):
-        """start_ts/end_ts/word become start/end/word."""
+        """start_ts/end_ts/word become start/end/word, both times DTW_LEAD_SEC later."""
         result = SimpleNamespace(words=[_ov_word(0.5, 0.9, " Hello"), _ov_word(1.0, 1.4, " there.")])
-        assert intel_words.words_from_result(result) == [_word(0.5, 0.9, " Hello"), _word(1.0, 1.4, " there.")]
+        lead = intel_words.DTW_LEAD_SEC
+        words = intel_words.words_from_result(result)
+        assert [w.word for w in words] == [" Hello", " there."]
+        assert [t for w in words for t in (w.start, w.end)] == pytest.approx([0.5 + lead, 0.9 + lead, 1.0 + lead, 1.4 + lead])
+
+    def test_the_lead_is_a_fraction_of_a_second(self):
+        """The correction is the measured DTW lead: positive and well under a word."""
+        assert 0.1 <= intel_words.DTW_LEAD_SEC <= 0.25
+
+    def test_the_shift_leaves_redecode_detection_alone(self):
+        """Every word moves by the same amount, so a re-decoded tail is still found and dropped."""
+        result = SimpleNamespace(words=[_ov_word(0.0, 0.3, " a"), _ov_word(0.4, 0.7, " b"), _ov_word(0.38, 0.7, " b"), _ov_word(0.8, 1.0, " c")])
+        assert [w.word for w in intel_words.words_from_result(result)] == [" a", " b", " c"]
 
 
 class TestDropRedecodedTails:
@@ -575,7 +587,9 @@ class TestIntelEngineWiring:
             segments, _ = engine.transcribe(np.zeros(16000, dtype=np.float32), language="en", word_timestamps=True)
             (seg,) = list(segments)
         assert gen_config.word_timestamps is True
-        assert [(w.start, w.end, w.word) for w in seg.words] == [(0.1, 0.4, " Hi"), (0.5, 0.9, " there.")]
+        lead = intel_words.DTW_LEAD_SEC
+        assert [w.word for w in seg.words] == [" Hi", " there."]
+        assert [t for w in seg.words for t in (w.start, w.end)] == pytest.approx([0.1 + lead, 0.4 + lead, 0.5 + lead, 0.9 + lead])
         assert (seg.start, seg.end, seg.text) == (0.0, 1.0, " Hi there.")
 
     def test_a_plain_request_on_a_word_pipeline_skips_the_dtw_pass(self, engine_module):
