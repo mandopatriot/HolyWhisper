@@ -74,7 +74,7 @@ UVR_OPENVINO_PRECISION = _precision()
 #: ``precision`` are refused.
 UVR_OPENVINO_OPTIONS = _options()
 #: Isolate from the request's original media (44.1 kHz stereo) when it has some, such as a
-#: container upload or a mapped video_file, instead of the 16 kHz mono WAV the decoder gets.
+#: container upload or a mapped local_path or video_file, instead of the 16 kHz mono WAV the decoder gets.
 #: Off by default: on six titles it kept more of every voice, which helped where the
 #: subtitles include songs (a cartoon) but added background lyrics and non-dialogue speech
 #: elsewhere, with dialogue accuracy about equal. To be re-judged once sung and
