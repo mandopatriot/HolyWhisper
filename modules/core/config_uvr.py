@@ -2,10 +2,10 @@
 
 Kept out of config.py, which is at its module-length limit. The baseline is audio-separator's
 MDX defaults (batch 1, overlap 0.25) and OpenVINO's own precision choice. The service
-default differs in one place: overlap 0.1, which was faster on the Arc A380 with accuracy
-equal or better. The settings exist so the cost of isolation can be measured and tuned on a
-device. A value that is not used is logged, so a benchmark run shows which settings took
-effect.
+default differs in one place: overlap 0.1, which was faster on an Arc A380 with accuracy
+equal or better on three test titles (one TV episode, one cartoon, one film). The settings
+exist so the cost of isolation can be measured and tuned on a device. A value that is not
+used is logged, so a benchmark run shows which settings took effect.
 """
 
 import logging
