@@ -256,9 +256,9 @@ def chunk_word_ends(speech_ends, chunk_start: float, chunk_length: float) -> tup
     return (*inside, chunk_length)
 
 
-def chunk_words(plan: Plan | None, chunk_start: float, chunk_length: float, timing_corrects: bool) -> intel_words.ChunkWords:
+def chunk_words(decode: Plan | None, chunk_start: float, chunk_length: float, timing_corrects: bool) -> intel_words.ChunkWords:
     """What one chunk's words need from the decode plan: where audio ends, file times, whether timing runs."""
-    if plan is None:
+    if decode is None:
         return intel_words.ChunkWords(ends=(chunk_length,), timing_corrects=timing_corrects)
-    ends = chunk_word_ends(plan.speech_ends(), chunk_start, chunk_length)
-    return intel_words.ChunkWords(ends=ends, file_time=plan.file_time, timing_corrects=timing_corrects)
+    ends = chunk_word_ends(decode.speech_ends(), chunk_start, chunk_length)
+    return intel_words.ChunkWords(ends=ends, file_time=decode.file_time, timing_corrects=timing_corrects)
