@@ -37,3 +37,18 @@ def test_compose_forwards_the_lead_with_the_code_default():
     match = re.search(r"- INTEL_WORD_LEAD_SEC=\$\{INTEL_WORD_LEAD_SEC:-([^}]*)\}", text)
     assert match is not None
     assert float(match.group(1)) == pytest.approx(0.17)
+
+
+@pytest.mark.parametrize(("raw", "expected"), [(None, False), ("", False), ("false", False), ("true", True), ("1", True)])
+def test_keep_drifted_grid_words_is_off_unless_asked(raw, expected):
+    env = {key: value for key, value in os.environ.items() if key != "INTEL_KEEP_DRIFTED_GRID_WORDS"}
+    if raw is not None:
+        env["INTEL_KEEP_DRIFTED_GRID_WORDS"] = raw
+    with mock.patch.dict(os.environ, env, clear=True):
+        reloaded = importlib.reload(config_intel)
+    assert reloaded.INTEL_KEEP_DRIFTED_GRID_WORDS is expected
+
+
+def test_compose_forwards_keep_drifted_grid_words_off():
+    text = (Path(__file__).resolve().parents[2] / "docker-compose.yml").read_text(encoding="utf-8")
+    assert "- INTEL_KEEP_DRIFTED_GRID_WORDS=${INTEL_KEEP_DRIFTED_GRID_WORDS:-false}" in text

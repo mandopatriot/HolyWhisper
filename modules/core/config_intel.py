@@ -35,6 +35,14 @@ INTEL_WORD_TIMESTAMPS = _flag("INTEL_WORD_TIMESTAMPS", "false")
 #: outside 0-0.5 s fall back to the default.
 INTEL_WORD_LEAD_SEC = config_paths.float_env("INTEL_WORD_LEAD_SEC", 0.17, minimum=0.0, maximum=0.5)
 
+#: Keep the words of a drifted grid run (intel_words.drop_far_segments) instead of taking
+#: them off as if it were a hallucination, so INTEL_SEGMENT_TIMING can move the run back onto
+#: its speech. Off until it is confirmed on GPU output: a Korean episode on an Arc A380
+#: returned a run of fourteen wordless 1-2 s grid segments about 6 s before the same lines in
+#: a CPU decode, but the GPU's own word times there have not been seen yet. Either way, each
+#: run found is logged with its segment and word times.
+INTEL_KEEP_DRIFTED_GRID_WORDS = _flag("INTEL_KEEP_DRIFTED_GRID_WORDS", "false")
+
 #: The repetition penalty greedy decoding gets (OpenVINO GenAI's ``repetition_penalty``).
 #:
 #: 1.15 broke a runaway loop on the Spanish long-form clip (15 repeats of one phrase down to
