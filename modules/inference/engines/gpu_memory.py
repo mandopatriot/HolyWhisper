@@ -47,6 +47,23 @@ def device_total_mb(device: Optional[str]) -> Optional[float]:
         return None
 
 
+@functools.lru_cache(maxsize=8)
+def device_is_integrated(device: Optional[str]) -> bool:
+    """True when OpenVINO reports GPU ``device`` as integrated (DEVICE_TYPE), False otherwise.
+
+    An integrated GPU (UHD, Iris Xe, Meteor Lake Arc) reports a share of system RAM as its
+    total memory, often 8-30 GB, so that figure says nothing about when to recycle the worker.
+    False whenever the property cannot be read.
+    """
+    if not device or not str(device).upper().startswith("GPU"):
+        return False
+    try:
+        kind = importlib.import_module("openvino").Core().get_property(str(device), "DEVICE_TYPE")
+    except _ANY_EXCEPTION:
+        return False
+    return "INTEGRATED" in str(kind).upper()
+
+
 def own_gpu_memory_mb(fdinfo_dir: str = FDINFO_DIR) -> Optional[float]:
     """MiB of GPU memory held by this process's DRM clients, or None when none can be read."""
     clients: dict[str, int] = {}

@@ -76,7 +76,10 @@ def test_compose_forwards_keep_drifted_grid_words_off():
     ],
 )
 def test_worker_recycle_settings_parse_with_their_defaults(name, raw, expected):
-    """Whole numbers; 0 turns either off; anything unusable falls back to the default (the limit: sized from the card)."""
+    """Whole numbers. 0 turns the limit or the request count off; a headroom of 0 reserves nothing.
+
+    Anything unusable falls back to the default; for the limit that means sized from the card.
+    """
     env = {key: value for key, value in os.environ.items() if key != name}
     if raw is not None:
         env[name] = raw

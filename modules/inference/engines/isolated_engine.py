@@ -304,18 +304,19 @@ class IsolatedEngine(BaseASREngine):
                 if event.get("event") == "segment":
                     yield _segment_from_dict(event["segment"])
                 elif event.get("event") == "gpu_memory":
-                    self._after_finished_request(event.get("mb"), word_timestamps, event.get("card_mb"))
+                    self._after_finished_request(event, word_timestamps)
         finally:
             stream.close()
 
-    def _after_finished_request(self, gpu_mb: Optional[float], word_timestamps: bool, card_mb: Optional[float] = None) -> None:
+    def _after_finished_request(self, reading: dict, word_timestamps: bool) -> None:
         """The worker finished a request and reported its GPU memory: recycle it if worker_recycle says so.
 
         Still inside the stream, so the channel retires the worker before releasing its lock;
         the next request finds a new generation and reloads (_ensure_loaded), on a worker
         holding none of the old one's GPU memory.
         """
-        reason = self._recycle.after_request(gpu_mb, word_timestamps, self._generation, card_mb)
+        card = worker_recycle.Card(reading.get("card_mb"), bool(reading.get("card_integrated")))
+        reason = self._recycle.after_request(reading.get("mb"), word_timestamps, self._generation, card)
         if reason is None:
             return
         logger.info("[Isolated] Recycling the %s worker: %s.", self.engine_type, reason)

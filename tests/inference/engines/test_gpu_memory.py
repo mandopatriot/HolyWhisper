@@ -52,8 +52,10 @@ class TestTheCardsOwnMemory:
     @pytest.fixture(autouse=True)
     def _fresh_cache(self):
         gpu_memory.device_total_mb.cache_clear()
+        gpu_memory.device_is_integrated.cache_clear()
         yield
         gpu_memory.device_total_mb.cache_clear()
+        gpu_memory.device_is_integrated.cache_clear()
 
     @staticmethod
     def _openvino(core):
@@ -85,3 +87,21 @@ class TestTheCardsOwnMemory:
         core.get_property.side_effect = RuntimeError("not supported")
         with self._openvino(core):
             assert gpu_memory.device_total_mb("GPU") is None
+
+    @pytest.mark.parametrize(("kind", "expected"), [("Type.INTEGRATED", True), ("Type.DISCRETE", False), ("integrated", True)])
+    def test_the_device_type_says_whether_it_is_integrated(self, kind, expected):
+        core = mock.MagicMock()
+        core.get_property.return_value = kind
+        with self._openvino(core):
+            assert gpu_memory.device_is_integrated("GPU") is expected
+        core.get_property.assert_called_once_with("GPU", "DEVICE_TYPE")
+
+    @pytest.mark.parametrize("device", [None, "CPU", "NPU"])
+    def test_anything_but_a_gpu_is_not_integrated(self, device):
+        assert gpu_memory.device_is_integrated(device) is False
+
+    def test_a_device_type_that_cannot_be_read_is_not_integrated(self):
+        core = mock.MagicMock()
+        core.get_property.side_effect = RuntimeError("not supported")
+        with self._openvino(core):
+            assert gpu_memory.device_is_integrated("GPU") is False

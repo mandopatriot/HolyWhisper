@@ -125,10 +125,12 @@ def _optional_mb(name: str) -> Optional[int]:
 #: about 0.1x to over 2x real time until a restart. Phrase-only requests hold flat (about
 #: 3.6 GB). Unset (or empty), the limit is sized from the card: the memory OpenVINO reports
 #: for the worker's GPU (GPU_DEVICE_TOTAL_MEM_SIZE) minus INTEL_WORKER_GPU_MEM_HEADROOM_MB,
-#: or 5500 MiB (the A380 result) when the card's memory cannot be read. A value set here
-#: wins over both. Reaching the limit is not enough on its own: the reading must also have
-#: grown at least 256 MiB above the lowest one since load (worker_recycle.MIN_GROWTH_MB), so
-#: a limit below what the model alone needs does not recycle the worker after every request.
+#: or 5500 MiB (the A380 result) when the card's memory cannot be read or the GPU is
+#: integrated (its reported memory is a share of system RAM; set a limit to suit the
+#: machine). A value set here wins over all of these. Reaching the limit is not enough on
+#: its own: the reading must also have grown at least 256 MiB above the lowest one since
+#: load (worker_recycle.MIN_GROWTH_MB), so a limit below what the model alone needs does not
+#: recycle the worker after every request.
 #: Recycling costs one pipeline rebuild (about 5 s). 0 turns it off.
 INTEL_WORKER_GPU_MEM_LIMIT_MB: Optional[int] = _optional_mb("INTEL_WORKER_GPU_MEM_LIMIT_MB")
 
