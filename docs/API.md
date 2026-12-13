@@ -124,6 +124,7 @@ local-path optimisation must then list their media roots explicitly.
 | `max_line_width` | int | - | Max characters per subtitle line. When omitted, `/asr` lays SRT/VTT out itself (42 characters, 2 lines, see below) |
 | `max_line_count` | int | - | Max lines per subtitle block |
 | `clean_audio` | bool | - | Enable/disable vocal isolation (WhisperX prep). Canonical parameter: overrides `vocal_separation` and `enable_vocal_separation`. If omitted, falls back to `ENABLE_VOCAL_SEPARATION`. |
+| `sung_lines` | string | - | `auto`, `always` or `never`: this request's handling of sung lines, in place of the server's `SUNG_LINES`. With `auto`, a request that isolates vocals (`clean_audio=true`) and is at least `SUNG_LINES_MIN_AUDIO_SEC` long keeps what a character sings and drops background songs; `always` flags every sung line and drops nothing. In a JSON answer, a kept sung segment carries `sung: true`, and `scene: true` when its voice matched one of the file's dialogue speakers; the text stays plain. SRT, VTT, TXT and TSV write it between music notes (`♪ … ♪`) unless `SUNG_LINES_MARKS=false`. Any other value is ignored. |
 | `encode` | bool | `true` | When `false`, the input is treated as raw 16 kHz mono s16le PCM (Bazarr compatibility); FFmpeg still runs, using the raw-PCM input flags instead of format auto-detection |
 
 **Bazarr raw PCM (`encode=false`)**:

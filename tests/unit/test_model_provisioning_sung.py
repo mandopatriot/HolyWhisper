@@ -1,0 +1,123 @@
+"""Provisioning of the two SUNG_LINES models: when startup fetches them, and that each is one pinned file."""
+
+import hashlib
+import pathlib
+from types import SimpleNamespace
+from unittest import mock
+
+import pytest
+
+from modules.core import model_provisioning
+
+
+@pytest.fixture(autouse=True)
+def reset_provisioning_state():
+    """Provisioning state is module-global; reset it around every test."""
+    model_provisioning.MODEL_READY.clear()
+    model_provisioning.PROVISION_COMPLETE.clear()
+    model_provisioning.PROVISION_STARTED.clear()
+    yield
+    model_provisioning.MODEL_READY.clear()
+    model_provisioning.PROVISION_COMPLETE.clear()
+    model_provisioning.PROVISION_STARTED.clear()
+
+
+def _config(**overrides):
+    """A config double for a FASTER-WHISPER host."""
+    base = {
+        "ASR_ENGINE": "FASTER-WHISPER",
+        "MODEL_ID": "/app/model_cache/whisper",
+        "OV_MODEL_PATH": "/app/model_cache/whisper-openvino",
+        "UVR_MODEL_DIR": "/app/model_cache/preprocessing_models",
+        "PERSISTENT_TEMP_DIR": "/tmp/whisper",
+        "OV_CACHE_DIR": "/app/model_cache",
+        "ENABLE_VOCAL_SEPARATION": False,
+    }
+    base.update(overrides)
+    return SimpleNamespace(**base)
+
+
+class TestSungLinesModels:
+    """The two SUNG_LINES models: when they are fetched at startup, and that each is one pinned file."""
+
+    @pytest.mark.parametrize(
+        ("mode", "isolates", "wanted"),
+        [("auto", True, True), ("auto", False, False), ("always", False, True), ("always", True, True), ("never", True, False)],
+    )
+    def test_startup_fetches_them_only_where_every_request_would_use_them(self, mode, isolates, wanted):
+        """``auto`` with isolation on request only leaves them to the first request that needs them."""
+        with (
+            mock.patch.object(model_provisioning.config_sung, "SUNG_LINES", mode),
+            mock.patch.object(model_provisioning, "ensure_ct2_whisper", return_value=True),
+            mock.patch.object(model_provisioning, "ensure_uvr_model", return_value=True),
+            mock.patch.object(model_provisioning, "ensure_sung_models", return_value=True) as ensure,
+        ):
+            assert model_provisioning.provision_models(_config(ENABLE_VOCAL_SEPARATION=isolates)) is True
+        assert ensure.call_count == int(wanted)
+        if wanted:
+            ensure.assert_called_once_with("/app/model_cache/sung_models")
+
+    def test_a_failed_download_fails_provisioning_like_any_other_model(self):
+        """The gate opens with the error recorded."""
+        with (
+            mock.patch.object(model_provisioning.config_sung, "SUNG_LINES", "always"),
+            mock.patch.object(model_provisioning, "ensure_ct2_whisper", return_value=True),
+            mock.patch.object(model_provisioning, "ensure_sung_models", return_value=False),
+        ):
+            assert model_provisioning.provision_models(_config()) is False
+        assert model_provisioning.get_progress()["error"] == "Could not provision Sung lines"
+
+    def test_both_files_are_ensured_and_the_second_is_skipped_when_the_first_fails(self):
+        """Tagger first, then the voice model."""
+        with mock.patch.object(model_provisioning, "ensure_pinned_file", return_value=True) as ensure:
+            assert model_provisioning.ensure_sung_models("/cache/sung_models") is True
+        assert [call.args for call in ensure.call_args_list] == [
+            ("/cache/sung_models", model_provisioning.SUNG_TAGGER),
+            ("/cache/sung_models", model_provisioning.SUNG_VOICE),
+        ]
+        with mock.patch.object(model_provisioning, "ensure_pinned_file", return_value=False) as ensure:
+            assert model_provisioning.ensure_sung_models("/cache/sung_models") is False
+        assert ensure.call_count == 1
+
+    @pytest.mark.parametrize("asset", [model_provisioning.SUNG_TAGGER, model_provisioning.SUNG_VOICE])
+    def test_each_model_is_one_file_at_one_address_with_a_sha256(self, asset):
+        """An https URL that names the file, at a fixed record or revision, and a 64-digit digest."""
+        name, url, sha256 = asset
+        assert url.startswith("https://") and name in url
+        assert "zenodo.org/api/records/3987831/" in url or "/resolve/f0c48c298fd835726c27956a5d617bad7115627e/" in url
+        assert len(sha256) == 64 and int(sha256, 16) >= 0
+
+    def test_a_file_already_there_with_the_right_digest_is_not_downloaded(self, tmp_path):
+        """A warm start costs one checksum."""
+        content = b"weights"
+        asset = ("model.bin", "https://example.invalid/model.bin", hashlib.sha256(content).hexdigest())
+        (tmp_path / "model.bin").write_bytes(content)
+        with mock.patch.object(model_provisioning, "_stream_to_file") as stream:
+            assert model_provisioning.ensure_pinned_file(str(tmp_path), asset) is True
+        stream.assert_not_called()
+
+    def test_a_file_with_the_wrong_digest_is_replaced_by_the_pinned_download(self, tmp_path):
+        """A stale or damaged file is purged and fetched again."""
+        content = b"weights"
+        asset = ("model.bin", "https://example.invalid/model.bin", hashlib.sha256(content).hexdigest())
+        target = tmp_path / "model.bin"
+        target.write_bytes(b"something else")
+
+        def download(url, target_file, expected_sha256):
+            assert (url, expected_sha256) == (asset[1], asset[2])
+            pathlib.Path(target_file).write_bytes(content)
+
+        with mock.patch.object(model_provisioning, "_stream_to_file", side_effect=download) as stream:
+            assert model_provisioning.ensure_pinned_file(str(tmp_path), asset) is True
+        assert stream.call_count == 1 and target.read_bytes() == content
+
+    def test_a_download_that_does_not_match_is_refused(self, tmp_path):
+        """Two attempts, both the wrong bytes: nothing is left in place and the answer is no."""
+        asset = ("model.bin", "https://example.invalid/model.bin", hashlib.sha256(b"weights").hexdigest())
+
+        def download(_url, target_file, _sha256):
+            pathlib.Path(target_file).write_bytes(b"tampered")
+
+        with mock.patch.object(model_provisioning, "_stream_to_file", side_effect=download) as stream:
+            assert model_provisioning.ensure_pinned_file(str(tmp_path), asset) is False
+        assert stream.call_count == 2 and not (tmp_path / "model.bin").exists()
