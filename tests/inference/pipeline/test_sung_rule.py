@@ -169,3 +169,14 @@ def test_runs_follow_time_not_the_order_segments_arrive_in():
         sung_rule.BACKGROUND,
         sung_rule.SCENE,
     ]
+
+
+def test_a_short_segment_inside_a_long_one_does_not_cut_the_run():
+    """0-30 s, then 2-4 s inside it, then 32 s: one run, since the run has reached 30 s."""
+    rows = _talk(ALICE, start=100.0) + [
+        (_seg(0.0, length=30.0), SONG, SINGER),
+        (_seg(2.0, length=2.0), SONG, SINGER),
+        (_seg(32.0), SONG, ALICE * 9),
+    ]
+    assert sung_rule._runs([row[0] for row in rows], [8, 9, 10], 5.0) == [[8, 9, 10]]
+    assert _verdicts(rows)[-3:] == [sung_rule.SCENE] * 3  # judged together: the mean voice is mostly Alice's

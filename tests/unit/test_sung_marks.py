@@ -160,14 +160,16 @@ def test_a_cue_cut_to_the_line_count_still_closes_with_a_note():
 
 
 def test_highlighted_srt_blocks_are_marked_too():
-    """Word highlighting writes one block per word; each sits between the notes, with no speaker prefix as before."""
+    """Word highlighting writes one block per word; each puts the notes after the speaker prefix, like the other writers."""
     words = [{"word": "Sh-boom", "start": 0.0, "end": 1.0}, {"word": "sh-boom", "start": 1.0, "end": 2.0}]
     segment = {"start": 0.0, "end": 2.0, "text": "Sh-boom sh-boom", "sung": True, "words": words, "speaker": "SPEAKER_00"}
     cues = _texts(subtitles.generate_srt(_result(segment), highlight_words=True))
     assert len(cues) == 2
-    assert all(cue.startswith(f"{NOTE} ") and cue.endswith(f" {NOTE}") for cue in cues)
+    assert all(cue.startswith(f"[SPEAKER_00]: {NOTE} ") and cue.endswith(f" {NOTE}") for cue in cues)
     plain = _texts(subtitles.generate_srt(_result({**segment, "sung": False}), highlight_words=True))
-    assert [cue[2:-2] for cue in cues] == plain
+    assert [cue.replace(f"{NOTE} ", "").replace(f" {NOTE}", "") for cue in cues] == plain
+    unnamed = _texts(subtitles.generate_srt(_result({**segment, "speaker": None}), highlight_words=True))
+    assert all(cue.startswith(f"{NOTE} ") and cue.endswith(f" {NOTE}") for cue in unnamed)
 
 
 def test_a_sung_cue_and_a_spoken_cue_with_the_same_words_are_both_kept():
