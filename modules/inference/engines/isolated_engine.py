@@ -209,7 +209,44 @@ class IsolatedEngine(BaseASREngine):
         }
         stream = self._stream("transcribe", audio_path=audio_path, params=params)
         info = self._read_leading_info(stream)
-        return self._iter_segments(stream, word_timestamps), info
+        segments = self._iter_segments(stream, word_timestamps)
+        if word_timestamps and self.engine_type == worker_recycle.ENGINE:
+            segments = self._with_phrase_fallback(segments, audio_path, params)
+        return segments, info
+
+    def _with_phrase_fallback(
+        self, segments: Iterator[SegmentWrapper], audio_path: str, params: dict[str, Any]
+    ) -> Iterator[SegmentWrapper]:
+        """``segments``, or, if the worker dies before the first one, the request again without word timestamps.
+
+        OpenVINO GenAI's word-timestamp pass can crash the worker natively on some audio
+        (intel_window_pad covers the one cause found so far). Phrase timings beat an HTTP
+        500, so a crash before anything was returned retries the request once with word
+        timestamps off. A crash after segments were returned is raised as before: the
+        caller already has part of the transcript.
+        """
+        started = False
+        try:
+            for segment in segments:
+                started = True
+                yield segment
+        except worker_channel.WorkerReportedError:
+            raise
+        except worker_channel.WorkerError as exc:
+            if started:
+                raise
+            logger.warning(
+                "[Isolated] %s worker died on a word-timestamp request (%s); retrying it once without word timestamps.",
+                self.engine_type,
+                exc,
+            )
+            yield from self._phrases_only(audio_path, params)
+
+    def _phrases_only(self, audio_path: str, params: dict[str, Any]) -> Iterator[SegmentWrapper]:
+        self._ensure_loaded()
+        stream = self._stream("transcribe", audio_path=audio_path, params={**params, "word_timestamps": False})
+        self._read_leading_info(stream)
+        yield from self._iter_segments(stream, False)
 
     def _stream(self, cmd: str, **args: Any) -> Iterator[dict[str, Any]]:
         """``channel.stream(cmd)`` on this engine's handle, reloading once if the worker was recycled.

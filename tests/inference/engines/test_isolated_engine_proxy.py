@@ -408,3 +408,65 @@ class TestRecyclingTheIntelWorker:
         assert [e["language"] for e in engine.detect_language_regions("/clip.wav", [{"start": 0, "end": 1}])] == ["en"]
         assert channel.stream.call_count == 2
         channel.call_with_generation.assert_called_once()
+
+
+class TestPhraseFallback:
+    """A worker that dies on a word-timestamp request before any segment is retried without words."""
+
+    @staticmethod
+    def _engine():
+        channel = mock.MagicMock()
+        channel.generation.return_value = 0
+        engine = _engine(channel, engine_type="INTEL-WHISPER")
+        return channel, engine
+
+    @staticmethod
+    def _dies(after_segments=0):
+        yield {"event": "info", "info": {"language": "en"}}
+        for i in range(after_segments):
+            yield {"event": "segment", "segment": {"text": f"w{i}"}}
+        raise isolated_engine.worker_channel.WorkerError("INTEL-WHISPER worker died during 'transcribe' (killed by signal 11)")
+
+    @staticmethod
+    def _phrases():
+        yield {"event": "info", "info": {"language": "en"}}
+        yield {"event": "segment", "segment": {"text": "phrase"}}
+
+    def test_a_crash_before_any_segment_is_retried_once_without_word_timestamps(self, caplog):
+        channel, engine = self._engine()
+        channel.stream.side_effect = [self._dies(), self._phrases()]
+        segments, _ = engine.transcribe("/clip.wav", word_timestamps=True)
+        with caplog.at_level("WARNING", logger="modules.inference.engines.isolated_engine"):
+            assert [s.text for s in segments] == ["phrase"]
+        assert channel.stream.call_args_list[1].kwargs["params"]["word_timestamps"] is False
+        assert any("retrying it once without word timestamps" in r.getMessage() for r in caplog.records)
+
+    def test_a_crash_after_segments_were_returned_is_raised(self):
+        channel, engine = self._engine()
+        channel.stream.side_effect = [self._dies(after_segments=1), self._phrases()]
+        segments, _ = engine.transcribe("/clip.wav", word_timestamps=True)
+        assert next(segments).text == "w0"
+        with pytest.raises(isolated_engine.worker_channel.WorkerError):
+            next(segments)
+        assert channel.stream.call_count == 1
+
+    def test_a_plain_request_that_crashes_is_not_retried(self):
+        channel, engine = self._engine()
+        channel.stream.side_effect = [self._dies(), self._phrases()]
+        segments, _ = engine.transcribe("/clip.wav", word_timestamps=False)
+        with pytest.raises(isolated_engine.worker_channel.WorkerError):
+            list(segments)
+        assert channel.stream.call_count == 1
+
+    def test_a_reported_error_is_not_retried(self):
+        channel, engine = self._engine()
+
+        def refused():
+            yield {"event": "info", "info": {"language": "en"}}
+            raise isolated_engine.worker_channel.WorkerReportedError("bad audio")
+
+        channel.stream.side_effect = [refused(), self._phrases()]
+        segments, _ = engine.transcribe("/clip.wav", word_timestamps=True)
+        with pytest.raises(isolated_engine.worker_channel.WorkerReportedError):
+            list(segments)
+        assert channel.stream.call_count == 1
