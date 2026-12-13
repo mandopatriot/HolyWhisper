@@ -207,8 +207,19 @@ class IsolatedEngine(BaseASREngine):
             "word_timestamps": word_timestamps,
             **kwargs,
         }
-        stream = self._channel.stream("transcribe", handle=self.handle, audio_path=audio_path, params=params)
+        try:
+            return self._start_transcribe(audio_path, params, word_timestamps)
+        except worker_channel.WorkerReportedError:
+            if self._generation == self._channel.generation():
+                raise
+        # Another unit recycled the shared worker between the load check and the stream
+        # (worker_recycle), so the handle named a model the new worker never loaded.
+        # Reload once and start again, as for any other worker restart.
+        self._ensure_loaded()
+        return self._start_transcribe(audio_path, params, word_timestamps)
 
+    def _start_transcribe(self, audio_path: str, params: dict, word_timestamps: bool) -> tuple[Iterator[SegmentWrapper], InferenceInfo]:
+        stream = self._channel.stream("transcribe", handle=self.handle, audio_path=audio_path, params=params)
         info = self._read_leading_info(stream)
         return self._iter_segments(stream, word_timestamps), info
 
