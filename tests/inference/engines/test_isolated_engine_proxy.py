@@ -470,3 +470,28 @@ class TestPhraseFallback:
         with pytest.raises(isolated_engine.worker_channel.WorkerReportedError):
             list(segments)
         assert channel.stream.call_count == 1
+
+    def test_a_crash_before_the_info_event_is_retried_too(self):
+        channel, engine = self._engine()
+
+        def dies_at_once():
+            raise isolated_engine.worker_channel.WorkerError("INTEL-WHISPER worker died during 'transcribe'")
+            yield  # a generator
+
+        channel.stream.side_effect = [dies_at_once(), self._phrases()]
+        segments, info = engine.transcribe("/clip.wav", word_timestamps=True)
+        assert info.language == "en"
+        assert [s.text for s in segments] == ["phrase"]
+
+    def test_a_timeout_is_not_retried(self):
+        channel, engine = self._engine()
+
+        def hangs():
+            yield {"event": "info", "info": {"language": "en"}}
+            raise isolated_engine.worker_channel.WorkerTimeoutError("INTEL-WHISPER worker timed out")
+
+        channel.stream.side_effect = [hangs(), self._phrases()]
+        segments, _ = engine.transcribe("/clip.wav", word_timestamps=True)
+        with pytest.raises(isolated_engine.worker_channel.WorkerTimeoutError):
+            list(segments)
+        assert channel.stream.call_count == 1
