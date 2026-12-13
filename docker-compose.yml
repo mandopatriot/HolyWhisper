@@ -196,6 +196,8 @@ services:
       # Ask the engine for word timings to time split cues. Off: on Intel GPU it costs ~5-8%
       # and moved cue starts early; split cues are timed by character share instead.
       - SUBTITLE_LAYOUT_WORDS=${SUBTITLE_LAYOUT_WORDS:-false}
+      # Write segments flagged as sung between music notes (SRT/VTT/TXT/TSV); JSON keeps the flag.
+      - SUNG_LINES_MARKS=${SUNG_LINES_MARKS:-true}
 
       # --- [HALLUCINATION FILTERS] ---
       # Collapse this many identical segments in a row to one (min 2).
