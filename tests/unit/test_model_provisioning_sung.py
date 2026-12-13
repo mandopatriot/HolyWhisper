@@ -42,11 +42,11 @@ class TestSungLinesModels:
     """The two SUNG_LINES models: when they are fetched at startup, and that each is one pinned file."""
 
     @pytest.mark.parametrize(
-        ("mode", "isolates", "wanted"),
-        [("auto", True, True), ("auto", False, False), ("always", False, True), ("always", True, True), ("never", True, False)],
+        ("mode", "isolates", "with_voice"),
+        [("auto", True, True), ("auto", False, None), ("always", False, False), ("always", True, False), ("never", True, None)],
     )
-    def test_startup_fetches_them_only_where_every_request_would_use_them(self, mode, isolates, wanted):
-        """``auto`` with isolation on request only leaves them to the first request that needs them."""
+    def test_startup_fetches_only_the_models_every_request_would_use(self, mode, isolates, with_voice):
+        """``always`` needs the tagger alone; ``auto`` on a server that isolates by default needs both; otherwise none."""
         with (
             mock.patch.object(model_provisioning.config_sung, "SUNG_LINES", mode),
             mock.patch.object(model_provisioning, "ensure_ct2_whisper", return_value=True),
@@ -54,9 +54,10 @@ class TestSungLinesModels:
             mock.patch.object(model_provisioning, "ensure_sung_models", return_value=True) as ensure,
         ):
             assert model_provisioning.provision_models(_config(ENABLE_VOCAL_SEPARATION=isolates)) is True
-        assert ensure.call_count == int(wanted)
-        if wanted:
-            ensure.assert_called_once_with("/app/model_cache/sung_models")
+        if with_voice is None:
+            ensure.assert_not_called()
+        else:
+            ensure.assert_called_once_with("/app/model_cache/sung_models", with_voice)
 
     def test_a_failed_download_fails_provisioning_like_any_other_model(self):
         """The gate opens with the error recorded."""
@@ -79,6 +80,12 @@ class TestSungLinesModels:
         with mock.patch.object(model_provisioning, "ensure_pinned_file", return_value=False) as ensure:
             assert model_provisioning.ensure_sung_models("/cache/sung_models") is False
         assert ensure.call_count == 1
+
+    def test_without_the_voice_model_only_the_tagger_is_ensured(self):
+        """What ``always`` asks for at startup."""
+        with mock.patch.object(model_provisioning, "ensure_pinned_file", return_value=True) as ensure:
+            assert model_provisioning.ensure_sung_models("/cache/sung_models", with_voice=False) is True
+        ensure.assert_called_once_with("/cache/sung_models", model_provisioning.SUNG_TAGGER)
 
     @pytest.mark.parametrize(
         ("asset", "name", "address"),

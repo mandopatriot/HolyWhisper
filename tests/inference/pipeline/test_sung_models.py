@@ -46,7 +46,7 @@ def test_a_failed_download_is_not_tried_again_for_ten_minutes():
     """During an outage the second request gives up at once instead of waiting through its own attempts."""
     clock = [1000.0]
     with (
-        mock.patch.object(sung_models.time, "monotonic", side_effect=lambda: clock[0]),
+        mock.patch.object(sung_models, "time", mock.Mock(monotonic=lambda: clock[0])),
         mock.patch.object(model_provisioning, "ensure_pinned_file", side_effect=[False, True]) as ensure,
         mock.patch.object(sung_models.sound_tagger, "load_weights", return_value={"ok": 1}) as load,
     ):
