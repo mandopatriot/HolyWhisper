@@ -10,12 +10,13 @@ each leans differently:
   moves its words later by up to INTEL_WORD_LEAD_SEC and says so in
   ``word_lead_corrected_sec``: that is the configured lead, the most any word moved, since a
   word near the end of its audio moves only as far as that end.
-- ``"asr"``: the model's own token timestamps (PARAKEET and CANARY on their own model, which
-  tags those segments; base.SegmentWrapper.word_timing).
+- ``"asr"``: the model's own token timestamps (PARAKEET on its own model, which tags those
+  segments; base.SegmentWrapper.word_timing). CANARY's export has no token timestamps, so its
+  own segments carry no words, and only its companion's words are ever timed.
 - ``"align"``: WhisperX's wav2vec2 forced alignment, which replaces the engine's words when
   diarization aligned the transcript.
-- ``"mixed"``: a PARAKEET or CANARY answer whose language runs went to both its own model and
-  its companion (multilingual segmentation, gap filling). Each segment with words then
+- ``"mixed"``: a PARAKEET answer whose language runs went to both its own model and its
+  companion (multilingual segmentation, gap filling). Each segment with words then
   carries its own ``word_timing``.
 
 Only answers that carry words get the field. A client that sees no field is talking to a
@@ -32,8 +33,8 @@ from modules.inference.engines import intel_words
 WORD_TIMING = "word_timing"
 MIXED = "mixed"
 
-#: Each engine's method for words that carry no tag of their own. PARAKEET and CANARY tag what
-#: their own model decodes ("asr"), so their untagged words are the companion's DTW words.
+#: Each engine's method for words that carry no tag of their own. PARAKEET tags the words its
+#: own model times ("asr"), so its untagged words, like all of CANARY's, are the companion's.
 _BY_ENGINE = {
     engine_registry.ENGINE_INTEL_WHISPER: "dtw",
     engine_registry.ENGINE_FASTER_WHISPER: "dtw",
