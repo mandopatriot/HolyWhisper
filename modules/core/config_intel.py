@@ -104,8 +104,11 @@ INTEL_COMPACT_GAP_SEC = config_paths.float_env("INTEL_COMPACT_GAP_SEC", 0.5, min
 #: requests a worker reached 7.3 GB, spilled into system memory, and decoding slowed from
 #: about 0.1x to over 2x real time until a restart. Phrase-only requests hold flat (about
 #: 3.6 GB). The default keeps the worker under the A380's 6 GB with room for a video transcode
-#: sharing the card (Plex, Jellyfin); on a larger card raise it. Recycling costs one pipeline
-#: rebuild (about 5 s). 0 turns it off.
+#: sharing the card (Plex, Jellyfin); on a larger card raise it. Reaching the limit is not
+#: enough on its own: the reading must also have grown at least 256 MiB since the first one
+#: after load (worker_recycle.MIN_GROWTH_MB), so a limit below what the model alone needs does
+#: not recycle the worker after every request. Recycling costs one pipeline rebuild (about
+#: 5 s). 0 turns it off.
 INTEL_WORKER_GPU_MEM_LIMIT_MB = int(config_paths.float_env("INTEL_WORKER_GPU_MEM_LIMIT_MB", 5500, minimum=0, maximum=65536))
 
 #: Where the worker's GPU memory cannot be read (no DRM fdinfo), recycle it after this many
