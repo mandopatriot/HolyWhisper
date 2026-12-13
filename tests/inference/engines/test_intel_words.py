@@ -434,6 +434,11 @@ class TestAttachWordsByText:
 class TestDropFarSegments:
     """A segment whose words are mostly somewhere else entirely gets none."""
 
+    @pytest.fixture(autouse=True)
+    def _keep_drifted_runs(self, monkeypatch):
+        """The rules below hold with drifted runs kept; the default (off) has its own test."""
+        monkeypatch.setattr(config_intel, "INTEL_KEEP_DRIFTED_GRID_WORDS", True)
+
     def test_a_far_off_segments_words_go_and_a_near_ones_stay(self):
         """Cars 4064 s: "Yes!" at 4064 in the subtitle, its word DTW-placed 27 s later."""
         segments = [_seg(0.0, 2.9, " Yes!"), _seg(3.0, 5.0, " Of course, Mater.")]
@@ -464,6 +469,89 @@ class TestDropFarSegments:
         buckets = [[_word(10.0 - limit, 10.5, " a")], [_word(20.5, 21.0 + limit + 0.01, " b")]]
         intel_words.drop_far_segments(segments, buckets)
         assert [len(b) for b in buckets] == [1, 0]
+
+    @staticmethod
+    def _drifted():
+        """Squid Game S01E02: grid segments about 6 s early, their words on the speech, nothing else there."""
+        segments = [_seg(41.78, 43.78, " a b"), _seg(43.78, 45.78, " c d"), _seg(45.78, 47.78, " e f"), _seg(70.0, 71.5, " g")]
+        buckets = [_spoken("a b", 47.8), _spoken("c d", 49.9), _spoken("e f", 51.7), _spoken("g", 70.1)]
+        return segments, buckets
+
+    def test_a_drifted_grid_run_keeps_its_words_with_the_setting_on(self, monkeypatch):
+        monkeypatch.setattr(config_intel, "INTEL_KEEP_DRIFTED_GRID_WORDS", True)
+        segments, buckets = self._drifted()
+        intel_words.drop_far_segments(segments, buckets)
+        assert [len(b) for b in buckets] == [2, 2, 2, 1]
+
+    def test_by_default_a_drifted_run_loses_its_words_and_is_logged_once(self, monkeypatch, caplog):
+        """Off by default: the run is dropped as before, and one INFO line gives its times on the file's timeline."""
+        monkeypatch.setattr(config_intel, "INTEL_KEEP_DRIFTED_GRID_WORDS", False)
+        segments, buckets = self._drifted()
+        with caplog.at_level(logging.INFO, logger="modules.inference.engines.intel_drift"):
+            intel_words.drop_far_segments(segments, buckets, offset=1821.17)
+        assert [len(b) for b in buckets] == [0, 0, 0, 1]
+        lines = [r.getMessage() for r in caplog.records if "Drifted grid run" in r.getMessage()]
+        assert len(lines) == 1
+        assert "3 segments" in lines[0] and "words dropped" in lines[0]
+        assert "1862.95->1868.97" in lines[0]
+
+    def test_without_segment_timing_a_drifted_run_loses_its_words(self, caplog):
+        """Nothing would move the run, so its words would only come back far outside it."""
+        segments, buckets = self._drifted()
+        with caplog.at_level(logging.INFO, logger="modules.inference.engines.intel_drift"):
+            intel_words.drop_far_segments(segments, buckets, context=intel_words.ChunkWords(timing_corrects=False))
+        assert [len(b) for b in buckets] == [0, 0, 0, 1]
+        assert any("words dropped (INTEL_KEEP_DRIFTED_GRID_WORDS=true, segment timing off)" in r.getMessage() for r in caplog.records)
+
+    def test_the_log_gives_file_times(self, caplog):
+        """On the compact timeline the logged times are mapped back to the file's."""
+        segments, buckets = self._drifted()
+        context = intel_words.ChunkWords(file_time=lambda t: t + 1000.0)
+        with caplog.at_level(logging.INFO, logger="modules.inference.engines.intel_drift"):
+            intel_words.drop_far_segments(segments, buckets, offset=0.0, context=context)
+        assert any("1041.78->1047.80" in r.getMessage() for r in caplog.records)
+
+    def test_a_run_whose_segments_share_words_loses_them(self):
+        """Two candidates laid over the same speech are not one line moved whole each."""
+        segments = [_seg(10.0, 12.0, " a b"), _seg(12.0, 14.0, " a b")]
+        buckets = [_spoken("a b", 16.0), _spoken("a b", 16.1)]
+        intel_words.drop_far_segments(segments, buckets)
+        assert buckets == [[], []]
+
+    def test_a_segment_whose_later_words_are_scattered_breaks_the_run(self):
+        """The first words agree, but one segment's words spread far wider than the segment."""
+        segments = [_seg(10.0, 12.0, " a b"), _seg(12.0, 14.0, " c d")]
+        buckets = [_spoken("a b", 16.0), [_word(18.0, 18.3, " c"), _word(26.0, 26.3, " d")]]
+        intel_words.drop_far_segments(segments, buckets)
+        assert buckets == [[], []]
+
+    def test_a_lone_far_off_grid_segment_still_loses_its_words(self):
+        """Cars: a hallucinated "You" on a 2.00 s grid segment, its word 9 s away in silence."""
+        segments = [_seg(748.47, 750.47, " You"), _seg(760.0, 761.3, " Real speech")]
+        buckets = [[_word(757.47, 757.99, " You")], _spoken("Real speech", 760.1)]
+        intel_words.drop_far_segments(segments, buckets)
+        assert [len(b) for b in buckets] == [0, 2]
+
+    def test_a_run_whose_words_disagree_on_the_distance_loses_them(self):
+        """Cars 6024 s: two adjacent far-off grid segments, words 17.3 s and 13.1 s away."""
+        segments = [_seg(6023.99, 6030.99, " a"), _seg(6039.83, 6046.83, " b")]
+        buckets = [[_word(6041.31, 6041.8, " a")], [_word(6052.95, 6053.4, " b")]]
+        intel_words.drop_far_segments(segments, buckets)
+        assert buckets == [[], []]
+
+    def test_a_run_lying_over_other_segments_words_loses_them(self):
+        """Words laid over speech another segment already has are not a drifted run's own."""
+        segments = [_seg(10.0, 12.0, " a"), _seg(12.0, 14.0, " b"), _seg(20.0, 22.0, " real talk")]
+        buckets = [[_word(20.1, 20.5, " a")], [_word(22.0, 22.4, " b")], _spoken("real talk", 20.0)]
+        intel_words.drop_far_segments(segments, buckets)
+        assert [len(b) for b in buckets] == [0, 0, 2]
+
+    def test_a_far_off_run_that_is_not_on_the_grid_loses_its_words(self):
+        """Only the whole-second grid is the drift this keeps; other far-off runs are dropped as before."""
+        segments = [_seg(10.0, 11.4, " a"), _seg(11.4, 12.9, " b")]
+        buckets = [[_word(15.0, 15.4, " a")], [_word(16.4, 16.8, " b")]]
+        intel_words.drop_far_segments(segments, buckets)
+        assert buckets == [[], []]
 
     def test_an_unclosed_segment_is_open_ended(self):
         """OpenVINO's end -1.0 means open, so a late word is not far out."""

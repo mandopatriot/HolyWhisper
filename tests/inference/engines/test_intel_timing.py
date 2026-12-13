@@ -201,6 +201,37 @@ class TestGridSegmentsWithWords:
         assert out.words[0].start == 10.4
 
 
+class TestDriftedGridRun:
+    """A grid run that drifted early, its words wholly after its own times, moves onto them."""
+
+    def _run(self):
+        first = _seg(47.78, 50.78, "one", [_Word(53.9, 54.4, " one"), _Word(54.5, 55.0, " two")])
+        second = _seg(50.78, 52.78, "three", [_Word(56.2, 56.8, " three")])
+        after = _seg(57.2, 59.0, "after")
+        return [first, second, after]
+
+    def test_each_segment_takes_its_words_edges(self):
+        speech = [{"start": 47.0, "end": 60.0}]
+        first, second, after = _corrected(self._run(), speech)
+        assert (first.start, first.end) == (53.9, 55.0)
+        assert (second.start, second.end) == (56.2, 56.8)
+        assert after.start == 57.2
+
+    def test_a_move_that_would_leave_nothing_is_not_made(self):
+        """The next segment starts before the moved start: capped there the segment would be empty, so it stays put."""
+        speech = [{"start": 47.0, "end": 60.0}]
+        first = _seg(47.78, 50.78, "one", [_Word(53.9, 54.4, " one"), _Word(54.5, 55.0, " two")])
+        first_out, _ = _corrected([first, _seg(53.0, 56.0, "next")], speech)
+        assert (first_out.start, first_out.end) == (47.78, 53.0)
+
+    def test_a_move_that_still_leaves_enough_is_kept(self):
+        """The next segment cuts the moved one short, but not below the minimum length."""
+        speech = [{"start": 47.0, "end": 60.0}]
+        first = _seg(47.78, 50.78, "one", [_Word(53.9, 54.4, " one"), _Word(54.5, 55.0, " two")])
+        first_out, _ = _corrected([first, _seg(54.6, 56.0, "next")], speech)
+        assert (first_out.start, first_out.end) == (53.9, 54.6)
+
+
 class TestStream:
     def test_closing_the_corrected_stream_closes_the_decoders(self):
         closed = []
