@@ -20,7 +20,7 @@ def mode_from(value, default: str = AUTO) -> str:
     if text in (AUTO, ALWAYS, NEVER):
         return text
     if text:
-        logger.warning("[Config] SUNG_LINES accepts auto, always or never; using %s.", default)
+        logger.warning("[Sung] SUNG_LINES and a request's sung_lines accept auto, always or never; using %s.", default)
     return default
 
 
@@ -51,7 +51,7 @@ SUNG_LINES_RATIO = config_paths.float_env("SUNG_LINES_RATIO", -0.75, minimum=-3.
 #: speaker. Higher drops more background songs and more scene singing.
 SUNG_LINES_MATCH = config_paths.float_env("SUNG_LINES_MATCH", 0.35, minimum=0.0, maximum=1.0)
 #: A segment with at least this Speech probability is never dropped: somebody talking over a
-#: background song. 1 turns the guard off.
+#: background song. 1 turns this guard off, so every segment of a background run is dropped.
 SUNG_LINES_KEEP_SPEECH = config_paths.float_env("SUNG_LINES_KEEP_SPEECH", 0.15, minimum=0.0, maximum=1.0)
 #: ``auto`` leaves shorter audio alone: a clip or one piece of a file has too little dialogue
 #: to know the speakers by, and a client that sends a file in pieces gets each piece judged

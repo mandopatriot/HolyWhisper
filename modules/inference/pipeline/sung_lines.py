@@ -9,7 +9,8 @@ segments are dropped in ``auto``.
 
 ``auto`` acts only where it can know the speakers: the request isolated vocals, and the
 audio is at least ``SUNG_LINES_MIN_AUDIO_SEC`` long. Anything else -- a plain request, a
-clip, one piece of a file sent in pieces -- is returned as decoded, with nothing loaded.
+clip, one piece of a file sent in pieces -- is returned as decoded, with nothing decoded
+again and no model loaded (a short isolated request costs one duration probe).
 A request may name its own mode with ``sung_lines=auto|always|never``.
 
 A failure here never fails the transcription: the segments are returned as decoded.
@@ -71,9 +72,8 @@ def requested_mode() -> str:
 def _apply(segments: list, paths: tuple, pause: Optional[Callable[[], Any]]) -> list:
     mix_path, stem_path = paths
     started = time.monotonic()
-    mix = vad.decode_audio(mix_path)
-    if stem_path and len(mix) < config_sung.SUNG_LINES_MIN_AUDIO_SEC * _RATE:
-        logger.info("[Sung] %.0f s of audio is too short to know the speakers by; sung lines left as decoded.", len(mix) / _RATE)
+    mix = _audio_to_judge(mix_path, checked=bool(stem_path))
+    if mix is None:
         return segments
     step_sec = config_sung.SUNG_LINES_TAGGER_STEP_SEC
     tags = sound_tagger.segment_tags(sound_tagger.tags(mix, sung_models.tagger_weights(), pause, step_sec), segments, step_sec)
@@ -89,6 +89,26 @@ def _apply(segments: list, paths: tuple, pause: Optional[Callable[[], Any]]) -> 
         time.monotonic() - started,
     )
     return [_flagged(segment, verdict) for segment, verdict in zip(segments, verdicts) if verdict != sung_rule.BACKGROUND]
+
+
+def _audio_to_judge(mix_path: str, checked: bool) -> Any:
+    """The request's audio, decoded; None when ``auto`` (``checked``) leaves audio this short alone.
+
+    The length is probed first, so a short request costs no decode; where the probe cannot
+    tell, the decoded length decides.
+    """
+    if checked and _too_short(utils.get_audio_duration(mix_path)):
+        return None
+    mix = vad.decode_audio(mix_path)
+    return None if checked and _too_short(len(mix) / _RATE) else mix
+
+
+def _too_short(seconds: float) -> bool:
+    """Whether ``auto`` leaves audio of this length alone; 0 is a duration the probe could not read."""
+    if not 0 < seconds < config_sung.SUNG_LINES_MIN_AUDIO_SEC:
+        return False
+    logger.info("[Sung] %.0f s of audio is too short to know the speakers by; sung lines left as decoded.", seconds)
+    return True
 
 
 def _voices(stem_path: Optional[str], segments: list) -> Any:

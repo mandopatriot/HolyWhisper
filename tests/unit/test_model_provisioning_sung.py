@@ -2,6 +2,7 @@
 
 import hashlib
 import pathlib
+import re
 from types import SimpleNamespace
 from unittest import mock
 
@@ -79,13 +80,27 @@ class TestSungLinesModels:
             assert model_provisioning.ensure_sung_models("/cache/sung_models") is False
         assert ensure.call_count == 1
 
-    @pytest.mark.parametrize("asset", [model_provisioning.SUNG_TAGGER, model_provisioning.SUNG_VOICE])
-    def test_each_model_is_one_file_at_one_address_with_a_sha256(self, asset):
-        """An https URL that names the file, at a fixed record or revision, and a 64-digit digest."""
-        name, url, sha256 = asset
-        assert url.startswith("https://") and name in url
-        assert "zenodo.org/api/records/3987831/" in url or "/resolve/f0c48c298fd835726c27956a5d617bad7115627e/" in url
-        assert len(sha256) == 64 and int(sha256, 16) >= 0
+    @pytest.mark.parametrize(
+        ("asset", "name", "address"),
+        [
+            (
+                model_provisioning.SUNG_TAGGER,
+                "MobileNetV2_mAP=0.383.pth",
+                "https://zenodo.org/api/records/3987831/files/MobileNetV2_mAP=0.383.pth/content",
+            ),
+            (
+                model_provisioning.SUNG_VOICE,
+                "voxceleb_resnet34_LM.onnx",
+                "https://huggingface.co/Wespeaker/wespeaker-voxceleb-resnet34-LM/resolve/"
+                "f0c48c298fd835726c27956a5d617bad7115627e/voxceleb_resnet34_LM.onnx",
+            ),
+        ],
+    )
+    def test_each_model_is_one_file_at_its_own_address_with_a_sha256(self, asset, name, address):
+        """The tagger at its Zenodo record, the voice model at a fixed Hugging Face revision; a 64-digit hex digest each."""
+        assert asset[:2] == (name, address)
+        assert re.fullmatch(r"[0-9a-f]{64}", asset[2])
+        assert model_provisioning.SUNG_TAGGER[2] != model_provisioning.SUNG_VOICE[2]
 
     def test_a_file_already_there_with_the_right_digest_is_not_downloaded(self, tmp_path):
         """A warm start costs one checksum."""

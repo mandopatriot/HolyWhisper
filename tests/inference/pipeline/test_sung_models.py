@@ -1,5 +1,6 @@
 """sung_models: the two SUNG_LINES models are fetched once, loaded once, and dropped on unload."""
 
+import threading
 from unittest import mock
 
 import pytest
@@ -52,14 +53,64 @@ def test_a_model_that_cannot_be_provisioned_raises_and_is_tried_again_next_time(
 
 
 def test_unload_drops_both_so_the_next_request_loads_them_again():
-    """After unload the arrays are read from disk again."""
+    """After unload the tagger's arrays are read again and the voice session is opened again."""
     with (
         mock.patch.object(model_provisioning, "ensure_pinned_file", return_value=True),
-        mock.patch.object(sung_models.sound_tagger, "load_weights", side_effect=[{"n": 1}, {"n": 2}]),
+        mock.patch.object(sung_models.sound_tagger, "load_weights", side_effect=[{"n": 1}, {"n": 2}]) as load,
+        mock.patch.object(sung_models.voice_embedder, "open_session", side_effect=[object(), object()]) as opened,
     ):
-        first = sung_models.tagger_weights()
+        weights, session = sung_models.tagger_weights(), sung_models.voice_session()
         sung_models.unload()
-        assert sung_models.tagger_weights() is not first
+        assert sung_models.tagger_weights() is not weights
+        assert sung_models.voice_session() is not session
+    assert load.call_count == 2 and opened.call_count == 2
+
+
+def test_unload_does_not_wait_for_a_download_in_flight():
+    """The engine pool unloads under its own lock; a first-use download must not hold it up."""
+    started, release = threading.Event(), threading.Event()
+
+    def slow_download(_target_dir, _asset):
+        started.set()
+        return release.wait(5.0)
+
+    with (
+        mock.patch.object(model_provisioning, "ensure_pinned_file", side_effect=slow_download),
+        mock.patch.object(sung_models.sound_tagger, "load_weights", return_value={"n": 1}),
+    ):
+        loader = threading.Thread(target=sung_models.tagger_weights)
+        loader.start()
+        assert started.wait(5.0)
+        unloader = threading.Thread(target=sung_models.unload)
+        unloader.start()
+        unloader.join(2.0)
+        finished_while_downloading = not unloader.is_alive()
+        release.set()
+        loader.join(5.0)
+    assert finished_while_downloading
+
+
+def test_two_requests_for_the_same_model_load_it_once():
+    """The second waits for the first's load instead of fetching the file again."""
+    release = threading.Event()
+    results = []
+
+    def slow_load(_path):
+        release.wait(5.0)
+        return {"n": 1}
+
+    with (
+        mock.patch.object(model_provisioning, "ensure_pinned_file", return_value=True) as ensure,
+        mock.patch.object(sung_models.sound_tagger, "load_weights", side_effect=slow_load) as load,
+    ):
+        threads = [threading.Thread(target=lambda: results.append(sung_models.tagger_weights())) for _ in range(2)]
+        for thread in threads:
+            thread.start()
+        release.set()
+        for thread in threads:
+            thread.join(5.0)
+    assert ensure.call_count == 1 and load.call_count == 1
+    assert len(results) == 2 and results[0] is results[1]
 
 
 def test_unloading_the_engines_unloads_these_too():

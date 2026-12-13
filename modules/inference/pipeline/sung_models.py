@@ -18,7 +18,11 @@ from modules.inference.pipeline import sound_tagger, voice_embedder
 
 logger = logging.getLogger(__name__)
 
-_LOCK = threading.Lock()
+#: Guards ``_LOADED`` only, and is never held across a download or a load, so unloading (which
+#: the engine pool does under its own lock) never waits on the network.
+_STATE_LOCK = threading.Lock()
+#: One per model: two requests that need the same model fetch and load it once.
+_LOAD_LOCKS = {"tagger": threading.Lock(), "voice": threading.Lock()}
 _LOADED: dict = {}
 
 
@@ -34,16 +38,29 @@ def voice_session() -> Any:
 
 def unload() -> None:
     """Drop both models; the next request that needs them loads them again."""
-    with _LOCK:
+    with _STATE_LOCK:
         _LOADED.clear()
 
 
 def _loaded(key: str, asset: tuple, load: Any) -> Any:
-    with _LOCK:
-        if key not in _LOADED:
-            target_dir = model_provisioning.sung_model_dir(config)
-            if not model_provisioning.ensure_pinned_file(target_dir, asset):
-                raise RuntimeError(f"sung-lines model {asset[0]} could not be provisioned")
-            logger.info("[Sung] Loading %s", asset[0])
-            _LOADED[key] = load(os.path.join(target_dir, asset[0]))
-        return _LOADED[key]
+    model = _get(key)
+    if model is not None:
+        return model
+    with _LOAD_LOCKS[key]:
+        return _get(key) or _fetch_and_load(key, asset, load)
+
+
+def _get(key: str) -> Any:
+    with _STATE_LOCK:
+        return _LOADED.get(key)
+
+
+def _fetch_and_load(key: str, asset: tuple, load: Any) -> Any:
+    target_dir = model_provisioning.sung_model_dir(config)
+    if not model_provisioning.ensure_pinned_file(target_dir, asset):
+        raise RuntimeError(f"sung-lines model {asset[0]} could not be provisioned")
+    logger.info("[Sung] Loading %s", asset[0])
+    model = load(os.path.join(target_dir, asset[0]))
+    with _STATE_LOCK:
+        _LOADED[key] = model
+    return model
