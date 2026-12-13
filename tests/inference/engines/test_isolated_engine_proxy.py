@@ -334,7 +334,7 @@ class TestLifecycle:
 
 
 class TestRecyclingTheIntelWorker:
-    """The proxy restarts the worker at the request boundary when RecyclePolicy says so."""
+    """The proxy asks the channel to retire the worker, inside the stream, when RecyclePolicy says so."""
 
     @staticmethod
     def _stream(mb):
@@ -343,24 +343,38 @@ class TestRecyclingTheIntelWorker:
         yield {"event": "segment", "segment": {"text": "a"}}
         yield {"event": "gpu_memory", "mb": mb}
 
-    def test_a_reading_past_the_limit_shuts_the_worker_down_after_the_last_segment(self, monkeypatch):
+    @staticmethod
+    def _intel(monkeypatch):
         monkeypatch.setattr(isolated_engine.worker_recycle.config_intel, "INTEL_WORKER_GPU_MEM_LIMIT_MB", 6000)
         channel = mock.MagicMock()
         channel.generation.return_value = 0
         engine = _engine(channel, engine_type="INTEL-WHISPER")
+        engine._recycle.reset(0)
         engine._recycle.first_mb = 5200.0
+        return channel, engine
+
+    def test_a_reading_past_the_limit_retires_the_worker_at_the_end_of_the_stream(self, monkeypatch):
+        channel, engine = self._intel(monkeypatch)
         channel.stream.return_value = self._stream(6100.0)
         segments, _ = engine.transcribe("/clip.wav", word_timestamps=True)
         assert [s.text for s in segments] == ["a"]
-        channel.shutdown.assert_called_once_with()
-        assert engine._recycle.first_mb is None
+        channel.retire_after_stream.assert_called_once_with()
+        channel.shutdown.assert_not_called()
 
     def test_a_reading_under_the_limit_keeps_the_worker(self, monkeypatch):
-        monkeypatch.setattr(isolated_engine.worker_recycle.config_intel, "INTEL_WORKER_GPU_MEM_LIMIT_MB", 6000)
-        channel = mock.MagicMock()
-        channel.generation.return_value = 0
-        engine = _engine(channel, engine_type="INTEL-WHISPER")
-        channel.stream.return_value = self._stream(5500.0)
+        """Past the growth guard (first reading 5200), only the limit keeps it."""
+        channel, engine = self._intel(monkeypatch)
+        channel.stream.return_value = self._stream(5900.0)
         segments, _ = engine.transcribe("/clip.wav", word_timestamps=True)
         list(segments)
-        channel.shutdown.assert_not_called()
+        channel.retire_after_stream.assert_not_called()
+
+    def test_a_stream_abandoned_before_its_reading_is_not_counted(self, monkeypatch):
+        """No gpu_memory event: the worker did not finish, so nothing is recorded."""
+        channel, engine = self._intel(monkeypatch)
+        channel.stream.return_value = self._stream(9000.0)
+        segments, _ = engine.transcribe("/clip.wav", word_timestamps=True)
+        next(segments)
+        segments.close()
+        assert engine._recycle.requests == 0
+        channel.retire_after_stream.assert_not_called()
