@@ -474,15 +474,10 @@ def drop_far_segments(segments: list[Any], buckets: list[list[IntelWord]], offse
     ``context.file_time`` put the logged times on the file's timeline.
     """
     far = [index for index, (segment, words) in enumerate(zip(segments, buckets)) if _mostly_far(segment, words)]
-    kept = intel_drift.kept_runs(segments, buckets, far, (offset, context.file_time), keep=_keeps_drifted_words(context))
+    kept = intel_drift.kept_runs(segments, buckets, far, (offset, context.file_time), timing_corrects=context.timing_corrects)
     for index in far:
         if index not in kept:
             buckets[index] = []
-
-
-def _keeps_drifted_words(context: ChunkWords) -> bool:
-    """INTEL_KEEP_DRIFTED_GRID_WORDS is on, and segment timing will run to use the words."""
-    return config_intel.INTEL_KEEP_DRIFTED_GRID_WORDS and context.timing_corrects
 
 
 def _mostly_far(segment: Any, words: list[IntelWord]) -> bool:

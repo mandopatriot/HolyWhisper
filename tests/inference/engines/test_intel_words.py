@@ -501,7 +501,7 @@ class TestDropFarSegments:
         with caplog.at_level(logging.INFO, logger="modules.inference.engines.intel_drift"):
             intel_words.drop_far_segments(segments, buckets, context=intel_words.ChunkWords(timing_corrects=False))
         assert [len(b) for b in buckets] == [0, 0, 0, 1]
-        assert any("words dropped (INTEL_KEEP_DRIFTED_GRID_WORDS=true)" in r.getMessage() for r in caplog.records)
+        assert any("words dropped (INTEL_KEEP_DRIFTED_GRID_WORDS=true, segment timing off)" in r.getMessage() for r in caplog.records)
 
     def test_the_log_gives_file_times(self, caplog):
         """On the compact timeline the logged times are mapped back to the file's."""
