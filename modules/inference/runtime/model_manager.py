@@ -13,7 +13,7 @@ import typing
 from modules.core import config, engine_registry, logging_setup, utils
 from modules.inference import scheduler
 from modules.inference.engines import engine_factory
-from modules.inference.pipeline import diarization, language_detection, post_processing, preprocessing, speech_check, vad
+from modules.inference.pipeline import diarization, language_detection, post_processing, preprocessing, speech_check, sung_lines, vad
 from modules.inference.pipeline.full_band_isolation import isolate_from_best_input
 from modules.inference.pipeline.language_detection_core import (
     run_batch_language_detection,
@@ -283,6 +283,7 @@ def run_transcription(
                 # The caller's batch size, for the engine that batches (WhisperX); the
                 # others drop it. Used to stop here, so every request ran at the default.
                 "batch_size": kwargs.get("batch_size"),
+                "mix_path": audio_path,  # the audio before isolation, for sung_lines
             }
             return _execute_transcription_pipeline(
                 model,
@@ -409,6 +410,7 @@ def _execute_transcription_pipeline(model, processed_path, *, params, unit_id, p
 
     # Inside the timed span: the speech check's VAD pass is part of producing the transcript.
     results = speech_check.drop_unspoken_stock_phrases(results, processed_path)
+    results = sung_lines.apply(results, params.get("mix_path"), processed_path, check_preemption)
     perf["dur_inf"] = time.time() - perf["start_inf"]
     perf["dur_queue"] = _get_queue_duration_from_registry()
 

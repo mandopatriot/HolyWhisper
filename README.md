@@ -441,7 +441,12 @@ The service is highly tunable via environment variables in `docker-compose.yml`.
 | `SUBTITLE_MAX_LINE_WIDTH` / `SUBTITLE_MAX_LINES` | `42` / `2` | Line width and lines per cue for the default layout. |
 | `SUBTITLE_MIN_DURATION` / `SUBTITLE_MAX_CPS` / `SUBTITLE_MAX_DURATION` / `SUBTITLE_MIN_GAP` | `1.0` / `20` / `5.0` / `0.084` | Cue hold, reading-speed, length and between-cue gap limits for the default layout. |
 | `SUBTITLE_LAYOUT_WORDS` | `false` | Ask the engine for word timings when the server lays subtitles out and the request leaves `word_timestamps` unset, so split cues are timed from words instead of their share of the characters. Off by default: on an Intel A380 it cost 5–8% decode time and moved cue starts early, for nearly the same readability. That was measured before `INTEL_WORD_LEAD_SEC`, when INTEL word timings ran about 0.2 s early; with the correction on, the early starts are not re-measured. WhisperX is never asked. |
-| `SUNG_LINES_MARKS` | `true` | Write a segment flagged `sung` between music notes in SRT, VTT, TXT and TSV output (`♪ La la la ♪`), as subtitles mark lyrics; every cue split from the segment gets its own pair, and a sung and a spoken line never share a cue. The JSON answer keeps the plain text and the `sung` flag either way. The sung-lines rule that sets the flag (`modules/inference/pipeline/sung_rule.py`) is not run on requests yet, so nothing is marked in this build. `false` writes sung lines like any other. |
+| `SUNG_LINES` | `auto` | What happens to sung lines. `auto`: on a request that isolates vocals (`clean_audio=true` or `ENABLE_VOCAL_SEPARATION`), a sung run in a voice that also speaks in the file is kept as scene singing and flagged `sung`, and a run in a voice that never speaks is dropped as a background song; a request that doesn't isolate, and audio shorter than `SUNG_LINES_MIN_AUDIO_SEC`, is left as decoded at no cost. `always`: every sung line is kept and flagged, on any request (only the sound tagger runs). `never`: off. A request can name its own with `sung_lines=`. Measured on eight titles against human subtitles: 88% of sung lines found, 98% of scene singing kept, 65% of background-song lines dropped, 0.4% of spoken lines lost; a soundtrack song with characters talking over it is the known miss, and is kept ([docs/TUNING.md](docs/TUNING.md#sung-lines-sung_lines)). Two small models are downloaded for it on first use ([NOTICE.md](NOTICE.md)). |
+| `SUNG_LINES_MARKS` | `true` | Write a segment flagged `sung` between music notes in SRT, VTT, TXT and TSV output (`♪ La la la ♪`), as subtitles mark lyrics; every cue split from the segment gets its own pair, and a sung and a spoken line never share a cue. The JSON answer keeps the plain text and the `sung` flag either way. On the eight titles, 84% of the marks were on lines a human subtitle also marks as sung (75% on a children's show whose characters talk in rhythm over music). `false` writes sung lines like any other. |
+| `SUNG_LINES_RATIO` | `-0.75` | A segment is sung when the tagger's Singing probability stands at or above this against Speech: log10((singing + 0.001) / (speech + 0.001)). Lower finds more sung lines and flags more spoken ones. Accepted range −3 to 3. |
+| `SUNG_LINES_MATCH` | `0.35` | A sung run is scene singing when its voice is at least this close (cosine, 0–1) to one of the file's dialogue speakers. Higher drops more background songs, and more scene singing with them. |
+| `SUNG_LINES_KEEP_SPEECH` | `0.15` | A segment with at least this Speech probability (0–1) is never dropped: somebody talking over a background song. It halved the spoken lines lost (0.8% to 0.4%) and kept about 9 points more background lines. `1` turns the guard off. |
+| `SUNG_LINES_MIN_AUDIO_SEC` | `600` | `auto` leaves shorter audio alone: a clip has too little dialogue to know the speakers by, and a client that sends a file in pieces gets each piece judged without the others. `0` judges everything. |
 | **Optimization** | | |
 | `OV_PERFORMANCE_HINT` | `LATENCY` | OpenVINO scheduling hint (Latency/Throughput). |
 | `OV_CACHE_DIR` | `./model_cache` | Persistent directory for downloaded models and compiled hardware blobs. |
@@ -651,6 +656,9 @@ services:
       - INTEL_MAX_NEW_TOKENS_EN=224
       - INTEL_MAX_NEW_TOKENS=448
       - INTEL_SEGMENT_TIMING=true
+      # Sung lines: on isolated requests keep what characters sing, drop soundtrack songs.
+      - SUNG_LINES=auto
+      - SUNG_LINES_MARKS=true
       # --- [INFERENCE PARAMETERS] ---
       # Generation Search Breadth (Higher = more accurate, lower = faster)
       - ASR_BEAM_SIZE=5
