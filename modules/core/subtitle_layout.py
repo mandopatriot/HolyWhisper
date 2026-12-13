@@ -25,7 +25,7 @@ from __future__ import annotations
 import math
 import re
 
-from modules.core import config_subtitles
+from modules.core import config_subtitles, config_sung
 
 _SENTENCE_END = (".", "?", "!", "…", '."', '?"', '!"')
 _CLAUSE_END = (",", ";", ":", "—", "–", '",')
@@ -57,6 +57,8 @@ _TOP_HEAVY_COST = 0.5
 _MIN_CUE_SEC = 0.1
 #: Narrowest line a speaker prefix may leave for the text.
 _MIN_LINE_WIDTH = 10
+#: The note the writers put either side of a cue flagged ``sung`` (config_sung.SUNG_LINES_MARKS).
+SUNG_MARK = "\u266a"
 #: Keys a split cue gets its own value for; words are dropped, the cue's times come from them.
 _PER_CUE_KEYS = ("words", "text", "start", "end")
 _STRIP = "\"'.,;:!?…—–()[]"
@@ -90,10 +92,10 @@ def _without_stacked_repeats(cues: list[dict]) -> list[dict]:
 
 
 def _cue_key(cue: dict) -> tuple:
-    """Text ignoring case and punctuation, and the speaker; symbol-only text (♪) as written."""
+    """Text ignoring case and punctuation, the speaker, and sung or spoken; symbol-only text (♪) as written."""
     text = str(cue.get("text") or "")
     folded = " ".join(re.sub(r"[^\w\s]", "", text.lower()).split())
-    return (cue.get("speaker"), folded or text.strip())
+    return (cue.get("speaker"), bool(cue.get("sung")), folded or text.strip())
 
 
 def _merge_short(cues: list[dict], max_line_width: int) -> list[dict]:
@@ -114,12 +116,17 @@ def _merge_short(cues: list[dict], max_line_width: int) -> list[dict]:
 
 
 def _can_merge(first: dict, second: dict, max_line_width: int) -> bool:
-    """Squeezed, one line each, one speaker, and short enough together."""
+    """Squeezed, one line each, one speaker, both sung or both spoken, and short enough together."""
     room = _start_of(second) - config_subtitles.SUBTITLE_MIN_GAP - _start_of(first)
     span = _span(second)[1] - _start_of(first)
     width = _width_for(first, max_line_width)
-    fits = first.get("speaker") == second.get("speaker") and _is_one_line(first, width) and _is_one_line(second, width)
+    fits = _same_voice(first, second) and _is_one_line(first, width) and _is_one_line(second, width)
     return room < config_subtitles.SUBTITLE_MIN_DURATION and fits and span <= config_subtitles.SUBTITLE_MAX_DURATION
+
+
+def _same_voice(first: dict, second: dict) -> bool:
+    """One speaker, and both sung or both spoken: a joined cue has one prefix and one pair of notes."""
+    return first.get("speaker") == second.get("speaker") and bool(first.get("sung")) == bool(second.get("sung"))
 
 
 def _is_one_line(cue: dict, max_line_width: int) -> bool:
@@ -173,10 +180,11 @@ def _split(segment: dict, max_line_width: int, max_lines: int) -> list[dict]:
 
 
 def _width_for(cue: dict, max_line_width: int) -> int:
-    """Line width left for the text once the writer's ``[speaker]: `` prefix is counted."""
+    """Line width left for the text once the writer's ``[speaker]: `` prefix and sung notes are counted."""
     speaker = cue.get("speaker")
     prefix = len(f"[{speaker}]: ") if speaker else 0
-    return max(max_line_width - prefix, _MIN_LINE_WIDTH)
+    notes = len(f"{SUNG_MARK}  {SUNG_MARK}") if cue.get("sung") and config_sung.SUNG_LINES_MARKS else 0
+    return max(max_line_width - prefix - notes, _MIN_LINE_WIDTH)
 
 
 def _shared_fields(segment: dict) -> dict:
