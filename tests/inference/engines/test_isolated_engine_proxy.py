@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import threading
 from typing import Any
+from unittest import mock
 
 import pytest
 
@@ -91,6 +92,7 @@ def _engine(channel, engine_type="FASTER-WHISPER"):
     engine.model_id = "/models/ct2"
     engine.unit = {"id": "cuda:0", "type": "CUDA", "name": "GPU 0"}
     engine._channel = channel
+    engine._recycle = isolated_engine.worker_recycle.RecyclePolicy(engine_type)
     engine.handle = "cuda:0"
     engine._generation = channel.generation()
     return engine
@@ -329,3 +331,36 @@ class TestLifecycle:
         """language_detection_core needs that answer across an import cycle, and reads it off
         the type -- a MagicMock instance would invent the attribute and claim to be one."""
         assert isolated_engine.IsolatedEngine.IS_ISOLATED_ENGINE is True
+
+
+class TestRecyclingTheIntelWorker:
+    """The proxy restarts the worker at the request boundary when RecyclePolicy says so."""
+
+    @staticmethod
+    def _stream(mb):
+        """A closable stream, as the channel returns: info, one segment, then the GPU reading."""
+        yield {"event": "info", "info": {"language": "en"}}
+        yield {"event": "segment", "segment": {"text": "a"}}
+        yield {"event": "gpu_memory", "mb": mb}
+
+    def test_a_reading_past_the_limit_shuts_the_worker_down_after_the_last_segment(self, monkeypatch):
+        monkeypatch.setattr(isolated_engine.worker_recycle.config_intel, "INTEL_WORKER_GPU_MEM_LIMIT_MB", 6000)
+        channel = mock.MagicMock()
+        channel.generation.return_value = 0
+        engine = _engine(channel, engine_type="INTEL-WHISPER")
+        engine._recycle.first_mb = 5200.0
+        channel.stream.return_value = self._stream(6100.0)
+        segments, _ = engine.transcribe("/clip.wav", word_timestamps=True)
+        assert [s.text for s in segments] == ["a"]
+        channel.shutdown.assert_called_once_with()
+        assert engine._recycle.first_mb is None
+
+    def test_a_reading_under_the_limit_keeps_the_worker(self, monkeypatch):
+        monkeypatch.setattr(isolated_engine.worker_recycle.config_intel, "INTEL_WORKER_GPU_MEM_LIMIT_MB", 6000)
+        channel = mock.MagicMock()
+        channel.generation.return_value = 0
+        engine = _engine(channel, engine_type="INTEL-WHISPER")
+        channel.stream.return_value = self._stream(5500.0)
+        segments, _ = engine.transcribe("/clip.wav", word_timestamps=True)
+        list(segments)
+        channel.shutdown.assert_not_called()

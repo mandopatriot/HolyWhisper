@@ -1,0 +1,73 @@
+"""How much GPU memory this process holds, from the kernel's DRM fdinfo.
+
+Every open DRM device file has a /proc/<pid>/fdinfo entry. With the i915 and xe drivers it
+lists the memory the client behind it holds, per memory region:
+``drm-total-<region>: <amount> <unit>`` (``local0``, ``system0``, ``vram0``, ``gtt``, ...).
+Several file descriptors can share one client, so clients are counted once by
+``drm-client-id``. This is the same figure intel_gpu_top shows as a client's MEM.
+
+Used by the INTEL-WHISPER worker to report, after each request, what it holds on the GPU:
+OpenVINO's word-timestamp path was measured growing with every request until the
+A380's 6 GB spilled into system memory and decoding slowed severalfold (isolated_engine
+recycles the worker past INTEL_WORKER_GPU_MEM_LIMIT_MB).
+"""
+
+from __future__ import annotations
+
+import os
+from typing import Optional
+
+FDINFO_DIR = "/proc/self/fdinfo"
+
+_UNIT_BYTES = {"": 1, "b": 1, "kib": 1024, "mib": 1024**2, "gib": 1024**3}
+
+
+def own_gpu_memory_mb(fdinfo_dir: str = FDINFO_DIR) -> Optional[float]:
+    """MiB of GPU memory held by this process's DRM clients, or None when none can be read."""
+    clients: dict[str, int] = {}
+    for name in _entries(fdinfo_dir):
+        client = _client_total(os.path.join(fdinfo_dir, name))
+        if client is not None:
+            clients[client[0]] = client[1]
+    if not clients:
+        return None
+    return round(sum(clients.values()) / 1024**2, 1)
+
+
+def _entries(fdinfo_dir: str) -> list[str]:
+    try:
+        return os.listdir(fdinfo_dir)
+    except OSError:
+        return []
+
+
+def _client_total(path: str) -> Optional[tuple[str, int]]:
+    """``(client id, bytes)`` for one DRM fdinfo entry, or None for any other file."""
+    fields = _fields(path)
+    if "drm-driver" not in fields:
+        return None
+    total = sum(_bytes(value) for key, value in fields.items() if key.startswith("drm-total-"))
+    return fields.get("drm-client-id", path), total
+
+
+def _fields(path: str) -> dict[str, str]:
+    try:
+        with open(path, encoding="utf-8") as handle:
+            lines = handle.read().splitlines()
+    except OSError:
+        return {}
+    return dict(_pair(line) for line in lines if ":" in line)
+
+
+def _pair(line: str) -> tuple[str, str]:
+    key, _, value = line.partition(":")
+    return key.strip(), value.strip()
+
+
+def _bytes(value: str) -> int:
+    """``"3145728 KiB"`` -> bytes; an unparsable value counts as nothing."""
+    number, _, unit = value.partition(" ")
+    try:
+        return int(number) * _UNIT_BYTES.get(unit.strip().lower(), 0)
+    except ValueError:
+        return 0

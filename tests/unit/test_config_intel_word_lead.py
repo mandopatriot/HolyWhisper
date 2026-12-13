@@ -54,3 +54,32 @@ def test_compose_forwards_keep_drifted_grid_words_off():
     """docker-compose.yml forwards the setting, off by default like the code."""
     text = (Path(__file__).resolve().parents[2] / "docker-compose.yml").read_text(encoding="utf-8")
     assert "- INTEL_KEEP_DRIFTED_GRID_WORDS=${INTEL_KEEP_DRIFTED_GRID_WORDS:-false}" in text
+
+
+@pytest.mark.parametrize(
+    ("name", "raw", "expected"),
+    [
+        ("INTEL_WORKER_GPU_MEM_LIMIT_MB", None, 6000),
+        ("INTEL_WORKER_GPU_MEM_LIMIT_MB", "0", 0),
+        ("INTEL_WORKER_GPU_MEM_LIMIT_MB", "12000", 12000),
+        ("INTEL_WORKER_GPU_MEM_LIMIT_MB", "-5", 6000),
+        ("INTEL_WORKER_RECYCLE_REQUESTS", None, 50),
+        ("INTEL_WORKER_RECYCLE_REQUESTS", "0", 0),
+        ("INTEL_WORKER_RECYCLE_REQUESTS", "many", 50),
+    ],
+)
+def test_worker_recycle_settings_parse_with_their_defaults(name, raw, expected):
+    """Whole numbers; 0 turns either off; anything unusable falls back to the default."""
+    env = {key: value for key, value in os.environ.items() if key != name}
+    if raw is not None:
+        env[name] = raw
+    with mock.patch.dict(os.environ, env, clear=True):
+        reloaded = importlib.reload(config_intel)
+    assert getattr(reloaded, name) == expected
+
+
+@pytest.mark.parametrize(("name", "default"), [("INTEL_WORKER_GPU_MEM_LIMIT_MB", "6000"), ("INTEL_WORKER_RECYCLE_REQUESTS", "50")])
+def test_compose_forwards_the_worker_recycle_settings(name, default):
+    """docker-compose.yml forwards both settings with the code's defaults."""
+    text = (Path(__file__).resolve().parents[2] / "docker-compose.yml").read_text(encoding="utf-8")
+    assert f"- {name}=${{{name}:-{default}}}" in text

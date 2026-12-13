@@ -159,6 +159,8 @@ services:
       - INTEL_WORD_TIMESTAMPS=${INTEL_WORD_TIMESTAMPS:-false}
       - INTEL_WORD_LEAD_SEC=${INTEL_WORD_LEAD_SEC:-0.17}
       - INTEL_KEEP_DRIFTED_GRID_WORDS=${INTEL_KEEP_DRIFTED_GRID_WORDS:-false}
+      - INTEL_WORKER_GPU_MEM_LIMIT_MB=${INTEL_WORKER_GPU_MEM_LIMIT_MB:-6000}
+      - INTEL_WORKER_RECYCLE_REQUESTS=${INTEL_WORKER_RECYCLE_REQUESTS:-50}
       # Correct INTEL-WHISPER segment times after decoding (transcripts unchanged; false = raw decoder times)
       - INTEL_SEGMENT_TIMING=${INTEL_SEGMENT_TIMING:-true}
       # mask = zero non-speech and decode the full timeline; compact = decode the joined speech

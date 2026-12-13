@@ -217,11 +217,13 @@ class TestTranscribeStream:
         ]
         inference_worker._ENGINES["u"] = FakeEngine(segments=segments)
 
-        events = list(inference_worker._transcribe("u", "/clip.wav"))
+        with mock.patch.object(inference_worker.gpu_memory, "own_gpu_memory_mb", return_value=4100.0):
+            events = list(inference_worker._transcribe("u", "/clip.wav"))
 
-        assert [e["event"] for e in events] == ["info", "segment", "segment"]
+        assert [e["event"] for e in events] == ["info", "segment", "segment", "gpu_memory"]
         assert events[0]["info"]["language"] == "en"
-        assert [e["segment"]["text"] for e in events[1:]] == ["one", "two"]
+        assert [e["segment"]["text"] for e in events[1:3]] == ["one", "two"]
+        assert events[-1] == {"event": "gpu_memory", "mb": 4100.0}
 
     def test_decode_params_are_forwarded_to_the_engine_untouched(self):
         """Decode params are forwarded to the engine untouched."""
