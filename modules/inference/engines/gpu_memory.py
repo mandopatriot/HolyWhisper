@@ -7,9 +7,11 @@ Several file descriptors can share one client, so clients are counted once by
 ``drm-client-id``. This is the same figure intel_gpu_top shows as a client's MEM.
 
 Used by the INTEL-WHISPER worker to report, after each request, what it holds on the GPU:
-OpenVINO's word-timestamp path was measured growing with every request until the
-A380's 6 GB spilled into system memory and decoding slowed severalfold (isolated_engine
-recycles the worker past INTEL_WORKER_GPU_MEM_LIMIT_MB).
+with word timestamps, OpenVINO GenAI keeps the memory it needed for the longest token run
+decoded in one window and never releases it (openvinotoolkit/openvino.genai#5263), so a
+long-running worker climbs to the largest input it has seen; on a 6 GB A380 it spilled into
+system memory and decoding slowed severalfold (isolated_engine recycles the worker past
+INTEL_WORKER_GPU_MEM_LIMIT_MB).
 """
 
 from __future__ import annotations
