@@ -207,21 +207,38 @@ class IsolatedEngine(BaseASREngine):
             "word_timestamps": word_timestamps,
             **kwargs,
         }
+        stream = self._stream("transcribe", audio_path=audio_path, params=params)
+        info = self._read_leading_info(stream)
+        return self._iter_segments(stream, word_timestamps), info
+
+    def _stream(self, cmd: str, **args: Any) -> Iterator[dict[str, Any]]:
+        """``channel.stream(cmd)`` on this engine's handle, reloading once if the worker was recycled.
+
+        Another unit can recycle the shared worker (worker_recycle) between _ensure_loaded and
+        the stream's start, leaving a handle the new worker never loaded; its first event is
+        then a refusal. If the generation moved meanwhile, reload and start again, as for any
+        other worker restart. Closing this generator closes the channel stream.
+        """
+        stream, first = self._first_event(cmd, args)
         try:
-            return self._start_transcribe(audio_path, params, word_timestamps)
+            if first is not None:
+                yield first
+                yield from stream
+        finally:
+            stream.close()
+
+    def _first_event(self, cmd: str, args: dict[str, Any]) -> tuple[Iterator[dict[str, Any]], Optional[dict[str, Any]]]:
+        try:
+            return self._opened(cmd, args)
         except worker_channel.WorkerReportedError:
             if self._generation == self._channel.generation():
                 raise
-        # Another unit recycled the shared worker between the load check and the stream
-        # (worker_recycle), so the handle named a model the new worker never loaded.
-        # Reload once and start again, as for any other worker restart.
         self._ensure_loaded()
-        return self._start_transcribe(audio_path, params, word_timestamps)
+        return self._opened(cmd, args)
 
-    def _start_transcribe(self, audio_path: str, params: dict, word_timestamps: bool) -> tuple[Iterator[SegmentWrapper], InferenceInfo]:
-        stream = self._channel.stream("transcribe", handle=self.handle, audio_path=audio_path, params=params)
-        info = self._read_leading_info(stream)
-        return self._iter_segments(stream, word_timestamps), info
+    def _opened(self, cmd: str, args: dict[str, Any]) -> tuple[Iterator[dict[str, Any]], Optional[dict[str, Any]]]:
+        stream = self._channel.stream(cmd, handle=self.handle, **args)
+        return stream, next(stream, None)
 
     def _read_leading_info(self, stream: Iterator[dict]) -> InferenceInfo:
         for event in stream:
@@ -278,12 +295,7 @@ class IsolatedEngine(BaseASREngine):
         # language detection is abandoned routinely (a cancelled task, a disconnected client),
         # and without the close the worker kept decoding windows into a pipe nobody would read
         # while the channel lock stayed held until the call deadline expired.
-        stream = self._channel.stream(
-            "detect_language_batch",
-            handle=self.handle,
-            audio_path=audio_path,
-            segment_count=segment_count,
-        )
+        stream = self._stream("detect_language_batch", audio_path=audio_path, segment_count=segment_count)
         try:
             for event in stream:
                 if event.get("event") == "detection":
@@ -299,12 +311,7 @@ class IsolatedEngine(BaseASREngine):
         nobody reads while the channel lock is held to the deadline.
         """
         self._ensure_loaded()
-        stream = self._channel.stream(
-            "detect_language_regions",
-            handle=self.handle,
-            audio_path=audio_path,
-            regions=regions,
-        )
+        stream = self._stream("detect_language_regions", audio_path=audio_path, regions=regions)
         try:
             for event in stream:
                 if event.get("event") == "detection":
