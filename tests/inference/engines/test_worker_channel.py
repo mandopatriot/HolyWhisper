@@ -123,3 +123,22 @@ def test_shutdown_is_idempotent(channel):
     channel.shutdown()
     channel.shutdown()
     assert not channel.is_running()
+
+
+def test_retiring_during_a_stream_tears_the_worker_down_before_the_lock_is_released(channel):
+    """The next call finds a new worker and generation; nothing can reach the old one in between."""
+    pid_before = channel.call("echo", value="x")["pid"]
+    generation_before = channel.generation()
+    for event in channel.stream("count", total=3):
+        if event["index"] == 2:
+            channel.retire_after_stream()
+            assert not channel.lock.acquire(blocking=False), "the stream still holds the lock"
+    assert not channel.is_running()
+    assert channel.generation() == generation_before + 1
+    assert channel.call("echo", value="y")["pid"] != pid_before
+
+
+def test_a_stream_without_a_retire_keeps_the_worker(channel):
+    pid_before = channel.call("echo", value="x")["pid"]
+    list(channel.stream("count", total=2))
+    assert channel.call("echo", value="y")["pid"] == pid_before

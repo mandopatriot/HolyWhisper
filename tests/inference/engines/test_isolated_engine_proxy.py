@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import threading
 from typing import Any
+from unittest import mock
 
 import pytest
 
@@ -91,6 +92,7 @@ def _engine(channel, engine_type="FASTER-WHISPER"):
     engine.model_id = "/models/ct2"
     engine.unit = {"id": "cuda:0", "type": "CUDA", "name": "GPU 0"}
     engine._channel = channel
+    engine._recycle = isolated_engine.worker_recycle.RecyclePolicy(engine_type)
     engine.handle = "cuda:0"
     engine._generation = channel.generation()
     return engine
@@ -329,3 +331,80 @@ class TestLifecycle:
         """language_detection_core needs that answer across an import cycle, and reads it off
         the type -- a MagicMock instance would invent the attribute and claim to be one."""
         assert isolated_engine.IsolatedEngine.IS_ISOLATED_ENGINE is True
+
+
+class TestRecyclingTheIntelWorker:
+    """The proxy asks the channel to retire the worker, inside the stream, when RecyclePolicy says so."""
+
+    @staticmethod
+    def _stream(mb):
+        """A closable stream, as the channel returns: info, one segment, then the GPU reading."""
+        yield {"event": "info", "info": {"language": "en"}}
+        yield {"event": "segment", "segment": {"text": "a"}}
+        yield {"event": "gpu_memory", "mb": mb}
+
+    @staticmethod
+    def _intel(monkeypatch):
+        monkeypatch.setattr(isolated_engine.worker_recycle.config_intel, "INTEL_WORKER_GPU_MEM_LIMIT_MB", 6000)
+        channel = mock.MagicMock()
+        channel.generation.return_value = 0
+        engine = _engine(channel, engine_type="INTEL-WHISPER")
+        engine._recycle.reset(0)
+        engine._recycle.first_mb = 5200.0
+        return channel, engine
+
+    def test_a_reading_past_the_limit_retires_the_worker_at_the_end_of_the_stream(self, monkeypatch):
+        channel, engine = self._intel(monkeypatch)
+        channel.stream.return_value = self._stream(6100.0)
+        segments, _ = engine.transcribe("/clip.wav", word_timestamps=True)
+        assert [s.text for s in segments] == ["a"]
+        channel.retire_after_stream.assert_called_once_with()
+        channel.shutdown.assert_not_called()
+
+    def test_a_reading_under_the_limit_keeps_the_worker(self, monkeypatch):
+        """Past the growth guard (first reading 5200), only the limit keeps it."""
+        channel, engine = self._intel(monkeypatch)
+        channel.stream.return_value = self._stream(5900.0)
+        segments, _ = engine.transcribe("/clip.wav", word_timestamps=True)
+        list(segments)
+        channel.retire_after_stream.assert_not_called()
+
+    def test_a_stream_abandoned_before_its_reading_is_not_counted(self, monkeypatch):
+        """No gpu_memory event: the worker did not finish, so nothing is recorded."""
+        channel, engine = self._intel(monkeypatch)
+        channel.stream.return_value = self._stream(9000.0)
+        segments, _ = engine.transcribe("/clip.wav", word_timestamps=True)
+        next(segments)
+        segments.close()
+        assert engine._recycle.requests == 0
+        channel.retire_after_stream.assert_not_called()
+
+    def test_a_worker_recycled_between_the_load_check_and_the_stream_is_reloaded_once(self, monkeypatch):
+        """The stale handle is refused by the new worker; the proxy reloads and starts again."""
+        channel, engine = self._intel(monkeypatch)
+        stale = isolated_engine.worker_channel.WorkerReportedError("No engine loaded for handle")
+        channel.stream.side_effect = [stale, self._stream(5300.0)]
+        channel.generation.side_effect = [0, 1, 1]
+        channel.call_with_generation.return_value = ("gpu:0", 1)
+        segments, _ = engine.transcribe("/clip.wav", word_timestamps=True)
+        assert [s.text for s in segments] == ["a"]
+        assert channel.stream.call_count == 2
+        channel.call_with_generation.assert_called_once()
+
+    def test_a_refused_request_on_an_unchanged_worker_still_fails(self, monkeypatch):
+        channel, engine = self._intel(monkeypatch)
+        channel.stream.side_effect = isolated_engine.worker_channel.WorkerReportedError("bad audio")
+        with pytest.raises(isolated_engine.worker_channel.WorkerReportedError):
+            engine.transcribe("/clip.wav", word_timestamps=True)
+        assert channel.stream.call_count == 1
+
+    def test_language_detection_streams_also_reload_after_a_recycle(self, monkeypatch):
+        channel, engine = self._intel(monkeypatch)
+        stale = isolated_engine.worker_channel.WorkerReportedError("No engine loaded for handle")
+        detections = iter([{"event": "detection", "language": "en"}])
+        channel.stream.side_effect = [stale, (e for e in detections)]
+        channel.generation.side_effect = [0, 1, 1]
+        channel.call_with_generation.return_value = ("gpu:0", 1)
+        assert [e["language"] for e in engine.detect_language_regions("/clip.wav", [{"start": 0, "end": 1}])] == ["en"]
+        assert channel.stream.call_count == 2
+        channel.call_with_generation.assert_called_once()

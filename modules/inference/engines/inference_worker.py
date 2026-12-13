@@ -24,7 +24,7 @@ from collections.abc import Iterator
 from multiprocessing.connection import Connection
 from typing import Any, Optional
 
-from modules.inference.engines import worker_runtime
+from modules.inference.engines import gpu_memory, worker_runtime
 
 logger = logging.getLogger(__name__)
 
@@ -173,7 +173,7 @@ def _info_to_dict(info: Any) -> dict[str, Any]:
 
 
 def _transcribe(handle: str, audio_path: str, params: Optional[dict] = None) -> Iterator[dict[str, Any]]:
-    """Stream ``info`` first, then one event per segment.
+    """Stream ``info`` first, then one event per segment, then the worker's GPU memory.
 
     ``info`` leads because the parent needs the detected language and duration before it
     starts consuming segments, exactly as the in-process contract provides it.
@@ -183,6 +183,9 @@ def _transcribe(handle: str, audio_path: str, params: Optional[dict] = None) -> 
     yield {"event": "info", "info": _info_to_dict(info)}
     for segment in segments:
         yield {"event": "segment", "segment": _segment_to_dict(segment)}
+    # Last, once the decode is done: what this worker now holds on the GPU (None when its
+    # DRM fdinfo cannot be read), for the parent's recycle decision (worker_recycle).
+    yield {"event": "gpu_memory", "mb": gpu_memory.own_gpu_memory_mb()}
 
 
 def _detect_language_regions(handle: str, audio_path: str, regions: list) -> Iterator[dict[str, Any]]:

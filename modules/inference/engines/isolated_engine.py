@@ -18,7 +18,7 @@ import threading
 from collections.abc import Iterator
 from typing import Any, Optional
 
-from modules.inference.engines import inference_worker, worker_channel, worker_runtime
+from modules.inference.engines import inference_worker, worker_channel, worker_recycle, worker_runtime
 from modules.inference.engines.base import BaseASREngine, InferenceInfo, SegmentWrapper
 
 logger = logging.getLogger(__name__)
@@ -104,7 +104,9 @@ class IsolatedEngine(BaseASREngine):
         # Through importlib for the reason _worker_env gives: a module-level import of
         # modules.core here closes an import cycle at load.
         registry = importlib.import_module("modules.core.engine_registry")
-        self._channel = channel_for(registry.worker_key(engine_type, unit.get("type", "")))
+        worker_key = registry.worker_key(engine_type, unit.get("type", ""))
+        self._channel = channel_for(worker_key)
+        self._recycle = worker_recycle.policy_for(worker_key, engine_type)
         self.handle, self._generation = self._load()
         #: The device the worker's engine actually settled on. Read once per load rather
         #: than per call: execution_status prefers a loaded engine's own answer over a
@@ -205,10 +207,38 @@ class IsolatedEngine(BaseASREngine):
             "word_timestamps": word_timestamps,
             **kwargs,
         }
-        stream = self._channel.stream("transcribe", handle=self.handle, audio_path=audio_path, params=params)
-
+        stream = self._stream("transcribe", audio_path=audio_path, params=params)
         info = self._read_leading_info(stream)
-        return self._iter_segments(stream), info
+        return self._iter_segments(stream, word_timestamps), info
+
+    def _stream(self, cmd: str, **args: Any) -> Iterator[dict[str, Any]]:
+        """``channel.stream(cmd)`` on this engine's handle, reloading once if the worker was recycled.
+
+        Another unit can recycle the shared worker (worker_recycle) between _ensure_loaded and
+        the stream's start, leaving a handle the new worker never loaded; its first event is
+        then a refusal. If the generation moved meanwhile, reload and start again, as for any
+        other worker restart. Closing this generator closes the channel stream.
+        """
+        stream, first = self._first_event(cmd, args)
+        try:
+            if first is not None:
+                yield first
+                yield from stream
+        finally:
+            stream.close()
+
+    def _first_event(self, cmd: str, args: dict[str, Any]) -> tuple[Iterator[dict[str, Any]], Optional[dict[str, Any]]]:
+        try:
+            return self._opened(cmd, args)
+        except worker_channel.WorkerReportedError:
+            if self._generation == self._channel.generation():
+                raise
+        self._ensure_loaded()
+        return self._opened(cmd, args)
+
+    def _opened(self, cmd: str, args: dict[str, Any]) -> tuple[Iterator[dict[str, Any]], Optional[dict[str, Any]]]:
+        stream = self._channel.stream(cmd, handle=self.handle, **args)
+        return stream, next(stream, None)
 
     def _read_leading_info(self, stream: Iterator[dict]) -> InferenceInfo:
         for event in stream:
@@ -218,7 +248,7 @@ class IsolatedEngine(BaseASREngine):
         stream.close()
         raise worker_channel.WorkerError(f"{self.engine_type} worker sent no info event")
 
-    def _iter_segments(self, stream: Iterator[dict]) -> Iterator[SegmentWrapper]:
+    def _iter_segments(self, stream: Iterator[dict], word_timestamps: bool = False) -> Iterator[SegmentWrapper]:
         # try/finally, because callers routinely stop early: a cancelled task, an HTTP client
         # that disconnects, or any exception mid-transcription abandons this generator. Without
         # the finally the stream was never closed on those paths, so the worker kept producing
@@ -228,8 +258,23 @@ class IsolatedEngine(BaseASREngine):
             for event in stream:
                 if event.get("event") == "segment":
                     yield _segment_from_dict(event["segment"])
+                elif event.get("event") == "gpu_memory":
+                    self._after_finished_request(event.get("mb"), word_timestamps)
         finally:
             stream.close()
+
+    def _after_finished_request(self, gpu_mb: Optional[float], word_timestamps: bool) -> None:
+        """The worker finished a request and reported its GPU memory: recycle it if worker_recycle says so.
+
+        Still inside the stream, so the channel retires the worker before releasing its lock;
+        the next request finds a new generation and reloads (_ensure_loaded), on a worker
+        holding none of the old one's GPU memory.
+        """
+        reason = self._recycle.after_request(gpu_mb, word_timestamps, self._generation)
+        if reason is None:
+            return
+        logger.info("[Isolated] Recycling the %s worker: %s.", self.engine_type, reason)
+        self._channel.retire_after_stream()
 
     def detect_language(self, audio: Any) -> tuple[str, float, list[tuple[str, float]]]:
         """Detect language for an audio *path*.
@@ -250,12 +295,7 @@ class IsolatedEngine(BaseASREngine):
         # language detection is abandoned routinely (a cancelled task, a disconnected client),
         # and without the close the worker kept decoding windows into a pipe nobody would read
         # while the channel lock stayed held until the call deadline expired.
-        stream = self._channel.stream(
-            "detect_language_batch",
-            handle=self.handle,
-            audio_path=audio_path,
-            segment_count=segment_count,
-        )
+        stream = self._stream("detect_language_batch", audio_path=audio_path, segment_count=segment_count)
         try:
             for event in stream:
                 if event.get("event") == "detection":
@@ -271,12 +311,7 @@ class IsolatedEngine(BaseASREngine):
         nobody reads while the channel lock is held to the deadline.
         """
         self._ensure_loaded()
-        stream = self._channel.stream(
-            "detect_language_regions",
-            handle=self.handle,
-            audio_path=audio_path,
-            regions=regions,
-        )
+        stream = self._stream("detect_language_regions", audio_path=audio_path, regions=regions)
         try:
             for event in stream:
                 if event.get("event") == "detection":
