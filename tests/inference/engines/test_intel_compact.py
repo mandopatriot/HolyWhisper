@@ -239,3 +239,14 @@ def test_the_gap_follows_the_setting(gap):
     assert table == [(0.0, 1.0, 2.0), (2.0 + gap, 10.0, 2.0)]
     assert len(plan.audio) == int(16000 * (4.0 + gap))
     assert intel_compact.to_original(2.0 + gap + 0.5, table) == 10.5
+
+
+class TestSpeechEnds:
+    """Where joined regions end on the decoded timeline, for the word-time correction."""
+
+    def test_a_masked_plan_has_none(self):
+        assert intel_compact.Plan(np.zeros(16000, dtype=np.float32), [0.0, 1.0]).speech_ends() == []
+
+    def test_each_joined_region_ends_after_its_length(self):
+        table = [(0.0, 5.0, 2.0), (2.5, 9.0, 1.5)]
+        assert intel_compact.Plan(np.zeros(16000, dtype=np.float32), [0.0, 4.0], table).speech_ends() == [2.0, 4.0]

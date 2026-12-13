@@ -67,6 +67,10 @@ class Plan:
     split_points: List[float]
     table: List[tuple] = field(default_factory=list)
 
+    def speech_ends(self) -> List[float]:
+        """Where each joined region ends on the decoded timeline; empty when nothing was joined."""
+        return [round(compact_start + length, 6) for compact_start, _, length in self.table]
+
     def to_original(self, segments: Iterable[Any]) -> Iterable[Any]:
         """``segments`` on the original timeline; unchanged when nothing was joined."""
         if not self.table:
