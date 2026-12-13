@@ -287,7 +287,7 @@ class IntelWhisperEngine:
             gen_config=gen_config,
             info=info,
             language=language,
-            speech_ends=decode.speech_ends(),
+            plan=(decode, intel_timing.will_correct(unpadded, vad_filter=vad_filter, padded=speech_ts_for_split)),
             **kwargs,
         )
         return intel_timing.corrected(decode.to_original(generator), unpadded, vad_filter=vad_filter, padded=speech_ts_for_split), info
@@ -319,7 +319,7 @@ class IntelWhisperEngine:
         if token:
             gen_config.language = token
 
-    def _build_segment_generator(self, audio_data, split_points, total_chunks, *, gen_config, info, language, speech_ends=(), **kwargs):
+    def _build_segment_generator(self, audio_data, split_points, total_chunks, *, gen_config, info, language, plan=(None, False), **kwargs):
         vad_filter = kwargs.get("vad_filter", False)
 
         def segment_generator():
@@ -337,12 +337,12 @@ class IntelWhisperEngine:
                 # Update and lock language dynamically if auto-detected on the first chunk
                 lock = i == 0 and not language
                 chunk = (i + 1, total_chunks, chunk_start, chunk_end)
-                ends = intel_compact.chunk_word_ends(speech_ends, chunk_start, len(chunk_audio) / 16000.0)
-                yield from self._transcribe_chunk(chunk_audio, chunk, gen_config=gen_config, info=info, lock_language=lock, ends=ends)
+                ctx = intel_compact.chunk_words(plan[0], chunk_start, len(chunk_audio) / 16000.0, plan[1])
+                yield from self._transcribe_chunk(chunk_audio, chunk, gen_config=gen_config, info=info, lock_language=lock, words_ctx=ctx)
 
         return segment_generator()
 
-    def _transcribe_chunk(self, chunk_audio, chunk, *, gen_config, info, lock_language, ends=(float("inf"),)):
+    def _transcribe_chunk(self, chunk_audio, chunk, *, gen_config, info, lock_language, words_ctx=intel_words.ChunkWords()):
         """Transcribe one chunk (number, total, start, end), yielding segments on the full-audio timeline."""
         chunk_number, total_chunks, chunk_start, chunk_end = chunk
         logger.info(
@@ -361,8 +361,8 @@ class IntelWhisperEngine:
             if lock_language:
                 self._lock_first_chunk_language(res_info.language, gen_config, info)
 
-            words = intel_words.words_from_result(result, ends=ends)
-            yield from intel_words.on_timeline(res_segments, words, chunk_start)
+            words = intel_words.words_from_result(result, ends=words_ctx.ends)
+            yield from intel_words.on_timeline(res_segments, words, chunk_start, words_ctx)
         except (RuntimeError, ValueError) as e:
             logger.exception("[Intel] Chunk transcription failed: %s", e)
             raise

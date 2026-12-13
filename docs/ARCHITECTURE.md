@@ -312,7 +312,7 @@ graph TD
 │   │   ├── engine_registry.py # AUTO default engine + device ordering, NeMo engine tables
 │   │   ├── nemo_catalog.py  # Pinned NeMo ONNX models (Parakeet/Canary) and their files
 │   │   ├── config_nemo.py   # NEMO_* settings
-│   │   ├── config_intel.py  # INTEL_WORD_TIMESTAMPS, INTEL_WORD_LEAD_SEC, INTEL_REPETITION_PENALTY, INTEL_GPU_BEAM_SEARCH, INTEL_BEAM_NO_REPEAT_NGRAM_SIZE, INTEL_VAD_MODE
+│   │   ├── config_intel.py  # INTEL_WORD_TIMESTAMPS, INTEL_WORD_LEAD_SEC, INTEL_KEEP_DRIFTED_GRID_WORDS, INTEL_REPETITION_PENALTY, INTEL_GPU_BEAM_SEARCH, INTEL_BEAM_NO_REPEAT_NGRAM_SIZE, INTEL_VAD_MODE
 │   │   ├── config_intel_timing.py # INTEL_SEGMENT_TIMING
 │   │   ├── logging_setup.py # Task-specific logging
 │   │   ├── process_exec.py  # Subprocess execution helpers
@@ -365,6 +365,7 @@ graph TD
 │   │       ├── intel_engine.py
 │   │       ├── intel_compact.py     # INTEL_VAD_MODE=compact: decode the joined speech regions, map times back
 │   │       ├── intel_words.py       # OpenVINO word timings -> words per segment (INTEL_WORD_TIMESTAMPS)
+│   │       ├── intel_drift.py       # Drifted whole-second grid runs: found, logged, kept (INTEL_KEEP_DRIFTED_GRID_WORDS)
 │   │       ├── intel_timing.py      # INTEL speech mask + segment times corrected after decoding
 │   │       ├── whisperx_engine.py
 │   │       ├── whisperx_worker.py         # Isolated child-process entrypoint (spawn)

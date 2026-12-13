@@ -126,9 +126,14 @@ def corrected(stream: Iterable[Any], unpadded: Optional[Regions], *, vad_filter:
     Only where the mask applied: ``vad_filter`` on and VAD succeeded (``padded`` regions), and
     the setting on (``unpadded`` regions). The regions describe what the model heard as silence.
     """
-    if vad_filter and padded and unpadded:
+    if will_correct(unpadded, vad_filter=vad_filter, padded=padded):
         return correct_segments(stream, unpadded)
     return stream
+
+
+def will_correct(unpadded: Optional[Regions], *, vad_filter: bool, padded: Regions) -> bool:
+    """Whether :func:`corrected` will correct the stream: vad_filter on, VAD found speech, the setting on."""
+    return bool(vad_filter and padded and unpadded)
 
 
 def correct_segments(segments: Iterable[Any], unpadded: Regions) -> Iterator[Any]:
@@ -156,18 +161,31 @@ class _Corrector:
         self.starts = [region["start"] for region in unpadded]
         self.previous_end: Optional[float] = None
         self.held: Optional[Any] = None
+        self.held_original: Optional[Any] = None
 
     def feed(self, segment: Any) -> List[Any]:
         """What can be yielded once ``segment`` has arrived."""
         fixed = _corrected_start(segment, self.unpadded, self.starts, self.previous_end)
         self.previous_end = float(fixed.end)
-        out = [] if self.held is None else [_extended_end(self.held, float(fixed.start))]
+        out = [] if self.held is None else [self._release(float(fixed.start))]
         self.held = _held_for_next_start(segment, fixed)
+        self.held_original = segment if self.held is not None else None
         return out if self.held is not None else [*out, fixed]
 
     def finish(self) -> List[Any]:
         """The held segment, if any, with nothing after it to cap its end."""
-        return [] if self.held is None else [_extended_end(self.held, math.inf)]
+        return [] if self.held is None else [self._release(math.inf)]
+
+    def _release(self, next_start: float) -> Any:
+        """The held segment, ending by ``next_start``; left unmoved if moving it would leave it too short.
+
+        A grid segment moved onto words past its old end can find the next segment starting
+        before those words end; capped there, it could shrink to nothing.
+        """
+        out = _extended_end(self.held, next_start)
+        if self.held is self.held_original or float(out.end) - float(out.start) >= MIN_SEGMENT_SEC:
+            return out
+        return _extended_end(self.held_original, next_start)
 
 
 def _held_for_next_start(original: Any, fixed: Any) -> Optional[Any]:
@@ -190,7 +208,7 @@ def is_grid(segment: Any) -> bool:
 def _corrected_start(segment: Any, unpadded: Regions, starts: List[float], previous_end: Optional[float]) -> Any:
     words = getattr(segment, "words", None)
     start = _new_start(segment, words, unpadded, starts, previous_end)
-    if start == segment.start or float(segment.end) - start < MIN_SEGMENT_SEC:
+    if start == segment.start or _end_with_words(segment, words) - start < MIN_SEGMENT_SEC:
         return segment
     return _replace(segment, start=round(start, 3), words=_first_word_from(words, start))
 
@@ -203,6 +221,17 @@ def _new_start(segment: Any, words: Optional[List[Any]], unpadded: Regions, star
     if words:
         start = min(start, max(float(segment.start), words[0].end - FIRST_WORD_KEEP_SEC))
     return start
+
+
+def _end_with_words(segment: Any, words: Optional[List[Any]]) -> float:
+    """The end ``segment`` will have: a grid segment with words is extended to its last word.
+
+    A grid run that drifted early can end before its first word starts; judged by its own
+    end, moving it onto its words would look like leaving nothing of it.
+    """
+    if words and is_grid(segment):
+        return max(float(segment.end), float(words[-1].end))
+    return float(segment.end)
 
 
 def _start_from_words(words: List[Any], previous_end: Optional[float]) -> float:
@@ -224,7 +253,9 @@ def _start_after_silence(start: float, unpadded: Regions, starts: List[float]) -
 def _extended_end(segment: Any, next_start: float) -> Any:
     """A held grid segment ends at its last word, never before it did nor past the next start."""
     words = segment.words
-    end = min(max(float(segment.end), float(words[-1].end)), max(next_start, float(segment.end)))
+    # A segment moved onto words past its old end starts after that end; it may not end before it starts.
+    own_end = max(float(segment.end), float(segment.start))
+    end = min(max(own_end, float(words[-1].end)), max(next_start, own_end))
     clipped = _last_word_to(words, end)
     if end == segment.end and clipped is words:
         return segment

@@ -158,6 +158,7 @@ services:
       # word-timing pipeline decodes a little slower on every request, not only word requests.
       - INTEL_WORD_TIMESTAMPS=${INTEL_WORD_TIMESTAMPS:-false}
       - INTEL_WORD_LEAD_SEC=${INTEL_WORD_LEAD_SEC:-0.17}
+      - INTEL_KEEP_DRIFTED_GRID_WORDS=${INTEL_KEEP_DRIFTED_GRID_WORDS:-false}
       # Correct INTEL-WHISPER segment times after decoding (transcripts unchanged; false = raw decoder times)
       - INTEL_SEGMENT_TIMING=${INTEL_SEGMENT_TIMING:-true}
       # mask = zero non-speech and decode the full timeline; compact = decode the joined speech
