@@ -441,8 +441,25 @@ class WorkerChannel:
                         raise self._reported_error_cls(message.get("error", f"Unknown {self._log_tag} worker error"))
                     yield message
             finally:
-                if not completed:
-                    self._abandon_stream()
+                self._end_stream(completed)
+
+    def _end_stream(self, completed: bool) -> None:
+        """Under the stream's lock: clean up an abandoned stream, then honour retire_after_stream."""
+        if not completed:
+            self._abandon_stream()
+        if self._state.pop("retire", False) and self._state["process"] is not None:
+            self._teardown_worker()
+
+    def retire_after_stream(self) -> None:
+        """Tear the worker down when the current stream ends, before its lock is released.
+
+        Called from the thread consuming :meth:`stream`, which holds the lock. Shutting the
+        worker down after the stream instead would leave a gap between releasing the lock
+        and taking it again, where another request could start on the worker and then be
+        killed by the shutdown. Done inside the stream's own lock, the next caller simply
+        finds a new generation and reloads.
+        """
+        self._state["retire"] = True
 
     def cancel_in_stream(self) -> None:
         """Ask the worker to stop the in-flight streaming command at its next check.
