@@ -260,3 +260,19 @@ def test_chunk_word_ends_are_region_ends_inside_the_chunk_then_its_length():
 
 def test_chunk_word_ends_on_a_masked_timeline_are_the_chunk_length():
     assert intel_compact.chunk_word_ends([], 0.0, 30.0) == (30.0,)
+
+
+def test_chunk_words_without_a_plan_end_at_the_chunk():
+    context = intel_compact.chunk_words(None, 0.0, 30.0, True)
+    assert context.ends == (30.0,)
+    assert context.file_time(12.5) == 12.5
+    assert context.timing_corrects is True
+
+
+def test_chunk_words_on_the_compact_timeline_map_times_back_to_the_file():
+    table = [(0.0, 5.0, 2.0), (2.5, 9.0, 1.5)]
+    plan = intel_compact.Plan(np.zeros(16000, dtype=np.float32), [0.0, 4.0], table)
+    context = intel_compact.chunk_words(plan, 0.0, 4.0, False)
+    assert context.ends == (2.0, 4.0)
+    assert context.file_time(3.0) == 9.5
+    assert context.timing_corrects is False

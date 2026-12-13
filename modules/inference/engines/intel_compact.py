@@ -35,7 +35,7 @@ from typing import Any, Callable, Iterable, Iterator, List
 import numpy as np
 
 from modules.core import config_intel
-from modules.inference.engines import intel_timing
+from modules.inference.engines import intel_timing, intel_words
 
 SAMPLE_RATE = 16000
 #: A chunk is cut at the region join closest to the target length within this window, then
@@ -70,6 +70,10 @@ class Plan:
     def speech_ends(self) -> List[float]:
         """Where each joined region ends on the decoded timeline; empty when nothing was joined."""
         return [round(compact_start + length, 6) for compact_start, _, length in self.table]
+
+    def file_time(self, t: float) -> float:
+        """A decoded-timeline time on the file's timeline (unchanged when nothing was joined)."""
+        return to_original(t, self.table) if self.table else t
 
     def to_original(self, segments: Iterable[Any]) -> Iterable[Any]:
         """``segments`` on the original timeline; unchanged when nothing was joined."""
@@ -250,3 +254,11 @@ def chunk_word_ends(speech_ends, chunk_start: float, chunk_length: float) -> tup
     """
     inside = [end - chunk_start for end in speech_ends if 0.0 < end - chunk_start < chunk_length]
     return (*inside, chunk_length)
+
+
+def chunk_words(plan: Plan | None, chunk_start: float, chunk_length: float, timing_corrects: bool) -> intel_words.ChunkWords:
+    """What one chunk's words need from the decode plan: where audio ends, file times, whether timing runs."""
+    if plan is None:
+        return intel_words.ChunkWords(ends=(chunk_length,), timing_corrects=timing_corrects)
+    ends = chunk_word_ends(plan.speech_ends(), chunk_start, chunk_length)
+    return intel_words.ChunkWords(ends=ends, file_time=plan.file_time, timing_corrects=timing_corrects)
