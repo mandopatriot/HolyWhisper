@@ -5,7 +5,7 @@ Whisper Pro ASR downloads the models below at run time; none is part of this rep
 ## Sung lines (`SUNG_LINES`)
 
 | | Sound tagger | Voice model |
-|---|---|---|
+| --- | --- | --- |
 | Model | PANNs MobileNetV2, trained on AudioSet | WeSpeaker ResNet34 (`voxceleb_resnet34_LM`), trained on VoxCeleb2 |
 | Used for | Speech and Singing probabilities per second | A speaker embedding per segment, from the vocal stem |
 | File | `MobileNetV2_mAP=0.383.pth` (20.8 MB) | `voxceleb_resnet34_LM.onnx` (26.5 MB) |

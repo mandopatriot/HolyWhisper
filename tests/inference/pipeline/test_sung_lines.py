@@ -125,6 +125,15 @@ def test_when_the_probe_cannot_tell_the_decoded_length_decides(models):
     assert len(sung_lines.apply(segments, MIX, STEM)) == 3
 
 
+def test_audio_that_decodes_to_nothing_is_too_short(models):
+    """The probe could not tell and the decode is empty: left alone, with no model loaded."""
+    models.probe.return_value = 0.0
+    models.decode.return_value = np.zeros(0, dtype=np.float32)
+    segments = _segments()
+    assert sung_lines.apply(segments, MIX, STEM) is segments
+    models.weights.assert_not_called()
+
+
 def test_a_minimum_of_zero_judges_everything(models):
     """SUNG_LINES_MIN_AUDIO_SEC=0: even a short isolated clip goes through the rule."""
     models.probe.return_value = 30.0

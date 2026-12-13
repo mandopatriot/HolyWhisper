@@ -94,18 +94,25 @@ def _apply(segments: list, paths: tuple, pause: Optional[Callable[[], Any]]) -> 
 def _audio_to_judge(mix_path: str, checked: bool) -> Any:
     """The request's audio, decoded; None when ``auto`` (``checked``) leaves audio this short alone.
 
-    The length is probed first, so a short request costs no decode; where the probe cannot
-    tell, the decoded length decides.
+    The length is probed first, so a short request costs no decode. A probe that could not
+    read the duration answers 0, and then the decoded length decides.
     """
-    if checked and _too_short(utils.get_audio_duration(mix_path)):
+    if not checked:
+        return vad.decode_audio(mix_path)
+    if _probed_too_short(mix_path):
         return None
     mix = vad.decode_audio(mix_path)
-    return None if checked and _too_short(len(mix) / _RATE) else mix
+    return None if _too_short(len(mix) / _RATE) else mix
+
+
+def _probed_too_short(mix_path: str) -> bool:
+    probed = utils.get_audio_duration(mix_path)
+    return probed > 0 and _too_short(probed)
 
 
 def _too_short(seconds: float) -> bool:
-    """Whether ``auto`` leaves audio of this length alone; 0 is a duration the probe could not read."""
-    if not 0 < seconds < config_sung.SUNG_LINES_MIN_AUDIO_SEC:
+    """Whether ``auto`` leaves audio of this length alone."""
+    if seconds >= config_sung.SUNG_LINES_MIN_AUDIO_SEC:
         return False
     logger.info("[Sung] %.0f s of audio is too short to know the speakers by; sung lines left as decoded.", seconds)
     return True

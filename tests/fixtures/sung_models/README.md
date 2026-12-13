@@ -7,7 +7,7 @@ Made on 2026-12-13 from the seeded inputs in `tests/inference/pipeline/sung_refe
 The PyTorch PANNs MobileNetV2 on `tagger_clips()`, loaded with `tagger_weights()` (random, untrained).
 
 | | |
-|---|---|
+| --- | --- |
 | Model definition | `pytorch/models.py` of github.com/qiuqiangkong/audioset_tagging_cnn at commit `542c8c8bbb4287de5b2b622bc502423b27474b33` |
 | Libraries | torch 2.13.0+cpu, torchlibrosa 0.1.0 (the model's STFT and mel front end) |
 | `probabilities` | `(3, 527)` float32: `model(clips)["clipwise_output"]` in eval mode |
