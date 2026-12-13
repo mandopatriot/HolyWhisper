@@ -118,6 +118,9 @@ def _build_segment_dict(segment) -> dict:
     timed = _timed_words(getattr(segment, "words", None))
     if timed:
         seg_dict["words"] = timed
+        kind = getattr(segment, "word_timing", None)
+        if kind:
+            seg_dict["word_timing"] = kind  # runtime/word_timing reads and removes it
     return seg_dict
 
 

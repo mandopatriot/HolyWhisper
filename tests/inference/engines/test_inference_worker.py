@@ -168,6 +168,12 @@ class TestFlatteningToPicklablePayloads:
         }
         assert inference_worker._segment_to_dict(SimpleNamespace()) == {"start": 0.0, "end": 0.0, "text": "", "words": None}
 
+    def test_a_segments_own_word_timing_crosses_the_pipe_only_when_set(self):
+        """A NeMo model tags its own segments "asr"; others carry no key, as before."""
+        tagged = SimpleNamespace(start=0.0, end=1.0, text="hi", words=None, word_timing="asr")
+        assert inference_worker._segment_to_dict(tagged)["word_timing"] == "asr"
+        assert "word_timing" not in inference_worker._segment_to_dict(SimpleNamespace(word_timing=None))
+
     def test_a_word_spelled_text_instead_of_word_is_still_carried(self):
         """WhisperX and faster-whisper disagree on the attribute name for the same value."""
         assert inference_worker._word_to_dict(SimpleNamespace(start=1.0, end=1.2, text="hi"))["word"] == "hi"

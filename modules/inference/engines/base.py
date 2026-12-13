@@ -24,6 +24,10 @@ class SegmentWrapper:
     end: float
     text: str
     words: Optional[list[Any]] = None
+    #: How ``words`` were timed, when the engine knows better than its type does: a PARAKEET or
+    #: CANARY engine sets "asr" on what its own model decoded, and its Whisper companion's
+    #: segments (DTW) carry none. See runtime/word_timing.
+    word_timing: Optional[str] = None
 
 
 class BaseASREngine:
