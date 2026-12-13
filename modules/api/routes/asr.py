@@ -48,6 +48,7 @@ class RequestParams(TypedDict, total=False):
     word_timestamps: bool
     force_transcription: Optional[bool]
     clean_audio: Optional[bool]
+    sung_lines: Optional[str]
     max_line_width: Optional[int]
     max_line_count: Optional[int]
 
@@ -383,6 +384,7 @@ def _apply_prompt_and_format_flags(
     if clean_audio is None:
         clean_audio = _parse_bool_param(query_params, form_data, "enable_vocal_separation", None)
     params["clean_audio"] = clean_audio
+    params["sung_lines"] = _pick_first(query_params, form_data, ["sung_lines"])
     if params["subtitle_highlight_words"]:
         params["word_timestamps"] = True
 

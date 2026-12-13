@@ -196,8 +196,22 @@ services:
       # Ask the engine for word timings to time split cues. Off: on Intel GPU it costs ~5-8%
       # and moved cue starts early; split cues are timed by character share instead.
       - SUBTITLE_LAYOUT_WORDS=${SUBTITLE_LAYOUT_WORDS:-false}
+      # --- [SUNG LINES] ---
+      # auto: on requests that isolate vocals, keep what characters sing and drop soundtrack songs.
+      # always: flag every sung line on any request. never: off. (docs/TUNING.md, "Sung lines")
+      - SUNG_LINES=${SUNG_LINES:-auto}
       # Write segments flagged as sung between music notes (SRT/VTT/TXT/TSV); JSON keeps the flag.
       - SUNG_LINES_MARKS=${SUNG_LINES_MARKS:-true}
+      # Sung at or above this Singing/Speech ratio (log10); a run is scene singing at or above this
+      # voice match; a line with at least this Speech probability is never dropped (1 = no such guard).
+      - SUNG_LINES_RATIO=${SUNG_LINES_RATIO:--0.75}
+      - SUNG_LINES_MATCH=${SUNG_LINES_MATCH:-0.35}
+      - SUNG_LINES_KEEP_SPEECH=${SUNG_LINES_KEEP_SPEECH:-0.15}
+      # auto leaves shorter audio alone: too little dialogue to know the speakers by.
+      - SUNG_LINES_MIN_AUDIO_SEC=${SUNG_LINES_MIN_AUDIO_SEC:-600}
+      # Tagger step: 1.0 (about 2 min per hour of audio on two cores) or 0.5 (about 4 min; keeps
+      # a few more sung lines).
+      - SUNG_LINES_TAGGER_STEP_SEC=${SUNG_LINES_TAGGER_STEP_SEC:-1.0}
 
       # --- [HALLUCINATION FILTERS] ---
       # Collapse this many identical segments in a row to one (min 2).

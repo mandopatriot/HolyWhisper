@@ -230,6 +230,68 @@ The looping clip's runaway tokens never reached its text, so the cap only cut th
 
 These are CPU figures with one looping clip; the Arc A380 hasn't been measured yet. Both settings are read at startup, so other values can be tried with a restart.
 
+### Sung lines (`SUNG_LINES`)
+
+A character singing in the scene belongs in the subtitle; a song on the soundtrack doesn't. With vocal isolation on, the decoder hears both, and background lyrics turn up as lines (48 extra cues in silence on Cars). `SUNG_LINES=auto` (the default) sorts them on requests that isolate vocals: it finds the sung segments, matches each sung run's voice to the people who speak in the file, keeps the runs that match (flagged `sung`, written `♪ … ♪`) and drops the ones that don't. It does nothing, and costs nothing, on a request that doesn't isolate.
+
+**How it decides.**
+
+1. A sound tagger (PANNs MobileNetV2, AudioSet) reads the request's audio and gives Speech and Singing for every second (`SUNG_LINES_TAGGER_STEP_SEC`). A segment is sung when log10((Singing + 0.001) / (Speech + 0.001)) is at least `SUNG_LINES_RATIO` (−0.75).
+2. A speaker model (WeSpeaker ResNet34) embeds each segment's voice from the vocal stem. The segments that are confidently speech are clustered into the file's dialogue speakers; a voice counts as a speaker with at least 30 s of speech.
+3. Sung segments less than 5 s apart form a run. The run's mean voice is compared with every speaker: at `SUNG_LINES_MATCH` (0.35) or more it is scene singing, below it a background song. Where there is nothing to compare, nothing is dropped: with no dialogue speaker in the file (under 30 s of clear speech in any one voice), or for a sung segment with under a second of voice in the stem, the segment is kept and flagged `sung` without `scene`.
+4. In a background run, a segment with Speech of at least `SUNG_LINES_KEEP_SPEECH` (0.15) is somebody talking over the song, and is kept as an ordinary line. Setting it to 1 removes this guard, so the whole run is dropped.
+
+**Measured** on dev01 with the server's own modules, human subtitles as the reference and their cues standing in for segments: Bubble Guppies S01E01, Whose Line S01E01 and Encanto for scene singing; Derry Girls S01E01, Reacher S01E01, Cars and Encanto's two soundtrack songs for background; Kim's Convenience and Ted Lasso S01E01 as episodes with no captioned songs. The vocal stems came from the server's own isolation path.
+
+| title | sung lines found | scene singing kept | background lines dropped | spoken lines dropped | ♪ on lines a human also marks |
+| --- | --- | --- | --- | --- | --- |
+| Bubble Guppies | 93 of 107 | 100 of 107 | – | 3 of 504 | 85 of 114 |
+| Whose Line | 35 of 54 | 54 of 54 | – | 0 of 332 | 35 of 40 |
+| Encanto | 556 of 619 | 419 of 421 | 164 of 198 | 13 of 957 | 367 of 390 |
+| Derry Girls | 12 of 12 | – | 5 of 12 | 0 of 455 | 2 of 5 |
+| Reacher | 65 of 80 | – | 51 of 80 | 2 of 870 | – |
+| Cars | 58 of 63 | – | 8 of 63 | 1 of 1509 | 47 of 84 |
+| Kim's Convenience | – | – | – | 0 of 474 | – |
+| Ted Lasso | – | – | – | 5 of 582 | 0 of 2 |
+| **all eight** | 819 of 935 (88%) | 573 of 582 (98%) | 228 of 353 (65%) | 24 of 5683 (0.4%) | 536 of 635 (84%) |
+
+- **Scene singing is mostly safe:** 9 of 582 lines lost, 7 of them one run in Bubble Guppies.
+- **The known miss is a soundtrack song with characters talking over it.** Cars' opening race and "Life is a Highway" run under commentary and dialogue; the talkers' voices are in the run, so it reads as scene singing and is kept, which is what happens without the rule. Songs nobody talks over separate cleanly: given the sung lines, a run's voice scored 0.08–0.33 against the nearest speaker for those, and 0.44–0.81 for character songs.
+- **The spoken lines lost** are short shouts over a loud song. Without the speech guard about twice as many are lost (0.8%), and about 9 points more background lines are dropped.
+- **Singers need clear speech elsewhere in the file.** Whose Line's performers mostly speak right around their songs; with that speech hidden, its songs no longer matched.
+- **The voices must come from the vocal stem.** From the plain mix, the match on Encanto (music under most dialogue) fell from 96% to 70%. That is why `auto` acts only on isolated requests.
+- **Why a tagger:** Silero on the stem found 7–67% of sung cues, and the level of music under a voice flagged 9–30% of spoken lines. The tagger separates sung from spoken cues with AUC 0.96–1.00 per title; a 327 MB model from the same family (CNN14) did no better than the 21 MB one used.
+- **Short audio is left alone** (`SUNG_LINES_MIN_AUDIO_SEC`, 600 s): a clip, or one piece of a file sent in pieces, has too little dialogue to know the speakers by. It costs one duration probe, and nothing is decoded again or loaded; only where the probe cannot read a duration is the audio decoded to measure it.
+- These are cue-level figures on six titles with songs. The server judges its own transcribed segments, which has not been measured on the A380 yet.
+
+**Cost.** Both models run on the CPU after decoding, so this adds to every request `auto` acts on (and, for the tagger, every request under `always`). Measured with the server's modules on two cores of dev01 while its other six were busy, on a 54-minute episode (Reacher, 671–752 transcribed segments):
+
+| step | time | per hour of audio |
+| --- | --- | --- |
+| Sound tagger (a 2 s window every second, the default) | 110 s | about 120 s |
+| Voice embeddings | 30–46 s | 33–51 s |
+| The rule itself | under 0.1 s | – |
+
+- Peak memory of the process was about 790 MiB with both models loaded; the decoded 16 kHz audio is 200 MiB of that, and the models themselves about 130 MiB.
+- **The tagger step is a setting, `SUNG_LINES_TAGGER_STEP_SEC`.** Both steps were measured end to end on the eight titles:
+
+  | step | tagger time on two cores | sung lines found | scene singing kept | background lines dropped | spoken lines dropped |
+  | --- | --- | --- | --- | --- | --- |
+  | `1.0` (default) | about 2 min per hour of audio (122 s) | 819 of 935 | 573 of 582 (98%) | 228 of 353 | 24 of 5683 |
+  | `0.5` | about 4 min per hour of audio (215 s) | 814 of 935 | 579 of 582 (99.5%) | 231 of 353 | 25 of 5683 |
+
+  The two tell sung from spoken cues equally well (AUC within 0.004 on every title); the difference is single runs whose verdict flips, the largest a seven-line run in Bubble Guppies.
+- Both steps yield to priority requests: the tagger calls the request's preemption check after every batch of 64 windows (64 s of audio at the default step, 32 s at `0.5`), and the voice model every 50 segments.
+- A long isolated file with nothing sung costs the tagger only: the stem is not decoded and the voice model is not loaded.
+- Not timed on the A380 host yet. For scale, isolation itself took about 3.4% of the audio's length there (about 120 s per hour), so on two cores the two models add about as much again; more cores shorten the tagger.
+
+**Models.** A sound tagger (21 MB) and a voice model (26 MB), kept in the model cache, pinned by sha256, and run on the CPU in numpy and ONNX Runtime; NOTICE.md has their sources and licences.
+
+- **At startup** a model is downloaded with the others only when every request would use it: the tagger under `SUNG_LINES=always`, and both under `auto` on a server with `ENABLE_VOCAL_SEPARATION=true` (where the voice model then runs on the long requests that contain sung segments).
+- **Otherwise** each is downloaded and loaded by the first request that needs it: the tagger by any request the setting acts on, the voice model by `auto` only. That request waits for the download; if it fails, the request's lines are returned as decoded, and requests in the next 10 minutes go without the model at once rather than each waiting through its own attempts.
+- `always` never loads the voice model, and `never` loads neither.
+- Both are unloaded with the engines.
+
 ### Word Timestamps
 
 Enable `word_timestamps=true` in API calls to get word-level timing information in JSON output. This is useful for precise subtitle alignment and karaoke-style displays.
