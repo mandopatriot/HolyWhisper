@@ -378,3 +378,22 @@ class TestRecyclingTheIntelWorker:
         segments.close()
         assert engine._recycle.requests == 0
         channel.retire_after_stream.assert_not_called()
+
+    def test_a_worker_recycled_between_the_load_check_and_the_stream_is_reloaded_once(self, monkeypatch):
+        """The stale handle is refused by the new worker; the proxy reloads and starts again."""
+        channel, engine = self._intel(monkeypatch)
+        stale = isolated_engine.worker_channel.WorkerReportedError("No engine loaded for handle")
+        channel.stream.side_effect = [stale, self._stream(5300.0)]
+        channel.generation.side_effect = [0, 1, 1]
+        channel.call_with_generation.return_value = ("gpu:0", 1)
+        segments, _ = engine.transcribe("/clip.wav", word_timestamps=True)
+        assert [s.text for s in segments] == ["a"]
+        assert channel.stream.call_count == 2
+        channel.call_with_generation.assert_called_once()
+
+    def test_a_refused_request_on_an_unchanged_worker_still_fails(self, monkeypatch):
+        channel, engine = self._intel(monkeypatch)
+        channel.stream.side_effect = isolated_engine.worker_channel.WorkerReportedError("bad audio")
+        with pytest.raises(isolated_engine.worker_channel.WorkerReportedError):
+            engine.transcribe("/clip.wav", word_timestamps=True)
+        assert channel.stream.call_count == 1
