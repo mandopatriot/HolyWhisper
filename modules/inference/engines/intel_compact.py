@@ -67,6 +67,10 @@ class Plan:
     split_points: List[float]
     table: List[tuple] = field(default_factory=list)
 
+    def speech_ends(self) -> List[float]:
+        """Where each joined region ends on the decoded timeline; empty when nothing was joined."""
+        return [round(compact_start + length, 6) for compact_start, _, length in self.table]
+
     def to_original(self, segments: Iterable[Any]) -> Iterable[Any]:
         """``segments`` on the original timeline; unchanged when nothing was joined."""
         if not self.table:
@@ -236,3 +240,13 @@ def iter_mapped(segments: Iterable[Any], table: List[tuple]) -> Iterator[Any]:
         close = getattr(segments, "close", None)
         if close:
             close()
+
+
+def chunk_word_ends(speech_ends, chunk_start: float, chunk_length: float) -> tuple:
+    """Where audio ends inside one chunk, on the chunk's timeline: joined region ends, then the chunk's own end.
+
+    A word's DTW correction never moves it past the first of these after its start
+    (intel_words.words_from_result).
+    """
+    inside = [end - chunk_start for end in speech_ends if 0.0 < end - chunk_start < chunk_length]
+    return (*inside, chunk_length)
