@@ -255,7 +255,7 @@ def _append_highlighted_srt_blocks(srt_lines: list, block_idx: int, segment: dic
     sub_blocks = format_srt_highlighted_blocks(segment)
     prefix = _apply_speaker_prefix("", segment.get("speaker"))  # the blocks come with it; _cue_text puts it back
     for start_ts, end_ts, text in sub_blocks:
-        text = _cue_text(segment, text[len(prefix) :], (max_line_width, max_line_count))
+        text = _cue_text(segment, text.removeprefix(prefix), (max_line_width, max_line_count))
         srt_lines.append(f"{block_idx}\n{format_timestamp(start_ts)} --> {format_timestamp(end_ts)}\n{text}\n")
         block_idx += 1
     return block_idx
