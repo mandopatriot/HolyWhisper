@@ -97,3 +97,46 @@ def test_compose_forwards_the_worker_recycle_settings(name, default):
     """docker-compose.yml forwards the settings with the code's defaults (an empty limit: sized from the card)."""
     text = (Path(__file__).resolve().parents[2] / "docker-compose.yml").read_text(encoding="utf-8")
     assert f"- {name}=${{{name}:-{default}}}" in text
+
+
+@pytest.mark.parametrize(
+    ("name", "raw", "expected"),
+    [
+        ("INTEL_MAX_NEW_TOKENS_EN", None, 224),
+        ("INTEL_MAX_NEW_TOKENS_EN", "", 224),
+        ("INTEL_MAX_NEW_TOKENS_EN", "256", 256),
+        ("INTEL_MAX_NEW_TOKENS_EN", "448", 448),
+        ("INTEL_MAX_NEW_TOKENS_EN", "1", 1),
+        ("INTEL_MAX_NEW_TOKENS_EN", "0", 224),
+        ("INTEL_MAX_NEW_TOKENS_EN", "449", 224),
+        ("INTEL_MAX_NEW_TOKENS_EN", "200.5", 224),
+        ("INTEL_MAX_NEW_TOKENS_EN", "lots", 224),
+        ("INTEL_MAX_NEW_TOKENS", None, 448),
+        ("INTEL_MAX_NEW_TOKENS", "300", 300),
+        ("INTEL_MAX_NEW_TOKENS", "-5", 448),
+        ("INTEL_MAX_NEW_TOKENS", "nan", 448),
+    ],
+)
+def test_token_caps_parse_whole_numbers_from_1_to_448(name, raw, expected):
+    """448 is Whisper's own limit, so no cap; anything outside 1-448 or not whole is the default."""
+    env = {key: value for key, value in os.environ.items() if key != name}
+    if raw is not None:
+        env[name] = raw
+    with mock.patch.dict(os.environ, env, clear=True):
+        reloaded = importlib.reload(config_intel)
+    assert getattr(reloaded, name) == expected
+
+
+def test_a_fractional_token_cap_says_why_it_was_refused(caplog):
+    """The warning names the setting and the default it falls back to."""
+    with mock.patch.dict(os.environ, {"INTEL_MAX_NEW_TOKENS_EN": "200.5"}):
+        with caplog.at_level("WARNING"):
+            importlib.reload(config_intel)
+    assert "INTEL_MAX_NEW_TOKENS_EN=200.5 is not a whole number of tokens; using the default 224." in caplog.text
+
+
+@pytest.mark.parametrize(("name", "default"), [("INTEL_MAX_NEW_TOKENS_EN", "224"), ("INTEL_MAX_NEW_TOKENS", "448")])
+def test_compose_forwards_the_token_caps(name, default):
+    """docker-compose.yml forwards both caps with the code's defaults."""
+    text = (Path(__file__).resolve().parents[2] / "docker-compose.yml").read_text(encoding="utf-8")
+    assert f"- {name}=${{{name}:-{default}}}" in text
