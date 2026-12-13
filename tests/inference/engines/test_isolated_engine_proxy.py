@@ -350,7 +350,7 @@ class TestRecyclingTheIntelWorker:
         channel.generation.return_value = 0
         engine = _engine(channel, engine_type="INTEL-WHISPER")
         engine._recycle.reset(0)
-        engine._recycle.first_mb = 5200.0
+        engine._recycle.low_mb = 5200.0
         return channel, engine
 
     def test_a_reading_past_the_limit_retires_the_worker_at_the_end_of_the_stream(self, monkeypatch):
