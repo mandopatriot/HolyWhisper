@@ -78,7 +78,10 @@ def _apply(segments: list, paths: tuple, pause: Optional[Callable[[], Any]]) -> 
     step_sec = config_sung.SUNG_LINES_TAGGER_STEP_SEC
     tags = sound_tagger.segment_tags(sound_tagger.tags(mix, sung_models.tagger_weights(), pause, step_sec), segments, step_sec)
     del mix
-    verdicts = sung_rule.verdicts(segments, tags, _voices(stem_path, segments), _limits())
+    limits = _limits()
+    # Nothing sung, nothing to judge: the stem is not decoded and the voice model is not loaded.
+    voices = _voices(stem_path, segments, pause) if _any_sung(tags, limits) else None
+    verdicts = sung_rule.verdicts(segments, tags, voices, limits)
     logger.info(
         "[Sung] %d of %d segments sung: %d scene singing, %d background dropped, %d unjudged (%.1f s)",
         len(verdicts) - verdicts.count(None),
@@ -118,11 +121,15 @@ def _too_short(seconds: float) -> bool:
     return True
 
 
-def _voices(stem_path: Optional[str], segments: list) -> Any:
+def _any_sung(tags: Any, limits: sung_rule.Thresholds) -> bool:
+    return bool((sung_rule.sung_ratio(tags) >= limits.ratio).any())
+
+
+def _voices(stem_path: Optional[str], segments: list, pause: Optional[Callable[[], Any]]) -> Any:
     """Each segment's voice from the vocal stem, or None when there is no stem to judge by."""
     if not stem_path:
         return None
-    return voice_embedder.embed(vad.decode_audio(stem_path), segments, sung_models.voice_session())
+    return voice_embedder.embed(vad.decode_audio(stem_path), segments, sung_models.voice_session(), pause)
 
 
 def _limits() -> sung_rule.Thresholds:

@@ -1,6 +1,6 @@
 # Third-party models
 
-Whisper Pro ASR downloads the models below at run time; none is part of this repository or of the container image. Each download is pinned to one file by its sha256 (`modules/core/model_provisioning.py`), and a file that does not match is refused.
+Whisper Pro ASR downloads the models below at run time; none is part of this repository or of the container image. Each download is pinned to one file by its sha256 (`modules/core/model_provisioning.py`), and a file that does not match is refused. The sung-lines models are downloaded at startup when every request would use them (`SUNG_LINES=always`, or `auto` with `ENABLE_VOCAL_SEPARATION=true`), and otherwise by the first request that needs them; `SUNG_LINES=never` downloads neither.
 
 ## Sung lines (`SUNG_LINES`)
 
