@@ -365,6 +365,7 @@ graph TD
 │   │       ├── intel_engine.py
 │   │       ├── intel_compact.py     # INTEL_VAD_MODE=compact: decode the joined speech regions, map times back
 │   │       ├── intel_words.py       # OpenVINO word timings -> words per segment (INTEL_WORD_TIMESTAMPS)
+│   │       ├── intel_drift.py       # Drifted whole-second grid runs: found, logged, kept (INTEL_KEEP_DRIFTED_GRID_WORDS)
 │   │       ├── intel_timing.py      # INTEL speech mask + segment times corrected after decoding
 │   │       ├── whisperx_engine.py
 │   │       ├── whisperx_worker.py         # Isolated child-process entrypoint (spawn)
