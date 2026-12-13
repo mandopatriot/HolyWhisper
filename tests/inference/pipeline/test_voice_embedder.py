@@ -107,3 +107,12 @@ def test_the_session_runs_on_the_cpu():
     importer.assert_called_once_with("onnxruntime")
     runtime.InferenceSession.assert_called_once_with("/models/voice.onnx", providers=["CPUExecutionProvider"])
     assert session is runtime.InferenceSession.return_value
+
+
+def test_the_pause_hook_runs_every_fifty_segments():
+    """120 segments: after the 50th and the 100th, whether or not they had a voice."""
+    pause = mock.Mock()
+    segments = [{"start": 0.0, "end": 2.0}] * 60 + [{"start": 0.0, "end": 0.1}] * 60
+    voices = voice_embedder.embed(_tone(3.0), segments, _session(), pause)
+    assert pause.call_count == 2
+    assert not np.isnan(voices[:60]).any() and np.isnan(voices[60:]).all()

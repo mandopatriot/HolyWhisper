@@ -14,6 +14,7 @@ def test_run_transcription_hands_sung_lines_the_mix_and_what_was_decoded():
     sung = [{"start": 0.0, "end": 1.0, "text": "La la", "sung": True, "scene": True}]
     with (
         mock.patch("modules.core.config.ENABLE_VOCAL_SEPARATION", False),
+        mock.patch("modules.core.config_sung.SUNG_LINES_MARKS", True),
         mock.patch.object(model_manager, "_isolate_vocals_if_needed", return_value="stem.wav"),
         mock.patch.object(model_manager, "_cleanup_isolated_file_safe"),
         mock.patch.object(model_manager.speech_check, "drop_unspoken_stock_phrases", side_effect=lambda segments, _path: segments),

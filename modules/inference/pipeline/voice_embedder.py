@@ -18,7 +18,7 @@ of them has no usable voice and gets a row of NaN.
 from __future__ import annotations
 
 import importlib
-from typing import Any, Sequence
+from typing import Any, Callable, Optional, Sequence
 
 import numpy as np
 
@@ -27,6 +27,7 @@ _RATE = 16000
 _FRAME, _SHIFT, _N_FFT, _BINS = 400, 160, 512, 80
 _PAD_SEC, _MIN_VOICED_SEC, _MAX_VOICED_SEC = 0.3, 1.0, 10.0
 _VOICED_DBFS = -45.0
+_PAUSE_EVERY = 50
 _POVEY = (0.5 - 0.5 * np.cos(2 * np.pi * np.arange(_FRAME) / (_FRAME - 1))) ** 0.85
 _FLOOR = 1.1920929e-07  # float32 epsilon, Kaldi's floor under the log
 
@@ -37,15 +38,25 @@ def open_session(path: str) -> Any:
     return runtime.InferenceSession(path, providers=["CPUExecutionProvider"])
 
 
-def embed(stem: np.ndarray, segments: Sequence[Any], session: Any) -> np.ndarray:
-    """``(n, 256)`` unit voice embeddings from 16 kHz mono ``stem``; NaN rows where a segment has no usable voice."""
+def embed(stem: np.ndarray, segments: Sequence[Any], session: Any, pause: Optional[Callable[[], Any]] = None) -> np.ndarray:
+    """``(n, 256)`` unit voice embeddings from 16 kHz mono ``stem``; NaN rows where a segment has no usable voice.
+
+    ``pause`` is called every 50 segments, so a film's worth of embeddings can yield to a
+    priority request.
+    """
     out = np.full((len(segments), DIMENSIONS), np.nan, dtype=np.float64)
     for k, segment in enumerate(segments):
         start = float(segment.get("start") or 0.0)
         voice = voiced(stem, start, float(segment.get("end") or start))
         if len(voice) >= _MIN_VOICED_SEC * _RATE:
             out[k] = _embedding(session, voice)
+        _pause_after(pause, k)
     return out
+
+
+def _pause_after(pause: Optional[Callable[[], Any]], index: int) -> None:
+    if pause is not None and index % _PAUSE_EVERY == _PAUSE_EVERY - 1:
+        pause()
 
 
 def voiced(stem: np.ndarray, start: float, end: float) -> np.ndarray:

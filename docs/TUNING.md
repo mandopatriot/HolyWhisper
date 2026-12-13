@@ -238,7 +238,7 @@ A character singing in the scene belongs in the subtitle; a song on the soundtra
 
 1. A sound tagger (PANNs MobileNetV2, AudioSet) reads the request's audio and gives Speech and Singing for every second (`SUNG_LINES_TAGGER_STEP_SEC`). A segment is sung when log10((Singing + 0.001) / (Speech + 0.001)) is at least `SUNG_LINES_RATIO` (−0.75).
 2. A speaker model (WeSpeaker ResNet34) embeds each segment's voice from the vocal stem. The segments that are confidently speech are clustered into the file's dialogue speakers; a voice counts as a speaker with at least 30 s of speech.
-3. Sung segments less than 5 s apart form a run. The run's mean voice is compared with every speaker: at `SUNG_LINES_MATCH` (0.35) or more it is scene singing, below it a background song.
+3. Sung segments less than 5 s apart form a run. The run's mean voice is compared with every speaker: at `SUNG_LINES_MATCH` (0.35) or more it is scene singing, below it a background song. Where there is nothing to compare, nothing is dropped: with no dialogue speaker in the file (under 30 s of clear speech in any one voice), or for a sung segment with under a second of voice in the stem, the segment is kept and flagged `sung` without `scene`.
 4. In a background run, a segment with Speech of at least `SUNG_LINES_KEEP_SPEECH` (0.15) is somebody talking over the song, and is kept as an ordinary line. Setting it to 1 removes this guard, so the whole run is dropped.
 
 **Measured** on dev01 with the server's own modules, human subtitles as the reference and their cues standing in for segments: Bubble Guppies S01E01, Whose Line S01E01 and Encanto for scene singing; Derry Girls S01E01, Reacher S01E01, Cars and Encanto's two soundtrack songs for background; Kim's Convenience and Ted Lasso S01E01 as episodes with no captioned songs. The vocal stems came from the server's own isolation path.
@@ -261,7 +261,7 @@ A character singing in the scene belongs in the subtitle; a song on the soundtra
 - **Singers need clear speech elsewhere in the file.** Whose Line's performers mostly speak right around their songs; with that speech hidden, its songs no longer matched.
 - **The voices must come from the vocal stem.** From the plain mix, the match on Encanto (music under most dialogue) fell from 96% to 70%. That is why `auto` acts only on isolated requests.
 - **Why a tagger:** Silero on the stem found 7–67% of sung cues, and the level of music under a voice flagged 9–30% of spoken lines. The tagger separates sung from spoken cues with AUC 0.96–1.00 per title; a 327 MB model from the same family (CNN14) did no better than the 21 MB one used.
-- **Short audio is left alone** (`SUNG_LINES_MIN_AUDIO_SEC`, 600 s): a clip, or one piece of a file sent in pieces, has too little dialogue to know the speakers by. It costs one duration probe; nothing is decoded again or loaded.
+- **Short audio is left alone** (`SUNG_LINES_MIN_AUDIO_SEC`, 600 s): a clip, or one piece of a file sent in pieces, has too little dialogue to know the speakers by. It costs one duration probe, and nothing is decoded again or loaded; only where the probe cannot read a duration is the audio decoded to measure it.
 - These are cue-level figures on six titles with songs. The server judges its own transcribed segments, which has not been measured on the A380 yet.
 
 **Cost.** Both models run on the CPU after decoding, so this adds to every request `auto` acts on (and, for the tagger, every request under `always`). Measured with the server's modules on two cores of dev01 while its other six were busy, on a 54-minute episode (Reacher, 671–752 transcribed segments):
@@ -281,13 +281,14 @@ A character singing in the scene belongs in the subtitle; a song on the soundtra
   | `0.5` | about 4 min per hour of audio (215 s) | 814 of 935 | 579 of 582 (99.5%) | 231 of 353 | 25 of 5683 |
 
   The two tell sung from spoken cues equally well (AUC within 0.004 on every title); the difference is single runs whose verdict flips, the largest a seven-line run in Bubble Guppies.
-- The tagger calls the request's preemption check after every 64 s of audio, so a priority request doesn't wait behind a film.
+- Both steps yield to priority requests: the tagger calls the request's preemption check after every batch of 64 windows (64 s of audio at the default step, 32 s at `0.5`), and the voice model every 50 segments.
+- A long isolated file with nothing sung costs the tagger only: the stem is not decoded and the voice model is not loaded.
 - Not timed on the A380 host yet. For scale, isolation itself took about 3.4% of the audio's length there (about 120 s per hour), so on two cores the two models add about as much again; more cores shorten the tagger.
 
 **Models.** A sound tagger (21 MB) and a voice model (26 MB), kept in the model cache, pinned by sha256, and run on the CPU in numpy and ONNX Runtime; NOTICE.md has their sources and licences.
 
 - **At startup** they are downloaded with the other models when every request would use them: `SUNG_LINES=always`, or `auto` on a server with `ENABLE_VOCAL_SEPARATION=true`.
-- **Otherwise** each is downloaded and loaded by the first request that needs it: the tagger by any request the setting acts on, the voice model by `auto` only. That request waits for the download; if it fails, the request's lines are returned as decoded and the next one tries again.
+- **Otherwise** each is downloaded and loaded by the first request that needs it: the tagger by any request the setting acts on, the voice model by `auto` only. That request waits for the download; if it fails, the request's lines are returned as decoded, and requests in the next 10 minutes go without the model at once rather than each waiting through its own attempts.
 - `always` never loads the voice model, and `never` loads neither.
 - Both are unloaded with the engines.
 

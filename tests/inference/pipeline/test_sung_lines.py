@@ -24,6 +24,7 @@ def _segments():
 
 
 _VERDICTS = [None, sung_rule.SCENE, sung_rule.BACKGROUND, sung_rule.SUNG]
+_TAGS = np.array([[0.6, 0.0], [0.01, 0.05], [0.01, 0.05], [0.01, 0.05]])  # Speech, Singing: one spoken, three sung
 
 
 @pytest.fixture(autouse=True)
@@ -51,7 +52,7 @@ def _models():
         mock.patch.object(sung_lines.sung_models, "tagger_weights", return_value={"w": 1}) as weights,
         mock.patch.object(sung_lines.sung_models, "voice_session", return_value="session") as session,
         mock.patch.object(sung_lines.sound_tagger, "tags", return_value="steps") as tags,
-        mock.patch.object(sung_lines.sound_tagger, "segment_tags", return_value="tags") as segment_tags,
+        mock.patch.object(sung_lines.sound_tagger, "segment_tags", return_value=_TAGS) as segment_tags,
         mock.patch.object(sung_lines.voice_embedder, "embed", return_value="voices") as embed,
         mock.patch.object(sung_lines.sung_rule, "verdicts", return_value=list(_VERDICTS)) as verdicts,
     ):
@@ -79,8 +80,9 @@ def test_auto_on_an_isolated_request_drops_background_and_flags_the_rest(models)
     models.tags.assert_called_once_with(_LONG, {"w": 1}, None, 1.0)
     models.segment_tags.assert_called_once_with("steps", segments, 1.0)
     assert [call.args[0] for call in models.decode.call_args_list] == [MIX, STEM]
-    models.embed.assert_called_once_with(_LONG, segments, "session")
-    assert models.verdicts.call_args.args[:3] == (segments, "tags", "voices")
+    models.embed.assert_called_once_with(_LONG, segments, "session", None)
+    assert models.verdicts.call_args.args[0] == segments
+    assert models.verdicts.call_args.args[1] is _TAGS and models.verdicts.call_args.args[2] == "voices"
 
 
 def test_the_rule_gets_the_configured_thresholds(models):
@@ -220,3 +222,22 @@ def test_the_tagger_step_setting_reaches_both_the_tags_and_their_reading(models)
     with mock.patch.object(config_sung, "SUNG_LINES_TAGGER_STEP_SEC", 0.5):
         sung_lines.apply(_segments(), MIX, STEM)
     assert models.tags.call_args.args[3] == 0.5 and models.segment_tags.call_args.args[2] == 0.5
+
+
+def test_with_nothing_sung_the_stem_is_not_decoded_and_no_voice_model_is_loaded(models):
+    """A long isolated file with no singing costs the tagger only."""
+    models.segment_tags.return_value = np.array([[0.6, 0.0]] * 4)
+    models.verdicts.return_value = [None] * 4
+    segments = _segments()
+    assert sung_lines.apply(segments, MIX, STEM) == segments
+    assert [call.args[0] for call in models.decode.call_args_list] == [MIX]
+    models.session.assert_not_called()
+    models.embed.assert_not_called()
+    assert models.verdicts.call_args.args[2] is None
+
+
+def test_the_preemption_check_reaches_the_voice_embedder_too(models):
+    """Embedding a film's segments yields to priority requests as the tagger does."""
+    pause = mock.Mock()
+    sung_lines.apply(_segments(), MIX, STEM, pause)
+    assert models.embed.call_args.args[3] is pause
