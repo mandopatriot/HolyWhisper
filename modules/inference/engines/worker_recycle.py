@@ -25,24 +25,35 @@ MIN_GROWTH_MB = 256.0
 
 
 class RecyclePolicy:
-    """Per-load request and GPU-memory bookkeeping for one isolated engine."""
+    """Request and GPU-memory bookkeeping for one worker process, shared by every unit using it.
+
+    Called only for requests the worker finished (it sends its reading after the last
+    segment), from inside the channel's stream, so calls for one worker are serialized.
+    """
 
     def __init__(self, engine_type: str) -> None:
         self.active = engine_type == ENGINE
+        self.generation: Optional[int] = None
         self.first_mb: Optional[float] = None
         self.requests = 0
         self.word_requests = 0
 
-    def reset(self) -> None:
-        """Forget the previous worker's readings: called on every (re)load."""
+    def reset(self, generation: Optional[int] = None) -> None:
+        """Forget the previous worker's readings and start counting for ``generation``."""
+        self.generation = generation
         self.first_mb = None
         self.requests = 0
         self.word_requests = 0
 
-    def after_request(self, gpu_mb: Optional[float], word_timestamps: bool) -> Optional[str]:
-        """Record one finished request; return why to recycle now, or None."""
+    def after_request(self, gpu_mb: Optional[float], word_timestamps: bool, generation: int = 0) -> Optional[str]:
+        """Record one finished request on worker ``generation``; return why to recycle now, or None.
+
+        ``gpu_mb`` is None when the worker could not read its GPU memory (no DRM fdinfo).
+        """
         if not self.active:
             return None
+        if generation != self.generation:
+            self.reset(generation)
         self.requests += 1
         self.word_requests += int(bool(word_timestamps))
         if gpu_mb is None:
@@ -72,3 +83,11 @@ class RecyclePolicy:
         if not every or self.word_requests < every:
             return None
         return f"{self.word_requests} word-timestamp request(s) since load >= INTEL_WORKER_RECYCLE_REQUESTS={every} (GPU memory unreadable)"
+
+
+_POLICIES: dict[str, RecyclePolicy] = {}
+
+
+def policy_for(worker_key: str, engine_type: str) -> RecyclePolicy:
+    """The one policy for the worker behind ``worker_key`` (isolated_engine.channel_for's key)."""
+    return _POLICIES.setdefault(worker_key, RecyclePolicy(engine_type))

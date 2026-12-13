@@ -64,3 +64,25 @@ def test_other_engines_are_never_recycled():
     policy = worker_recycle.RecyclePolicy("FASTER-WHISPER")
     policy.after_request(1000.0, True)
     assert policy.after_request(9000.0, True) is None
+
+
+def test_a_request_count_of_zero_never_recycles(monkeypatch):
+    monkeypatch.setattr(config_intel, "INTEL_WORKER_RECYCLE_REQUESTS", 0)
+    policy = worker_recycle.RecyclePolicy("INTEL-WHISPER")
+    assert all(policy.after_request(None, True) is None for _ in range(10))
+
+
+def test_a_new_worker_generation_starts_the_count_over():
+    policy = worker_recycle.RecyclePolicy("INTEL-WHISPER")
+    policy.after_request(None, True, generation=1)
+    policy.after_request(None, True, generation=1)
+    policy.after_request(None, True, generation=2)
+    assert (policy.generation, policy.requests, policy.word_requests) == (2, 1, 1)
+
+
+def test_units_sharing_a_worker_share_one_policy():
+    """Requests spread over units still add up to one worker's count."""
+    first = worker_recycle.policy_for("INTEL-WHISPER:GPU-test", "INTEL-WHISPER")
+    second = worker_recycle.policy_for("INTEL-WHISPER:GPU-test", "INTEL-WHISPER")
+    assert first is second
+    assert worker_recycle.policy_for("INTEL-WHISPER:NPU-test", "INTEL-WHISPER") is not first

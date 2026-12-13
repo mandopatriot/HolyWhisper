@@ -104,8 +104,9 @@ class IsolatedEngine(BaseASREngine):
         # Through importlib for the reason _worker_env gives: a module-level import of
         # modules.core here closes an import cycle at load.
         registry = importlib.import_module("modules.core.engine_registry")
-        self._channel = channel_for(registry.worker_key(engine_type, unit.get("type", "")))
-        self._recycle = worker_recycle.RecyclePolicy(engine_type)
+        worker_key = registry.worker_key(engine_type, unit.get("type", ""))
+        self._channel = channel_for(worker_key)
+        self._recycle = worker_recycle.policy_for(worker_key, engine_type)
         self.handle, self._generation = self._load()
         #: The device the worker's engine actually settled on. Read once per load rather
         #: than per call: execution_status prefers a loaded engine's own answer over a
@@ -155,7 +156,6 @@ class IsolatedEngine(BaseASREngine):
         return env
 
     def _load(self) -> tuple[str, int]:
-        self._recycle.reset()
         return self._channel.call_with_generation(
             "load_model",
             engine_type=self.engine_type,
@@ -226,29 +226,27 @@ class IsolatedEngine(BaseASREngine):
         # the finally the stream was never closed on those paths, so the worker kept producing
         # segments into a pipe nobody would read and the channel lock stayed held until the
         # call deadline expired.
-        gpu_mb = None
         try:
             for event in stream:
                 if event.get("event") == "segment":
                     yield _segment_from_dict(event["segment"])
                 elif event.get("event") == "gpu_memory":
-                    gpu_mb = event.get("mb")
+                    self._after_finished_request(event.get("mb"), word_timestamps)
         finally:
             stream.close()
-            self._recycle_if_needed(gpu_mb, word_timestamps)
 
-    def _recycle_if_needed(self, gpu_mb: Optional[float], word_timestamps: bool) -> None:
-        """At the request boundary, restart the worker when worker_recycle says so.
+    def _after_finished_request(self, gpu_mb: Optional[float], word_timestamps: bool) -> None:
+        """The worker finished a request and reported its GPU memory: recycle it if worker_recycle says so.
 
-        The stream is closed and the channel free; the next request finds a new generation
-        and reloads (_ensure_loaded), on a worker holding none of the old one's GPU memory.
+        Still inside the stream, so the channel retires the worker before releasing its lock;
+        the next request finds a new generation and reloads (_ensure_loaded), on a worker
+        holding none of the old one's GPU memory.
         """
-        reason = self._recycle.after_request(gpu_mb, word_timestamps)
+        reason = self._recycle.after_request(gpu_mb, word_timestamps, self._generation)
         if reason is None:
             return
         logger.info("[Isolated] Recycling the %s worker: %s.", self.engine_type, reason)
-        self._channel.shutdown()
-        self._recycle.reset()
+        self._channel.retire_after_stream()
 
     def detect_language(self, audio: Any) -> tuple[str, float, list[tuple[str, float]]]:
         """Detect language for an audio *path*.
