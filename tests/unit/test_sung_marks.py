@@ -145,3 +145,37 @@ def test_compose_forwards_the_marks_setting():
     """docker-compose.yml forwards SUNG_LINES_MARKS with the code's default."""
     text = (Path(__file__).resolve().parents[2] / "docker-compose.yml").read_text(encoding="utf-8")
     assert "- SUNG_LINES_MARKS=${SUNG_LINES_MARKS:-true}" in text
+
+
+def test_a_cue_cut_to_the_line_count_still_closes_with_a_note():
+    """max_line_count drops the overflow; the closing note goes on the last line that is kept."""
+    result = _result({"start": 0.0, "end": 4.0, "text": "Life could be a dream if I could take you up in paradise up above", "sung": True})
+    (cue,) = _texts(subtitles.generate_srt(result, max_line_width=20, max_line_count=2))
+    lines = cue.split("\n")
+    assert len(lines) == 2 and lines[0].startswith(f"{NOTE} ") and lines[1].endswith(f" {NOTE}")
+    assert all(len(line) <= 20 for line in lines)
+    assert f"{NOTE}" not in cue[2:-2]
+    vtt = subtitles.generate_vtt(result, max_line_width=20, max_line_count=2)
+    assert vtt.rstrip().endswith(f" {NOTE}")
+
+
+def test_highlighted_srt_blocks_are_marked_too():
+    """Word highlighting writes one block per word; each sits between the notes, with no speaker prefix as before."""
+    words = [{"word": "Sh-boom", "start": 0.0, "end": 1.0}, {"word": "sh-boom", "start": 1.0, "end": 2.0}]
+    segment = {"start": 0.0, "end": 2.0, "text": "Sh-boom sh-boom", "sung": True, "words": words, "speaker": "SPEAKER_00"}
+    cues = _texts(subtitles.generate_srt(_result(segment), highlight_words=True))
+    assert len(cues) == 2
+    assert all(cue.startswith(f"{NOTE} ") and cue.endswith(f" {NOTE}") for cue in cues)
+    plain = _texts(subtitles.generate_srt(_result({**segment, "sung": False}), highlight_words=True))
+    assert [cue[2:-2] for cue in cues] == plain
+
+
+def test_a_sung_cue_and_a_spoken_cue_with_the_same_words_are_both_kept():
+    """Stacked repeats are dropped only when they are the same kind of line."""
+    stacked = [{"start": 10.0, "end": 11.0, "text": "Hey now", "sung": True}, {"start": 10.05, "end": 11.5, "text": "Hey now"}]
+    assert len(subtitle_layout.lay_out(stacked, max_line_width=42, max_lines=1)) == 2
+    repeats = [
+        {"start": 10.0, "end": 11.0, "text": "Hey now", "sung": True},
+        {"start": 10.05, "end": 11.5, "text": "Hey now", "sung": True},
+    ]
+    assert len(subtitle_layout.lay_out(repeats, max_line_width=42, max_lines=1)) == 1

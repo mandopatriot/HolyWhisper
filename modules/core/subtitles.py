@@ -254,7 +254,7 @@ def _append_srt_segment_blocks(srt_lines: list, block_idx: int, segment: dict, h
 def _append_highlighted_srt_blocks(srt_lines: list, block_idx: int, segment: dict, max_line_width, max_line_count) -> int:
     sub_blocks = format_srt_highlighted_blocks(segment)
     for start_ts, end_ts, text in sub_blocks:
-        text = _maybe_wrap_text(text, max_line_width, max_line_count)
+        text = _cue_text(segment, text, (max_line_width, max_line_count), prefix="")
         srt_lines.append(f"{block_idx}\n{format_timestamp(start_ts)} --> {format_timestamp(end_ts)}\n{text}\n")
         block_idx += 1
     return block_idx
@@ -262,7 +262,7 @@ def _append_highlighted_srt_blocks(srt_lines: list, block_idx: int, segment: dic
 
 def _append_plain_srt_block(srt_lines: list, block_idx: int, segment: dict, max_line_width, max_line_count) -> int:
     start_ts, end_ts = _resolve_segment_timestamps(segment, default_end=5.0)
-    text = _maybe_wrap_text(_written_text(segment), max_line_width, max_line_count)
+    text = _cue_text(segment, segment.get("text", "").strip(), (max_line_width, max_line_count))
     srt_lines.append(f"{block_idx}\n{format_timestamp(start_ts)} --> {format_timestamp(end_ts)}\n{text}\n")
     return block_idx + 1
 
@@ -309,8 +309,7 @@ def _build_vtt_block(idx: int, segment: dict, highlight_words: bool, max_line_wi
     start_ts, end_ts = _resolve_segment_timestamps(segment, default_end=5.0)
     start_fmt = format_timestamp(start_ts).replace(",", ".")
     end_fmt = format_timestamp(end_ts).replace(",", ".")
-    text = _written_text(segment, _build_vtt_text(segment, highlight_words, start_ts))
-    text = _maybe_wrap_text(text, max_line_width, max_line_count)
+    text = _cue_text(segment, _build_vtt_text(segment, highlight_words, start_ts), (max_line_width, max_line_count))
     return f"{idx}\n{start_fmt} --> {end_fmt}\n{text}\n"
 
 
@@ -372,17 +371,34 @@ def _coalesce_timestamp(value, fallback: float) -> float:
     return value
 
 
-def _written_text(segment: dict, text=None) -> str:
-    """The segment's text as a cue shows it: sung lines between notes, then the speaker prefix.
+def _is_marked(segment: dict) -> bool:
+    """Whether the writers put music notes around this segment: flagged ``sung``, and marks on."""
+    return bool(segment.get("sung")) and config_sung.SUNG_LINES_MARKS
 
-    ``text`` replaces the segment's own (the VTT karaoke rendering). A segment is sung when
-    it carries ``sung`` (set by the sung-lines rule); the notes go around the whole cue, so
-    a two-line cue opens with one and closes with the other.
-    """
-    text = segment.get("text", "").strip() if text is None else text
-    if segment.get("sung") and config_sung.SUNG_LINES_MARKS and text:
+
+def _written_text(segment: dict) -> str:
+    """The segment's text on one line: sung lines between notes, inside the speaker prefix."""
+    text = segment.get("text", "").strip()
+    if _is_marked(segment) and text:
         text = f"{SUNG_MARK} {text} {SUNG_MARK}"
     return _apply_speaker_prefix(text, segment.get("speaker"))
+
+
+def _cue_text(segment: dict, body: str, wrap: tuple, prefix=None) -> str:
+    """A cue's text: ``body`` behind the speaker prefix, wrapped as the request asks, a sung cue between notes.
+
+    ``wrap`` is the request's ``(max_line_width, max_line_count)``; ``prefix`` replaces the
+    segment's speaker prefix (the highlighted SRT blocks carry none). The closing note goes
+    on after wrapping, on the last line that is kept, so a cue cut to ``max_line_count`` still
+    closes; the text is wrapped two characters narrower to leave it room.
+    """
+    max_line_width, max_line_count = wrap
+    prefix = _apply_speaker_prefix("", segment.get("speaker")) if prefix is None else prefix
+    if not (_is_marked(segment) and body):
+        return _maybe_wrap_text(f"{prefix}{body}", max_line_width, max_line_count)
+    closing = f" {SUNG_MARK}"
+    width = max(max_line_width - len(closing), 1) if max_line_width is not None else None
+    return _maybe_wrap_text(f"{prefix}{SUNG_MARK} {body}", width, max_line_count) + closing
 
 
 def _apply_speaker_prefix(text: str, speaker) -> str:

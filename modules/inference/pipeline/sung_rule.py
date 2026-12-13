@@ -77,13 +77,17 @@ def _judge_runs(out: list, segments: Sequence[Any], measured: tuple, voices: np.
     speakers = _speakers(segments, voices, np.flatnonzero(clean), limits)
     if speakers is None:
         return
-    for run in _runs(segments, _sung_with_a_voice(out, voiced), limits.run_gap_sec):
+    for run in _runs(segments, _in_time_order(segments, _sung_with_a_voice(out, voiced)), limits.run_gap_sec):
         scene = _best_match(voices[run].mean(axis=0), speakers) >= limits.match
         _set_run(out, run, scene, (tags, limits))
 
 
 def _sung_with_a_voice(out: list, voiced: np.ndarray) -> list:
     return [k for k, verdict in enumerate(out) if verdict and voiced[k]]
+
+
+def _in_time_order(segments: Sequence[Any], indexes: list) -> list:
+    return sorted(indexes, key=lambda k: _start(segments[k]))
 
 
 def _set_run(out: list, run: list, scene: bool, context: tuple) -> None:
@@ -186,7 +190,7 @@ class _Linkage:
 
 
 def _runs(segments: Sequence[Any], sung: list, gap_sec: float) -> list:
-    """``sung`` (segment indexes, in time order) grouped where less than ``gap_sec`` apart."""
+    """``sung`` (segment indexes, in time order) grouped where no more than ``gap_sec`` apart."""
     runs: list = []
     for k in sung:
         if runs and _start(segments[k]) - _end(segments[runs[-1][-1]]) <= gap_sec:

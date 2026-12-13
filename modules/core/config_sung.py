@@ -1,6 +1,7 @@
-"""Settings for sung lines (``modules/inference/pipeline/sung_rule.py`` and the subtitle writers).
+"""Settings for sung lines in the subtitle writers and the default layout.
 
-Kept out of config.py, which is at its module-length limit.
+Kept out of config.py, which is at its module-length limit. The rule's own thresholds are
+``sung_rule.Thresholds``; nothing reads them from the environment yet.
 """
 
 import os

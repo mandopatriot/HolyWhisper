@@ -94,8 +94,8 @@ def test_a_sung_segment_without_a_voice_stays_sung_and_is_left_out_of_its_run():
 
 
 def test_speakers_come_only_from_confident_speech():
-    """A singer's unmarked lines (speech-like tags, but not clean) can't make the singer a speaker."""
-    murky = (0.1, 0.01)  # ratio -0.96: neither sung nor clean speech
+    """A singer's unmarked lines can't make the singer a speaker: clean speech needs both the ratio and the level."""
+    murky = (0.3, 0.02)  # Speech 0.3 passes the level; ratio -1.16 is neither sung nor clean
     rows = _talk(ALICE) + [(_seg(100.0 + 6 * k), murky, SINGER) for k in range(8)] + [(_seg(200.0), SONG, SINGER)]
     assert _verdicts(rows)[-1] == sung_rule.BACKGROUND
 
@@ -155,3 +155,17 @@ def test_clusters_match_a_brute_force_average_link():
         groups[i] += groups.pop(j)
     labels = sung_rule._clusters(vectors, 0.7)
     assert sorted(sorted(group) for group in groups) == sorted(sorted(np.flatnonzero(labels == label)) for label in set(labels))
+
+
+def test_runs_follow_time_not_the_order_segments_arrive_in():
+    """Two songs 100 s apart, listed out of order with dialogue between: still two runs, two verdicts."""
+    rows = (
+        [(_seg(300.0), SONG, SINGER)] + _talk(ALICE) + [(_seg(200.0), SONG, ALICE), (_seg(306.0), SONG, SINGER), (_seg(206.0), SONG, ALICE)]
+    )
+    verdicts = _verdicts(rows)
+    assert [verdicts[0], verdicts[-3], verdicts[-2], verdicts[-1]] == [
+        sung_rule.BACKGROUND,
+        sung_rule.SCENE,
+        sung_rule.BACKGROUND,
+        sung_rule.SCENE,
+    ]
