@@ -487,7 +487,7 @@ class TestDropFarSegments:
         """Off by default: the run is dropped as before, and one INFO line gives its times on the file's timeline."""
         monkeypatch.setattr(config_intel, "INTEL_KEEP_DRIFTED_GRID_WORDS", False)
         segments, buckets = self._drifted()
-        with caplog.at_level(logging.INFO, logger="modules.inference.engines.intel_words"):
+        with caplog.at_level(logging.INFO, logger="modules.inference.engines.intel_drift"):
             intel_words.drop_far_segments(segments, buckets, offset=1821.17)
         assert [len(b) for b in buckets] == [0, 0, 0, 1]
         lines = [r.getMessage() for r in caplog.records if "Drifted grid run" in r.getMessage()]
@@ -498,7 +498,7 @@ class TestDropFarSegments:
     def test_without_segment_timing_a_drifted_run_loses_its_words(self, caplog):
         """Nothing would move the run, so its words would only come back far outside it."""
         segments, buckets = self._drifted()
-        with caplog.at_level(logging.INFO, logger="modules.inference.engines.intel_words"):
+        with caplog.at_level(logging.INFO, logger="modules.inference.engines.intel_drift"):
             intel_words.drop_far_segments(segments, buckets, context=intel_words.ChunkWords(timing_corrects=False))
         assert [len(b) for b in buckets] == [0, 0, 0, 1]
         assert any("words dropped (INTEL_KEEP_DRIFTED_GRID_WORDS=true)" in r.getMessage() for r in caplog.records)
@@ -507,7 +507,7 @@ class TestDropFarSegments:
         """On the compact timeline the logged times are mapped back to the file's."""
         segments, buckets = self._drifted()
         context = intel_words.ChunkWords(file_time=lambda t: t + 1000.0)
-        with caplog.at_level(logging.INFO, logger="modules.inference.engines.intel_words"):
+        with caplog.at_level(logging.INFO, logger="modules.inference.engines.intel_drift"):
             intel_words.drop_far_segments(segments, buckets, offset=0.0, context=context)
         assert any("1041.78->1047.80" in r.getMessage() for r in caplog.records)
 
