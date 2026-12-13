@@ -10,8 +10,9 @@ Used by the INTEL-WHISPER worker to report, after each request, what it holds on
 with word timestamps, OpenVINO GenAI keeps the memory it needed for the longest token run
 decoded in one window and never releases it (openvinotoolkit/openvino.genai#5263), so a
 long-running worker climbs to the largest input it has seen; on a 6 GB A380 it spilled into
-system memory and decoding slowed severalfold (isolated_engine recycles the worker past
-INTEL_WORKER_GPU_MEM_LIMIT_MB).
+system memory and decoding slowed severalfold. The worker is recycled between requests once a
+reading reaches INTEL_WORKER_GPU_MEM_LIMIT_MB and has grown at least 256 MiB since the first
+reading after load (worker_recycle).
 """
 
 from __future__ import annotations
