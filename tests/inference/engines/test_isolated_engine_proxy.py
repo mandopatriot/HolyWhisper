@@ -407,3 +407,4 @@ class TestRecyclingTheIntelWorker:
         channel.call_with_generation.return_value = ("gpu:0", 1)
         assert [e["language"] for e in engine.detect_language_regions("/clip.wav", [{"start": 0, "end": 1}])] == ["en"]
         assert channel.stream.call_count == 2
+        channel.call_with_generation.assert_called_once()

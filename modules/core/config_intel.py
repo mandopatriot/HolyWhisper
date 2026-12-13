@@ -102,7 +102,7 @@ INTEL_COMPACT_GAP_SEC = config_paths.float_env("INTEL_COMPACT_GAP_SEC", 0.5, min
 #: A380 (6 GB) the worker held about 6.07 GB after 96 word requests and 6.78 GB after 174,
 #: about 9 MB per request on top of roughly 5.2 GB after load. Hours later it reached 7.3 GB,
 #: spilled into system memory, and decoding slowed from about 0.1x to over 2x real time
-#: until a restart, while the spill pushed the host towards swapping. The default keeps it
+#: until a restart. The default keeps it
 #: under the A380's 6 GB with room for a video transcode sharing the card (Plex, Jellyfin),
 #: recycling about every 30-35 word requests; on a larger card raise it. Recycling costs one
 #: pipeline rebuild (about 5 s). 0 turns it off.
