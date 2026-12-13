@@ -2,7 +2,9 @@
 Subtitle generation and text wrapping helper utilities.
 """
 
-from modules.core import config, config_subtitles, subtitle_layout
+from modules.core import config, config_subtitles, config_sung, subtitle_layout
+
+SUNG_MARK = subtitle_layout.SUNG_MARK
 
 
 def wrap_text(text, max_line_width, max_line_count=None):
@@ -251,8 +253,9 @@ def _append_srt_segment_blocks(srt_lines: list, block_idx: int, segment: dict, h
 
 def _append_highlighted_srt_blocks(srt_lines: list, block_idx: int, segment: dict, max_line_width, max_line_count) -> int:
     sub_blocks = format_srt_highlighted_blocks(segment)
+    prefix = _apply_speaker_prefix("", segment.get("speaker"))  # the blocks come with it; _cue_text puts it back
     for start_ts, end_ts, text in sub_blocks:
-        text = _maybe_wrap_text(text, max_line_width, max_line_count)
+        text = _cue_text(segment, text.removeprefix(prefix), (max_line_width, max_line_count))
         srt_lines.append(f"{block_idx}\n{format_timestamp(start_ts)} --> {format_timestamp(end_ts)}\n{text}\n")
         block_idx += 1
     return block_idx
@@ -260,8 +263,7 @@ def _append_highlighted_srt_blocks(srt_lines: list, block_idx: int, segment: dic
 
 def _append_plain_srt_block(srt_lines: list, block_idx: int, segment: dict, max_line_width, max_line_count) -> int:
     start_ts, end_ts = _resolve_segment_timestamps(segment, default_end=5.0)
-    text = _apply_speaker_prefix(segment.get("text", "").strip(), segment.get("speaker"))
-    text = _maybe_wrap_text(text, max_line_width, max_line_count)
+    text = _cue_text(segment, segment.get("text", "").strip(), (max_line_width, max_line_count))
     srt_lines.append(f"{block_idx}\n{format_timestamp(start_ts)} --> {format_timestamp(end_ts)}\n{text}\n")
     return block_idx + 1
 
@@ -308,9 +310,7 @@ def _build_vtt_block(idx: int, segment: dict, highlight_words: bool, max_line_wi
     start_ts, end_ts = _resolve_segment_timestamps(segment, default_end=5.0)
     start_fmt = format_timestamp(start_ts).replace(",", ".")
     end_fmt = format_timestamp(end_ts).replace(",", ".")
-    text = _build_vtt_text(segment, highlight_words, start_ts)
-    text = _apply_speaker_prefix(text, segment.get("speaker"))
-    text = _maybe_wrap_text(text, max_line_width, max_line_count)
+    text = _cue_text(segment, _build_vtt_text(segment, highlight_words, start_ts), (max_line_width, max_line_count))
     return f"{idx}\n{start_fmt} --> {end_fmt}\n{text}\n"
 
 
@@ -330,7 +330,7 @@ def generate_txt(result):
         return text if has_spoken_text(text) else ""
     # With a segments list, even an empty one, the text is the segments': the top-level
     # "text" may already hold the rendered SRT by the time a route asks for plain text.
-    return "\n".join(_apply_speaker_prefix(seg.get("text", "").strip(), seg.get("speaker")) for seg in _spoken_segments(result))
+    return "\n".join(_written_text(seg) for seg in _spoken_segments(result))
 
 
 def generate_tsv(result):
@@ -346,7 +346,7 @@ def generate_tsv(result):
             start_ts, end_ts = _resolve_segment_timestamps(segment, default_end=0.0)
             start_ms = int(start_ts * 1000)
             end_ms = int(end_ts * 1000)
-            text = _sanitize_tsv_text(_apply_speaker_prefix(segment.get("text", "").strip(), segment.get("speaker")))
+            text = _sanitize_tsv_text(_written_text(segment))
             tsv_lines.append(f"{start_ms}\t{end_ms}\t{text}")
         except (TypeError, ValueError, KeyError):
             continue
@@ -370,6 +370,36 @@ def _coalesce_timestamp(value, fallback: float) -> float:
     if value is None:
         return fallback
     return value
+
+
+def _is_marked(segment: dict) -> bool:
+    """Whether the writers put music notes around this segment: flagged ``sung``, and marks on."""
+    return bool(segment.get("sung")) and config_sung.SUNG_LINES_MARKS
+
+
+def _written_text(segment: dict) -> str:
+    """The segment's text on one line: sung lines between notes, inside the speaker prefix."""
+    text = segment.get("text", "").strip()
+    if _is_marked(segment) and text:
+        text = f"{SUNG_MARK} {text} {SUNG_MARK}"
+    return _apply_speaker_prefix(text, segment.get("speaker"))
+
+
+def _cue_text(segment: dict, body: str, wrap: tuple) -> str:
+    """A cue's text: ``body`` behind the speaker prefix, wrapped as the request asks, a sung cue between notes.
+
+    ``wrap`` is the request's ``(max_line_width, max_line_count)``. The opening note follows
+    the speaker prefix. The closing note goes on after wrapping, on the last line that is
+    kept, so a cue cut to ``max_line_count`` still closes; the text is wrapped two characters
+    narrower to leave it room.
+    """
+    max_line_width, max_line_count = wrap
+    prefix = _apply_speaker_prefix("", segment.get("speaker"))
+    if not (_is_marked(segment) and body):
+        return _maybe_wrap_text(f"{prefix}{body}", max_line_width, max_line_count)
+    closing = f" {SUNG_MARK}"
+    width = max(max_line_width - len(closing), 1) if max_line_width is not None else None
+    return _maybe_wrap_text(f"{prefix}{SUNG_MARK} {body}", width, max_line_count) + closing
 
 
 def _apply_speaker_prefix(text: str, speaker) -> str:
