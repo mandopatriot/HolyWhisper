@@ -21,6 +21,7 @@ import logging
 from typing import Any
 
 from modules.core import config_intel
+from modules.inference.engines import intel_window_pad
 
 logger = logging.getLogger(__name__)
 
@@ -32,6 +33,13 @@ BEAM_FAILURE_MARKERS = (
 
 
 def generate(engine: Any, audio: Any, gen_config: Any) -> Any:
+    """``engine.pipeline.generate`` on audio padded to whole windows (intel_window_pad), the padding's output dropped."""
+    window_audio, original_sec = intel_window_pad.padded(audio)
+    result = _generate(engine, window_audio, gen_config)
+    return result if window_audio is audio else intel_window_pad.trimmed(result, original_sec)
+
+
+def _generate(engine: Any, audio: Any, gen_config: Any) -> Any:
     """``engine.pipeline.generate``, retried greedily once if beam search fails on the device."""
     try:
         return engine.pipeline.generate(audio, gen_config)

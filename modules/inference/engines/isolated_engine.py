@@ -207,9 +207,54 @@ class IsolatedEngine(BaseASREngine):
             "word_timestamps": word_timestamps,
             **kwargs,
         }
-        stream = self._stream("transcribe", audio_path=audio_path, params=params)
+        if not (word_timestamps and self.engine_type == worker_recycle.ENGINE):
+            stream = self._stream("transcribe", audio_path=audio_path, params=params)
+            info = self._read_leading_info(stream)
+            return self._iter_segments(stream, word_timestamps), info
+        try:
+            stream = self._stream("transcribe", audio_path=audio_path, params=params)
+            info = self._read_leading_info(stream)
+        except worker_channel.WorkerError as exc:
+            if not _crashed(exc):
+                raise
+            self._log_phrase_retry(exc)
+            return self._phrases_only(audio_path, params)
+        return self._with_phrase_fallback(self._iter_segments(stream, True), audio_path, params), info
+
+    def _with_phrase_fallback(
+        self, segments: Iterator[SegmentWrapper], audio_path: str, params: dict[str, Any]
+    ) -> Iterator[SegmentWrapper]:
+        """``segments``, or, if the worker dies before the first one, the request again without word timestamps.
+
+        OpenVINO GenAI's word-timestamp pass can crash the worker natively on some audio
+        (intel_window_pad covers the one cause found so far). Phrase timings beat an HTTP
+        500, so a crash before anything was returned retries the request once with word
+        timestamps off (transcribe covers a crash before the info event the same way). A
+        crash after segments were returned is raised as before: the caller already has part
+        of the transcript. A timeout or an error the worker reported is never retried.
+        """
+        started = False
+        try:
+            for segment in segments:
+                started = True
+                yield segment
+        except worker_channel.WorkerError as exc:
+            if started or not _crashed(exc):
+                raise
+            self._log_phrase_retry(exc)
+            yield from self._phrases_only(audio_path, params)[0]
+
+    def _log_phrase_retry(self, exc: Exception) -> None:
+        logger.warning(
+            "[Isolated] %s worker died on a word-timestamp request (%s); retrying it once without word timestamps.", self.engine_type, exc
+        )
+
+    def _phrases_only(self, audio_path: str, params: dict[str, Any]) -> tuple[Iterator[SegmentWrapper], InferenceInfo]:
+        """The request again, word timestamps off: ``(segments, info)`` from a reloaded worker."""
+        self._ensure_loaded()
+        stream = self._stream("transcribe", audio_path=audio_path, params={**params, "word_timestamps": False})
         info = self._read_leading_info(stream)
-        return self._iter_segments(stream, word_timestamps), info
+        return self._iter_segments(stream, False), info
 
     def _stream(self, cmd: str, **args: Any) -> Iterator[dict[str, Any]]:
         """``channel.stream(cmd)`` on this engine's handle, reloading once if the worker was recycled.
@@ -344,6 +389,11 @@ class IsolatedEngine(BaseASREngine):
         except worker_channel.WorkerError as exc:
             # A dead worker has already released everything this call would have freed.
             logger.info("[Isolated] Unload skipped for %s: %s", self.unit["id"], exc)
+
+
+def _crashed(exc: Exception) -> bool:
+    """Whether a worker error means the worker died: not a reported failure, not a timeout."""
+    return not isinstance(exc, (worker_channel.WorkerReportedError, worker_channel.WorkerTimeoutError))
 
 
 def _info_from_dict(payload: dict[str, Any]) -> InferenceInfo:

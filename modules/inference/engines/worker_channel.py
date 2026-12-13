@@ -125,6 +125,23 @@ class WorkerReportedError(WorkerError):
     """
 
 
+class WorkerTimeoutError(WorkerError):
+    """Raised when the worker gave no answer before the call deadline (it was torn down).
+
+    Separated so a caller that retries a *crashed* worker does not also retry a hung one,
+    which would only wait out the whole deadline a second time.
+    """
+
+
+def _timeout_error_for(error_cls: type[WorkerError]) -> type[WorkerError]:
+    """Return the timeout subclass matching ``error_cls``, as _reported_error_for does for reports."""
+    if error_cls is WorkerError:
+        return WorkerTimeoutError
+    if issubclass(error_cls, WorkerTimeoutError):
+        return error_cls
+    return type(f"{error_cls.__name__}Timeout", (WorkerTimeoutError, error_cls), {})
+
+
 def _reported_error_for(error_cls: type[WorkerError]) -> type[WorkerError]:
     """Return the reported-error subclass matching ``error_cls``.
 
@@ -162,6 +179,7 @@ class WorkerChannel:
         # A worker that reports a failure is alive and said what went wrong; a worker that
         # dies says nothing. Callers distinguish them to decide whether a retry is useful.
         self._reported_error_cls = _reported_error_for(error_cls)
+        self._timeout_error_cls = _timeout_error_for(error_cls)
         #: 0 disables the RPC deadline so genuinely long CPU jobs are not killed
         #: mid-flight. Set > 0 for a hung-worker ceiling in tests/ops.
         self._call_timeout_sec = call_timeout_sec
@@ -374,7 +392,7 @@ class WorkerChannel:
                 # same non-reentrant lock and would deadlock this thread against itself.
                 self._teardown_worker()
                 self._reject_if_shutdown_requested(cmd)
-                raise self._error_cls(f"{self._log_tag} worker timed out after {self._call_timeout_sec}s during '{cmd}'")
+                raise self._timeout_error_cls(f"{self._log_tag} worker timed out after {self._call_timeout_sec}s during '{cmd}'")
             return conn.recv()
         except (EOFError, OSError) as exc:
             detail = self._death_detail()

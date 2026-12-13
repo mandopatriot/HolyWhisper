@@ -219,7 +219,10 @@ def test_engine_decodes_the_joined_regions_and_returns_original_times(engine):
         segments, _ = engine.transcribe(audio, language="en", vad_filter=True, speech_pad_ms=500)
         (segment,) = list(segments)
     heard = engine.pipeline.generate.call_args[0][0]
-    assert len(heard) == 16000 * 4 + 8000
+    # The 4.5 s of joined speech and gap, then zeros up to one whole 30 s window (intel_window_pad).
+    joined = 16000 * 4 + 8000
+    assert len(heard) == 16000 * 30
+    assert not heard[joined:].any()
     assert segment.start == pytest.approx(10.2)
     assert segment.end == pytest.approx(11.0)
     assert segment.text == " Hello"
