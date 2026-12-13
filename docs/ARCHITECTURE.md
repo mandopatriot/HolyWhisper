@@ -319,6 +319,7 @@ graph TD
 │   │   ├── subtitles.py     # Subtitle formatting (SRT/VTT wrapping, promo card)
 │   │   ├── subtitle_layout.py  # Default SRT/VTT cue layout (no max_line_width)
 │   │   ├── config_subtitles.py # SUBTITLE_DEFAULT_LAYOUT and its limits
+│   │   ├── config_sung.py      # SUNG_LINES_MARKS: music notes around segments flagged sung
 │   │   ├── config_loop_guards.py # HALLUCINATION_COMPRESSION_RATIO
 │   │   ├── config_uvr.py    # UVR_MDX_BATCH_SIZE, UVR_MDX_OVERLAP, UVR_OPENVINO_PRECISION/OPTIONS
 │   │   ├── utils.py         # System & audio utilities
@@ -357,6 +358,7 @@ graph TD
 │   │   │   ├── language_detection_core.py
 │   │   │   ├── diarization.py
 │   │   │   ├── speech_check.py
+│   │   │   ├── sung_rule.py     # Sung segments, and scene singing against background songs (the rule; not wired in yet)
 │   │   │   └── post_processing.py
 │   │   └── engines/         # Backend-specific ASR engines
 │   │       ├── base.py
