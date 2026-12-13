@@ -87,8 +87,8 @@ def test_segments_carry_words_only_when_asked():
     words = nemo_segments.words_from_result(FOX, 0.0, 2.0)
     with_words = nemo_segments.segments_from_words(words, keep_words=True)
     without = nemo_segments.segments_from_words(words, keep_words=False)
-    assert with_words[0].words
-    assert without[0].words is None
+    assert with_words[0].words and with_words[0].word_timing == "asr"
+    assert without[0].words is None and without[0].word_timing is None
     assert with_words[0].text == " The quick brown fox."
 
 

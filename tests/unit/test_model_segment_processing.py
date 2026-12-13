@@ -241,3 +241,14 @@ def test_consume_until_pause_returns_everything_when_nothing_asks(monkeypatch):
     )
     assert paused is False
     assert [seg["text"] for seg in results] == ["a", "b"]
+
+
+def test_a_segment_dict_keeps_its_engines_word_timing_tag_only_with_words():
+    """runtime/word_timing reads the tag; a segment without timed words has nothing it describes."""
+    word = SimpleNamespace(start=0.1, end=0.4, word=" Hi", probability=0.9)
+    tagged = SimpleNamespace(start=0.0, end=1.0, text=" Hi", words=[word], word_timing="asr")
+    assert model_segment_processing._build_segment_dict(tagged)["word_timing"] == "asr"
+    wordless = SimpleNamespace(start=0.0, end=1.0, text=" Hi", words=None, word_timing="asr")
+    assert "word_timing" not in model_segment_processing._build_segment_dict(wordless)
+    untagged = SimpleNamespace(start=0.0, end=1.0, text=" Hi", words=[word])
+    assert "word_timing" not in model_segment_processing._build_segment_dict(untagged)

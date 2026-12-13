@@ -4,12 +4,19 @@ Clients that correct word times themselves need to know which method produced th
 each leans differently:
 
 - ``"dtw"``: Whisper's cross-attention alignment (the openai-whisper DTW method), used by
-  INTEL-WHISPER, FASTER-WHISPER and OPENAI-WHISPER. Its words run early by a steady amount
-  (about 0.17 s against Parakeet on a full film); INTEL-WHISPER already adds back
-  INTEL_WORD_LEAD_SEC and says so in ``word_lead_corrected_sec``.
-- ``"asr"``: the model's own token timestamps (PARAKEET and CANARY, NeMo).
+  INTEL-WHISPER, FASTER-WHISPER and OPENAI-WHISPER, and by the Whisper companion that serves
+  PARAKEET and CANARY requests their own model can't take (nemo_routing). Its words run early
+  by a steady amount (about 0.17 s against Parakeet on a full film). INTEL-WHISPER already
+  moves its words later by up to INTEL_WORD_LEAD_SEC and says so in
+  ``word_lead_corrected_sec``: that is the configured lead, the most any word moved, since a
+  word near the end of its audio moves only as far as that end.
+- ``"asr"``: the model's own token timestamps (PARAKEET and CANARY on their own model, which
+  tags those segments; base.SegmentWrapper.word_timing).
 - ``"align"``: WhisperX's wav2vec2 forced alignment, which replaces the engine's words when
   diarization aligned the transcript.
+- ``"mixed"``: a PARAKEET or CANARY answer whose language runs went to both its own model and
+  its companion (multilingual segmentation, gap filling). Each segment with words then
+  carries its own ``word_timing``.
 
 Only answers that carry words get the field. A client that sees no field is talking to a
 server that predates it, or to a stock server; those are all DTW.
@@ -17,39 +24,77 @@ server that predates it, or to a stock server; those are all DTW.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Optional
 
 from modules.core import engine_registry
 from modules.inference.engines import intel_words
 
 WORD_TIMING = "word_timing"
+MIXED = "mixed"
 
+#: Each engine's method for words that carry no tag of their own. PARAKEET and CANARY tag what
+#: their own model decodes ("asr"), so their untagged words are the companion's DTW words.
 _BY_ENGINE = {
     engine_registry.ENGINE_INTEL_WHISPER: "dtw",
     engine_registry.ENGINE_FASTER_WHISPER: "dtw",
     engine_registry.ENGINE_OPENAI_WHISPER: "dtw",
-    engine_registry.ENGINE_PARAKEET: "asr",
-    engine_registry.ENGINE_CANARY: "asr",
+    engine_registry.ENGINE_PARAKEET: "dtw",
+    engine_registry.ENGINE_CANARY: "dtw",
 }
 
 
 def markers(engine: str, segments: list[Any]) -> dict[str, Any]:
     """The top-level word-timing fields for an answer from ``engine`` with these ``segments``.
 
-    ``word_timing`` names the method; ``word_lead_corrected_sec`` (intel_words.lead_marker)
-    is added only when the INTEL engine's own DTW words reach the answer. Words that
+    Reads each segment's own tag and removes it, except in a mixed answer, where every segment
+    with words keeps (or gets) its method. ``word_lead_corrected_sec`` (intel_words.lead_marker)
+    is added only when the INTEL engine's own DTW words reach the answer; words that
     diarization re-aligned were never corrected, so they don't get it.
     """
-    if not _has_words(segments):
-        return {}
+    worded = _worded(segments)
+    kind = _answer_kind(engine, segments, worded)
+    if kind == MIXED:
+        _tag_each(worded, engine)
+    else:
+        _untag(segments)
+    if kind in ("dtw", "asr"):
+        return {WORD_TIMING: kind, **intel_words.lead_marker(engine, segments)}
+    return {WORD_TIMING: kind} if kind else {}
+
+
+def _answer_kind(engine: str, segments: list[Any], worded: list[dict]) -> Optional[str]:
+    """The answer's method; None when it has no words or its engine's method is unknown."""
+    if not worded:
+        return None
     if _aligned(segments):
-        return {WORD_TIMING: "align"}
-    kind = _BY_ENGINE.get(engine)
-    return {**({WORD_TIMING: kind} if kind else {}), **intel_words.lead_marker(engine, segments)}
+        return "align"
+    return _one_kind({_kind(seg, engine) for seg in worded})
 
 
-def _has_words(segments: list[Any]) -> bool:
-    return any(isinstance(seg, dict) and seg.get("words") for seg in segments)
+def _one_kind(kinds: set) -> Optional[str]:
+    if None in kinds:
+        return None
+    return kinds.pop() if len(kinds) == 1 else MIXED
+
+
+def _worded(segments: list[Any]) -> list[dict]:
+    return [seg for seg in segments if isinstance(seg, dict) and seg.get("words")]
+
+
+def _tag_each(worded: list[dict], engine: str) -> None:
+    """In a mixed answer, every segment with words names its own method."""
+    for seg in worded:
+        seg[WORD_TIMING] = _kind(seg, engine)
+
+
+def _kind(seg: dict, engine: str) -> Optional[str]:
+    return seg.get(WORD_TIMING) or _BY_ENGINE.get(engine)
+
+
+def _untag(segments: list[Any]) -> None:
+    for seg in segments:
+        if isinstance(seg, dict):
+            seg.pop(WORD_TIMING, None)
 
 
 def _aligned(segments: list[Any]) -> bool:
