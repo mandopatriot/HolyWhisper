@@ -230,18 +230,28 @@ class TestWordsFromResult:
     def test_converts_the_binding_shape(self):
         """start_ts/end_ts/word become start/end/word, both times DTW_LEAD_SEC later."""
         result = SimpleNamespace(words=[_ov_word(0.5, 0.9, " Hello"), _ov_word(1.0, 1.4, " there.")])
-        lead = intel_words.DTW_LEAD_SEC
+        lead = config_intel.INTEL_WORD_LEAD_SEC
         words = intel_words.words_from_result(result)
         assert [w.word for w in words] == [" Hello", " there."]
         assert [t for w in words for t in (w.start, w.end)] == pytest.approx([0.5 + lead, 0.9 + lead, 1.0 + lead, 1.4 + lead])
 
-    def test_the_lead_is_a_fraction_of_a_second(self):
-        """The correction is the measured DTW lead: positive and well under a word."""
-        assert 0.1 <= intel_words.DTW_LEAD_SEC <= 0.25
+    def test_a_lead_of_zero_leaves_the_times_alone(self, monkeypatch):
+        """INTEL_WORD_LEAD_SEC=0 turns the correction off."""
+        monkeypatch.setattr(config_intel, "INTEL_WORD_LEAD_SEC", 0.0)
+        result = SimpleNamespace(words=[_ov_word(0.5, 0.9, " Hello")])
+        assert intel_words.words_from_result(result) == [_word(0.5, 0.9, " Hello")]
+
+    def test_no_time_passes_the_end_of_the_audio(self, monkeypatch):
+        """A word at the very end of a chunk is held at its length, start and end alike."""
+        monkeypatch.setattr(config_intel, "INTEL_WORD_LEAD_SEC", 0.17)
+        result = SimpleNamespace(words=[_ov_word(29.5, 29.8, " almost"), _ov_word(29.9, 30.0, " done.")])
+        words = intel_words.words_from_result(result, limit=30.0)
+        assert [t for w in words for t in (w.start, w.end)] == pytest.approx([29.67, 29.97, 30.0, 30.0])
 
     def test_the_shift_leaves_redecode_detection_alone(self):
         """Every word moves by the same amount, so a re-decoded tail is still found and dropped."""
-        result = SimpleNamespace(words=[_ov_word(0.0, 0.3, " a"), _ov_word(0.4, 0.7, " b"), _ov_word(0.38, 0.7, " b"), _ov_word(0.8, 1.0, " c")])
+        words = [_ov_word(0.0, 0.3, " a"), _ov_word(0.4, 0.7, " b"), _ov_word(0.38, 0.7, " b"), _ov_word(0.8, 1.0, " c")]
+        result = SimpleNamespace(words=words)
         assert [w.word for w in intel_words.words_from_result(result)] == [" a", " b", " c"]
 
 
@@ -580,16 +590,16 @@ class TestIntelEngineWiring:
         engine.pipeline.get_generation_config.return_value = gen_config
         engine.pipeline.generate.return_value = SimpleNamespace(
             chunks=[SimpleNamespace(start_ts=0.0, end_ts=1.0, text=" Hi there.")],
-            words=[_ov_word(0.1, 0.4, " Hi"), _ov_word(0.5, 0.9, " there.")],
+            words=[_ov_word(0.1, 0.4, " Hi"), _ov_word(0.5, 0.8, " there.")],
             language="<|en|>",
         )
         with mock.patch("modules.inference.pipeline.vad.get_speech_timestamps", return_value=[]):
             segments, _ = engine.transcribe(np.zeros(16000, dtype=np.float32), language="en", word_timestamps=True)
             (seg,) = list(segments)
         assert gen_config.word_timestamps is True
-        lead = intel_words.DTW_LEAD_SEC
+        lead = config_intel.INTEL_WORD_LEAD_SEC
         assert [w.word for w in seg.words] == [" Hi", " there."]
-        assert [t for w in seg.words for t in (w.start, w.end)] == pytest.approx([0.1 + lead, 0.4 + lead, 0.5 + lead, 0.9 + lead])
+        assert [t for w in seg.words for t in (w.start, w.end)] == pytest.approx([0.1 + lead, 0.4 + lead, 0.5 + lead, 0.8 + lead])
         assert (seg.start, seg.end, seg.text) == (0.0, 1.0, " Hi there.")
 
     def test_a_plain_request_on_a_word_pipeline_skips_the_dtw_pass(self, engine_module):
