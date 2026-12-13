@@ -495,6 +495,36 @@ class TestDropFarSegments:
         assert "3 segments" in lines[0] and "words dropped" in lines[0]
         assert "1862.95->1868.97" in lines[0]
 
+    def test_without_segment_timing_a_drifted_run_loses_its_words(self, caplog):
+        """Nothing would move the run, so its words would only come back far outside it."""
+        segments, buckets = self._drifted()
+        with caplog.at_level(logging.INFO, logger="modules.inference.engines.intel_words"):
+            intel_words.drop_far_segments(segments, buckets, context=intel_words.ChunkWords(timing_corrects=False))
+        assert [len(b) for b in buckets] == [0, 0, 0, 1]
+        assert any("words dropped (INTEL_KEEP_DRIFTED_GRID_WORDS=true)" in r.getMessage() for r in caplog.records)
+
+    def test_the_log_gives_file_times(self, caplog):
+        """On the compact timeline the logged times are mapped back to the file's."""
+        segments, buckets = self._drifted()
+        context = intel_words.ChunkWords(file_time=lambda t: t + 1000.0)
+        with caplog.at_level(logging.INFO, logger="modules.inference.engines.intel_words"):
+            intel_words.drop_far_segments(segments, buckets, offset=0.0, context=context)
+        assert any("1041.78->1047.80" in r.getMessage() for r in caplog.records)
+
+    def test_a_run_whose_segments_share_words_loses_them(self):
+        """Two candidates laid over the same speech are not one line moved whole each."""
+        segments = [_seg(10.0, 12.0, " a b"), _seg(12.0, 14.0, " a b")]
+        buckets = [_spoken("a b", 16.0), _spoken("a b", 16.1)]
+        intel_words.drop_far_segments(segments, buckets)
+        assert buckets == [[], []]
+
+    def test_a_segment_whose_later_words_are_scattered_breaks_the_run(self):
+        """The first words agree, but one segment's words spread far wider than the segment."""
+        segments = [_seg(10.0, 12.0, " a b"), _seg(12.0, 14.0, " c d")]
+        buckets = [_spoken("a b", 16.0), [_word(18.0, 18.3, " c"), _word(26.0, 26.3, " d")]]
+        intel_words.drop_far_segments(segments, buckets)
+        assert buckets == [[], []]
+
     def test_a_lone_far_off_grid_segment_still_loses_its_words(self):
         """Cars: a hallucinated "You" on a 2.00 s grid segment, its word 9 s away in silence."""
         segments = [_seg(748.47, 750.47, " You"), _seg(760.0, 761.3, " Real speech")]

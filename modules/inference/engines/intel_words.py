@@ -29,7 +29,7 @@ import os
 import statistics
 from collections import Counter
 from dataclasses import dataclass, replace
-from typing import Any, Iterator, Optional
+from typing import Any, Callable, Iterator, Optional
 
 from modules.core import config_intel
 from modules.inference.engines import intel_timing
@@ -116,6 +116,26 @@ def build_pipeline(ov_genai: Any, model_path: str, device: str) -> Any:
         return ov_genai.WhisperPipeline(model_path, device)
     logger.info("[Intel] Word timestamps enabled on %s.", device)
     return pipeline
+
+
+def _same_time(t: float) -> float:
+    return t
+
+
+@dataclass(frozen=True)
+class ChunkWords:
+    """What one chunk's words need from the engine besides the decoder's result.
+
+    ``ends``: where the chunk's audio ends, on the chunk's timeline (words_from_result).
+    ``file_time``: a decoded-timeline time on the file's timeline, for log lines; on the
+    compact timeline that undoes the joining. ``timing_corrects``: whether segment timing
+    will run on these segments (vad_filter on and VAD found speech), which is the only thing
+    that can use a drifted run's kept words.
+    """
+
+    ends: tuple[float, ...] = (math.inf,)
+    file_time: Callable[[float], float] = _same_time
+    timing_corrects: bool = True
 
 
 #: The top-level response field that says how much of the DTW lead the server has already
@@ -447,7 +467,7 @@ FAR_OUTSIDE_SEC = 2.0
 DRIFT_AGREEMENT_SEC = 1.0
 
 
-def drop_far_segments(segments: list[Any], buckets: list[list[IntelWord]], offset: float = 0.0) -> None:
+def drop_far_segments(segments: list[Any], buckets: list[list[IntelWord]], offset: float = 0.0, context: ChunkWords = ChunkWords()) -> None:
     """Take the words off a segment when most of them sit more than FAR_OUTSIDE_SEC outside it.
 
     Runs after the word rules, on the times a client would get. The segment keeps its text
@@ -455,29 +475,39 @@ def drop_far_segments(segments: list[Any], buckets: list[list[IntelWord]], offse
     or two far out keeps all of its words.
 
     A drifted grid run (see _drifted_grid_runs) is logged, one line per run, and keeps its
-    words when INTEL_KEEP_DRIFTED_GRID_WORDS is on: there the segment times would be the wrong
-    ones, and the words are what lets segment timing put the run back on its speech.
-    ``offset`` puts the logged times on the file's timeline.
+    words when INTEL_KEEP_DRIFTED_GRID_WORDS is on and segment timing will run: there the
+    segment times would be the wrong ones, and the words are what lets segment timing put the
+    run back on its speech. Without segment timing nothing would move the run, and its words
+    would only be returned far outside it, so it loses them as before. ``offset`` and
+    ``context.file_time`` put the logged times on the file's timeline.
     """
     far = [index for index, (segment, words) in enumerate(zip(segments, buckets)) if _mostly_far(segment, words)]
-    kept = _kept_drifted_runs(segments, buckets, far, offset)
+    kept = _kept_drifted_runs(segments, buckets, far, (offset, context))
     for index in far:
         if index not in kept:
             buckets[index] = []
 
 
-def _kept_drifted_runs(segments: list[Any], buckets: list[list[IntelWord]], far: list[int], offset: float) -> set[int]:
-    """Log every drifted run; return their segments when INTEL_KEEP_DRIFTED_GRID_WORDS keeps them."""
-    keep = config_intel.INTEL_KEEP_DRIFTED_GRID_WORDS
+def _kept_drifted_runs(segments: list[Any], buckets: list[list[IntelWord]], far: list[int], where: tuple[float, ChunkWords]) -> set[int]:
+    """Log every drifted run; return their segments when they keep their words (see drop_far_segments)."""
+    keep = _keeps_drifted_words(where[1])
     runs = _drifted_grid_runs(segments, buckets, far)
     for run in runs:
-        _log_drifted_run(segments, buckets, run, offset, keep)
+        _log_drifted_run(segments, buckets, run, where, keep)
     return {index for run in runs for index in run} if keep else set()
 
 
-def _log_drifted_run(segments: list[Any], buckets: list[list[IntelWord]], run: list[int], offset: float, kept: bool) -> None:
+def _keeps_drifted_words(context: ChunkWords) -> bool:
+    """INTEL_KEEP_DRIFTED_GRID_WORDS is on, and segment timing will run to use the words."""
+    return config_intel.INTEL_KEEP_DRIFTED_GRID_WORDS and context.timing_corrects
+
+
+def _log_drifted_run(
+    segments: list[Any], buckets: list[list[IntelWord]], run: list[int], where: tuple[float, ChunkWords], kept: bool
+) -> None:
     """One INFO line per drifted run: each segment's start and its first word's, on the file's timeline."""
-    pairs = ", ".join(f"{segments[i].start + offset:.2f}->{buckets[i][0].start + offset:.2f}" for i in run)
+    offset, file_time = where[0], where[1].file_time
+    pairs = ", ".join(f"{file_time(segments[i].start + offset):.2f}->{file_time(buckets[i][0].start + offset):.2f}" for i in run)
     distances = [buckets[i][0].start - segments[i].start for i in run]
     logger.info(
         "[Intel] Drifted grid run: %d segments, words %.2f-%.2f s from them (segment->first word: %s); "
@@ -487,7 +517,7 @@ def _log_drifted_run(segments: list[Any], buckets: list[list[IntelWord]], run: l
         max(distances),
         pairs,
         "kept" if kept else "dropped",
-        "true" if kept else "false",
+        "true" if config_intel.INTEL_KEEP_DRIFTED_GRID_WORDS else "false",
     )
 
 
@@ -506,9 +536,8 @@ def _drifted_grid_runs(segments: list[Any], buckets: list[list[IntelWord]], far:
 
 
 def _grid_candidates(segments: list[Any], buckets: list[list[IntelWord]], far: list[int]) -> list[int]:
-    """The far-off grid segments whose words lie over no other (not far-off) segment's words."""
-    others = _words_outside(buckets, set(far))
-    return [i for i in far if intel_timing.is_grid(segments[i]) and not _lies_over(buckets[i], others)]
+    """The far-off grid segments whose words lie over no other segment's words, far-off ones included."""
+    return [i for i in far if intel_timing.is_grid(segments[i]) and not _lies_over(buckets[i], _words_outside(buckets, {i}))]
 
 
 def _words_outside(buckets: list[list[IntelWord]], excluded: set[int]) -> list[IntelWord]:
@@ -517,9 +546,20 @@ def _words_outside(buckets: list[list[IntelWord]], excluded: set[int]) -> list[I
 
 
 def _moves_as_one(segments: list[Any], buckets: list[list[IntelWord]], run: list[int]) -> bool:
-    """Whether ``run`` has two or more segments, all as far from their words within DRIFT_AGREEMENT_SEC."""
+    """Whether ``run`` has two or more segments, each one line moved whole, all as far from their words.
+
+    Agreeing on the first word's distance is not enough alone: a segment's later words could
+    be scattered elsewhere. Each segment's words must also span no more than the segment
+    does, give or take DRIFT_AGREEMENT_SEC, so every word moved with the first.
+    """
     offsets = [buckets[i][0].start - segments[i].start for i in run]
-    return len(run) >= 2 and max(offsets) - min(offsets) <= DRIFT_AGREEMENT_SEC
+    agree = len(run) >= 2 and max(offsets) - min(offsets) <= DRIFT_AGREEMENT_SEC
+    return agree and all(_words_fit(segments[i], buckets[i]) for i in run)
+
+
+def _words_fit(segment: Any, words: list[IntelWord]) -> bool:
+    """Whether ``words`` span no more than ``segment`` does, give or take DRIFT_AGREEMENT_SEC."""
+    return words[-1].end - words[0].start <= segment.end - segment.start + DRIFT_AGREEMENT_SEC
 
 
 def _lies_over(words: list[IntelWord], others: list[IntelWord]) -> bool:
@@ -549,11 +589,11 @@ def _outside_by(segment: Any, word: IntelWord) -> float:
     return max(segment.start - word.start, word.end - _segment_end(segment))
 
 
-def on_timeline(segments: list[Any], words: list[IntelWord], offset: float) -> Iterator[SegmentWrapper]:
-    """The chunk's segments moved onto the file's timeline, each carrying its words."""
+def on_timeline(segments: list[Any], words: list[IntelWord], offset: float, context: ChunkWords = ChunkWords()) -> Iterator[SegmentWrapper]:
+    """The chunk's segments moved onto the decoded timeline, each carrying its words."""
     buckets = attach_words(segments, words)
     apply_whisper_word_rules(segments, buckets)
-    drop_far_segments(segments, buckets, offset)
+    drop_far_segments(segments, buckets, offset, context)
     for segment, seg_words in zip(segments, buckets):
         yield SegmentWrapper(
             start=segment.start + offset,
