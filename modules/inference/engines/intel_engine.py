@@ -15,7 +15,7 @@ from typing import Any, List, Optional, Tuple
 import numpy as np
 
 from modules.core import config, config_intel, model_integrity, model_provisioning, utils
-from modules.inference.engines import intel_beam, intel_compact, intel_timing, intel_words
+from modules.inference.engines import intel_beam, intel_compact, intel_timing, intel_tokens, intel_words
 from modules.inference.pipeline import vad
 
 logger = logging.getLogger(__name__)
@@ -145,7 +145,9 @@ class IntelWhisperEngine:
         self.model_path = model_path
         self.pipeline = None
         self.greedy_penalty = config_intel.INTEL_REPETITION_PENALTY  # the request's, set per decode
+        self.requested_tokens: Optional[int] = None  # the request's own max_new_tokens, set per decode
         self.beam_disabled = False  # set by intel_beam when a GPU beam decode fails
+        intel_tokens.announce()
 
         logger.info("[Intel] Initializing OpenVINO GenAI pipeline on %s...", device)
         try:
@@ -318,6 +320,7 @@ class IntelWhisperEngine:
         token = self.resolve_language(detected_lang, gen_config)
         if token:
             gen_config.language = token
+        intel_tokens.follow(gen_config, detected_lang, self.requested_tokens)
 
     def _build_segment_generator(self, audio_data, split_points, total_chunks, *, gen_config, info, language, plan=(None, False), **kwargs):
         vad_filter = kwargs.get("vad_filter", False)
@@ -334,7 +337,6 @@ class IntelWhisperEngine:
                 if vad_filter and not np.any(chunk_audio):
                     continue
 
-                # Update and lock language dynamically if auto-detected on the first chunk
                 lock = i == 0 and not language
                 chunk = (i + 1, total_chunks, chunk_start, chunk_end)
                 ctx = intel_compact.chunk_words(plan[0], chunk_start, len(chunk_audio) / 16000.0, plan[1])
@@ -400,6 +402,8 @@ class IntelWhisperEngine:
         self._resolve_generation_task(gen_config, task)
         self._resolve_generation_language(gen_config, language)
         self._apply_generation_quality_params(gen_config, **kwargs)
+        self.requested_tokens = kwargs.get("max_new_tokens")
+        intel_tokens.apply(gen_config, language, self.requested_tokens)
         intel_words.apply_word_timestamps(gen_config, kwargs.get("word_timestamps", False))
         self._apply_initial_prompt(gen_config, kwargs.get("initial_prompt", config.INITIAL_PROMPT))
         return gen_config
@@ -449,7 +453,6 @@ class IntelWhisperEngine:
     def _apply_generation_quality_params(self, gen_config: Any, **kwargs):
         self.greedy_penalty = kwargs.get("repetition_penalty", config_intel.INTEL_REPETITION_PENALTY)  # for intel_beam's retry
         gen_config.num_beams = self._resolve_num_beams(kwargs.get("beam_size", config.DEFAULT_BEAM_SIZE))
-        gen_config.max_new_tokens = kwargs.get("max_new_tokens", 448)
         gen_config.temperature = kwargs.get("temperature", 0.0)
         gen_config.length_penalty = 1.0
         gen_config.return_timestamps = True
@@ -571,10 +574,8 @@ class IntelWhisperEngine:
                 start = getattr(segment, "start_ts", getattr(segment, "start_time", 0.0))
                 end = getattr(segment, "end_ts", getattr(segment, "end_time", 0.0))
                 text = getattr(segment, "text", "")
-                # Create a mock segment object
                 segments.append(Namespace(text=text, start=float(start), end=float(end)))
 
-        # Extract final text and language info
         info = Namespace(
             language=getattr(result, "language", requested_language or "en"),
             language_probability=1.0,

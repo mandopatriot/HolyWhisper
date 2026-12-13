@@ -173,6 +173,9 @@ services:
       - INTEL_COMPACT_GAP_SEC=${INTEL_COMPACT_GAP_SEC:-0.5}
       # Greedy-decoding repetition penalty (1.0 = off, 1.0-2.0); never used under beam search.
       - INTEL_REPETITION_PENALTY=${INTEL_REPETITION_PENALTY:-1.15}
+      # Most tokens decoded per 30 s window (1-448; 448 = no cap): English requests, then all others.
+      - INTEL_MAX_NEW_TOKENS_EN=${INTEL_MAX_NEW_TOKENS_EN:-224}
+      - INTEL_MAX_NEW_TOKENS=${INTEL_MAX_NEW_TOKENS:-448}
       # Beam search (ASR_BEAM_SIZE) on an Intel GPU instead of greedy; measure before enabling.
       - INTEL_GPU_BEAM_SEARCH=${INTEL_GPU_BEAM_SEARCH:-false}
       # Beam search's loop guard: no_repeat_ngram_size (0 = unset); greedy uses the penalty.
