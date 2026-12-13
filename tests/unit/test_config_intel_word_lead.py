@@ -68,6 +68,7 @@ def test_compose_forwards_keep_drifted_grid_words_off():
         ("INTEL_WORKER_GPU_MEM_LIMIT_MB", "lots", None),
         ("INTEL_WORKER_GPU_MEM_LIMIT_MB", "nan", None),
         ("INTEL_WORKER_GPU_MEM_HEADROOM_MB", None, 284),
+        ("INTEL_WORKER_GPU_MEM_HEADROOM_MB", "0", 0),
         ("INTEL_WORKER_GPU_MEM_HEADROOM_MB", "1000", 1000),
         ("INTEL_WORKER_GPU_MEM_HEADROOM_MB", "-1", 284),
         ("INTEL_WORKER_RECYCLE_REQUESTS", None, 50),

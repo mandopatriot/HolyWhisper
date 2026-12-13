@@ -369,20 +369,26 @@ class TestRecyclingTheIntelWorker:
         list(segments)
         channel.retire_after_stream.assert_not_called()
 
-    def test_the_cards_memory_and_type_reach_the_policy(self, monkeypatch):
-        """card_mb and card_integrated from the worker's reading size the limit."""
+    @pytest.mark.parametrize(
+        ("integrated", "limit", "reason"),
+        [(False, 23716, "card 24000 MiB"), (True, 5500, "integrated GPU")],
+    )
+    def test_the_cards_memory_and_type_reach_the_policy(self, monkeypatch, integrated, limit, reason):
+        """card_mb sizes a discrete card's limit; card_integrated sends an iGPU to the fallback."""
         channel, engine = self._intel(monkeypatch)
-        monkeypatch.setattr(isolated_engine.worker_recycle.config_intel, "INTEL_WORKER_GPU_MEM_LIMIT_MB", None)
+        config = isolated_engine.worker_recycle.config_intel
+        monkeypatch.setattr(config, "INTEL_WORKER_GPU_MEM_LIMIT_MB", None)
+        monkeypatch.setattr(config, "INTEL_WORKER_GPU_MEM_HEADROOM_MB", 284)
         engine._recycle.limit = None
 
         def stream():
             yield {"event": "info", "info": {"language": "en"}}
-            yield {"event": "gpu_memory", "mb": 5300.0, "card_mb": 24000.0, "card_integrated": True}
+            yield {"event": "gpu_memory", "mb": 5300.0, "card_mb": 24000.0, "card_integrated": integrated}
 
         channel.stream.return_value = stream()
         segments, _ = engine.transcribe("/clip.wav", word_timestamps=True)
         list(segments)
-        assert engine._recycle.limit[0] == 5500 and engine._recycle.limit[1].startswith("integrated GPU")
+        assert engine._recycle.limit[0] == limit and engine._recycle.limit[1].startswith(reason)
 
     def test_a_stream_abandoned_before_its_reading_is_not_counted(self, monkeypatch):
         """No gpu_memory event: the worker did not finish, so nothing is recorded."""
