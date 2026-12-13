@@ -337,6 +337,7 @@ graph TD
 │   │   ├── runtime/         # Orchestration and lifecycle
 │   │   │   ├── model_manager.py
 │   │   │   ├── model_segment_processing.py
+│   │   │   ├── word_timing.py   # word_timing field (dtw / asr / align / mixed) and the INTEL lead marker
 │   │   │   └── concurrency.py
 │   │   ├── scheduler/       # Scheduling state and policies
 │   │   │   ├── __init__.py

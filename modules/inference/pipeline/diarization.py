@@ -300,7 +300,8 @@ def _format_raw_segments_without_speakers(raw_segments: list[dict[str, Any]]) ->
             "start": round(seg["start"], 2),
             "end": round(seg["end"], 2),
             "text": seg["text"].strip(),
-            **({"words": seg["words"]} if "words" in seg else {}),
+            # word_timing: the engine's own tag, read by runtime/word_timing
+            **{key: seg[key] for key in ("words", "word_timing") if key in seg},
         }
         for seg in raw_segments
     ]

@@ -241,3 +241,37 @@ def test_consume_until_pause_returns_everything_when_nothing_asks(monkeypatch):
     )
     assert paused is False
     assert [seg["text"] for seg in results] == ["a", "b"]
+
+
+def test_a_segment_dict_keeps_its_engines_word_timing_tag_only_with_words():
+    """runtime/word_timing reads the tag; a segment without timed words has nothing it describes."""
+    word = SimpleNamespace(start=0.1, end=0.4, word=" Hi", probability=0.9)
+    tagged = SimpleNamespace(start=0.0, end=1.0, text=" Hi", words=[word], word_timing="asr")
+    assert model_segment_processing._build_segment_dict(tagged)["word_timing"] == "asr"
+    wordless = SimpleNamespace(start=0.0, end=1.0, text=" Hi", words=None, word_timing="asr")
+    assert "word_timing" not in model_segment_processing._build_segment_dict(wordless)
+    untagged = SimpleNamespace(start=0.0, end=1.0, text=" Hi", words=[word])
+    assert "word_timing" not in model_segment_processing._build_segment_dict(untagged)
+
+
+def test_a_failed_diarization_keeps_the_word_timing_tag():
+    """The raw-segment fallback carries the tag, so a NeMo model's own words stay "asr"."""
+    segment = SimpleNamespace(start=0.0, end=1.0, text=" hi ", words=[SimpleNamespace(start=0.0, end=0.5, word="hi")], word_timing="asr")
+    info = SimpleNamespace(duration=10.0, language="en")
+    with (
+        mock.patch("modules.inference.runtime.model_segment_processing.utils.format_single_srt_block", return_value="block"),
+        mock.patch("modules.inference.runtime.model_segment_processing.diarization.run_diarization", side_effect=RuntimeError("boom")),
+    ):
+        results = model_segment_processing.consume_transcription_segments(
+            [segment],
+            info,
+            "transcribe",
+            diarize=True,
+            min_speakers=None,
+            max_speakers=None,
+            hf_token=None,
+            unit_id="CPU",
+            processed_path="audio.wav",
+            preemption_check=lambda: None,
+        )
+    assert results[0]["word_timing"] == "asr"

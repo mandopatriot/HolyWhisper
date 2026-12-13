@@ -254,6 +254,8 @@ class TestPayloadReconstruction:
         wrapper = isolated_engine._segment_from_dict({"start": 1.0, "end": 2.0, "text": "hi", "words": [{"start": 1.0}]})
         assert (wrapper.start, wrapper.end, wrapper.text) == (1.0, 2.0, "hi")
         assert wrapper.words == [{"start": 1.0}]
+        assert wrapper.word_timing is None
+        assert isolated_engine._segment_from_dict({"word_timing": "asr"}).word_timing == "asr"
 
     def test_a_sparse_segment_payload_gets_safe_defaults(self):
         """A sparse segment payload gets safe defaults."""

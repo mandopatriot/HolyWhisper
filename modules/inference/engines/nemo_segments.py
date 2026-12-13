@@ -133,7 +133,13 @@ def _text(words: list[NemoWord]) -> str:
 def segments_from_words(words: list[NemoWord], *, keep_words: bool) -> list[SegmentWrapper]:
     """One segment per subtitle line, carrying its words when the caller asked for them."""
     return [
-        SegmentWrapper(start=line[0].start, end=line[-1].end, text=_text(line), words=line if keep_words else None)
+        SegmentWrapper(
+            start=line[0].start,
+            end=line[-1].end,
+            text=_text(line),
+            words=line if keep_words else None,
+            word_timing="asr" if keep_words else None,
+        )
         for line in lines_from_words(words)
     ]
 
