@@ -7,7 +7,7 @@ Whisper Pro ASR downloads the models below at run time; none is part of this rep
 | | Sound tagger | Voice model |
 |---|---|---|
 | Model | PANNs MobileNetV2, trained on AudioSet | WeSpeaker ResNet34 (`voxceleb_resnet34_LM`), trained on VoxCeleb2 |
-| Used for | Speech and Singing probabilities per half second | A speaker embedding per segment, from the vocal stem |
+| Used for | Speech and Singing probabilities per second | A speaker embedding per segment, from the vocal stem |
 | File | `MobileNetV2_mAP=0.383.pth` (20.8 MB) | `voxceleb_resnet34_LM.onnx` (26.5 MB) |
 | Source | Zenodo record [3987831](https://zenodo.org/record/3987831), DOI 10.5281/zenodo.3987831 | [Wespeaker/wespeaker-voxceleb-resnet34-LM](https://huggingface.co/Wespeaker/wespeaker-voxceleb-resnet34-LM) on Hugging Face, revision `f0c48c298fd835726c27956a5d617bad7115627e` |
 | sha256 | `22437af9eb5ed1854b5ad285b4a17d5fc566f1a3b23df40db5541f5705ca340f` | `7bb2f06e9df17cdf1ef14ee8a15ab08ed28e8d0ef5054ee135741560df2ec068` |

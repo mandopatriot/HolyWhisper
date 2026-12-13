@@ -268,12 +268,19 @@ A character singing in the scene belongs in the subtitle; a song on the soundtra
 
 | step | time | per hour of audio |
 | --- | --- | --- |
-| Sound tagger (a 2 s window every second) | 110 s | about 120 s |
+| Sound tagger (a 2 s window every second, the default) | 110 s | about 120 s |
 | Voice embeddings | 30–46 s | 33–51 s |
 | The rule itself | under 0.1 s | – |
 
 - Peak memory of the process was about 790 MiB with both models loaded; the decoded 16 kHz audio is 200 MiB of that, and the models themselves about 130 MiB.
-- A tagger window every half second took twice as long (215 s per hour). It told sung from spoken cues no better (AUC within 0.004 on every title); end to end it kept 579 of 582 scene lines against 573 and dropped 231 of 353 background lines against 228, the difference being single runs that flip. The step is one second.
+- **The tagger step is a setting, `SUNG_LINES_TAGGER_STEP_SEC`.** Both steps were measured end to end on the eight titles:
+
+  | step | tagger time on two cores | sung lines found | scene singing kept | background lines dropped | spoken lines dropped |
+  | --- | --- | --- | --- | --- | --- |
+  | `1.0` (default) | about 2 min per hour of audio (122 s) | 819 of 935 | 573 of 582 (98%) | 228 of 353 | 24 of 5683 |
+  | `0.5` | about 4 min per hour of audio (215 s) | 814 of 935 | 579 of 582 (99.5%) | 231 of 353 | 25 of 5683 |
+
+  The two tell sung from spoken cues equally well (AUC within 0.004 on every title); the difference is single runs whose verdict flips, the largest a seven-line run in Bubble Guppies.
 - The tagger calls the request's preemption check after every 64 s of audio, so a priority request doesn't wait behind a film.
 - Not timed on the A380 host yet. For scale, isolation itself took about 3.4% of the audio's length there (about 120 s per hour), so on two cores the two models add about as much again; more cores shorten the tagger.
 

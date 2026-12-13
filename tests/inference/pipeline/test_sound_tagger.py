@@ -63,7 +63,7 @@ def test_no_audio_gives_no_tags(weights):
 
 def test_long_audio_is_read_in_batches_of_64_windows(weights):
     """100 s is 100 steps: two batches, never the whole file at 32 kHz."""
-    sizes = [clips.shape for clips in sound_tagger._clip_batches(np.zeros(100 * 16000, dtype=np.float32), 100)]
+    sizes = [clips.shape for clips in sound_tagger._clip_batches(np.zeros(100 * 16000, dtype=np.float32), 100, 32000)]
     assert sizes == [(64, 64000), (36, 64000)]
 
 
@@ -71,7 +71,7 @@ def test_each_window_is_two_seconds_centred_on_its_second():
     """A click at 5.5 s sits in the middle of window 5, and at the edges of windows 4 and 7."""
     audio = np.zeros(10 * 16000, dtype=np.float32)
     audio[int(5.5 * 16000)] = 1.0
-    (clips,) = list(sound_tagger._clip_batches(audio, 10))
+    (clips,) = list(sound_tagger._clip_batches(audio, 10, 32000))
     peaks = np.abs(clips).argmax(axis=1) / 32000.0
     assert peaks[5] == pytest.approx(1.0, abs=0.001)
     assert peaks[4] == pytest.approx(2.0, abs=0.001) and peaks[7] == pytest.approx(0.0, abs=0.001)
@@ -81,7 +81,7 @@ def test_each_window_is_two_seconds_centred_on_its_second():
 def test_windows_past_either_end_are_padded_with_silence():
     """Two seconds of audio: window 0 starts half a second before it, window 1 ends half a second after it."""
     audio = np.ones(2 * 16000, dtype=np.float32)
-    (clips,) = list(sound_tagger._clip_batches(audio, 2))
+    (clips,) = list(sound_tagger._clip_batches(audio, 2, 32000))
 
     def part(clip, start_sec, end_sec):
         first, last = int(start_sec * 32000), int(end_sec * 32000)
@@ -160,3 +160,30 @@ def test_the_pause_hook_runs_after_every_batch(weights):
     with mock.patch.object(sound_tagger, "_forward", side_effect=lambda _weights, clips: np.zeros((len(clips), 527), dtype=np.float32)):
         tags = sound_tagger.tags(np.zeros(100 * 16000, dtype=np.float32), weights, pause)
     assert tags.shape == (100, 2) and pause.call_count == 2
+
+
+def test_a_half_second_step_reads_twice_as_many_windows(weights):
+    """3.2 s of audio is 7 half seconds, each still a 2 s window."""
+    audio = np.zeros(int(3.2 * 16000), dtype=np.float32)
+    with mock.patch.object(
+        sound_tagger, "_forward", side_effect=lambda _weights, clips: np.zeros((len(clips), 527), dtype=np.float32)
+    ) as forward:
+        tags = sound_tagger.tags(audio, weights, None, 0.5)
+    assert forward.call_args.args[1].shape == (7, 64000) and tags.shape == (7, 2)
+
+
+def test_a_half_second_window_is_centred_on_its_half_second():
+    """A click at 5.25 s sits in the middle of window 10, and at the edges of windows 9 and 12."""
+    audio = np.zeros(10 * 16000, dtype=np.float32)
+    audio[int(5.25 * 16000)] = 1.0
+    (clips,) = list(sound_tagger._clip_batches(audio, 20, 16000))
+    peaks = np.abs(clips).argmax(axis=1) / 32000.0
+    assert peaks[10] == pytest.approx(1.0, abs=0.001)
+    assert peaks[9] == pytest.approx(1.5, abs=0.001) and peaks[12] == pytest.approx(0.0, abs=0.001)
+
+
+def test_segment_tags_follow_the_step_they_were_made_with():
+    """With half-second tags, a segment from 0.5 s to 1.5 s covers steps 1 and 2."""
+    steps = np.array([[0.1, 0.0], [0.3, 0.2], [0.5, 0.4], [0.7, 0.6]])
+    tags = sound_tagger.segment_tags(steps, [{"start": 0.5, "end": 1.5}, {"start": 1.9, "end": 9.0}], 0.5)
+    assert np.allclose(tags[0], [0.4, 0.3]) and np.allclose(tags[1], [0.7, 0.6])

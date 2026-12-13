@@ -7,8 +7,9 @@ AudioSet separates the two: sung against spoken cues, AUC 0.96-1.00 per title on
 
 The model is MobileNetV2 from "PANNs: Large-Scale Pretrained Audio Neural Networks for Audio
 Pattern Recognition" (Kong et al., 2020; code MIT, weights CC BY 4.0; NOTICE.md). Its 4 M
-parameters answer once per clip, so it reads a 2 s window centred on every second; a window
-every half second separated sung from spoken no better (AUC within 0.004 on every title) at
+parameters answer once per clip, so it reads a 2 s window centred on every step: a second
+by default (SUNG_LINES_TAGGER_STEP_SEC). A window every half second told sung from spoken
+cues no better (AUC within 0.004 on every title) and kept three more scene lines in 582, at
 twice the work. The forward pass is written out here in numpy from the checkpoint's own
 arrays -- the network is a short stack of 1x1 and 3x3 depthwise convolutions -- and matches
 the PyTorch model to 1e-6 on real audio at about the same speed, without building a torch
@@ -26,9 +27,10 @@ from typing import Any, Callable, Iterator, Optional, Sequence
 
 import numpy as np
 
+#: The default spacing of the tags; SUNG_LINES_TAGGER_STEP_SEC (config_sung) may halve it.
 STEP_SEC = 1.0
 _RATE = 32000
-_WINDOW, _STEP = 2 * _RATE, _RATE
+_WINDOW = 2 * _RATE
 _N_FFT, _HOP = 1024, 320
 _BATCH = 64
 #: AudioSet class indexes: Speech; Singing, Choir, Male/Female/Child singing, Rapping.
@@ -52,56 +54,56 @@ def _is_used(name: str, value: Any) -> bool:
     return bool(value.dtype.is_floating_point) and not name.startswith("spectrogram_extractor")
 
 
-def tags(audio: np.ndarray, weights: dict, pause: Optional[Callable[[], Any]] = None) -> np.ndarray:
-    """``(steps, 2)``: Speech and Singing probability for every second of 16 kHz mono ``audio``.
+def tags(audio: np.ndarray, weights: dict, pause: Optional[Callable[[], Any]] = None, step_sec: float = STEP_SEC) -> np.ndarray:
+    """``(steps, 2)``: Speech and Singing probability for every ``step_sec`` of 16 kHz mono ``audio``.
 
-    ``pause`` is called after every batch (64 s of audio), so a film's worth of tagging can
+    ``pause`` is called after every batch of 64 windows, so a film's worth of tagging can
     yield to a priority request the way decoding does.
     """
-    steps = int(np.ceil(len(audio) / (_STEP // 2)))
+    step = int(round(step_sec * _RATE))
+    steps = int(np.ceil(len(audio) / (step // 2)))
     rows = []
-    for clips in _clip_batches(np.asarray(audio, dtype=np.float32), steps):
+    for clips in _clip_batches(np.asarray(audio, dtype=np.float32), steps, step):
         rows.append(_clip_tags(weights, clips))
         if pause is not None:
             pause()
     return np.concatenate(rows) if rows else np.zeros((0, 2), dtype=np.float32)
 
 
-def segment_tags(step_tags: np.ndarray, segments: Sequence[Any]) -> np.ndarray:
-    """``(n, 2)``: each segment's mean Speech and Singing over the seconds it covers."""
+def segment_tags(step_tags: np.ndarray, segments: Sequence[Any], step_sec: float = STEP_SEC) -> np.ndarray:
+    """``(n, 2)``: each segment's mean Speech and Singing over the steps (``step_sec`` each) it covers."""
     out = np.zeros((len(segments), 2), dtype=np.float64)
     if len(step_tags) == 0:
         return out
     for k, segment in enumerate(segments):
         start = float(segment.get("start") or 0.0)
-        first = min(int(start / STEP_SEC), len(step_tags) - 1)
-        last = max(first + 1, int(np.ceil(float(segment.get("end") or start) / STEP_SEC)))
+        first = min(int(start / step_sec), len(step_tags) - 1)
+        last = max(first + 1, int(np.ceil(float(segment.get("end") or start) / step_sec)))
         out[k] = step_tags[first:last].mean(axis=0)
     return out
 
 
-def _clip_batches(audio: np.ndarray, steps: int) -> Iterator[np.ndarray]:
-    """Batches of 2 s clips at 32 kHz, clip ``k`` centred on the middle of second ``k``.
+def _clip_batches(audio: np.ndarray, steps: int, step: int) -> Iterator[np.ndarray]:
+    """Batches of 2 s clips at 32 kHz, clip ``k`` centred on the middle of step ``k`` (``step`` samples each).
 
     Each batch upsamples only its own stretch of the audio (plus the filter's reach), so a
     whole film is never held at 32 kHz.
     """
-    lead = _WINDOW // 2 - _STEP // 2  # samples of a clip before its second starts
+    lead = _WINDOW // 2 - step // 2  # samples of a clip before its step starts
     reach = _TAPS  # 16 kHz samples the half-band filter needs either side
     for first in range(0, steps, _BATCH):
         count = min(_BATCH, steps - first)
-        begin = first * _STEP - lead  # at 32 kHz, may be negative
-        span = (count - 1) * _STEP + _WINDOW
+        begin = first * step - lead  # at 32 kHz, may be negative
+        span = (count - 1) * step + _WINDOW
         low = begin // 2 - reach
         piece = _slice_padded(audio, low, span // 2 + 2 * reach)
         skip = 2 * reach
         stop = skip + span
         wide = _upsample(piece)[skip:stop]
-        yield np.stack([_clip(wide, k) for k in range(count)])
+        yield np.stack([_clip(wide, k * step) for k in range(count)])
 
 
-def _clip(wide: np.ndarray, index: int) -> np.ndarray:
-    start = index * _STEP
+def _clip(wide: np.ndarray, start: int) -> np.ndarray:
     stop = start + _WINDOW
     return wide[start:stop]
 

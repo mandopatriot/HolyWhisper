@@ -75,7 +75,8 @@ def _apply(segments: list, paths: tuple, pause: Optional[Callable[[], Any]]) -> 
     if stem_path and len(mix) < config_sung.SUNG_LINES_MIN_AUDIO_SEC * _RATE:
         logger.info("[Sung] %.0f s of audio is too short to know the speakers by; sung lines left as decoded.", len(mix) / _RATE)
         return segments
-    tags = sound_tagger.segment_tags(sound_tagger.tags(mix, sung_models.tagger_weights(), pause), segments)
+    step_sec = config_sung.SUNG_LINES_TAGGER_STEP_SEC
+    tags = sound_tagger.segment_tags(sound_tagger.tags(mix, sung_models.tagger_weights(), pause, step_sec), segments, step_sec)
     del mix
     verdicts = sung_rule.verdicts(segments, tags, _voices(stem_path, segments), _limits())
     logger.info(

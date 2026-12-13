@@ -57,3 +57,19 @@ SUNG_LINES_KEEP_SPEECH = config_paths.float_env("SUNG_LINES_KEEP_SPEECH", 0.15, 
 #: to know the speakers by, and a client that sends a file in pieces gets each piece judged
 #: without the others.
 SUNG_LINES_MIN_AUDIO_SEC = config_paths.float_env("SUNG_LINES_MIN_AUDIO_SEC", 600.0, minimum=0.0, maximum=86400.0)
+
+
+def _tagger_step(name: str) -> float:
+    """1.0 or 0.5 seconds; anything else is 1.0, with a warning."""
+    value = config_paths.float_env(name, 1.0, minimum=0.5, maximum=1.0)
+    if value not in (0.5, 1.0):
+        logger.warning("[Config] %s=%s is not 0.5 or 1.0; using 1.0.", name, value)
+        return 1.0
+    return value
+
+
+#: How often the sound tagger reads a 2 s window: every second, or every half second. The
+#: half-second step doubles the tagger's time (about 4 minutes per hour of audio on two
+#: cores, against 2) and kept 579 of 582 scene-singing lines where the one-second step kept
+#: 573; it told sung from spoken no better.
+SUNG_LINES_TAGGER_STEP_SEC = _tagger_step("SUNG_LINES_TAGGER_STEP_SEC")

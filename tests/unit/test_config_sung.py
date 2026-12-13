@@ -78,6 +78,12 @@ def test_a_request_value_falls_back_to_the_given_default():
         ("SUNG_LINES_MIN_AUDIO_SEC", "0", 0.0),
         ("SUNG_LINES_MIN_AUDIO_SEC", "1800", 1800.0),
         ("SUNG_LINES_MIN_AUDIO_SEC", "nan", 600.0),
+        ("SUNG_LINES_TAGGER_STEP_SEC", None, 1.0),
+        ("SUNG_LINES_TAGGER_STEP_SEC", "0.5", 0.5),
+        ("SUNG_LINES_TAGGER_STEP_SEC", "1", 1.0),
+        ("SUNG_LINES_TAGGER_STEP_SEC", "0.75", 1.0),
+        ("SUNG_LINES_TAGGER_STEP_SEC", "0.25", 1.0),
+        ("SUNG_LINES_TAGGER_STEP_SEC", "2", 1.0),
     ],
 )
 def test_thresholds_parse_with_their_defaults(name, raw, expected):
@@ -94,9 +100,17 @@ def test_thresholds_parse_with_their_defaults(name, raw, expected):
         ("SUNG_LINES_MATCH", "0.35"),
         ("SUNG_LINES_KEEP_SPEECH", "0.15"),
         ("SUNG_LINES_MIN_AUDIO_SEC", "600"),
+        ("SUNG_LINES_TAGGER_STEP_SEC", "1.0"),
     ],
 )
 def test_compose_forwards_every_setting_with_the_codes_default(name, default):
     """docker-compose.yml passes each one through with the same default."""
     text = (Path(__file__).resolve().parents[2] / "docker-compose.yml").read_text(encoding="utf-8")
     assert f"- {name}=${{{name}:-{default}}}" in text
+
+
+def test_a_tagger_step_between_the_two_allowed_values_says_so(caplog):
+    """0.75 is inside the range but is neither step the tagger was measured at."""
+    with caplog.at_level(logging.WARNING):
+        assert _reloaded("SUNG_LINES_TAGGER_STEP_SEC", "0.75") == 1.0
+    assert "SUNG_LINES_TAGGER_STEP_SEC=0.75 is not 0.5 or 1.0; using 1.0." in caplog.text
