@@ -386,6 +386,14 @@ def test_enable_vocal_separation_fallback_when_both_absent():
     assert params["clean_audio"] is True
 
 
+@pytest.mark.parametrize(
+    ("query", "form", "expected"), [({"sung_lines": "never"}, {}, "never"), ({}, {"sung_lines": "always"}, "always"), ({}, {}, None)]
+)
+def test_sung_lines_is_passed_through_from_the_query_or_the_form(query, form, expected):
+    """The value is checked where it is used (sung_lines.requested_mode); absent stays None."""
+    assert _call_apply_prompt_flags(query, form)["sung_lines"] == expected
+
+
 def test_clean_audio_is_none_when_no_param_provided():
     """params["clean_audio"] is None when none of the three params are present."""
     params = _call_apply_prompt_flags({}, {})

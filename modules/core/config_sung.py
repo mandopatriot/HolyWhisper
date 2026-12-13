@@ -1,14 +1,75 @@
-"""Settings for sung lines in the subtitle writers and the default layout.
+"""Settings for sung lines (``modules/inference/pipeline/sung_lines.py`` and the subtitle writers).
 
-Kept out of config.py, which is at its module-length limit. The rule's own thresholds are
-``sung_rule.Thresholds``; nothing reads them from the environment yet.
+Kept out of config.py, which is at its module-length limit. The numbers behind the defaults
+are in docs/TUNING.md ("Sung lines").
 """
 
+import logging
 import os
+
+from modules.core import config_paths
+
+logger = logging.getLogger(__name__)
+
+AUTO, ALWAYS, NEVER = "auto", "always", "never"
+
+
+def mode_from(value, default: str = AUTO) -> str:
+    """``auto``, ``always`` or ``never`` from a setting or a request value; anything else is ``default``."""
+    text = str(value or "").strip().lower()
+    if text in (AUTO, ALWAYS, NEVER):
+        return text
+    if text:
+        logger.warning("[Sung] SUNG_LINES and a request's sung_lines accept auto, always or never; using %s.", default)
+    return default
+
+
+#: What happens to sung lines.
+#:
+#: - ``auto``: on a request that isolates vocals (``clean_audio=true`` or
+#:   ``ENABLE_VOCAL_SEPARATION``), a sung run in a voice that also speaks in the file is kept
+#:   as scene singing, and a run in a voice that never speaks is dropped as a background
+#:   song. A request that does not isolate is left as it is, at no cost: the voices come
+#:   from the vocal stem.
+#: - ``always``: every sung line is kept and flagged, on any request. Only the sound tagger
+#:   runs.
+#: - ``never``: nothing is flagged or dropped.
+SUNG_LINES = mode_from(os.environ.get("SUNG_LINES"))
 
 #: Write a segment flagged ``sung`` between music notes in SRT, VTT, TXT and TSV output
 #: ("\u266a La la la \u266a"), as subtitles mark lyrics. JSON keeps the plain text and the flag
 #: either way. On eight titles, 84% of the marks the rule would write were on lines a human
 #: subtitle also marks as sung (a children's show whose characters talk in rhythm over music
-#: was the weakest, 71%); off writes sung lines like any other.
+#: was the weakest, 75%); off writes sung lines like any other.
 SUNG_LINES_MARKS = os.environ.get("SUNG_LINES_MARKS", "true").strip().lower() in ("true", "1", "yes")
+
+#: A segment is sung when the tagger's Singing stands at or above this against Speech:
+#: log10((singing + 0.001) / (speech + 0.001)). Lower finds more sung lines and flags more
+#: spoken ones.
+SUNG_LINES_RATIO = config_paths.float_env("SUNG_LINES_RATIO", -0.75, minimum=-3.0, maximum=3.0)
+#: A sung run is scene singing when its voice is at least this close (cosine) to a dialogue
+#: speaker. Higher drops more background songs and more scene singing.
+SUNG_LINES_MATCH = config_paths.float_env("SUNG_LINES_MATCH", 0.35, minimum=0.0, maximum=1.0)
+#: A segment with at least this Speech probability is never dropped: somebody talking over a
+#: background song. 1 turns this guard off, so every segment of a background run is dropped.
+SUNG_LINES_KEEP_SPEECH = config_paths.float_env("SUNG_LINES_KEEP_SPEECH", 0.15, minimum=0.0, maximum=1.0)
+#: ``auto`` leaves shorter audio alone: a clip or one piece of a file has too little dialogue
+#: to know the speakers by, and a client that sends a file in pieces gets each piece judged
+#: without the others.
+SUNG_LINES_MIN_AUDIO_SEC = config_paths.float_env("SUNG_LINES_MIN_AUDIO_SEC", 600.0, minimum=0.0, maximum=86400.0)
+
+
+def _tagger_step(name: str) -> float:
+    """1.0 or 0.5 seconds; anything else is 1.0, with a warning."""
+    value = config_paths.float_env(name, 1.0, minimum=0.5, maximum=1.0)
+    if value not in (0.5, 1.0):
+        logger.warning("[Config] %s=%s is not 0.5 or 1.0; using 1.0.", name, value)
+        return 1.0
+    return value
+
+
+#: How often the sound tagger reads a 2 s window: every second, or every half second. The
+#: half-second step doubles the tagger's time (about 4 minutes per hour of audio on two
+#: cores, against 2) and kept 579 of 582 scene-singing lines where the one-second step kept
+#: 573; it told sung from spoken no better.
+SUNG_LINES_TAGGER_STEP_SEC = _tagger_step("SUNG_LINES_TAGGER_STEP_SEC")

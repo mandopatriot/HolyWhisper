@@ -17,7 +17,7 @@ import shutil
 import tempfile
 import threading
 
-from modules.core import config_nemo, engine_registry, model_integrity, nemo_catalog
+from modules.core import config_nemo, config_sung, engine_registry, model_integrity, nemo_catalog
 
 logger = logging.getLogger(__name__)
 
@@ -37,6 +37,22 @@ UVR_MODEL = "UVR-MDX-NET-Inst_HQ_3.onnx"
 # rejects.
 UVR_MODEL_SHA256 = model_integrity.UVR_MDX_HQ3_SHA256
 UVR_DIRECT_URL = f"https://github.com/TRvlvr/model_repo/releases/download/all_public_uvr_models/{UVR_MODEL}"
+
+#: The two models of SUNG_LINES (NOTICE.md has their licences), each pinned to one file at one
+#: address by its sha256: (file name, URL, sha256). A download that does not match is refused.
+#: The tagger is PANNs MobileNetV2 (AudioSet), a PyTorch checkpoint read as tensors only; the
+#: voice model is WeSpeaker ResNet34 (VoxCeleb), ONNX, at a fixed revision of its repository.
+SUNG_TAGGER = (
+    "MobileNetV2_mAP=0.383.pth",
+    "https://zenodo.org/api/records/3987831/files/MobileNetV2_mAP=0.383.pth/content",
+    "22437af9eb5ed1854b5ad285b4a17d5fc566f1a3b23df40db5541f5705ca340f",
+)
+SUNG_VOICE = (
+    "voxceleb_resnet34_LM.onnx",
+    "https://huggingface.co/Wespeaker/wespeaker-voxceleb-resnet34-LM/resolve/"
+    "f0c48c298fd835726c27956a5d617bad7115627e/voxceleb_resnet34_LM.onnx",
+    "7bb2f06e9df17cdf1ef14ee8a15ab08ed28e8d0ef5054ee135741560df2ec068",
+)
 
 # Provisioning state, consumed by the scheduler queue gate and the telemetry status.
 #: Set only when every required model is present and validated. is_ready() reports this,
@@ -256,6 +272,25 @@ def ensure_uvr_model(target_dir, temp_root):
     )
 
 
+def ensure_pinned_file(target_dir, asset) -> bool:
+    """Ensure ``asset`` (file name, URL, sha256) is in ``target_dir`` with exactly that sha256."""
+    name, url, sha256 = asset
+    target_file = os.path.join(target_dir, name)
+    return model_integrity.download_with_integrity_retry(
+        download_fn=lambda: _stream_to_file(url, target_file, sha256),
+        validator_fn=lambda path: model_integrity.verify_file_sha256(path, sha256),
+        target_path=target_file,
+        max_retries=2,
+        description=f"sung-lines model ({name})",
+    )
+
+
+def ensure_sung_models(target_dir, with_voice: bool = True) -> bool:
+    """Ensure the SUNG_LINES models are in ``target_dir``: the tagger, and the voice model unless ``with_voice`` is off."""
+    assets = (SUNG_TAGGER, SUNG_VOICE) if with_voice else (SUNG_TAGGER,)
+    return all(ensure_pinned_file(target_dir, asset) for asset in assets)
+
+
 def _engines_to_provision(config) -> list:
     """Every engine this deployment will load.
 
@@ -320,7 +355,28 @@ def _required_assets(config):
     assets.extend(_nemo_assets(config))
     if getattr(config, "ENABLE_VOCAL_SEPARATION", False):
         assets.append(("UVR", lambda: ensure_uvr_model(config.UVR_MODEL_DIR, config.PERSISTENT_TEMP_DIR)))
-    return assets
+    return assets + _sung_assets(config)
+
+
+def _sung_assets(config) -> list:
+    """The SUNG_LINES downloads startup makes: only the models every request would use.
+
+    ``always`` tags every request and never matches voices, so it needs the tagger alone.
+    ``auto`` on a server that isolates by default needs both. Elsewhere (``auto`` with
+    isolation only on request) each model is fetched by the first request that needs it,
+    as the UVR model is.
+    """
+    mode = config_sung.SUNG_LINES
+    isolates = bool(getattr(config, "ENABLE_VOCAL_SEPARATION", False))
+    if mode == config_sung.NEVER or (mode == config_sung.AUTO and not isolates):
+        return []
+    with_voice = mode == config_sung.AUTO
+    return [("Sung lines", lambda: ensure_sung_models(sung_model_dir(config), with_voice))]
+
+
+def sung_model_dir(config) -> str:
+    """Where the SUNG_LINES models are kept: beside the other downloaded models, in the cache volume."""
+    return os.path.join(config.OV_CACHE_DIR, "sung_models")
 
 
 def _fail(label, reason):

@@ -15,7 +15,7 @@ A run that matches none (best cosine below ``match``) is a background song. Insi
 run, a segment with clear speech (``keep_speech``) is somebody talking over the song, and
 is kept as an ordinary line.
 
-Measured on eight titles with human subtitles: 86% of sung lines found, 99%
+Measured on eight titles with human subtitles (docs/TUNING.md): 88% of sung lines found, 98%
 of scene singing kept, 65% of background-song lines dropped, 0.4% of spoken lines lost. Its
 known miss is a soundtrack song with characters talking over it: their voices are in the
 run, so it reads as scene singing and is kept.

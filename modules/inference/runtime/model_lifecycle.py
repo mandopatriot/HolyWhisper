@@ -10,6 +10,7 @@ from typing import Any
 from modules.core import utils
 from modules.inference import scheduler
 from modules.inference.engines import whisperx_worker_client
+from modules.inference.pipeline import sung_models
 
 logger = logging.getLogger(__name__)
 
@@ -77,6 +78,7 @@ def _clear_uvr_models(preprocessor_pool: dict[str, Any]) -> int:
             logger.debug("[Engine] Error unloading UVR %s: %s", unit_id, exc)
         del preprocessor
     preprocessor_pool.clear()
+    sung_models.unload()  # the SUNG_LINES tagger and voice model go with the preprocessing models
     return uvr_count
 
 
