@@ -41,6 +41,7 @@ def test_compose_forwards_the_lead_with_the_code_default():
 
 @pytest.mark.parametrize(("raw", "expected"), [(None, False), ("", False), ("false", False), ("true", True), ("1", True)])
 def test_keep_drifted_grid_words_is_off_unless_asked(raw, expected):
+    """Off by default and for anything but a true value."""
     env = {key: value for key, value in os.environ.items() if key != "INTEL_KEEP_DRIFTED_GRID_WORDS"}
     if raw is not None:
         env["INTEL_KEEP_DRIFTED_GRID_WORDS"] = raw
@@ -50,5 +51,6 @@ def test_keep_drifted_grid_words_is_off_unless_asked(raw, expected):
 
 
 def test_compose_forwards_keep_drifted_grid_words_off():
+    """docker-compose.yml forwards the setting, off by default like the code."""
     text = (Path(__file__).resolve().parents[2] / "docker-compose.yml").read_text(encoding="utf-8")
     assert "- INTEL_KEEP_DRIFTED_GRID_WORDS=${INTEL_KEEP_DRIFTED_GRID_WORDS:-false}" in text
