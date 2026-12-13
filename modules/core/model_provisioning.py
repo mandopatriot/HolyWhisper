@@ -285,9 +285,10 @@ def ensure_pinned_file(target_dir, asset) -> bool:
     )
 
 
-def ensure_sung_models(target_dir) -> bool:
-    """Ensure both SUNG_LINES models are in ``target_dir``."""
-    return all(ensure_pinned_file(target_dir, asset) for asset in (SUNG_TAGGER, SUNG_VOICE))
+def ensure_sung_models(target_dir, with_voice: bool = True) -> bool:
+    """Ensure the SUNG_LINES models are in ``target_dir``: the tagger, and the voice model unless ``with_voice`` is off."""
+    assets = (SUNG_TAGGER, SUNG_VOICE) if with_voice else (SUNG_TAGGER,)
+    return all(ensure_pinned_file(target_dir, asset) for asset in assets)
 
 
 def _engines_to_provision(config) -> list:
@@ -358,24 +359,24 @@ def _required_assets(config):
 
 
 def _sung_assets(config) -> list:
-    if not _sung_models_wanted(config):
+    """The SUNG_LINES downloads startup makes: only the models every request would use.
+
+    ``always`` tags every request and never matches voices, so it needs the tagger alone.
+    ``auto`` on a server that isolates by default needs both. Elsewhere (``auto`` with
+    isolation only on request) each model is fetched by the first request that needs it,
+    as the UVR model is.
+    """
+    mode = config_sung.SUNG_LINES
+    isolates = bool(getattr(config, "ENABLE_VOCAL_SEPARATION", False))
+    if mode == config_sung.NEVER or (mode == config_sung.AUTO and not isolates):
         return []
-    return [("Sung lines", lambda: ensure_sung_models(sung_model_dir(config)))]
+    with_voice = mode == config_sung.AUTO
+    return [("Sung lines", lambda: ensure_sung_models(sung_model_dir(config), with_voice))]
 
 
 def sung_model_dir(config) -> str:
     """Where the SUNG_LINES models are kept: beside the other downloaded models, in the cache volume."""
     return os.path.join(config.OV_CACHE_DIR, "sung_models")
-
-
-def _sung_models_wanted(config) -> bool:
-    """At startup: ``always`` tags every request, and ``auto`` every request of a server that isolates by default.
-
-    Elsewhere (``auto`` with isolation only on request) they are fetched by the first request
-    that needs them, as the UVR model is.
-    """
-    mode = config_sung.SUNG_LINES
-    return mode == config_sung.ALWAYS or (mode == config_sung.AUTO and bool(getattr(config, "ENABLE_VOCAL_SEPARATION", False)))
 
 
 def _fail(label, reason):

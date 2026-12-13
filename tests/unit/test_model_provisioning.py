@@ -168,7 +168,7 @@ def test_vocal_separation_adds_the_uvr_asset():
     with (
         mock.patch.object(model_provisioning, "ensure_ct2_whisper", return_value=True),
         mock.patch.object(model_provisioning, "ensure_uvr_model", return_value=True) as ensure_uvr,
-        mock.patch.object(model_provisioning, "_sung_models_wanted", return_value=False),
+        mock.patch.object(model_provisioning, "_sung_assets", return_value=[]),
     ):
         assert model_provisioning.provision_models(_config(ENABLE_VOCAL_SEPARATION=True)) is True
 

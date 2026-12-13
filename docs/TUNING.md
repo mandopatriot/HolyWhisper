@@ -287,7 +287,7 @@ A character singing in the scene belongs in the subtitle; a song on the soundtra
 
 **Models.** A sound tagger (21 MB) and a voice model (26 MB), kept in the model cache, pinned by sha256, and run on the CPU in numpy and ONNX Runtime; NOTICE.md has their sources and licences.
 
-- **At startup** they are downloaded with the other models when every request would use them: `SUNG_LINES=always`, or `auto` on a server with `ENABLE_VOCAL_SEPARATION=true`.
+- **At startup** a model is downloaded with the others only when every request would use it: the tagger under `SUNG_LINES=always`, and both under `auto` on a server with `ENABLE_VOCAL_SEPARATION=true` (where the voice model then runs on the long requests that contain sung segments).
 - **Otherwise** each is downloaded and loaded by the first request that needs it: the tagger by any request the setting acts on, the voice model by `auto` only. That request waits for the download; if it fails, the request's lines are returned as decoded, and requests in the next 10 minutes go without the model at once rather than each waiting through its own attempts.
 - `always` never loads the voice model, and `never` loads neither.
 - Both are unloaded with the engines.
