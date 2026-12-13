@@ -397,3 +397,13 @@ class TestRecyclingTheIntelWorker:
         with pytest.raises(isolated_engine.worker_channel.WorkerReportedError):
             engine.transcribe("/clip.wav", word_timestamps=True)
         assert channel.stream.call_count == 1
+
+    def test_language_detection_streams_also_reload_after_a_recycle(self, monkeypatch):
+        channel, engine = self._intel(monkeypatch)
+        stale = isolated_engine.worker_channel.WorkerReportedError("No engine loaded for handle")
+        detections = iter([{"event": "detection", "language": "en"}])
+        channel.stream.side_effect = [stale, (e for e in detections)]
+        channel.generation.side_effect = [0, 1, 1]
+        channel.call_with_generation.return_value = ("gpu:0", 1)
+        assert [e["language"] for e in engine.detect_language_regions("/clip.wav", [{"start": 0, "end": 1}])] == ["en"]
+        assert channel.stream.call_count == 2
