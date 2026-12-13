@@ -190,13 +190,20 @@ class _Linkage:
 
 
 def _runs(segments: Sequence[Any], sung: list, gap_sec: float) -> list:
-    """``sung`` (segment indexes, in time order) grouped where no more than ``gap_sec`` apart."""
+    """``sung`` (segment indexes, in time order) grouped where no more than ``gap_sec`` apart.
+
+    The gap is measured from the furthest end the run has reached, not from its last
+    segment's: a short segment inside a longer one must not cut the run short.
+    """
     runs: list = []
+    reached = 0.0
     for k in sung:
-        if runs and _start(segments[k]) - _end(segments[runs[-1][-1]]) <= gap_sec:
+        if runs and _start(segments[k]) - reached <= gap_sec:
             runs[-1].append(k)
+            reached = max(reached, _end(segments[k]))
         else:
             runs.append([k])
+            reached = _end(segments[k])
     return runs
 
 

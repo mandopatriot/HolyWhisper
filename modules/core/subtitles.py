@@ -253,8 +253,9 @@ def _append_srt_segment_blocks(srt_lines: list, block_idx: int, segment: dict, h
 
 def _append_highlighted_srt_blocks(srt_lines: list, block_idx: int, segment: dict, max_line_width, max_line_count) -> int:
     sub_blocks = format_srt_highlighted_blocks(segment)
+    prefix = _apply_speaker_prefix("", segment.get("speaker"))  # the blocks come with it; _cue_text puts it back
     for start_ts, end_ts, text in sub_blocks:
-        text = _cue_text(segment, text, (max_line_width, max_line_count), prefix="")
+        text = _cue_text(segment, text[len(prefix) :], (max_line_width, max_line_count))
         srt_lines.append(f"{block_idx}\n{format_timestamp(start_ts)} --> {format_timestamp(end_ts)}\n{text}\n")
         block_idx += 1
     return block_idx
@@ -384,16 +385,16 @@ def _written_text(segment: dict) -> str:
     return _apply_speaker_prefix(text, segment.get("speaker"))
 
 
-def _cue_text(segment: dict, body: str, wrap: tuple, prefix=None) -> str:
+def _cue_text(segment: dict, body: str, wrap: tuple) -> str:
     """A cue's text: ``body`` behind the speaker prefix, wrapped as the request asks, a sung cue between notes.
 
-    ``wrap`` is the request's ``(max_line_width, max_line_count)``; ``prefix`` replaces the
-    segment's speaker prefix (the highlighted SRT blocks carry none). The closing note goes
-    on after wrapping, on the last line that is kept, so a cue cut to ``max_line_count`` still
-    closes; the text is wrapped two characters narrower to leave it room.
+    ``wrap`` is the request's ``(max_line_width, max_line_count)``. The opening note follows
+    the speaker prefix. The closing note goes on after wrapping, on the last line that is
+    kept, so a cue cut to ``max_line_count`` still closes; the text is wrapped two characters
+    narrower to leave it room.
     """
     max_line_width, max_line_count = wrap
-    prefix = _apply_speaker_prefix("", segment.get("speaker")) if prefix is None else prefix
+    prefix = _apply_speaker_prefix("", segment.get("speaker"))
     if not (_is_marked(segment) and body):
         return _maybe_wrap_text(f"{prefix}{body}", max_line_width, max_line_count)
     closing = f" {SUNG_MARK}"
