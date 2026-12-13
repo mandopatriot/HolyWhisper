@@ -117,35 +117,50 @@ class TestTheLimitSizedFromTheCard:
 
     def test_the_a380_gets_5500(self):
         """An Arc A380 reports 6064541696 bytes (5783.6 MiB)."""
-        assert worker_recycle.gpu_mem_limit(6064541696 / 1024**2) == (5500, "card 5784 MiB - INTEL_WORKER_GPU_MEM_HEADROOM_MB=284")
+        expected = (5500, "card 5784 MiB - INTEL_WORKER_GPU_MEM_HEADROOM_MB=284")
+        assert worker_recycle.gpu_mem_limit(worker_recycle.Card(6064541696 / 1024**2)) == expected
 
     def test_a_larger_card_scales_with_its_memory(self):
-        assert worker_recycle.gpu_mem_limit(15500.0)[0] == 15216
+        assert worker_recycle.gpu_mem_limit(worker_recycle.Card(15500.0))[0] == 15216
 
     def test_the_headroom_setting_applies(self, monkeypatch):
         monkeypatch.setattr(config_intel, "INTEL_WORKER_GPU_MEM_HEADROOM_MB", 1000)
-        assert worker_recycle.gpu_mem_limit(7800.0)[0] == 6800
+        assert worker_recycle.gpu_mem_limit(worker_recycle.Card(7800.0))[0] == 6800
 
-    @pytest.mark.parametrize("card_mb", [None, 0.0, 200.0])
-    def test_an_unknown_or_tiny_card_falls_back_to_the_a380_limit(self, card_mb):
-        assert worker_recycle.gpu_mem_limit(card_mb) == (5500, "card memory unknown, the A380 default")
+    @pytest.mark.parametrize("card_mb", [None, 0.0])
+    def test_an_unknown_card_falls_back_to_the_a380_limit(self, card_mb):
+        assert worker_recycle.gpu_mem_limit(worker_recycle.Card(card_mb)) == (5500, "card memory unknown, the A380 default")
+
+    def test_a_headroom_as_large_as_the_card_never_sizes_above_the_card(self, monkeypatch):
+        monkeypatch.setattr(config_intel, "INTEL_WORKER_GPU_MEM_HEADROOM_MB", 4000)
+        limit, source = worker_recycle.gpu_mem_limit(worker_recycle.Card(3900.0))
+        assert limit == 3900 and "is not below it" in source
+
+    def test_an_integrated_gpu_falls_back_to_the_a380_limit(self):
+        """An iGPU reports a share of system RAM: sized from it, the worker would almost never recycle."""
+        limit, source = worker_recycle.gpu_mem_limit(worker_recycle.Card(24000.0, integrated=True))
+        assert limit == 5500 and source.startswith("integrated GPU")
+
+    def test_a_set_limit_wins_on_an_integrated_gpu_too(self, monkeypatch):
+        monkeypatch.setattr(config_intel, "INTEL_WORKER_GPU_MEM_LIMIT_MB", 3000)
+        assert worker_recycle.gpu_mem_limit(worker_recycle.Card(24000.0, integrated=True)) == (3000, "INTEL_WORKER_GPU_MEM_LIMIT_MB")
 
     def test_a_set_limit_wins_over_the_card(self, monkeypatch):
         monkeypatch.setattr(config_intel, "INTEL_WORKER_GPU_MEM_LIMIT_MB", 9000)
-        assert worker_recycle.gpu_mem_limit(15500.0) == (9000, "INTEL_WORKER_GPU_MEM_LIMIT_MB")
+        assert worker_recycle.gpu_mem_limit(worker_recycle.Card(15500.0)) == (9000, "INTEL_WORKER_GPU_MEM_LIMIT_MB")
 
     def test_a_set_limit_of_zero_still_turns_it_off(self, monkeypatch):
         monkeypatch.setattr(config_intel, "INTEL_WORKER_GPU_MEM_LIMIT_MB", 0)
         policy = worker_recycle.RecyclePolicy("INTEL-WHISPER")
-        policy.after_request(3000.0, True, card_mb=5783.6)
-        assert policy.after_request(9000.0, True, card_mb=5783.6) is None
+        policy.after_request(3000.0, True, card=worker_recycle.Card(5783.6))
+        assert policy.after_request(9000.0, True, card=worker_recycle.Card(5783.6)) is None
 
     def test_the_policy_sizes_once_per_worker_and_logs_where_from(self, caplog):
         policy = worker_recycle.RecyclePolicy("INTEL-WHISPER")
         with caplog.at_level(logging.INFO, logger="modules.inference.engines.worker_recycle"):
-            policy.after_request(5000.0, True, generation=1, card_mb=5783.6)
-            assert policy.after_request(5400.0, True, generation=1, card_mb=5783.6) is None
-            assert policy.after_request(5500.0, True, generation=1, card_mb=5783.6) is not None
+            policy.after_request(5000.0, True, generation=1, card=worker_recycle.Card(5783.6))
+            assert policy.after_request(5400.0, True, generation=1, card=worker_recycle.Card(5783.6)) is None
+            assert policy.after_request(5500.0, True, generation=1, card=worker_recycle.Card(5783.6)) is not None
         assert policy.limit == (5500, "card 5784 MiB - INTEL_WORKER_GPU_MEM_HEADROOM_MB=284")
         assert sum("GPU memory limit: 5500 MiB (card 5784 MiB" in r.getMessage() for r in caplog.records) == 1
 
@@ -167,10 +182,19 @@ class TestCountingRecycles:
                 assert self._recycle(policy, generation) is not None
         assert policy.recycles == 3
         lines = [r.getMessage() for r in caplog.records if "worker recycle #" in r.getMessage()]
-        assert lines[0].endswith("recycle #1: 1 in the last hour, 1.0 per hour over 0.2 h since start.")
-        assert lines[1].endswith("recycle #2: 2 in the last hour, 2.0 per hour over 0.5 h since start.")
+        # The average is over the real elapsed time, so early frequent recycles show at full rate.
+        assert lines[0].endswith("recycle #1: 1 in the last hour, 6.0 per hour over 0.17 h since start.")
+        assert lines[1].endswith("recycle #2: 2 in the last hour, 4.0 per hour over 0.50 h since start.")
         # At 5000 s the recycle at 600 s is more than an hour old.
-        assert lines[2].endswith("recycle #3: 2 in the last hour, 2.2 per hour over 1.4 h since start.")
+        assert lines[2].endswith("recycle #3: 2 in the last hour, 2.2 per hour over 1.39 h since start.")
+
+    def test_a_recycle_right_after_start_does_not_report_an_absurd_rate(self, caplog):
+        now = [0.0]
+        policy = worker_recycle.RecyclePolicy("INTEL-WHISPER", clock=lambda: now[0])
+        now[0] = 1.0
+        with caplog.at_level(logging.INFO, logger="modules.inference.engines.worker_recycle"):
+            self._recycle(policy, 1)
+        assert any("60.0 per hour" in r.getMessage() for r in caplog.records)
 
     def test_a_request_that_does_not_recycle_is_not_counted(self):
         policy = worker_recycle.RecyclePolicy("INTEL-WHISPER")
