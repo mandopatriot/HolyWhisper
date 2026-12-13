@@ -18,7 +18,7 @@ import threading
 from collections.abc import Iterator
 from typing import Any, Optional
 
-from modules.inference.engines import inference_worker, worker_channel, worker_runtime
+from modules.inference.engines import inference_worker, worker_channel, worker_recycle, worker_runtime
 from modules.inference.engines.base import BaseASREngine, InferenceInfo, SegmentWrapper
 
 logger = logging.getLogger(__name__)
@@ -105,6 +105,7 @@ class IsolatedEngine(BaseASREngine):
         # modules.core here closes an import cycle at load.
         registry = importlib.import_module("modules.core.engine_registry")
         self._channel = channel_for(registry.worker_key(engine_type, unit.get("type", "")))
+        self._recycle = worker_recycle.RecyclePolicy(engine_type)
         self.handle, self._generation = self._load()
         #: The device the worker's engine actually settled on. Read once per load rather
         #: than per call: execution_status prefers a loaded engine's own answer over a
@@ -154,6 +155,7 @@ class IsolatedEngine(BaseASREngine):
         return env
 
     def _load(self) -> tuple[str, int]:
+        self._recycle.reset()
         return self._channel.call_with_generation(
             "load_model",
             engine_type=self.engine_type,
@@ -208,7 +210,7 @@ class IsolatedEngine(BaseASREngine):
         stream = self._channel.stream("transcribe", handle=self.handle, audio_path=audio_path, params=params)
 
         info = self._read_leading_info(stream)
-        return self._iter_segments(stream), info
+        return self._iter_segments(stream, word_timestamps), info
 
     def _read_leading_info(self, stream: Iterator[dict]) -> InferenceInfo:
         for event in stream:
@@ -218,18 +220,35 @@ class IsolatedEngine(BaseASREngine):
         stream.close()
         raise worker_channel.WorkerError(f"{self.engine_type} worker sent no info event")
 
-    def _iter_segments(self, stream: Iterator[dict]) -> Iterator[SegmentWrapper]:
+    def _iter_segments(self, stream: Iterator[dict], word_timestamps: bool = False) -> Iterator[SegmentWrapper]:
         # try/finally, because callers routinely stop early: a cancelled task, an HTTP client
         # that disconnects, or any exception mid-transcription abandons this generator. Without
         # the finally the stream was never closed on those paths, so the worker kept producing
         # segments into a pipe nobody would read and the channel lock stayed held until the
         # call deadline expired.
+        gpu_mb = None
         try:
             for event in stream:
                 if event.get("event") == "segment":
                     yield _segment_from_dict(event["segment"])
+                elif event.get("event") == "gpu_memory":
+                    gpu_mb = event.get("mb")
         finally:
             stream.close()
+            self._recycle_if_needed(gpu_mb, word_timestamps)
+
+    def _recycle_if_needed(self, gpu_mb: Optional[float], word_timestamps: bool) -> None:
+        """At the request boundary, restart the worker when worker_recycle says so.
+
+        The stream is closed and the channel free; the next request finds a new generation
+        and reloads (_ensure_loaded), on a worker holding none of the old one's GPU memory.
+        """
+        reason = self._recycle.after_request(gpu_mb, word_timestamps)
+        if reason is None:
+            return
+        logger.info("[Isolated] Recycling the %s worker: %s.", self.engine_type, reason)
+        self._channel.shutdown()
+        self._recycle.reset()
 
     def detect_language(self, audio: Any) -> tuple[str, float, list[tuple[str, float]]]:
         """Detect language for an audio *path*.
