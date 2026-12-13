@@ -36,6 +36,7 @@ def _defaults():
         SUNG_LINES_MATCH=0.35,
         SUNG_LINES_KEEP_SPEECH=0.15,
         SUNG_LINES_MIN_AUDIO_SEC=600.0,
+        SUNG_LINES_TAGGER_STEP_SEC=1.0,
     ):
         yield
     utils.THREAD_CONTEXT.request_json = {}
@@ -67,8 +68,8 @@ def test_auto_on_an_isolated_request_drops_background_and_flags_the_rest(models)
     assert out[1] == {**segments[1], "sung": True, "scene": True}
     assert out[2] == {**segments[3], "sung": True}
     assert "sung" not in segments[1]  # the decoded segments are not changed in place
-    models.tags.assert_called_once_with(_LONG, {"w": 1}, None)
-    models.segment_tags.assert_called_once_with("steps", segments)
+    models.tags.assert_called_once_with(_LONG, {"w": 1}, None, 1.0)
+    models.segment_tags.assert_called_once_with("steps", segments, 1.0)
     assert [call.args[0] for call in models.decode.call_args_list] == [MIX, STEM]
     models.embed.assert_called_once_with(_LONG, segments, "session")
     assert models.verdicts.call_args.args[:3] == (segments, "tags", "voices")
@@ -173,3 +174,10 @@ def test_the_requests_preemption_check_is_handed_to_the_tagger(models):
     pause = mock.Mock()
     sung_lines.apply(_segments(), MIX, STEM, pause)
     assert models.tags.call_args.args[2] is pause
+
+
+def test_the_tagger_step_setting_reaches_both_the_tags_and_their_reading(models):
+    """SUNG_LINES_TAGGER_STEP_SEC=0.5: tags every half second, read back at the same spacing."""
+    with mock.patch.object(config_sung, "SUNG_LINES_TAGGER_STEP_SEC", 0.5):
+        sung_lines.apply(_segments(), MIX, STEM)
+    assert models.tags.call_args.args[3] == 0.5 and models.segment_tags.call_args.args[2] == 0.5

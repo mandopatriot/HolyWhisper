@@ -209,6 +209,9 @@ services:
       - SUNG_LINES_KEEP_SPEECH=${SUNG_LINES_KEEP_SPEECH:-0.15}
       # auto leaves shorter audio alone: too little dialogue to know the speakers by.
       - SUNG_LINES_MIN_AUDIO_SEC=${SUNG_LINES_MIN_AUDIO_SEC:-600}
+      # Tagger step: 1.0 (about 2 min per hour of audio on two cores) or 0.5 (about 4 min; keeps
+      # a few more sung lines).
+      - SUNG_LINES_TAGGER_STEP_SEC=${SUNG_LINES_TAGGER_STEP_SEC:-1.0}
 
       # --- [HALLUCINATION FILTERS] ---
       # Collapse this many identical segments in a row to one (min 2).

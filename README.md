@@ -447,6 +447,7 @@ The service is highly tunable via environment variables in `docker-compose.yml`.
 | `SUNG_LINES_MATCH` | `0.35` | A sung run is scene singing when its voice is at least this close (cosine, 0–1) to one of the file's dialogue speakers. Higher drops more background songs, and more scene singing with them. |
 | `SUNG_LINES_KEEP_SPEECH` | `0.15` | A segment with at least this Speech probability (0–1) is never dropped: somebody talking over a background song. It halved the spoken lines lost (0.8% to 0.4%) and kept about 9 points more background lines. `1` turns the guard off. |
 | `SUNG_LINES_MIN_AUDIO_SEC` | `600` | `auto` leaves shorter audio alone: a clip has too little dialogue to know the speakers by, and a client that sends a file in pieces gets each piece judged without the others. `0` judges everything. |
+| `SUNG_LINES_TAGGER_STEP_SEC` | `1.0` | How often the sound tagger reads a 2 s window: `1.0` or `0.5` seconds. At `1.0` the tagger takes about 2 minutes per hour of audio on two CPU cores and the rule kept 573 of 582 scene-singing lines (98%); at `0.5` it takes about 4 minutes and kept 579 (99.5%). Any other value is `1.0`. |
 | **Optimization** | | |
 | `OV_PERFORMANCE_HINT` | `LATENCY` | OpenVINO scheduling hint (Latency/Throughput). |
 | `OV_CACHE_DIR` | `./model_cache` | Persistent directory for downloaded models and compiled hardware blobs. |
