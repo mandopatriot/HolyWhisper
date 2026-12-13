@@ -257,7 +257,7 @@ A character singing in the scene belongs in the subtitle; a song on the soundtra
 | **all eight** | 819 of 935 (88%) | 575 of 582 (99%) | 219 of 353 (62%) | 10 of 5683 (0.2%) | 536 of 635 (84%) |
 
 - **Scene singing is mostly safe:** 7 of 582 lines lost, all one run in Bubble Guppies.
-- **Short runs are not judged** (`SUNG_LINES_MIN_RUN_SEC`, 6 s). The voice match needs audio to judge by, and the wrong drops were short runs: a spoken "Aww." or "Mm-hmm." over music that the tagger heard as singing, in a voice the match then could not place. A soundtrack song is a long run. Measured on the same eight titles with subtitle cues as segments, and again with the cues of 13 real transcripts of the same audio (two from the A380 with isolation, subgen large-v3, and this server at defaults), each labelled by the human cue it overlaps:
+- **A short run that matches no speaker is kept, not dropped** (`SUNG_LINES_MIN_RUN_SEC`, 6 s); one that does match is scene singing as before. The voice match needs audio to judge by, and the wrong drops were short runs: a spoken "Aww." or "Mm-hmm." over music that the tagger heard as singing, in a voice the match then could not place. A soundtrack song is a long run. Measured on the same eight titles with subtitle cues as segments, and again with the cues of 13 real transcripts of the same audio (two from the A380 with isolation, subgen large-v3, and this server at defaults), each labelled by the human cue it overlaps:
 
   | guard | spoken lines dropped, cues | background lines dropped, cues | spoken lines dropped, transcripts | background lines dropped, transcripts |
   | --- | --- | --- | --- | --- |
