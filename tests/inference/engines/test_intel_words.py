@@ -434,6 +434,11 @@ class TestAttachWordsByText:
 class TestDropFarSegments:
     """A segment whose words are mostly somewhere else entirely gets none."""
 
+    @pytest.fixture(autouse=True)
+    def _keep_drifted_runs(self, monkeypatch):
+        """The rules below hold with drifted runs kept; the default (off) has its own test."""
+        monkeypatch.setattr(config_intel, "INTEL_KEEP_DRIFTED_GRID_WORDS", True)
+
     def test_a_far_off_segments_words_go_and_a_near_ones_stay(self):
         """Cars 4064 s: "Yes!" at 4064 in the subtitle, its word DTW-placed 27 s later."""
         segments = [_seg(0.0, 2.9, " Yes!"), _seg(3.0, 5.0, " Of course, Mater.")]
@@ -465,12 +470,30 @@ class TestDropFarSegments:
         intel_words.drop_far_segments(segments, buckets)
         assert [len(b) for b in buckets] == [1, 0]
 
-    def test_a_drifted_grid_run_keeps_its_words(self):
+    @staticmethod
+    def _drifted():
         """Squid Game S01E02: grid segments about 6 s early, their words on the speech, nothing else there."""
         segments = [_seg(41.78, 43.78, " a b"), _seg(43.78, 45.78, " c d"), _seg(45.78, 47.78, " e f"), _seg(70.0, 71.5, " g")]
         buckets = [_spoken("a b", 47.8), _spoken("c d", 49.9), _spoken("e f", 51.7), _spoken("g", 70.1)]
+        return segments, buckets
+
+    def test_a_drifted_grid_run_keeps_its_words_with_the_setting_on(self, monkeypatch):
+        monkeypatch.setattr(config_intel, "INTEL_KEEP_DRIFTED_GRID_WORDS", True)
+        segments, buckets = self._drifted()
         intel_words.drop_far_segments(segments, buckets)
         assert [len(b) for b in buckets] == [2, 2, 2, 1]
+
+    def test_by_default_a_drifted_run_loses_its_words_and_is_logged_once(self, monkeypatch, caplog):
+        """Off by default: the run is dropped as before, and one INFO line gives its times on the file's timeline."""
+        monkeypatch.setattr(config_intel, "INTEL_KEEP_DRIFTED_GRID_WORDS", False)
+        segments, buckets = self._drifted()
+        with caplog.at_level(logging.INFO, logger="modules.inference.engines.intel_words"):
+            intel_words.drop_far_segments(segments, buckets, offset=1821.17)
+        assert [len(b) for b in buckets] == [0, 0, 0, 1]
+        lines = [r.getMessage() for r in caplog.records if "Drifted grid run" in r.getMessage()]
+        assert len(lines) == 1
+        assert "3 segments" in lines[0] and "words dropped" in lines[0]
+        assert "1862.95->1868.97" in lines[0]
 
     def test_a_lone_far_off_grid_segment_still_loses_its_words(self):
         """Cars: a hallucinated "You" on a 2.00 s grid segment, its word 9 s away in silence."""
