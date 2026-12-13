@@ -59,10 +59,10 @@ def test_compose_forwards_keep_drifted_grid_words_off():
 @pytest.mark.parametrize(
     ("name", "raw", "expected"),
     [
-        ("INTEL_WORKER_GPU_MEM_LIMIT_MB", None, 6000),
+        ("INTEL_WORKER_GPU_MEM_LIMIT_MB", None, 5500),
         ("INTEL_WORKER_GPU_MEM_LIMIT_MB", "0", 0),
         ("INTEL_WORKER_GPU_MEM_LIMIT_MB", "12000", 12000),
-        ("INTEL_WORKER_GPU_MEM_LIMIT_MB", "-5", 6000),
+        ("INTEL_WORKER_GPU_MEM_LIMIT_MB", "-5", 5500),
         ("INTEL_WORKER_RECYCLE_REQUESTS", None, 50),
         ("INTEL_WORKER_RECYCLE_REQUESTS", "0", 0),
         ("INTEL_WORKER_RECYCLE_REQUESTS", "many", 50),
@@ -78,7 +78,7 @@ def test_worker_recycle_settings_parse_with_their_defaults(name, raw, expected):
     assert getattr(reloaded, name) == expected
 
 
-@pytest.mark.parametrize(("name", "default"), [("INTEL_WORKER_GPU_MEM_LIMIT_MB", "6000"), ("INTEL_WORKER_RECYCLE_REQUESTS", "50")])
+@pytest.mark.parametrize(("name", "default"), [("INTEL_WORKER_GPU_MEM_LIMIT_MB", "5500"), ("INTEL_WORKER_RECYCLE_REQUESTS", "50")])
 def test_compose_forwards_the_worker_recycle_settings(name, default):
     """docker-compose.yml forwards both settings with the code's defaults."""
     text = (Path(__file__).resolve().parents[2] / "docker-compose.yml").read_text(encoding="utf-8")
