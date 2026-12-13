@@ -284,4 +284,7 @@ class TestTheRealIntelEngine:
         assert [(seg["start"], seg["end"], seg["text"]) for seg in results] == expected
         assert [s["start"] for s in slices] == [5.5], "cut at the end of the last kept segment"
         resumed_audio = engine.pipeline.generate.call_args_list[-1][0][0]
-        assert len(resumed_audio) == int(4.5 * SR), "the resume heard only the rest of the file"
+        # The 4.5 s left of the file, then zeros up to one whole 30 s window (intel_window_pad).
+        rest = int(4.5 * SR)
+        assert len(resumed_audio) == 30 * SR, "the resume heard only the rest of the file, padded to a window"
+        assert not resumed_audio[rest:].any(), "everything after the rest of the file is padding"
