@@ -92,10 +92,10 @@ def _without_stacked_repeats(cues: list[dict]) -> list[dict]:
 
 
 def _cue_key(cue: dict) -> tuple:
-    """Text ignoring case and punctuation, and the speaker; symbol-only text (♪) as written."""
+    """Text ignoring case and punctuation, the speaker, and sung or spoken; symbol-only text (♪) as written."""
     text = str(cue.get("text") or "")
     folded = " ".join(re.sub(r"[^\w\s]", "", text.lower()).split())
-    return (cue.get("speaker"), folded or text.strip())
+    return (cue.get("speaker"), bool(cue.get("sung")), folded or text.strip())
 
 
 def _merge_short(cues: list[dict], max_line_width: int) -> list[dict]:
