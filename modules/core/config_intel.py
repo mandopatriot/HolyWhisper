@@ -4,9 +4,13 @@ Kept out of config.py, which is at its module-length limit. The engine reads the
 directly, the way config_segmentation and config_nemo are read.
 """
 
+import logging
 import os
+from typing import Optional
 
 from modules.core import config_paths
+
+logger = logging.getLogger(__name__)
 
 
 def _flag(name: str, default: str) -> bool:
@@ -96,6 +100,22 @@ INTEL_VAD_MODE = os.environ.get("INTEL_VAD_MODE", "mask").strip().lower()
 #: previous one ended; 0 joins regions back to back. Accepted range 0-3 s.
 INTEL_COMPACT_GAP_SEC = config_paths.float_env("INTEL_COMPACT_GAP_SEC", 0.5, minimum=0.0, maximum=3.0)
 
+
+def _optional_mb(name: str) -> Optional[int]:
+    """A whole number of MiB (0-65536) from ``name``, or None when it is unset, empty or unusable."""
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return None
+    try:
+        value = float(raw)
+    except ValueError:
+        value = -1.0
+    if not 0 <= value <= 65536:
+        logger.warning("[Config] %s=%r is not a number of MiB in [0, 65536]; sizing it from the card instead.", name, raw)
+        return None
+    return int(value)
+
+
 #: Recycle the isolated INTEL-WHISPER worker, at a request boundary, once the GPU memory it
 #: holds (read from its own DRM fdinfo, the figure intel_gpu_top shows) reaches this many
 #: MiB. With word timestamps, OpenVINO GenAI keeps the memory it needed for the longest token
@@ -103,13 +123,23 @@ INTEL_COMPACT_GAP_SEC = config_paths.float_env("INTEL_COMPACT_GAP_SEC", 0.5, min
 #: on an Arc A380 (6 GB) one clip with a 511-token repetition loop added 1.6 GB. Over hours of
 #: requests a worker reached 7.3 GB, spilled into system memory, and decoding slowed from
 #: about 0.1x to over 2x real time until a restart. Phrase-only requests hold flat (about
-#: 3.6 GB). The default keeps the worker under the A380's 6 GB with room for a video transcode
-#: sharing the card (Plex, Jellyfin); on a larger card raise it. Reaching the limit is not
-#: enough on its own: the reading must also have grown at least 256 MiB since the first one
-#: after load (worker_recycle.MIN_GROWTH_MB), so a limit below what the model alone needs does
-#: not recycle the worker after every request. Recycling costs one pipeline rebuild (about
-#: 5 s). 0 turns it off.
-INTEL_WORKER_GPU_MEM_LIMIT_MB = int(config_paths.float_env("INTEL_WORKER_GPU_MEM_LIMIT_MB", 5500, minimum=0, maximum=65536))
+#: 3.6 GB). Unset (or empty), the limit is sized from the card: the memory OpenVINO reports
+#: for the worker's GPU (GPU_DEVICE_TOTAL_MEM_SIZE) minus INTEL_WORKER_GPU_MEM_HEADROOM_MB,
+#: or 5500 MiB (the A380 result) when the card's memory cannot be read or the GPU is
+#: integrated (its reported memory is a share of system RAM; set a limit to suit the
+#: machine). A value set here wins over all of these. Reaching the limit is not enough on
+#: its own: the reading must also have grown at least 256 MiB above the lowest one since
+#: load (worker_recycle.MIN_GROWTH_MB), so a limit below what the model alone needs does not
+#: recycle the worker after every request.
+#: Recycling costs one pipeline rebuild (about 5 s). 0 turns it off.
+INTEL_WORKER_GPU_MEM_LIMIT_MB: Optional[int] = _optional_mb("INTEL_WORKER_GPU_MEM_LIMIT_MB")
+
+#: With the limit sized from the card (INTEL_WORKER_GPU_MEM_LIMIT_MB unset), the MiB of the
+#: card's reported memory kept free of the worker, for the driver and a video transcode
+#: sharing the card (Plex, Jellyfin). The limit is the reported memory minus this, rounded:
+#: an Arc A380 (6 GB) reports 5783.6 MiB, so the default gives it 5500 MiB, the limit
+#: measured on that card; a card reporting 7800 MiB gets 7516, one reporting 15500 gets 15216.
+INTEL_WORKER_GPU_MEM_HEADROOM_MB = int(config_paths.float_env("INTEL_WORKER_GPU_MEM_HEADROOM_MB", 284, minimum=0, maximum=65536))
 
 #: Where the worker's GPU memory cannot be read (no DRM fdinfo), recycle it after this many
 #: requests that asked for word timestamps instead. 0 turns it off.
