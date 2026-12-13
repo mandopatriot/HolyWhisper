@@ -118,7 +118,14 @@ def _segment_to_dict(segment: Any) -> dict[str, Any]:
         "end": float(getattr(segment, "end", 0.0) or 0.0),
         "text": getattr(segment, "text", "") or "",
         "words": _words_to_list(getattr(segment, "words", None)),
+        **_word_timing(segment),
     }
+
+
+def _word_timing(segment: Any) -> dict[str, str]:
+    """The segment's own word-timing method (base.SegmentWrapper.word_timing), only when it has one."""
+    kind = getattr(segment, "word_timing", None)
+    return {"word_timing": kind} if kind else {}
 
 
 def _num(obj: Any, name: str) -> float:

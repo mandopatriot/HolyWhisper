@@ -24,6 +24,10 @@ class SegmentWrapper:
     end: float
     text: str
     words: Optional[list[Any]] = None
+    #: How ``words`` were timed, when the engine knows better than its type does: a NeMo engine
+    #: sets "asr" on the words its own model timed (PARAKEET; CANARY reports no token times),
+    #: and its Whisper companion's segments (DTW) carry none. See runtime/word_timing.
+    word_timing: Optional[str] = None
 
 
 class BaseASREngine:
