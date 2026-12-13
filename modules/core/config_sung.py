@@ -53,6 +53,12 @@ SUNG_LINES_MATCH = config_paths.float_env("SUNG_LINES_MATCH", 0.35, minimum=0.0,
 #: A segment with at least this Speech probability is never dropped: somebody talking over a
 #: background song. 1 turns this guard off, so every segment of a background run is dropped.
 SUNG_LINES_KEEP_SPEECH = config_paths.float_env("SUNG_LINES_KEEP_SPEECH", 0.15, minimum=0.0, maximum=1.0)
+#: A sung run with less sung time than this (seconds, the lengths of its segments added up)
+#: is never dropped: when its voice matches no speaker it is kept as ordinary lines,
+#: unmarked. The voice match needs audio to judge by, and the runs it got wrong were short
+#: ones: a spoken "Aww." or "Mm-hmm." over music that the tagger heard as singing. A
+#: soundtrack song is a long run. 0 turns this off. Measured in docs/TUNING.md.
+SUNG_LINES_MIN_RUN_SEC = config_paths.float_env("SUNG_LINES_MIN_RUN_SEC", 6.0, minimum=0.0, maximum=600.0)
 #: ``auto`` leaves shorter audio alone: a clip or one piece of a file has too little dialogue
 #: to know the speakers by, and a client that sends a file in pieces gets each piece judged
 #: without the others.
