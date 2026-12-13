@@ -7,6 +7,7 @@ imported directly, so these tests fake out ``worker.call`` /
 module.
 """
 
+import importlib
 from contextlib import contextmanager
 from typing import Any, Optional
 from unittest import mock
@@ -416,3 +417,16 @@ def test_align_and_diarize_pools_reload_after_worker_generation_changes():
     reloaded_align, reloaded_diarize = _get_align_and_diarize_at_generation(diarization, call_log, gen=2)
     assert (reloaded_align, reloaded_diarize) == ("align_handle", "diarize_handle")
     assert (call_log.count("load_align_model"), call_log.count("load_diarization_pipeline")) == (2, 2)
+
+
+def test_raw_segments_keep_the_engines_word_timing_tag() -> None:
+    """Every fallback to raw segments keeps a NeMo model's "asr" tag for runtime/word_timing."""
+    diarization = importlib.import_module("modules.inference.pipeline.diarization")
+    raw = [
+        {"start": 0.0, "end": 1.0, "text": " hi ", "words": [{"word": "hi"}], "word_timing": "asr"},
+        {"start": 1.0, "end": 2.0, "text": "x"},
+    ]
+    assert diarization._format_raw_segments_without_speakers(raw) == [
+        {"start": 0.0, "end": 1.0, "text": "hi", "words": [{"word": "hi"}], "word_timing": "asr"},
+        {"start": 1.0, "end": 2.0, "text": "x"},
+    ]

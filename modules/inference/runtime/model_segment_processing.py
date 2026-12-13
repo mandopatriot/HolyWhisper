@@ -219,10 +219,11 @@ def _run_diarization_safe(processed_path, raw_segments, *, info, min_speakers, m
         )
     except (ValueError, TypeError, KeyError, AttributeError, OSError, RuntimeError) as diarize_err:
         logger.exception("[Diarization] Diarization failed: %s. Falling back to non-diarized output.", diarize_err)
-        results = []
-        for s in raw_segments:
-            seg_dict = {"start": round(s["start"], 2), "end": round(s["end"], 2), "text": s["text"].strip()}
-            if "words" in s:
-                seg_dict["words"] = s["words"]
-            results.append(seg_dict)
-        return results
+        return [_undiarized(s) for s in raw_segments]
+
+
+def _undiarized(s: dict) -> dict:
+    """A raw segment as the non-diarized output, keeping its words and word_timing tag."""
+    seg_dict = {"start": round(s["start"], 2), "end": round(s["end"], 2), "text": s["text"].strip()}
+    seg_dict.update({key: s[key] for key in ("words", "word_timing") if key in s})
+    return seg_dict
