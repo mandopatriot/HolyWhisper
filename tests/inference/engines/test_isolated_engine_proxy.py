@@ -482,6 +482,7 @@ class TestPhraseFallback:
         segments, info = engine.transcribe("/clip.wav", word_timestamps=True)
         assert info.language == "en"
         assert [s.text for s in segments] == ["phrase"]
+        assert channel.stream.call_args_list[1].kwargs["params"]["word_timestamps"] is False
 
     def test_a_timeout_is_not_retried(self):
         channel, engine = self._engine()
