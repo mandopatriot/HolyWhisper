@@ -126,8 +126,10 @@ LEAD_MARKER = "word_lead_corrected_sec"
 def lead_marker(engine: str, segments: list[Any]) -> dict[str, float]:
     """``{LEAD_MARKER: lead}`` for an INTEL-WHISPER answer that carries words, else empty.
 
-    Only answers with words get it: a segment-only answer has nothing the lead applies to,
-    and another engine's words were never corrected.
+    ``engine`` is the engine that served the request (with HYBRID_ENGINES a unit's engine can
+    differ from ASR_ENGINE). Only answers with words get the marker: a segment-only answer has
+    nothing the lead applies to, and another engine's words were never corrected. The value is
+    the configured lead, the most any word moved; a word near the end of its audio moved less.
     """
     if engine != "INTEL-WHISPER" or not any(isinstance(seg, dict) and seg.get("words") for seg in segments):
         return {}

@@ -305,14 +305,14 @@ class TestRunTranscription:
         assert result["performance"]["queue_sec"] == 30.0
 
     def test_run_transcription_adds_the_word_lead_marker(self):
-        """The answer carries whatever intel_words.lead_marker reports for its engine and segments."""
-        mock_model = mock.MagicMock()
+        """The marker is decided by the engine that served the request, not the global ASR_ENGINE (hybrid units)."""
+        mock_model = mock.MagicMock(engine_type="INTEL-WHISPER")
         mock_info = mock.MagicMock(language="en", language_probability=0.9, duration=10.0)
         mock_model.transcribe.return_value = ([mock.MagicMock(start=0.0, end=1.0, text=" Hello")], mock_info)
         model_manager.MODEL_POOL["CPU"] = mock_model
         with (
             mock.patch("modules.core.config.ENABLE_VOCAL_SEPARATION", False),
-            mock.patch("modules.core.config.ASR_ENGINE", "INTEL-WHISPER"),
+            mock.patch("modules.core.config.ASR_ENGINE", "FASTER-WHISPER"),
             mock.patch.object(model_manager.intel_words, "lead_marker", return_value={"word_lead_corrected_sec": 0.17}) as marker,
         ):
             result = model_manager.run_transcription("test.wav", language="en", task="transcribe", batch_size=1)
