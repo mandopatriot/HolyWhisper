@@ -13,6 +13,9 @@ from modules.inference.engines import intel_tokens
 def _caps(monkeypatch):
     monkeypatch.setattr(config_intel, "INTEL_MAX_NEW_TOKENS_EN", 224)
     monkeypatch.setattr(config_intel, "INTEL_MAX_NEW_TOKENS", 448)
+    intel_tokens.announce.cache_clear()
+    yield
+    intel_tokens.announce.cache_clear()  # leave announce() able to log for other tests
 
 
 @pytest.mark.parametrize(
@@ -23,7 +26,11 @@ def _caps(monkeypatch):
         ("English", True),
         ("<|en|>", True),
         (" en ", True),
+        ("en-US", True),
+        ("en_GB", True),
+        ("en-gb", True),
         ("fr", False),
+        ("es-US", False),
         ("eng", False),
         ("", False),
         (None, False),
@@ -52,10 +59,11 @@ def test_a_callers_own_value_wins():
     assert intel_tokens.apply(cfg, "en", requested=300) == 300 and cfg.max_new_tokens == 300
 
 
-@pytest.mark.parametrize(("before", "language", "after"), [(448, "en", 224), (448, "de", 448), (300, "en", 300), (224, "en", 224)])
-def test_follow_moves_only_a_cap_set_for_an_unknown_language(before, language, after):
-    cfg = Namespace(max_new_tokens=before)
-    intel_tokens.follow(cfg, language)
+@pytest.mark.parametrize(("requested", "language", "after"), [(None, "en", 224), (None, "de", 448), (300, "en", 300), (448, "en", 448)])
+def test_follow_moves_the_cap_to_the_detected_language_unless_the_request_named_one(requested, language, after):
+    """A request's own value stays, even 448, which matches the unknown-language cap."""
+    cfg = Namespace(max_new_tokens=requested or 448)
+    intel_tokens.follow(cfg, language, requested)
     assert cfg.max_new_tokens == after
 
 
@@ -67,7 +75,6 @@ def test_follow_does_nothing_when_both_caps_are_the_same(monkeypatch):
 
 
 def test_the_caps_are_announced_at_info_once_per_process(caplog):
-    intel_tokens.announce.cache_clear()
     with caplog.at_level(logging.INFO, logger=intel_tokens.__name__):
         intel_tokens.announce()
         intel_tokens.announce()
