@@ -1,8 +1,9 @@
 """When to recycle the isolated INTEL-WHISPER worker: past a GPU-memory limit, or every N word requests.
 
-OpenVINO's word-timestamp path keeps GPU memory it allocated for earlier requests. On an
-Arc A380 one worker passed the card's 6 GB after about 100 word requests and went on
-spilling into system memory, and decoding slowed from about 0.1x to over 2x real time;
+With word timestamps, OpenVINO GenAI keeps the GPU memory it needed for the longest token
+run decoded in one 30 s window and never releases it (openvinotoolkit/openvino.genai#5263).
+On an Arc A380 one worker passed the card's 6 GB over a few hundred word requests and went
+on spilling into system memory, and decoding slowed from about 0.1x to over 2x real time;
 a restart brought it straight back. Recycling the worker between requests frees all of it
 for the cost of one pipeline rebuild (about 5 s). Other engines are never recycled here.
 """
