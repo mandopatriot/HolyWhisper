@@ -142,3 +142,21 @@ def test_a_stream_without_a_retire_keeps_the_worker(channel):
     pid_before = channel.call("echo", value="x")["pid"]
     list(channel.stream("count", total=2))
     assert channel.call("echo", value="y")["pid"] == pid_before
+
+
+def test_a_call_timeout_raises_the_timeout_subclass():
+    """Callers that retry a crashed worker must be able to tell a hung one apart."""
+    channel = worker_channel.WorkerChannel(worker_fixtures.worker_main, name="t", log_tag="T", call_timeout_sec=0.5)
+    try:
+        with pytest.raises(worker_channel.WorkerTimeoutError):
+            list(channel.stream("count", total=2, delay=5))
+    finally:
+        channel.shutdown()
+
+
+def test_the_timeout_subclass_follows_a_custom_error_type():
+    class Custom(worker_channel.WorkerError):
+        pass
+
+    timeout = worker_channel._timeout_error_for(Custom)
+    assert issubclass(timeout, worker_channel.WorkerTimeoutError) and issubclass(timeout, Custom)
