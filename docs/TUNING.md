@@ -212,6 +212,24 @@ Beam search helps dialogue, but on the children's show it lost lines, its line s
 
 `INTEL_BEAM_NO_REPEAT_NGRAM_SIZE` is not recommended. At 3 and 5 it blocked real repeats ("kill me", "have you"; both copies kept fell to 71–91% on S01E05), respelled repeated names ("Skrulls" → "Skruls"), and where beam search would have looped over silence it wrote a different invented line every two seconds instead ("I don't know anything.", "I don't know why you're here."), which no repeat filter catches: text in silence on S01E05 rose from 4 to 18–19. Leave it at 0.
 
+### Intel window token cap (`INTEL_MAX_NEW_TOKENS_EN`)
+
+OpenVINO GenAI decodes long audio one 30 s window at a time, each its own generation, so `max_new_tokens` caps each window. Whisper's own limit is 448. A window that loops (the same phrase over and over, or an unclosed run of timestamp tokens) goes on to the cap, and with word timestamps the worker keeps the GPU memory that run needed ([openvino.genai#5263](https://github.com/openvinotoolkit/openvino.genai/issues/5263)). `INTEL_MAX_NEW_TOKENS_EN` (default 224) caps English requests; `INTEL_MAX_NEW_TOKENS` (default 448, no cap) caps every other language and requests whose language isn't known before decoding.
+
+Measured on CPU (dev01, 3 cores, whisper-large-v3 fp16, greedy with word timestamps and `INTEL_REPETITION_PENALTY` 1.15, image all-fixes-0cda60b), each cap in a fresh process, on 17 English film clips, a synthetic English clip, and synthetic Russian at twice normal speed (60 s of speech per window, a stress case):
+
+| | 448 | 256 | 224 |
+| --- | --- | --- | --- |
+| 17 film clips + synthetic English: transcript | – | identical on all 18 | identical on all 18 |
+| film clips: most text tokens in one window | 150 | 150 | 150 |
+| looping clip (c33): tokens generated / time / process growth | 779 / 97 s / +1166 MiB | 587 / 66 s / +416 MiB | 555 / 62 s / +240 MiB |
+| 2× Russian: text tokens per window | 334 / 37 / 257 / 336 / 39 | truncated | truncated, re-sought into 6 windows |
+| 2× Russian: words out / WER against its script | 358 / 0.25 | 203 / 0.46 | 426 / 0.34 |
+
+The looping clip's runaway tokens never reached its text, so the cap only cut the time and memory they cost. Dense speech does need more than 256: Russian, with more tokens per word in Whisper's vocabulary, filled 336 in a window, and the truncated windows lost words (256) or repeated garbled text (224). Fast speech in other token-heavy scripts would hit the same limit, so the cap applies to English only by default.
+
+These are CPU figures with one looping clip; the Arc A380 hasn't been measured yet. Both settings are read at startup, so other values can be tried with a restart.
+
 ### Word Timestamps
 
 Enable `word_timestamps=true` in API calls to get word-level timing information in JSON output. This is useful for precise subtitle alignment and karaoke-style displays.

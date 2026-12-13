@@ -57,6 +57,31 @@ INTEL_KEEP_DRIFTED_GRID_WORDS = _flag("INTEL_KEEP_DRIFTED_GRID_WORDS", "false")
 #: as is anything above 2.0, which suppresses common words outright.
 INTEL_REPETITION_PENALTY = config_paths.float_env("INTEL_REPETITION_PENALTY", 1.15, minimum=1.0, maximum=2.0)
 
+
+def _token_cap(name: str, default: int) -> int:
+    """A whole number of tokens from 1 to 448 (Whisper's own limit); anything else is ``default``, with a warning."""
+    value = config_paths.float_env(name, default, minimum=1, maximum=448)
+    if value != int(value):
+        logger.warning("[Config] %s=%s is not a whole number of tokens; using the default %d.", name, value, default)
+        return default
+    return int(value)
+
+
+#: The most tokens greedy or beam decoding may produce in one 30 s window
+#: (``max_new_tokens``; OpenVINO GenAI gives every window its own generation), for requests
+#: in English and in any other language (intel_tokens). 448, Whisper's own limit, is no cap.
+#:
+#: A window that loops runs on to the cap, and with word timestamps the worker keeps the GPU
+#: memory that run needed (openvinotoolkit/openvino.genai#5263). On CPU (docs/TUNING.md),
+#: 17 English film clips never used more than 150 text tokens in a window, and at 224 every
+#: English transcript came out identical while a looping clip generated 555 tokens instead
+#: of 779, in 62 s instead of 97 s, and grew the process by 240 MiB instead of 1166 MiB.
+#: Dense speech needs more: Russian at twice normal speed used up to 336 text tokens per
+#: window, and at 256 lost about 40% of its words, so other languages keep 448. Not yet
+#: measured on an Arc GPU. Values outside 1-448, or not whole, fall back to the default.
+INTEL_MAX_NEW_TOKENS_EN = _token_cap("INTEL_MAX_NEW_TOKENS_EN", 224)
+INTEL_MAX_NEW_TOKENS = _token_cap("INTEL_MAX_NEW_TOKENS", 448)
+
 #: Let beam search run on an Intel GPU instead of being clamped to greedy decoding.
 #:
 #: Opt-in. On the Arc A380 with openvino-genai 2026.3.1 every GPU beam request failed
