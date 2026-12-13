@@ -426,7 +426,7 @@ def _execute_transcription_pipeline(model, processed_path, *, params, unit_id, p
     }
 
     res = post_processing.post_process_results(res)
-    res.update(intel_words.lead_marker(config.ASR_ENGINE, res["segments"]))
+    res.update(intel_words.lead_marker(getattr(model, "engine_type", ""), res["segments"]))
     res["text"] = utils.generate_srt(res)
     check_preemption()
     scheduler.update_task_metadata(result=res, status="completed", progress=100)
