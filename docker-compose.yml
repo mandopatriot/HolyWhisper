@@ -207,6 +207,9 @@ services:
       - SUNG_LINES_RATIO=${SUNG_LINES_RATIO:--0.75}
       - SUNG_LINES_MATCH=${SUNG_LINES_MATCH:-0.35}
       - SUNG_LINES_KEEP_SPEECH=${SUNG_LINES_KEEP_SPEECH:-0.15}
+      # A sung run with less sung time than this (seconds) is never dropped: too little to judge
+      # by. Kept as ordinary lines when its voice matches nobody. 0 = off.
+      - SUNG_LINES_MIN_RUN_SEC=${SUNG_LINES_MIN_RUN_SEC:-6}
       # auto leaves shorter audio alone: too little dialogue to know the speakers by.
       - SUNG_LINES_MIN_AUDIO_SEC=${SUNG_LINES_MIN_AUDIO_SEC:-600}
       # Tagger step: 1.0 (about 2 min per hour of audio on two cores) or 0.5 (about 4 min; keeps

@@ -134,7 +134,10 @@ def _voices(stem_path: Optional[str], segments: list, pause: Optional[Callable[[
 
 def _limits() -> sung_rule.Thresholds:
     return sung_rule.Thresholds(
-        ratio=config_sung.SUNG_LINES_RATIO, match=config_sung.SUNG_LINES_MATCH, keep_speech=config_sung.SUNG_LINES_KEEP_SPEECH
+        ratio=config_sung.SUNG_LINES_RATIO,
+        match=config_sung.SUNG_LINES_MATCH,
+        keep_speech=config_sung.SUNG_LINES_KEEP_SPEECH,
+        min_run_sec=config_sung.SUNG_LINES_MIN_RUN_SEC,
     )
 
 

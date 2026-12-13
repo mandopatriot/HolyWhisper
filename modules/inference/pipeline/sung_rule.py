@@ -13,10 +13,12 @@ clustered from the segments that are confidently speech, sung segments less than
 ``run_gap_sec`` apart form a run, and the run's mean voice is compared with every speaker.
 A run that matches none (best cosine below ``match``) is a background song. Inside such a
 run, a segment with clear speech (``keep_speech``) is somebody talking over the song, and
-is kept as an ordinary line.
+is kept as an ordinary line. A run that matches none but holds less than ``min_run_sec`` of
+sung segments is too little to judge: a spoken "Aww." over music reads as sung and its
+voice matches nobody, so the run is kept as ordinary lines.
 
-Measured on eight titles with human subtitles (docs/TUNING.md): 88% of sung lines found, 98%
-of scene singing kept, 65% of background-song lines dropped, 0.4% of spoken lines lost. Its
+Measured on eight titles with human subtitles (docs/TUNING.md): 88% of sung lines found, 99%
+of scene singing kept, 62% of background-song lines dropped, 0.2% of spoken lines lost. Its
 known miss is a soundtrack song with characters talking over it: their voices are in the
 run, so it reads as scene singing and is kept.
 """
@@ -37,7 +39,7 @@ _EPS = 1e-3
 
 @dataclass(frozen=True)
 class Thresholds:
-    """The rule's numbers. The first three are settings (config_sung); the rest are fixed."""
+    """The rule's numbers. The first three and ``min_run_sec`` are settings (config_sung); the rest are fixed."""
 
     ratio: float = -0.75  # sung at or above this log10 Singing/Speech ratio
     match: float = 0.35  # a run is scene singing at or above this cosine to a dialogue speaker
@@ -47,6 +49,7 @@ class Thresholds:
     speaker_sec: float = 30.0  # a voice is a dialogue speaker with at least this much clean speech
     run_gap_sec: float = 5.0  # sung segments closer than this are one run
     link: float = 0.7  # cosine distance at which voices stop being the same speaker
+    min_run_sec: float = 6.0  # a run with less sung time than this is never called a background song
 
 
 def sung_ratio(tags: np.ndarray) -> np.ndarray:
@@ -79,7 +82,24 @@ def _judge_runs(out: list, segments: Sequence[Any], measured: tuple, voices: np.
         return
     for run in _runs(segments, _in_time_order(segments, _sung_with_a_voice(out, voiced)), limits.run_gap_sec):
         scene = _best_match(voices[run].mean(axis=0), speakers) >= limits.match
-        _set_run(out, run, scene, (tags, limits))
+        if scene or _sung_seconds(segments, run) >= limits.min_run_sec:
+            _set_run(out, run, scene, (tags, limits))
+        else:
+            _keep_as_ordinary(out, run)
+
+
+def _sung_seconds(segments: Sequence[Any], run: list) -> float:
+    return float(sum(_duration(segments[k]) for k in run))
+
+
+def _keep_as_ordinary(out: list, run: list) -> None:
+    """A run too short to judge, in a voice that matched nobody: ordinary lines, not sung ones.
+
+    Unmarked on purpose. What this saves is mostly speech the tagger heard as singing; a
+    music note on it would be wrong more often than right.
+    """
+    for k in run:
+        out[k] = None
 
 
 def _sung_with_a_voice(out: list, voiced: np.ndarray) -> list:
