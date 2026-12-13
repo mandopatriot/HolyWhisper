@@ -8,7 +8,6 @@ This module provides a Whisper engine implementation optimized for Intel hardwar
 import gc
 import importlib
 import logging
-import math
 import os
 from argparse import Namespace
 from typing import Any, List, Optional, Tuple
@@ -338,12 +337,12 @@ class IntelWhisperEngine:
                 # Update and lock language dynamically if auto-detected on the first chunk
                 lock = i == 0 and not language
                 chunk = (i + 1, total_chunks, chunk_start, chunk_end)
-                ends = chunk_word_ends(speech_ends, chunk_start, len(chunk_audio) / 16000.0)
+                ends = intel_compact.chunk_word_ends(speech_ends, chunk_start, len(chunk_audio) / 16000.0)
                 yield from self._transcribe_chunk(chunk_audio, chunk, gen_config=gen_config, info=info, lock_language=lock, ends=ends)
 
         return segment_generator()
 
-    def _transcribe_chunk(self, chunk_audio, chunk, *, gen_config, info, lock_language, ends=(math.inf,)):
+    def _transcribe_chunk(self, chunk_audio, chunk, *, gen_config, info, lock_language, ends=(float("inf"),)):
         """Transcribe one chunk (number, total, start, end), yielding segments on the full-audio timeline."""
         chunk_number, total_chunks, chunk_start, chunk_end = chunk
         logger.info(
@@ -582,16 +581,6 @@ class IntelWhisperEngine:
             duration=0.0,  # Placeholder
         )
         return segments, info
-
-
-def chunk_word_ends(speech_ends, chunk_start: float, chunk_length: float) -> tuple:
-    """Where audio ends inside one chunk, on the chunk's timeline: joined region ends, then the chunk's own end.
-
-    A word's DTW correction never moves it past the first of these after its start
-    (intel_words.words_from_result).
-    """
-    inside = [end - chunk_start for end in speech_ends if 0.0 < end - chunk_start < chunk_length]
-    return (*inside, chunk_length)
 
 
 def _resolve_language_token_exact(language: str, supported_langs: dict) -> Optional[str]:

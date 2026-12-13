@@ -538,13 +538,3 @@ class TestIntelInitializationBranches:
 
         with pytest.raises(RuntimeError, match="corrupted OpenVINO model"):
             self._engine(monkeypatch, load=load, device="GPU")
-
-
-def test_chunk_word_ends_are_region_ends_inside_the_chunk_then_its_length():
-    """Region ends before or at the chunk's start, or at or past its end, are left out."""
-    ends = intel_engine.chunk_word_ends([10.0, 312.5, 340.0, 650.0], 300.0, 300.0)
-    assert ends == (12.5, 40.0, 300.0)
-
-
-def test_chunk_word_ends_on_a_masked_timeline_are_the_chunk_length():
-    assert intel_engine.chunk_word_ends([], 0.0, 30.0) == (30.0,)
