@@ -91,24 +91,33 @@ def test_unload_does_not_wait_for_a_download_in_flight():
 
 
 def test_two_requests_for_the_same_model_load_it_once():
-    """The second waits for the first's load instead of fetching the file again."""
-    release = threading.Event()
+    """The second arrives while the first is still loading, waits for it, and gets the same arrays."""
+    loading, release = threading.Event(), threading.Event()
     results = []
 
     def slow_load(_path):
+        loading.set()
         release.wait(5.0)
         return {"n": 1}
+
+    def request():
+        results.append(sung_models.tagger_weights())
 
     with (
         mock.patch.object(model_provisioning, "ensure_pinned_file", return_value=True) as ensure,
         mock.patch.object(sung_models.sound_tagger, "load_weights", side_effect=slow_load) as load,
     ):
-        threads = [threading.Thread(target=lambda: results.append(sung_models.tagger_weights())) for _ in range(2)]
-        for thread in threads:
-            thread.start()
+        first = threading.Thread(target=request)
+        first.start()
+        assert loading.wait(5.0)
+        second = threading.Thread(target=request)
+        second.start()
+        second.join(0.3)
+        waited_for_the_first = second.is_alive() and not results
         release.set()
-        for thread in threads:
-            thread.join(5.0)
+        first.join(5.0)
+        second.join(5.0)
+    assert waited_for_the_first
     assert ensure.call_count == 1 and load.call_count == 1
     assert len(results) == 2 and results[0] is results[1]
 

@@ -9,7 +9,7 @@ The model is MobileNetV2 from "PANNs: Large-Scale Pretrained Audio Neural Networ
 Pattern Recognition" (Kong et al., 2020; code MIT, weights CC BY 4.0; NOTICE.md). Its 4 M
 parameters answer once per clip, so it reads a 2 s window centred on every step: a second
 by default (SUNG_LINES_TAGGER_STEP_SEC). A window every half second told sung from spoken
-cues no better (AUC within 0.004 on every title) and kept three more scene lines in 582, at
+cues no better (AUC within 0.004 on every title) and kept six more scene lines of 582, at
 twice the work. The forward pass is written out here in numpy from the checkpoint's own
 arrays -- the network is a short stack of 1x1 and 3x3 depthwise convolutions -- and matches
 the PyTorch model to 1e-6 on real audio at about the same speed, without building a torch
