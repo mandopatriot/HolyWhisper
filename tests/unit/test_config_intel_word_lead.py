@@ -59,17 +59,24 @@ def test_compose_forwards_keep_drifted_grid_words_off():
 @pytest.mark.parametrize(
     ("name", "raw", "expected"),
     [
-        ("INTEL_WORKER_GPU_MEM_LIMIT_MB", None, 5500),
+        ("INTEL_WORKER_GPU_MEM_LIMIT_MB", None, None),
+        ("INTEL_WORKER_GPU_MEM_LIMIT_MB", "", None),
         ("INTEL_WORKER_GPU_MEM_LIMIT_MB", "0", 0),
         ("INTEL_WORKER_GPU_MEM_LIMIT_MB", "12000", 12000),
-        ("INTEL_WORKER_GPU_MEM_LIMIT_MB", "-5", 5500),
+        ("INTEL_WORKER_GPU_MEM_LIMIT_MB", "5500.7", 5500),
+        ("INTEL_WORKER_GPU_MEM_LIMIT_MB", "-5", None),
+        ("INTEL_WORKER_GPU_MEM_LIMIT_MB", "lots", None),
+        ("INTEL_WORKER_GPU_MEM_LIMIT_MB", "nan", None),
+        ("INTEL_WORKER_GPU_MEM_HEADROOM_MB", None, 284),
+        ("INTEL_WORKER_GPU_MEM_HEADROOM_MB", "1000", 1000),
+        ("INTEL_WORKER_GPU_MEM_HEADROOM_MB", "-1", 284),
         ("INTEL_WORKER_RECYCLE_REQUESTS", None, 50),
         ("INTEL_WORKER_RECYCLE_REQUESTS", "0", 0),
         ("INTEL_WORKER_RECYCLE_REQUESTS", "many", 50),
     ],
 )
 def test_worker_recycle_settings_parse_with_their_defaults(name, raw, expected):
-    """Whole numbers; 0 turns either off; anything unusable falls back to the default."""
+    """Whole numbers; 0 turns either off; anything unusable falls back to the default (the limit: sized from the card)."""
     env = {key: value for key, value in os.environ.items() if key != name}
     if raw is not None:
         env[name] = raw
@@ -78,8 +85,11 @@ def test_worker_recycle_settings_parse_with_their_defaults(name, raw, expected):
     assert getattr(reloaded, name) == expected
 
 
-@pytest.mark.parametrize(("name", "default"), [("INTEL_WORKER_GPU_MEM_LIMIT_MB", "5500"), ("INTEL_WORKER_RECYCLE_REQUESTS", "50")])
+@pytest.mark.parametrize(
+    ("name", "default"),
+    [("INTEL_WORKER_GPU_MEM_LIMIT_MB", ""), ("INTEL_WORKER_GPU_MEM_HEADROOM_MB", "284"), ("INTEL_WORKER_RECYCLE_REQUESTS", "50")],
+)
 def test_compose_forwards_the_worker_recycle_settings(name, default):
-    """docker-compose.yml forwards both settings with the code's defaults."""
+    """docker-compose.yml forwards the settings with the code's defaults (an empty limit: sized from the card)."""
     text = (Path(__file__).resolve().parents[2] / "docker-compose.yml").read_text(encoding="utf-8")
     assert f"- {name}=${{{name}:-{default}}}" in text
