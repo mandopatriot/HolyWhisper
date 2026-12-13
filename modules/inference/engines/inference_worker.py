@@ -184,8 +184,15 @@ def _transcribe(handle: str, audio_path: str, params: Optional[dict] = None) -> 
     for segment in segments:
         yield {"event": "segment", "segment": _segment_to_dict(segment)}
     # Last, once the decode is done: what this worker now holds on the GPU (None when its
-    # DRM fdinfo cannot be read), for the parent's recycle decision (worker_recycle).
-    yield {"event": "gpu_memory", "mb": gpu_memory.own_gpu_memory_mb()}
+    # DRM fdinfo cannot be read) and the card's own memory (None off a GPU), for the
+    # parent's recycle decision (worker_recycle).
+    device = getattr(engine, "device", None)
+    yield {
+        "event": "gpu_memory",
+        "mb": gpu_memory.own_gpu_memory_mb(),
+        "card_mb": gpu_memory.device_total_mb(device),
+        "card_integrated": gpu_memory.device_is_integrated(device),
+    }
 
 
 def _detect_language_regions(handle: str, audio_path: str, regions: list) -> Iterator[dict[str, Any]]:

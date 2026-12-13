@@ -11,18 +11,57 @@ with word timestamps, OpenVINO GenAI keeps the memory it needed for the longest 
 decoded in one window and never releases it (openvinotoolkit/openvino.genai#5263), so a
 long-running worker climbs to the largest input it has seen; on a 6 GB A380 it spilled into
 system memory and decoding slowed severalfold. The worker is recycled between requests once a
-reading reaches INTEL_WORKER_GPU_MEM_LIMIT_MB and has grown at least 256 MiB since the first
-reading after load (worker_recycle).
+reading reaches its limit and has grown at least 256 MiB above the lowest reading since load
+(worker_recycle). Unless INTEL_WORKER_GPU_MEM_LIMIT_MB sets it, that limit is sized from the
+card's own memory as OpenVINO reports it (device_total_mb).
 """
 
 from __future__ import annotations
 
+import functools
+import importlib
 import os
 from typing import Optional
 
 FDINFO_DIR = "/proc/self/fdinfo"
 
 _UNIT_BYTES = {"": 1, "b": 1, "kib": 1024, "mib": 1024**2, "gib": 1024**3}
+
+#: Broad on purpose: a driver or plugin that cannot answer only means the card is unknown.
+_ANY_EXCEPTION: tuple[type[Exception], ...] = (Exception,)
+
+
+@functools.lru_cache(maxsize=8)
+def device_total_mb(device: Optional[str]) -> Optional[float]:
+    """MiB of memory OpenVINO reports for GPU ``device`` (GPU_DEVICE_TOTAL_MEM_SIZE), or None.
+
+    None for any device that is not an OpenVINO GPU (CPU, NPU, a CPU fallback) and whenever the
+    property cannot be read. Cached per device: the card does not change while the worker runs.
+    """
+    if not device or not str(device).upper().startswith("GPU"):
+        return None
+    try:
+        size = importlib.import_module("openvino").Core().get_property(str(device), "GPU_DEVICE_TOTAL_MEM_SIZE")
+        return round(int(size) / 1024**2, 1)
+    except _ANY_EXCEPTION:
+        return None
+
+
+@functools.lru_cache(maxsize=8)
+def device_is_integrated(device: Optional[str]) -> bool:
+    """True when OpenVINO reports GPU ``device`` as integrated (DEVICE_TYPE), False otherwise.
+
+    An integrated GPU (UHD, Iris Xe, Meteor Lake Arc) reports a share of system RAM as its
+    total memory, often 8-30 GB, so that figure says nothing about when to recycle the worker.
+    False whenever the property cannot be read.
+    """
+    if not device or not str(device).upper().startswith("GPU"):
+        return False
+    try:
+        kind = importlib.import_module("openvino").Core().get_property(str(device), "DEVICE_TYPE")
+    except _ANY_EXCEPTION:
+        return False
+    return "INTEGRATED" in str(kind).upper()
 
 
 def own_gpu_memory_mb(fdinfo_dir: str = FDINFO_DIR) -> Optional[float]:
