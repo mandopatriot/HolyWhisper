@@ -475,15 +475,25 @@ def _drifted_grid_runs(segments: list[Any], buckets: list[list[IntelWord]], far:
     segments, words lying over no other segment's words, and the same distance to their
     words, within DRIFT_AGREEMENT_SEC, for every segment of the run.
     """
-    far_set = set(far)
-    others = [w for index, words in enumerate(buckets) if index not in far_set for w in words]
-    candidates = [i for i in far if intel_timing.is_grid(segments[i]) and not _lies_over(buckets[i], others)]
-    drifted: set[int] = set()
-    for run in _adjacent_runs(candidates):
-        offsets = [buckets[i][0].start - segments[i].start for i in run]
-        if len(run) >= 2 and max(offsets) - min(offsets) <= DRIFT_AGREEMENT_SEC:
-            drifted.update(run)
-    return drifted
+    runs = [run for run in _adjacent_runs(_grid_candidates(segments, buckets, far)) if _moves_as_one(segments, buckets, run)]
+    return {index for run in runs for index in run}
+
+
+def _grid_candidates(segments: list[Any], buckets: list[list[IntelWord]], far: list[int]) -> list[int]:
+    """The far-off grid segments whose words lie over no other (not far-off) segment's words."""
+    others = _words_outside(buckets, set(far))
+    return [i for i in far if intel_timing.is_grid(segments[i]) and not _lies_over(buckets[i], others)]
+
+
+def _words_outside(buckets: list[list[IntelWord]], excluded: set[int]) -> list[IntelWord]:
+    """Every word of the segments not in ``excluded``."""
+    return [w for index, words in enumerate(buckets) if index not in excluded for w in words]
+
+
+def _moves_as_one(segments: list[Any], buckets: list[list[IntelWord]], run: list[int]) -> bool:
+    """Whether ``run`` has two or more segments, all as far from their words within DRIFT_AGREEMENT_SEC."""
+    offsets = [buckets[i][0].start - segments[i].start for i in run]
+    return len(run) >= 2 and max(offsets) - min(offsets) <= DRIFT_AGREEMENT_SEC
 
 
 def _lies_over(words: list[IntelWord], others: list[IntelWord]) -> bool:
