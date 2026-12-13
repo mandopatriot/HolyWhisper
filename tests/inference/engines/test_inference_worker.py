@@ -221,15 +221,21 @@ class TestTranscribeStream:
             SimpleNamespace(start=0.0, end=1.0, text="one", words=None),
             SimpleNamespace(start=1.0, end=2.0, text="two", words=None),
         ]
-        inference_worker._ENGINES["u"] = FakeEngine(segments=segments)
+        engine = FakeEngine(segments=segments)
+        engine.device = "GPU.1"
+        inference_worker._ENGINES["u"] = engine
 
-        with mock.patch.object(inference_worker.gpu_memory, "own_gpu_memory_mb", return_value=4100.0):
+        total = mock.patch.object(inference_worker.gpu_memory, "device_total_mb", return_value=5783.6)
+        integrated = mock.patch.object(inference_worker.gpu_memory, "device_is_integrated", return_value=False)
+        with mock.patch.object(inference_worker.gpu_memory, "own_gpu_memory_mb", return_value=4100.0), total as card, integrated as kind:
             events = list(inference_worker._transcribe("u", "/clip.wav"))
 
         assert [e["event"] for e in events] == ["info", "segment", "segment", "gpu_memory"]
         assert events[0]["info"]["language"] == "en"
         assert [e["segment"]["text"] for e in events[1:3]] == ["one", "two"]
-        assert events[-1] == {"event": "gpu_memory", "mb": 4100.0}
+        assert events[-1] == {"event": "gpu_memory", "mb": 4100.0, "card_mb": 5783.6, "card_integrated": False}
+        card.assert_called_once_with("GPU.1")
+        kind.assert_called_once_with("GPU.1")
 
     def test_decode_params_are_forwarded_to_the_engine_untouched(self):
         """Decode params are forwarded to the engine untouched."""
