@@ -26,35 +26,48 @@ DRIFT_AGREEMENT_SEC = 1.0
 
 
 def kept_runs(
-    segments: list[Any], buckets: list[list[Any]], far: list[int], where: tuple[float, Callable[[float], float]], *, keep: bool
+    segments: list[Any], buckets: list[list[Any]], far: list[int], where: tuple[float, Callable[[float], float]], *, timing_corrects: bool
 ) -> set[int]:
-    """Log every drifted run among the ``far`` segments; return their segments when ``keep``.
+    """Log every drifted run among the ``far`` segments; return their segments when they keep their words.
 
-    ``where`` is the chunk's offset and the decoded-to-file time mapping, for the log line.
+    They do when INTEL_KEEP_DRIFTED_GRID_WORDS is on and segment timing will run
+    (``timing_corrects``), the only thing that can use the words. ``where`` is the chunk's
+    offset and the decoded-to-file time mapping, for the log line.
     """
+    keep = _keeps(timing_corrects)
     runs = _drifted_grid_runs(segments, buckets, far)
     for run in runs:
-        _log_drifted_run(segments, buckets, run, where, keep)
+        _log_drifted_run(segments, buckets, run, where, timing_corrects)
     return {index for run in runs for index in run} if keep else set()
 
 
 def _log_drifted_run(
-    segments: list[Any], buckets: list[list[Any]], run: list[int], where: tuple[float, Callable[[float], float]], kept: bool
+    segments: list[Any], buckets: list[list[Any]], run: list[int], where: tuple[float, Callable[[float], float]], timing_corrects: bool
 ) -> None:
-    """One INFO line per drifted run: each segment's start and its first word's, on the file's timeline."""
+    """One INFO line per drifted run: segment and first-word starts on the file's timeline, and why words stay or go."""
     offset, file_time = where
     pairs = ", ".join(f"{file_time(segments[i].start + offset):.2f}->{file_time(buckets[i][0].start + offset):.2f}" for i in run)
     distances = [buckets[i][0].start - segments[i].start for i in run]
     logger.info(
         "[Intel] Drifted grid run: %d segments, words %.2f-%.2f s from them (segment->first word: %s); "
-        "words %s (INTEL_KEEP_DRIFTED_GRID_WORDS=%s).",
+        "words %s (INTEL_KEEP_DRIFTED_GRID_WORDS=%s, segment timing %s).",
         len(run),
         min(distances),
         max(distances),
         pairs,
-        "kept" if kept else "dropped",
-        "true" if config_intel.INTEL_KEEP_DRIFTED_GRID_WORDS else "false",
+        *_why(timing_corrects),
     )
+
+
+def _keeps(timing_corrects: bool) -> bool:
+    """INTEL_KEEP_DRIFTED_GRID_WORDS is on, and segment timing will run to use the words."""
+    return config_intel.INTEL_KEEP_DRIFTED_GRID_WORDS and timing_corrects
+
+
+def _why(timing_corrects: bool) -> tuple[str, str, str]:
+    """``(kept|dropped, the setting, segment timing on|off)`` for the log line."""
+    setting = "true" if config_intel.INTEL_KEEP_DRIFTED_GRID_WORDS else "false"
+    return ("kept" if _keeps(timing_corrects) else "dropped", setting, "on" if timing_corrects else "off")
 
 
 def _drifted_grid_runs(segments: list[Any], buckets: list[list[Any]], far: list[int]) -> list[list[int]]:
