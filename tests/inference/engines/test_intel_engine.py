@@ -153,13 +153,14 @@ class TestIntelWhisperEngine:
         engine.pipeline.get_generation_config.return_value = mock.MagicMock(lang_to_id={"<|en|>": 1, "<|fr|>": 2})
         assert engine.prepare_gen_config(language, "transcribe", **kwargs).max_new_tokens == cap
 
-    @pytest.mark.parametrize(("detected", "before", "after"), [("en", 448, 224), ("fr", 448, 448), ("en", 300, 300)])
-    def test_a_language_locked_on_the_first_chunk_sets_the_next_chunks_cap(self, monkeypatch, detected, before, after):
-        """Auto-detection decodes chunk one with INTEL_MAX_NEW_TOKENS; a caller's own value is never moved."""
+    @pytest.mark.parametrize(("detected", "requested", "after"), [("en", None, 224), ("fr", None, 448), ("en", 448, 448), ("en", 300, 300)])
+    def test_a_language_locked_on_the_first_chunk_sets_the_next_chunks_cap(self, monkeypatch, detected, requested, after):
+        """Auto-detection decodes chunk one with INTEL_MAX_NEW_TOKENS; a caller's own value, even 448, is never moved."""
         monkeypatch.setattr(intel_engine.config_intel, "INTEL_MAX_NEW_TOKENS_EN", 224)
         monkeypatch.setattr(intel_engine.config_intel, "INTEL_MAX_NEW_TOKENS", 448)
         engine = intel_engine.IntelWhisperEngine("/path/to/model")
-        cfg = Namespace(lang_to_id={"<|en|>": 1, "<|fr|>": 2}, language=None, max_new_tokens=before)
+        engine.pipeline.get_generation_config.return_value = mock.MagicMock(lang_to_id={"<|en|>": 1, "<|fr|>": 2})
+        cfg = engine.prepare_gen_config(None, "transcribe", **({"max_new_tokens": requested} if requested else {}))
         engine._lock_first_chunk_language(detected, cfg, Namespace(language=None))
         assert cfg.max_new_tokens == after and cfg.language == f"<|{detected}|>"
 

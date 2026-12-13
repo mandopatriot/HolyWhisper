@@ -25,8 +25,9 @@ logger = logging.getLogger(__name__)
 
 
 def is_english(language: Optional[str]) -> bool:
-    """Whether ``language`` ("en", "English", "<|en|>") names English."""
-    return str(language or "").strip().strip("<|>").lower() in ("en", "english")
+    """Whether ``language`` ("en", "English", "<|en|>", or with a region: "en-US", "en_GB") names English."""
+    name = str(language or "").strip().strip("<|>").lower().replace("_", "-")
+    return name.split("-", 1)[0] in ("en", "english")
 
 
 def cap_for(language: Optional[str]) -> int:
@@ -42,13 +43,13 @@ def apply(gen_config: Any, language: Optional[str], requested: Optional[int] = N
     return cap
 
 
-def follow(gen_config: Any, language: Optional[str]) -> None:
+def follow(gen_config: Any, language: Optional[str], requested: Optional[int] = None) -> None:
     """After the first chunk locked an auto-detected ``language``, give the next chunks its cap.
 
-    Only a cap set for an unknown language moves; a value the request named stays.
+    A value the request named (``requested``) never moves, even when it equals the
+    unknown-language cap.
     """
-    unknown = config_intel.INTEL_MAX_NEW_TOKENS
-    if getattr(gen_config, "max_new_tokens", None) == unknown and cap_for(language) != unknown:
+    if not requested and cap_for(language) != config_intel.INTEL_MAX_NEW_TOKENS:
         apply(gen_config, language)
 
 
