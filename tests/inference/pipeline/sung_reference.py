@@ -1,4 +1,4 @@
-"""Seeded inputs for the SUNG_LINES model parity tests, shared with the script that made the references.
+"""Seeded inputs for the SUNG_LINES model parity tests; tests/fixtures/sung_models/README.md says how the references were made.
 
 tests/fixtures/sung_models/ holds what the original implementations return for these inputs:
 - ``tagger_reference.npz``: the PyTorch PANNs MobileNetV2 (qiuqiangkong/audioset_tagging_cnn,

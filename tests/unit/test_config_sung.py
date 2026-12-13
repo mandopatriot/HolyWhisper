@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest import mock
 
 import pytest
+import yaml
 
 from modules.core import config_sung
 
@@ -48,7 +49,7 @@ def test_an_unknown_mode_says_so_without_repeating_the_value(caplog):
     """The warning names the choices, not the request text."""
     with caplog.at_level(logging.WARNING):
         assert config_sung.mode_from("sometimes") == "auto"
-    assert "SUNG_LINES accepts auto, always or never; using auto." in caplog.text
+    assert "SUNG_LINES and a request's sung_lines accept auto, always or never; using auto." in caplog.text
     assert "sometimes" not in caplog.text
 
 
@@ -104,9 +105,9 @@ def test_thresholds_parse_with_their_defaults(name, raw, expected):
     ],
 )
 def test_compose_forwards_every_setting_with_the_codes_default(name, default):
-    """docker-compose.yml passes each one through with the same default."""
-    text = (Path(__file__).resolve().parents[2] / "docker-compose.yml").read_text(encoding="utf-8")
-    assert f"- {name}=${{{name}:-{default}}}" in text
+    """The whisper-pro-asr service's environment passes each one through with the same default."""
+    compose = yaml.safe_load((Path(__file__).resolve().parents[2] / "docker-compose.yml").read_text(encoding="utf-8"))
+    assert f"{name}=${{{name}:-{default}}}" in compose["services"]["whisper-pro-asr"]["environment"]
 
 
 def test_a_tagger_step_between_the_two_allowed_values_says_so(caplog):

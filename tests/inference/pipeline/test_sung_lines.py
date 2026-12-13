@@ -46,6 +46,7 @@ def _defaults():
 def _models():
     """The pipeline with every model call replaced: decode, tagger, voices, rule."""
     with (
+        mock.patch.object(sung_lines.utils, "get_audio_duration", return_value=700.0) as probe,
         mock.patch.object(sung_lines.vad, "decode_audio", return_value=_LONG) as decode,
         mock.patch.object(sung_lines.sung_models, "tagger_weights", return_value={"w": 1}) as weights,
         mock.patch.object(sung_lines.sung_models, "voice_session", return_value="session") as session,
@@ -55,7 +56,14 @@ def _models():
         mock.patch.object(sung_lines.sung_rule, "verdicts", return_value=list(_VERDICTS)) as verdicts,
     ):
         yield mock.Mock(
-            decode=decode, weights=weights, session=session, tags=tags, segment_tags=segment_tags, embed=embed, verdicts=verdicts
+            probe=probe,
+            decode=decode,
+            weights=weights,
+            session=session,
+            tags=tags,
+            segment_tags=segment_tags,
+            embed=embed,
+            verdicts=verdicts,
         )
 
 
@@ -93,15 +101,35 @@ def test_auto_leaves_a_request_that_did_not_isolate_alone_and_loads_nothing(mode
     models.weights.assert_not_called()
 
 
-def test_auto_leaves_short_audio_alone(models, caplog):
-    """A clip, or one piece of a file sent in pieces: too little dialogue to know the speakers by."""
-    models.decode.return_value = np.zeros(120 * 16000, dtype=np.float32)
+def test_auto_leaves_short_audio_alone_without_decoding_it(models, caplog):
+    """A clip, or one piece of a file sent in pieces: one duration probe, then nothing."""
+    models.probe.return_value = 120.0
     segments = _segments()
     with caplog.at_level(logging.INFO, logger=sung_lines.__name__):
         assert sung_lines.apply(segments, MIX, STEM) is segments
+    models.probe.assert_called_once_with(MIX)
+    models.decode.assert_not_called()
     models.weights.assert_not_called()
-    models.embed.assert_not_called()
     assert "120 s of audio is too short" in caplog.text
+
+
+def test_when_the_probe_cannot_tell_the_decoded_length_decides(models):
+    """A duration of 0 is unknown: the audio is decoded, and still left alone if it is short."""
+    models.probe.return_value = 0.0
+    models.decode.return_value = np.zeros(120 * 16000, dtype=np.float32)
+    segments = _segments()
+    assert sung_lines.apply(segments, MIX, STEM) is segments
+    models.decode.assert_called_once_with(MIX)
+    models.weights.assert_not_called()
+    models.decode.return_value = _LONG
+    assert len(sung_lines.apply(segments, MIX, STEM)) == 3
+
+
+def test_a_minimum_of_zero_judges_everything(models):
+    """SUNG_LINES_MIN_AUDIO_SEC=0: even a short isolated clip goes through the rule."""
+    models.probe.return_value = 30.0
+    with mock.patch.object(config_sung, "SUNG_LINES_MIN_AUDIO_SEC", 0.0):
+        assert len(sung_lines.apply(_segments(), MIX, STEM)) == 3
 
 
 def test_always_flags_sung_lines_on_any_request_with_the_tagger_only(models):
@@ -166,7 +194,9 @@ def test_the_outcome_is_logged_once(models, caplog):
     """One INFO line with the counts."""
     with caplog.at_level(logging.INFO, logger=sung_lines.__name__):
         sung_lines.apply(_segments(), MIX, STEM)
-    assert "3 of 4 segments sung: 1 scene singing, 1 background dropped, 1 unjudged" in caplog.text
+    summaries = [record.getMessage() for record in caplog.records if "segments sung" in record.getMessage()]
+    assert len(summaries) == 1
+    assert "3 of 4 segments sung: 1 scene singing, 1 background dropped, 1 unjudged" in summaries[0]
 
 
 def test_the_requests_preemption_check_is_handed_to_the_tagger(models):

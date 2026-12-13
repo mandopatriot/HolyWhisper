@@ -203,7 +203,7 @@ services:
       # Write segments flagged as sung between music notes (SRT/VTT/TXT/TSV); JSON keeps the flag.
       - SUNG_LINES_MARKS=${SUNG_LINES_MARKS:-true}
       # Sung at or above this Singing/Speech ratio (log10); a run is scene singing at or above this
-      # voice match; a line with at least this Speech probability is never dropped (1 = guard off).
+      # voice match; a line with at least this Speech probability is never dropped (1 = no such guard).
       - SUNG_LINES_RATIO=${SUNG_LINES_RATIO:--0.75}
       - SUNG_LINES_MATCH=${SUNG_LINES_MATCH:-0.35}
       - SUNG_LINES_KEEP_SPEECH=${SUNG_LINES_KEEP_SPEECH:-0.15}
