@@ -65,7 +65,7 @@ def test_prepare_tags_an_isolated_auto_request_before_the_decode(tagger, caplog)
     assert prepared.regions == [{"start": 1.0, "end": 3.0}]
     assert tagger.tags.call_args.args[2] is pause
     tagger.decode.assert_called_once_with(MIX)
-    assert "[Sung] Recovering sung lines: 1 stretches, 2 s of singing added to the speech mask" in caplog.text
+    assert "[Sung] Sung seconds for the speech mask: 1 stretches, 2 s of singing" in caplog.text
 
 
 @pytest.mark.parametrize(
@@ -80,11 +80,14 @@ def test_prepare_does_nothing_unless_auto_acts_and_recovery_is_on(tagger, recove
     tagger.tags.assert_not_called()
 
 
-def test_prepare_leaves_short_audio_alone(tagger):
-    """Under SUNG_LINES_MIN_AUDIO_SEC: one duration probe, no decode, no tags."""
-    with mock.patch.object(sung_lines.utils, "get_audio_duration", return_value=300.0):
+def test_short_audio_is_probed_once_for_the_whole_request(tagger):
+    """Under SUNG_LINES_MIN_AUDIO_SEC: prepare probes, finds it short, and apply doesn't probe again."""
+    segments = [{"start": 1.0, "end": 3.0, "text": "La la"}]
+    with mock.patch.object(sung_lines.utils, "get_audio_duration", return_value=300.0) as probe:
         prepared = sung_lines.prepare(MIX, STEM)
-    assert prepared.steps is None
+        assert sung_lines.apply(segments, MIX, STEM, None, prepared) is segments
+    assert prepared.short and prepared.steps is None
+    assert probe.call_count == 1
     tagger.decode.assert_not_called()
 
 
@@ -122,7 +125,7 @@ def test_apply_reuses_the_steps_from_prepare(tagger):
         mock.patch.object(sung_lines.sung_models, "voice_session", return_value="session"),
         mock.patch.object(sung_lines.sung_rule, "verdicts", return_value=["sung"]),
     ):
-        out = sung_lines.apply(segments, MIX, STEM, None, _STEPS)
+        out = sung_lines.apply(segments, MIX, STEM, None, sung_lines.Prepared(steps=_STEPS))
     assert out == [{**segments[0], "sung": True}]
     assert segment_tags.call_args.args[0] is _STEPS
     tagger.tags.assert_not_called()

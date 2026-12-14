@@ -25,7 +25,7 @@ def test_run_transcription_hands_sung_lines_the_mix_and_what_was_decoded():
     assert [(seg["start"], seg["end"], seg["text"]) for seg in apply.call_args.args[0]] == [(0.0, 1.0, "La la")]
     assert (prepare.call_args.args, apply.call_args.args[1:]) == (
         ("test.wav", "stem.wav", model_manager.check_preemption),
-        ("test.wav", "stem.wav", model_manager.check_preemption, None),
+        ("test.wav", "stem.wav", model_manager.check_preemption, model_manager.sung_lines.Prepared()),
     )
     assert result["segments"] == sung
     assert "♪ La la ♪" in result["text"]
@@ -48,4 +48,4 @@ def test_recovered_sung_seconds_reach_the_decode_and_the_tags_reach_apply():
     ):
         model_manager.run_transcription("test.wav", language="en", task="transcribe", batch_size=1)
     assert mock_model.transcribe.call_args.kwargs["extra_speech_regions"] == [{"start": 5.0, "end": 9.0}]
-    assert apply.call_args.args[4] == "STEPS"
+    assert apply.call_args.args[4] is prepared

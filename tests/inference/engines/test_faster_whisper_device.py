@@ -60,8 +60,9 @@ class TestExtraSpeechRegions:
         engine = self._engine()
         regions = [{"start": 5.0, "end": 6.0}]
         opened = []
+        engine.model.transcribe.side_effect = lambda *_a, **_k: ("segments", list(_OPEN))
         with mock.patch.object(extra_speech, "faster_whisper_vad", side_effect=lambda r: _recording(opened, r)):
-            assert engine.transcribe("a.wav", language="en", **{extra_speech.KEY: regions}) == ("segments", "info")
+            assert engine.transcribe("a.wav", language="en", **{extra_speech.KEY: regions}) == ("segments", [regions])
         assert opened == [regions]
         assert extra_speech.KEY not in engine.model.transcribe.call_args.kwargs
 
@@ -71,6 +72,14 @@ class TestExtraSpeechRegions:
         opened = []
         with mock.patch.object(extra_speech, "faster_whisper_vad", side_effect=lambda r: _recording(opened, r)):
             engine.transcribe("a.wav", vad_filter=False, clip_timestamps=[0.0, 5.0], **{extra_speech.KEY: [{"start": 1.0, "end": 2.0}]})
+        assert opened == [[]]
+
+    def test_clips_alone_are_enough_to_add_nothing(self):
+        """vad_filter left on but clips given: faster-whisper decodes the clips and skips its VAD."""
+        engine = self._engine()
+        opened = []
+        with mock.patch.object(extra_speech, "faster_whisper_vad", side_effect=lambda r: _recording(opened, r)):
+            engine.transcribe("a.wav", clip_timestamps=[0.0, 5.0], **{extra_speech.KEY: [{"start": 1.0, "end": 2.0}]})
         assert opened == [[]]
 
     def test_no_regions_is_the_call_it_always_was(self):
@@ -83,11 +92,18 @@ class TestExtraSpeechRegions:
         assert engine.model.transcribe.call_args.kwargs["vad_filter"] is True
 
 
+_OPEN: list = []  # what the stand-in hook has open right now
+
+
 @contextlib.contextmanager
 def _recording(opened, regions):
-    """A stand-in for the hook: records what it was opened with."""
+    """A stand-in for the hook: records what it was opened with, and holds it open in _OPEN."""
     opened.append(regions)
-    yield
+    _OPEN.append(regions)
+    try:
+        yield
+    finally:
+        _OPEN.remove(regions)
 
 
 class TestTheVadHookIsCheckedAtLoad:

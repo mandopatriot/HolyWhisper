@@ -1,8 +1,10 @@
 """extra_speech: the regions SUNG_LINES_RECOVER adds to an engine's speech, and faster-whisper's VAD hook."""
 
+import ast
 import inspect
 import logging
 import sys
+import textwrap
 import threading
 from types import ModuleType, SimpleNamespace
 from unittest import mock
@@ -34,7 +36,17 @@ def _fake_faster_whisper():
         return [{"start": 16000, "end": 32000}, {"start": 160000, "end": 176000}]
 
     module.get_speech_timestamps = get_speech_timestamps
-    with mock.patch.dict(sys.modules, {"faster_whisper.transcribe": module}):
+
+    def wrap_patched_vad(wrap):
+        """What the VAD module does: wrap the function it patches into faster-whisper, and patch it."""
+        module.get_speech_timestamps = wrap(module.get_speech_timestamps)
+        return True
+
+    with (
+        mock.patch.dict(sys.modules, {"faster_whisper.transcribe": module}),
+        mock.patch("modules.inference.pipeline.vad.wrap_patched_vad", side_effect=wrap_patched_vad) as wrapping,
+    ):
+        module.wrapping = wrapping
         yield module
 
 
@@ -104,11 +116,19 @@ def test_the_faster_whisper_hook_adds_the_regions_while_open(fw):
 
 
 def test_the_hook_is_installed_once(fw):
-    """Opening it again doesn't wrap the wrapper."""
+    """Opening it again doesn't wrap the wrapper: the VAD module is asked once."""
     with extra_speech.faster_whisper_vad([{"start": 5.0, "end": 6.0}]):
         first = fw.get_speech_timestamps
     with extra_speech.faster_whisper_vad([{"start": 5.0, "end": 6.0}]):
         assert fw.get_speech_timestamps is first
+    assert fw.wrapping.call_count == 1
+
+
+def test_without_the_vad_modules_patch_nothing_is_added(fw):
+    """The VAD module couldn't wrap (no faster-whisper VAD loaded): the call goes on without regions."""
+    fw.wrapping.side_effect = lambda wrap: False
+    with extra_speech.faster_whisper_vad([{"start": 5.0, "end": 6.0}]):
+        assert getattr(extra_speech._LOCAL, "regions", None) is None
 
 
 def test_no_regions_never_touches_faster_whisper():
@@ -154,8 +174,8 @@ def test_a_missing_faster_whisper_is_simply_unreachable():
 
 
 def test_the_installed_faster_whisper_still_calls_its_vad_through_the_module():
-    """Against the real library, where installed: transcribe looks get_speech_timestamps up in its own module."""
+    """Against the real library, where installed: transcribe calls the module-level get_speech_timestamps by name."""
     real = pytest.importorskip("faster_whisper.transcribe")
-    assert callable(real.get_speech_timestamps)
-    transcribe = real.WhisperModel.transcribe
-    assert transcribe.__globals__ is vars(real) and "get_speech_timestamps(" in inspect.getsource(transcribe)
+    tree = ast.parse(textwrap.dedent(inspect.getsource(real.WhisperModel.transcribe)))
+    called = {node.func.id for node in ast.walk(tree) if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)}
+    assert callable(real.get_speech_timestamps) and "get_speech_timestamps" in called

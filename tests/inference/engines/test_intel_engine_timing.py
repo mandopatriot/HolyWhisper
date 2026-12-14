@@ -106,3 +106,17 @@ def test_extra_speech_regions_are_unmasked_too(engine):
     expected[sung] = 1.0
     np.testing.assert_array_equal(heard, expected)
     assert "extra_speech_regions" not in engine.pipeline.generate.call_args.kwargs
+
+
+def test_without_the_vad_the_extra_regions_change_nothing(engine):
+    """vad_filter off: no mask to open, and the split points stay the detector's alone."""
+    with (
+        mock.patch("modules.core.config_intel_timing.INTEL_SEGMENT_TIMING", True),
+        mock.patch("modules.inference.pipeline.vad.get_speech_timestamps", mock.Mock(return_value=list(SPEECH))),
+        mock.patch.object(engine, "_get_speech_ts_safe", wraps=engine._get_speech_ts_safe) as regions,
+    ):
+        segments, _ = engine.transcribe(
+            np.ones(16000 * 5, dtype=np.float32), language="en", vad_filter=False, extra_speech_regions=[{"start": 3.0, "end": 3.5}]
+        )
+        list(segments)
+    assert regions.call_args.args[1] == []

@@ -63,6 +63,23 @@ def lazy_import_vad():
     return module_obj.fw_get_ts, FwOpts, fw_decode
 
 
+def wrap_patched_vad(wrap: Callable[[VadCallable], VadCallable]) -> bool:
+    """Put ``wrap(current)`` where this module patches faster-whisper's ``get_speech_timestamps``.
+
+    :func:`lazy_import_vad` re-patches faster-whisper's modules on every call (every decode of a
+    file goes through it), so a wrapper set on them directly would be replaced by the next one,
+    possibly in the middle of another thread's decode. Wrapping the function it patches with
+    keeps both: the metrics log and the caller's wrapper. False when faster-whisper isn't there.
+    """
+    lazy_import_vad()
+    current = _VAD_STATE["wrapped_func"]
+    if current is None:
+        return False
+    _VAD_STATE["wrapped_func"] = wrap(current)
+    _patch_loaded_faster_whisper_modules(_VAD_STATE["wrapped_func"])
+    return True
+
+
 def _build_wrapped_get_speech_timestamps(orig_get_ts: VadCallable) -> VadCallable:
     def get_speech_timestamps_wrapped(audio: AudioBuffer, *args: Any, **kwargs: Any) -> VadTimestampList:
         res = orig_get_ts(audio, *args, **kwargs)

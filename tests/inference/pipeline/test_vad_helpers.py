@@ -92,6 +92,32 @@ class TestPatchingLoadedFasterWhisperModules:
         assert vad._is_patchable_faster_whisper_module(name, module) is expected
 
 
+class TestWrappingThePatchedVad:
+    """A caller's wrapper (SUNG_LINES_RECOVER's hook) has to survive this module's re-patching."""
+
+    def test_the_wrapper_goes_in_and_stays_through_the_next_repatch(self):
+        """Wrapped once; lazy_import_vad's next pass patches the wrapped function back in, not the bare one."""
+        module = ModuleType("faster_whisper.transcribe")
+        module.get_speech_timestamps = _noop
+        metrics = mock.Mock(return_value=["metrics"])
+        with (
+            mock.patch.dict(sys.modules, {"faster_whisper.transcribe": module}),
+            mock.patch.dict(vad._VAD_STATE, {"wrapped": True, "wrapped_func": metrics}),
+        ):
+            assert vad.wrap_patched_vad(lambda inner: lambda *a, **k: ["caller"] + inner(*a, **k)) is True
+            first = module.get_speech_timestamps
+            vad.lazy_import_vad()
+            assert module.get_speech_timestamps is first
+            assert first([0.0]) == ["caller", "metrics"]
+
+    def test_without_faster_whisper_there_is_nothing_to_wrap(self):
+        """No VAD function loaded: False, and nothing changes."""
+        wrap = mock.Mock()
+        with mock.patch.dict(vad._VAD_STATE, {"wrapped": False, "wrapped_func": None}), mock.patch.object(vad, "fw_get_ts", None):
+            assert vad.wrap_patched_vad(wrap) is False
+        wrap.assert_not_called()
+
+
 class TestDirectDecodeDecision:
     """Whether a slice is needed at all."""
 

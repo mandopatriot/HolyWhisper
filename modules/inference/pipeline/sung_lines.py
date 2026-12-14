@@ -45,10 +45,15 @@ _RECOVERING_ENGINES = frozenset({engine_registry.ENGINE_INTEL_WHISPER, engine_re
 
 @dataclass
 class Prepared:
-    """What :func:`prepare` found before the decode: the tagger's steps, and the sung seconds to decode."""
+    """What :func:`prepare` found before the decode: the tagger's steps, and the sung seconds to decode.
+
+    ``short`` says ``prepare`` already found the audio too short for ``auto``, so :func:`apply`
+    doesn't probe it a second time.
+    """
 
     steps: Any = None
     regions: list = field(default_factory=list)
+    short: bool = False
 
     def decode_options(self, model: Any) -> dict:
         """The transcribe kwargs that hand the sung seconds to ``model``'s mask, or ``{}``."""
@@ -78,10 +83,10 @@ def _prepared(mix_path: str, floor: float, pause: Optional[Callable[[], Any]]) -
     started = time.monotonic()
     steps = _steps(mix_path, True, pause)
     if steps is None:
-        return Prepared()
+        return Prepared(short=True)
     regions = sung_seconds(steps, config_sung.SUNG_LINES_RATIO, floor, config_sung.SUNG_LINES_TAGGER_STEP_SEC)
     logger.info(
-        "[Sung] Recovering sung lines: %d stretches, %.0f s of singing added to the speech mask (%.1f s)",
+        "[Sung] Sung seconds for the speech mask: %d stretches, %.0f s of singing (%.1f s)",
         len(regions),
         sum(r["end"] - r["start"] for r in regions),
         time.monotonic() - started,
@@ -104,23 +109,32 @@ def sung_seconds(steps: Any, ratio: float, floor: float, step_sec: float) -> lis
 
 
 def apply(
-    segments: list, mix_path: Optional[str], stem_path: Optional[str], pause: Optional[Callable[[], Any]] = None, steps: Any = None
+    segments: list,
+    mix_path: Optional[str],
+    stem_path: Optional[str],
+    pause: Optional[Callable[[], Any]] = None,
+    prepared: Optional[Prepared] = None,
 ) -> list:
     """``segments`` with sung lines flagged and, in ``auto``, background songs dropped.
 
     ``mix_path`` is the request's audio and ``stem_path`` what was decoded: the vocal stem
     when the request isolated vocals, else the same file. ``pause`` is the request's
-    preemption check, called while the tagger works through the audio. ``steps`` are the
-    tagger's steps from :func:`prepare`, so the audio isn't tagged twice.
+    preemption check, called while the tagger works through the audio. ``prepared`` is what
+    :func:`prepare` found, so the audio isn't probed or tagged twice.
     """
     voices_from = _voices_from(mix_path, stem_path)
-    if not segments or voices_from is None:
+    if _left_alone(segments, voices_from, prepared):
         return segments
     try:
-        return _apply(segments, (mix_path, voices_from or None), pause, steps)
+        return _apply(segments, (mix_path, voices_from or None), pause, getattr(prepared, "steps", None))
     except _ANY_EXCEPTION as exc:
         logger.warning("[Sung] Sung lines left as decoded: %s: %s", type(exc).__name__, exc)
         return segments
+
+
+def _left_alone(segments: list, voices_from: Optional[str], prepared: Optional[Prepared]) -> bool:
+    """Nothing to judge, a request this setting doesn't act on, or audio ``prepare`` found too short."""
+    return not segments or voices_from is None or bool(getattr(prepared, "short", False))
 
 
 def _voices_from(mix_path: Optional[str], stem_path: Optional[str]) -> Optional[str]:

@@ -63,7 +63,9 @@ SUNG_LINES_MIN_RUN_SEC = config_paths.float_env("SUNG_LINES_MIN_RUN_SEC", 6.0, m
 #: runs before the decode, and every second where it hears singing (Singing at or above
 #: ``SUNG_LINES_RATIO`` against Speech, and Singing at least this) is decoded although the
 #: speech VAD left it out. Silero reads much singing on a vocal stem as non-speech, so whole
-#: songs never reached the decoder. 0 turns this off. Measured in docs/TUNING.md.
+#: songs never reached the decoder. Only INTEL-WHISPER and FASTER-WHISPER take the seconds, and
+#: only where their speech VAD masks the audio (extra_speech). 0 turns this off. Measured in
+#: docs/TUNING.md.
 SUNG_LINES_RECOVER = config_paths.float_env("SUNG_LINES_RECOVER", 0.1, minimum=0.0, maximum=1.0)
 #: ``auto`` leaves shorter audio alone: a clip or one piece of a file has too little dialogue
 #: to know the speakers by, and a client that sends a file in pieces gets each piece judged
