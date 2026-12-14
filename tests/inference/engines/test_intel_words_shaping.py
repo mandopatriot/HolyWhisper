@@ -218,7 +218,7 @@ class TestIntelEngineWiring:
 
 
 class TestLeadMarker:
-    """word_lead_corrected_sec: how much of the DTW lead an answer's words already carry."""
+    """word_lead_corrected_sec: the configured maximum lead correction (words near an audio boundary may move by less)."""
 
     def test_an_intel_answer_with_words_reports_the_lead_applied(self, monkeypatch):
         monkeypatch.setattr(config_intel, "INTEL_WORD_LEAD_SEC", 0.17)
