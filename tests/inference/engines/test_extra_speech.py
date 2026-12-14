@@ -66,6 +66,14 @@ def test_take_without_regions_is_empty():
     assert not extra_speech.take({extra_speech.KEY: None})
 
 
+def test_take_if_masked_drops_the_regions_without_a_mask():
+    """vad_filter off: nothing is hidden, so nothing to add; the key goes either way."""
+    call = {"vad_filter": False, extra_speech.KEY: [{"start": 1.0, "end": 2.0}]}
+    assert not extra_speech.take_if_masked(call) and extra_speech.KEY not in call
+    masked = {"vad_filter": True, extra_speech.KEY: [{"start": 1.0, "end": 2.0}]}
+    assert extra_speech.take_if_masked(masked) == [{"start": 1.0, "end": 2.0}]
+
+
 def test_joined_merges_touching_and_overlapping_spans():
     """Speech and extra become one sorted list."""
     speech = [{"start": 0.0, "end": 2.0}, {"start": 10.0, "end": 12.0}]
