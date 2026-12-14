@@ -24,7 +24,7 @@ def test_run_transcription_hands_sung_lines_the_mix_and_what_was_decoded():
         result = model_manager.run_transcription("test.wav", language="en", task="transcribe", batch_size=1)
     assert [(seg["start"], seg["end"], seg["text"]) for seg in apply.call_args.args[0]] == [(0.0, 1.0, "La la")]
     assert (prepare.call_args.args, apply.call_args.args[1:]) == (
-        ("test.wav", "stem.wav", model_manager.check_preemption),
+        ("test.wav", "stem.wav", model_manager.check_preemption, mock_model),
         ("test.wav", "stem.wav", model_manager.check_preemption, model_manager.sung_lines.Prepared()),
     )
     assert result["segments"] == sung

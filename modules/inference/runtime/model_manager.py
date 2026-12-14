@@ -365,7 +365,7 @@ def _execute_transcription_pipeline(model, processed_path, *, params, unit_id, p
     # is not code-switching at all: a decode window of one line is mislabelled one time in five, a run of several seconds is not.
     regions = speech_clips.regions_for(processed_path, follows_switches)
     runs = language_runs.build(regions, segment_languages.for_clips(model, processed_path, regions, check_preemption), language)
-    sung = sung_lines.prepare(params.get("mix_path"), processed_path, check_preemption)  # SUNG_LINES_RECOVER: tags before the decode
+    sung = sung_lines.prepare(params.get("mix_path"), processed_path, check_preemption, model)  # SUNG_LINES_RECOVER
     call_options = decode_options.for_decode(params, was_auto_detect) | sung.decode_options(model)
     results, info, clip_regions = run_decoding.decode(
         model,

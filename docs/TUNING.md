@@ -353,7 +353,7 @@ Only where the engine's speech VAD masks the audio (`vad_filter` on, the default
   - Bubble Guppies went from 50 to 80 scene-sung cues (the CPU run above predicted 46 to 79), and Whose Line from 35 to 41.
   - Spoken cues were lost on no title except Whose Line (291 to 289).
   - More background-song cues are kept (Reacher 1 to 7, Cars 41 to 46), since unmasked songs reach the decoder and the rule drops only some of them.
-  - The tagger now runs before the decode, 20–100 s per title (356 s over the eight titles, about 7% of the run), and its tags are reused by the rule, so it moves work the rule did anyway. The total time didn't rise: the setting's runs were faster than the baseline's on every title (60.6 against 67.8 min), so the window-to-window variation is larger than any added cost.
+  - The tagger now runs before the decode, 20–100 s per title (356 s over the eight titles, about 7% of their 79 min), and its tags are reused by the rule, so it moves work the rule did anyway. The total time didn't rise in these runs: they were faster than the baseline's on every title (60.6 against 67.8 min for the seven titles). One run each, in different windows, so that comparison doesn't measure the setting's own cost.
   - Encanto (102 min) with the setting kept 383 of 421 scene-sung cues and 772 of 957 spoken ones, at 0.184× real time. It has no baseline run.
 
 ### Speech in a language Whisper doesn't know (known limit)
