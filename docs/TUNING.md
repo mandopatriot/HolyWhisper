@@ -360,6 +360,30 @@ Only where the engine's speech VAD masks the audio (`vad_filter` on, the default
 
 A transcription request that names its language (Bazarr sends `language=en`) decodes every passage as that language, unless `ASR_FORCE_TRANSCRIPTION` (or the request's `force_transcription`) is on. Translation requests, and transcriptions with forced transcription on, follow the language of each passage instead (see `ASR_FORCE_TRANSCRIPTION` in the README), and this paragraph doesn't apply to them. For a language Whisper knows, that mostly works out: Spanish dialogue comes out as an English translation, close to what forced subtitles give, and some lines stay in their own language. For a language it barely knows or an invented one (Arapaho, Scottish Gaelic, a film's alien language), it writes invented words or plausible English that was never said, such as "He na know a man." or "DINGRAR!". There is no setting for this. A check was measured on 2026-12-13 and not built: Whisper's language identification can't tell an unknown language from accented or noisy English on short lines (at any model size, it tagged about half of such passages while also tagging up to 1.5% of ordinary English lines), and the one combination that looked safe needs the decoder's word confidence, which OpenVINO GenAI does not report. In ten ordinary English titles (6.85 hours) there was one such passage.
 
+### Cue timing from word times (`SUBTITLE_LAYOUT_WORDS`)
+
+When the server lays out an SRT or VTT request (Bazarr's requests) and has word times, each cue runs from its first word to its last, held inside the decoder's segment. Without words, a cue keeps the decoder segment's start and is cut to `SUBTITLE_MAX_DURATION` (5 s).
+
+The decoder often starts a segment at the end of the sound before the speech: crowd noise, music, a door. Segment timing (`INTEL_SEGMENT_TIMING`) can't move such a start, because the noise is inside a speech region. The cue then shows its text seconds early and is gone when the line is spoken.
+
+- Example: Cars, Tex's "That was one close finish", decoder segment 11:01.33–11:08.91, first word at 11:06.14. Without words the cue ran 11:01.33–11:06.33; with words it runs 11:06.14–11:08.64 (the human cue: 11:06.23).
+
+`SUBTITLE_LAYOUT_WORDS=auto` (the default) asks for words on INTEL-WHISPER with `INTEL_WORD_TIMESTAMPS=true`.
+
+**Measured** on an Arc A380 (image all-fixes-d2a48c6) by laying out the same decodes with and without words. Four titles (Secret Invasion S01E05, Ted Lasso, Chernobyl, Cars); starts against the human cue, mean per title:
+
+| | WER vs human | starts within 0.2 s | starts more than 1 s off | p90 start error | starts 2 s or more before the words |
+| --- | --- | --- | --- | --- | --- |
+| defaults, no words | 0.255 | 58.4% | 6.8% | 0.685 s | 53 |
+| defaults, words | 0.255 | **60.6%** | **4.0%** | **0.471 s** | **32** |
+| compact + VAD 0.3, no words | 0.218 | 56.3% | 7.1% | 0.692 s | 40 |
+| compact + VAD 0.3, words | 0.218 | **62.2%** | **3.6%** | **0.469 s** | **19** |
+
+- The words and WER are unchanged; only cue times move.
+- **Cost:** the word pass, about 7% more decode time (the same four titles: 1405 s with words, 1315 s without).
+- Before this change the layout kept the segment's own start even when it had words, and INTEL word times ran about 0.2 s early (before `INTEL_WORD_LEAD_SEC`). That is why it was off until now.
+- `true` asks every engine that gives words; this is not measured on faster-whisper or the NeMo engines.
+
 ### Word Timestamps
 
 Enable `word_timestamps=true` in API calls to get word-level timing information in JSON output. This is useful for precise subtitle alignment and karaoke-style displays.
