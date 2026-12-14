@@ -6,7 +6,8 @@ import os
 from dataclasses import dataclass
 from typing import Any, Optional
 
-from modules.core import config, engine_registry, model_integrity
+from modules.core import config, config_sung, engine_registry, model_integrity
+from modules.inference.engines import extra_speech
 from modules.inference.engines.base import BaseASREngine
 
 logger = logging.getLogger(__name__)
@@ -75,6 +76,8 @@ class FasterWhisperEngine(BaseASREngine):
         #: report, so with isolation on -- the default -- the dashboard's ASR chip fell back
         #: to predicting from configuration on the most common engine in the project.
         self.device = self._loaded_device(options.device)
+        if config_sung.SUNG_LINES_RECOVER > 0:
+            extra_speech.faster_whisper_reachable()  # warns at load when a faster-whisper update moved the VAD hook
 
     def _loaded_device(self, requested: str) -> str:
         """The device CTranslate2 placed the model on, not the one it was asked for.
@@ -214,11 +217,16 @@ class FasterWhisperEngine(BaseASREngine):
             # keeps the old single-language behaviour.
             "multilingual": language is None,
         }
+        extra = extra_speech.take(kwargs)
         params.update(kwargs)
         # A request's batch size is for the engine that batches (WhisperX); WhisperModel's
         # transcribe has no such argument and would reject the whole call over it.
         params.pop("batch_size", None)
-        return self.model.transcribe(audio_path, language=language, task=task, **params)
+        # SUNG_LINES_RECOVER's sung seconds join faster-whisper's own VAD regions. Only where that
+        # VAD runs: a call decoding clips (vad_filter off) already says exactly what to decode.
+        uses_vad = bool(params["vad_filter"]) and "clip_timestamps" not in params
+        with extra_speech.faster_whisper_vad(extra if uses_vad else []):
+            return self.model.transcribe(audio_path, language=language, task=task, **params)
 
     def detect_language(self, audio: Any):
         """Identify the language of audio, given either a path or decoded samples.

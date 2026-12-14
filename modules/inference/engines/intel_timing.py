@@ -40,6 +40,7 @@ from typing import Any, Callable, Iterable, Iterator, List, Optional, Tuple
 import numpy as np
 
 from modules.core import config_intel_timing
+from modules.inference.engines import extra_speech
 
 SAMPLE_RATE = 16000
 
@@ -60,17 +61,23 @@ Regions = List[dict]
 
 
 def speech_regions(
-    detect: Callable[..., Regions], audio: np.ndarray, *, threshold: float, min_silence_ms: int, pad_ms: float
+    detect: Callable[..., Regions], audio: np.ndarray, *, threshold: float, min_silence_ms: int, pad_ms: float, extra: Regions = ()
 ) -> Tuple[Optional[Regions], Regions]:
     """``(unpadded, padded)`` speech regions in seconds; ``unpadded`` is None with the setting off.
 
     ``detect`` is ``vad.get_speech_timestamps``, passed in so the engine's own reference to it
     is the one called. With the setting off this is the single padded call it always was.
+    ``extra`` (extra_speech, unpadded seconds) is joined to the detector's regions and padded
+    with them, so the decoder hears it and the start correction treats it as speech.
     """
+    total = len(audio) / SAMPLE_RATE
     if not config_intel_timing.INTEL_SEGMENT_TIMING:
-        return None, detect(audio, threshold=threshold, min_silence_duration_ms=min_silence_ms, speech_pad_ms=pad_ms)
+        found = detect(audio, threshold=threshold, min_silence_duration_ms=min_silence_ms, speech_pad_ms=pad_ms)
+        return None, (extra_speech.joined(found, pad_regions(list(extra), pad_ms, total)) if extra else found)
     unpadded = detect(audio, threshold=threshold, min_silence_duration_ms=min_silence_ms, speech_pad_ms=0)
-    return unpadded, pad_regions(unpadded, pad_ms, len(audio) / SAMPLE_RATE)
+    if extra:
+        unpadded = extra_speech.joined(unpadded, list(extra))
+    return unpadded, pad_regions(unpadded, pad_ms, total)
 
 
 def pad_regions(unpadded: Regions, pad_ms: float, audio_sec: float) -> Regions:

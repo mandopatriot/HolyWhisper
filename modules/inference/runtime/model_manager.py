@@ -360,13 +360,13 @@ def _execute_transcription_pipeline(model, processed_path, *, params, unit_id, p
     scheduler.update_task_metadata(start_inference=perf["start_inf"])
     scheduler.update_task_progress(None, "Inference")
     check_preemption()
-    # Regions -> per-region language -> runs of one language -> one decoder call per language,
-    # each told its language (run_decoding). Detection runs before the decode because the runs
-    # are what make decoding by region safe on film that is not code-switching at all: a decode
-    # window of one line is mislabelled one time in five, a run of several seconds is not.
+    # Regions -> per-region language -> runs of one language -> one decoder call per language, each told its language
+    # (run_decoding). Detection runs before the decode because the runs are what make decoding by region safe on film that
+    # is not code-switching at all: a decode window of one line is mislabelled one time in five, a run of several seconds is not.
     regions = speech_clips.regions_for(processed_path, follows_switches)
     runs = language_runs.build(regions, segment_languages.for_clips(model, processed_path, regions, check_preemption), language)
-    call_options = decode_options.for_decode(params, was_auto_detect)
+    sung = sung_lines.prepare(params.get("mix_path"), processed_path, check_preemption, model)  # SUNG_LINES_RECOVER
+    call_options = decode_options.for_decode(params, was_auto_detect) | sung.decode_options(model)
     results, info, clip_regions = run_decoding.decode(
         model,
         processed_path,
@@ -411,7 +411,7 @@ def _execute_transcription_pipeline(model, processed_path, *, params, unit_id, p
 
     # Inside the timed span: the speech check's VAD pass is part of producing the transcript.
     results = speech_check.drop_unspoken_stock_phrases(results, processed_path)
-    results = sung_lines.apply(results, params.get("mix_path"), processed_path, check_preemption)
+    results = sung_lines.apply(results, params.get("mix_path"), processed_path, check_preemption, sung)
     perf["dur_inf"] = time.time() - perf["start_inf"]
     perf["dur_queue"] = _get_queue_duration_from_registry()
 

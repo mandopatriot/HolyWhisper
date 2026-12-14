@@ -86,3 +86,37 @@ def _transcribe_path(engine, path):
     ):
         segments, _ = engine.transcribe(path, language="en", vad_filter=True, speech_pad_ms=500)
         return list(segments)
+
+
+def test_extra_speech_regions_are_unmasked_too(engine):
+    """SUNG_LINES_RECOVER's sung seconds (3.0-3.5 s) are decoded although the VAD left them out."""
+    with (
+        mock.patch("modules.core.config_intel_timing.INTEL_SEGMENT_TIMING", True),
+        mock.patch("modules.inference.pipeline.vad.get_speech_timestamps", mock.Mock(return_value=list(SPEECH))),
+    ):
+        audio = np.ones(16000 * 5, dtype=np.float32)
+        segments, _ = engine.transcribe(
+            audio, language="en", vad_filter=True, speech_pad_ms=200, extra_speech_regions=[{"start": 3.0, "end": 3.5}]
+        )
+        list(segments)
+    heard = engine.pipeline.generate.call_args[0][0]  # padded to a whole 30 s window
+    expected = np.zeros(len(heard), dtype=np.float32)
+    speech, sung = slice(12800, 35200), slice(44800, 59200)  # 0.8-2.2 s and 2.8-3.7 s: each padded by 200 ms
+    expected[speech] = 1.0
+    expected[sung] = 1.0
+    np.testing.assert_array_equal(heard, expected)
+    assert "extra_speech_regions" not in engine.pipeline.generate.call_args.kwargs
+
+
+def test_without_the_vad_the_extra_regions_change_nothing(engine):
+    """vad_filter off: no mask to open, and the split points stay the detector's alone."""
+    with (
+        mock.patch("modules.core.config_intel_timing.INTEL_SEGMENT_TIMING", True),
+        mock.patch("modules.inference.pipeline.vad.get_speech_timestamps", mock.Mock(return_value=list(SPEECH))),
+        mock.patch.object(engine, "_get_speech_ts_safe", wraps=engine._get_speech_ts_safe) as regions,
+    ):
+        segments, _ = engine.transcribe(
+            np.ones(16000 * 5, dtype=np.float32), language="en", vad_filter=False, extra_speech_regions=[{"start": 3.0, "end": 3.5}]
+        )
+        list(segments)
+    assert regions.call_args.args[1] == []
