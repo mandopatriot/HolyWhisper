@@ -112,15 +112,24 @@ def faster_whisper_reachable() -> bool:
 
 
 def _install() -> bool:
-    """Put the wrapper in place once; False when faster-whisper's VAD can't be reached."""
+    """Put the wrapper in place once; False when faster-whisper's VAD can't be reached.
+
+    Through ``vad.wrap_patched_vad``: the server's VAD module re-patches faster-whisper on
+    every audio decode, and the wrapper has to survive that rather than be replaced by it.
+    """
     if not faster_whisper_reachable():
         return False
-    module = importlib.import_module("faster_whisper.transcribe")
     with _INSTALL_LOCK:
-        if not (_INSTALLED and module.get_speech_timestamps is _INSTALLED[0]):
-            _INSTALLED[:] = [_wrapped(module.get_speech_timestamps)]
-            module.get_speech_timestamps = _INSTALLED[0]
+        if not _INSTALLED:
+            vad = importlib.import_module("modules.inference.pipeline.vad")
+            if not vad.wrap_patched_vad(_remembered):
+                return False
     return True
+
+
+def _remembered(detect: Any) -> Any:
+    _INSTALLED[:] = [_wrapped(detect)]
+    return _INSTALLED[0]
 
 
 def _wrapped(detect: Any) -> Any:
