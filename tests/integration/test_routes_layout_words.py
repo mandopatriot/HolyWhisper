@@ -68,13 +68,44 @@ def test_whisperx_is_never_asked_for_words():
         assert _params({"output": "srt"})["word_timestamps"] is False
 
 
-def test_layout_words_are_off_by_default(monkeypatch):
-    """With the shipped default, a plain Bazarr SRT request asks for no word timings."""
+@pytest.mark.parametrize(
+    ("engine", "intel_words", "expected"),
+    [("INTEL-WHISPER", True, True), ("INTEL-WHISPER", False, False), ("FASTER-WHISPER", True, False), ("PARAKEET", True, False)],
+)
+def test_layout_words_are_auto_by_default(monkeypatch, engine, intel_words, expected):
+    """The shipped default asks for words only on INTEL-WHISPER with INTEL_WORD_TIMESTAMPS on (the measured case)."""
     monkeypatch.delenv("SUBTITLE_LAYOUT_WORDS", raising=False)
     try:
         reloaded = importlib.reload(config_subtitles)
-        assert reloaded.SUBTITLE_LAYOUT_WORDS is False
-        assert _params({"output": "srt", "encode": "false"})["word_timestamps"] is False
+        assert reloaded.SUBTITLE_LAYOUT_WORDS is None
+        with (
+            mock.patch("modules.core.config_subtitles.SUBTITLE_DEFAULT_LAYOUT", True),
+            mock.patch("modules.core.config.ASR_ENGINE", engine),
+            mock.patch("modules.core.config_intel.INTEL_WORD_TIMESTAMPS", intel_words),
+        ):
+            assert _params({"output": "srt", "encode": "false"})["word_timestamps"] is expected
     finally:
         monkeypatch.undo()
         importlib.reload(config_subtitles)
+
+
+@pytest.mark.parametrize(("raw", "expected"), [("auto", None), ("", None), ("true", True), ("YES", True), ("false", False), ("0", False)])
+def test_layout_words_setting_parses(monkeypatch, raw, expected):
+    """auto (or empty) is None; the usual true and false spellings are kept."""
+    monkeypatch.setenv("SUBTITLE_LAYOUT_WORDS", raw)
+    try:
+        assert importlib.reload(config_subtitles).SUBTITLE_LAYOUT_WORDS is expected
+    finally:
+        monkeypatch.undo()
+        importlib.reload(config_subtitles)
+
+
+def test_auto_does_not_ask_in_hybrid_mode():
+    """The unit is chosen later, so a hybrid request may be decoded by another engine: auto stays to the measured case."""
+    with (
+        mock.patch.multiple("modules.core.config_subtitles", SUBTITLE_DEFAULT_LAYOUT=True, SUBTITLE_LAYOUT_WORDS=None),
+        mock.patch("modules.core.config.ASR_ENGINE", "FASTER-WHISPER"),
+        mock.patch("modules.core.config.HYBRID_ENGINES", True, create=True),
+        mock.patch("modules.core.config_intel.INTEL_WORD_TIMESTAMPS", True),
+    ):
+        assert _params({"output": "srt"})["word_timestamps"] is False
