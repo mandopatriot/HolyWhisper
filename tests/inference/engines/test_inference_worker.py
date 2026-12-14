@@ -252,7 +252,8 @@ class TestTranscribeStream:
 
         events = list(inference_worker._transcribe("u", "/clip.wav"))
 
-        assert [e["event"] for e in events] == ["info", "info", "segment", "segment"]
+        # The GPU-memory reading the worker sends at the end (worker_recycle) is not what this test is about.
+        assert [e["event"] for e in events if e["event"] != "gpu_memory"] == ["info", "info", "segment", "segment"]
         assert events[0]["info"]["language"] == "en"
         assert events[1]["info"]["language"] == "fr", "the update precedes the first segment"
 
