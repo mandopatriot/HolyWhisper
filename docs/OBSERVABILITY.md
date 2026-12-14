@@ -4,7 +4,7 @@ Whisper Pro ASR can send crashes and product-analytics events to [Sentry](https:
 
 **Off by default in this build.** Upstream v1.6.1 turned reporting on by default, sending to the upstream project's own Sentry project with a DSN shipped in the image. This build ships no DSN and sends nothing unless you set `SENTRY_DSN` to a Sentry project of your own. Without it the dashboard switch shows as locked, and `SENTRY_ENABLED=true` alone changes nothing.
 
-With `SENTRY_DSN` set, reporting is on, and operators can opt out in either of two ways:
+With `SENTRY_DSN` set, reporting is on unless a saved dashboard choice turned it off (`sentry_preference.json` in the state directory), and operators can opt out in either of two ways:
 
 - **Environment**: `SENTRY_ENABLED=false` (also `0`, `no`, `off`). This also locks the dashboard switch off.
 - **Dashboard**: Settings → *Crash reporting & usage analytics* switch → *Save Configuration*. The choice takes effect
@@ -24,7 +24,7 @@ The code is in `modules/monitoring/error_reporting.py`, and the `sentry-sdk` pac
 | `SENTRY_TRACES_SAMPLE_RATE` | `0.0` | Performance-tracing sample rate, clamped to 0-1. |
 | `SENTRY_PROFILES_SAMPLE_RATE` | `0.0` | Profile session sample rate (`profile_session_sample_rate` in sentry-sdk 3.x), clamped to 0-1. |
 
-Each event is tagged with the release `whisper-pro-asr@<VERSION>`. At startup, global tags `engine`, `device`, `build_target` (same source as `server_name`), `cpu_count`, `hardware_units` (accelerator names), `unit_types` and `unit_count` are set once startup has finished, so a crash after that shows which accelerator path it happened on (a crash during startup itself carries only the release). They are written to the SDK global scope and replayed there when reporting is re-enabled from the dashboard, so they stay on later events. Stack traces are attached to `logger.error` messages too. An explicit `LoggingIntegration(level=None, breadcrumb_level=INFO, event_level=ERROR)` keeps the last 100 INFO+ log lines as breadcrumbs and sends ERROR+ records as events. `level=None` keeps the Sentry Logs channel off, because it has no redaction hook. `uvicorn.access` is excluded from both.
+Each event is tagged with the release `whisper-pro-asr@<VERSION>`. At startup, global tags `engine`, `device`, `build_target` (same source as `server_name`), `cpu_count`, `hardware_units` (the scheduler's unit names, CPU units included), `unit_types` and `unit_count` are set once startup has finished, so a crash after that shows which accelerator path it happened on (a crash during startup itself carries only the release). They are written to the SDK global scope and replayed there when reporting is re-enabled from the dashboard, so they stay on later events. Stack traces are attached to `logger.error` messages too. An explicit `LoggingIntegration(level=None, breadcrumb_level=INFO, event_level=ERROR)` keeps the last 100 INFO+ log lines as breadcrumbs and sends ERROR+ records as events. `level=None` keeps the Sentry Logs channel off, because it has no redaction hook. `uvicorn.access` is excluded from both.
 
 ## What is captured
 

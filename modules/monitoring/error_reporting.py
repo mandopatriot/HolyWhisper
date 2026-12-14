@@ -5,9 +5,9 @@ ships in the image, so nothing is ever sent anywhere by default. With a DSN set,
 on unless the operator opts out: ``SENTRY_ENABLED=false`` in the environment (which also locks
 the dashboard switch), or the dashboard Settings switch (persisted in ``STATE_DIR``). Without
 a DSN the switch shows as locked. ``sentry-sdk`` is imported lazily, so the service runs
-unchanged when the package is absent. No request bodies, audio,
-transcripts, file names, IPs or API keys are ever sent (``data_collection`` options
-and the ``before_send`` / ``before_breadcrumb`` scrubbers).
+unchanged when the package is absent. No request bodies, audio, transcripts, media paths or
+file names, IPs or API keys are ever sent (``data_collection`` options and the ``before_send``
+/ ``before_breadcrumb`` scrubbers); stack frames keep this service's own source file names.
 
 Every analytics event the service can emit is declared in :data:`EVENTS`; the same
 list is documented in ``docs/OBSERVABILITY.md``. Emitting a name that is not in the
@@ -226,7 +226,8 @@ def locked_off() -> bool:
     return _env("SENTRY_ENABLED").lower() in _FALSE_VALUES or not _env("SENTRY_DSN")
 
 
-def _locked_reason() -> str:
+def locked_reason() -> str:
+    """Why reporting is locked off (meaningful only when :func:`locked_off` is true)."""
     if not _env("SENTRY_DSN"):
         return "no SENTRY_DSN is set (this build sends nothing unless you name your own Sentry project)"
     return "SENTRY_ENABLED=false"
@@ -278,7 +279,7 @@ def init(version: str, state_dir: str = "") -> bool:
     """Start Sentry unless opted out. Returns True when reporting is active."""
     _STATE["version"], _STATE["state_dir"] = version, state_dir
     if not wanted():
-        logger.info("[Sentry] Crash reporting is off: %s", _locked_reason() if locked_off() else "turned off from the dashboard")
+        logger.info("[Sentry] Crash reporting is off: %s", locked_reason() if locked_off() else "turned off from the dashboard")
         return False
     return _start(_env("SENTRY_DSN"))
 
@@ -322,7 +323,7 @@ def set_enabled(enabled: bool) -> None:
     """
     with _SWITCH_LOCK:
         if enabled and locked_off():
-            raise ReportingSwitchError(f"Crash reporting can't be turned on: {_locked_reason()}")
+            raise ReportingSwitchError(f"Crash reporting can't be turned on: {locked_reason()}")
         try:
             _write_preference(enabled)
         finally:

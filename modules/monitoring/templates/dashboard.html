@@ -208,7 +208,7 @@
                                 <label for="crash-reporting-switch" style="font-size:14px; font-weight:600; display:block;">Crash reporting &amp; usage analytics</label>
                                 <div id="crash-reporting-hint" class="m3-switch-hint">Sends crashes and anonymous usage events to the Sentry project set in SENTRY_DSN (your own; none ships with this build). No audio, transcripts, file names, IPs or keys are ever sent.</div>
                             </div>
-                            <input type="checkbox" id="crash-reporting-switch" class="m3-switch" checked onchange="this.dataset.userEdited = '1'">
+                            <input type="checkbox" id="crash-reporting-switch" class="m3-switch" disabled onchange="this.dataset.userEdited = '1'">
                         </div>
                         <div>
                             <label for="api-key-input" style="font-size:14px; font-weight:600; display:block; margin-bottom:8px;">API Key</label>
