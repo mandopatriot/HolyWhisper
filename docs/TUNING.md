@@ -330,7 +330,17 @@ Only where the engine's speech VAD masks the audio (`vad_filter` on, the default
 - **0.05 is too low:** Whose Line loses 7 sung cues (39 to 32), and Derry Girls gets 6 more soundtrack lyric cues, of which the rule drops only some, and loses 8 spoken lines.
 - **Unmasking moves the decode around it:** 20–34 nearby cues per title came out reworded, as the 30-second windows change. With one run each, that variation is as large as the effect on Whose Line.
 - **Cost:** decodes took 1–6% longer, from the audio no longer masked.
-- **Not yet measured:** the A380 itself and the other five sung titles (to be measured before the default is relied on), and FASTER-WHISPER, which takes the same regions into its own VAD.
+- **FASTER-WHISPER** (int8 on the CPU of the same host, 2026-12-14), measured end to end: the request sends the original audio with `clean_audio=true`, and the server isolates, tags, decodes and applies the rule. The numbers are after the rule:
+
+  | title | setting | sung cues | spoken cues | cues where the human subtitle has nothing |
+  | --- | --- | --- | --- | --- |
+  | Bubble Guppies | off | 59 of 107 | 370 of 504 | 2 |
+  | | 0.1 (default) | 75 | 392 | 5 |
+  | Derry Girls (soundtrack songs) | off | 1 of 12 lyric cues | 419 of 455 | 0 |
+  | | 0.1 (default) | 0 | 417 | 0 |
+
+  The same picture as on INTEL-WHISPER: 16 more sung and 22 more spoken cues on Bubble Guppies, and Derry Girls within the run-to-run variation.
+- **Not yet measured:** the A380 itself and the other five sung titles, to be measured before the default is relied on.
 
 ### Speech in a language Whisper doesn't know (known limit)
 
