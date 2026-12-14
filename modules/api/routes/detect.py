@@ -19,7 +19,6 @@ from modules.api.support.local_path import normalize_bazarr_request_params
 from modules.core import config, utils
 from modules.inference.pipeline import language_detection
 from modules.inference.runtime import model_manager
-from modules.monitoring import error_reporting
 
 router = APIRouter(tags=["Identification"])
 logger = logging.getLogger(__name__)
@@ -213,7 +212,6 @@ def _perform_detect_language_task(
 
         _log_detection_result(result, start_time)
         model_manager.update_task_metadata(result=result)
-        error_reporting.capture_event("task.completed")  # as model_manager does for transcriptions
         return result, None
 
 
