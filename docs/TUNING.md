@@ -392,7 +392,7 @@ The decoder often starts a segment at the end of the sound before the speech: cr
 - With compact + 0.3 the cues are shorter either way (28% under 1.2 s with words, 22% without): compact itself ends a segment at its last word when it has words.
 - **Cost:** the word pass, about 7% more decode time (the same four titles: 1405 s with words, 1315 s without).
 - Before this change the layout kept the segment's own start even when it had words, and INTEL word times ran about 0.2 s early (before `INTEL_WORD_LEAD_SEC`). That is why it was off until now.
-- `true` asks every engine that gives words; this is not measured on faster-whisper or the NeMo engines.
+- `true` asks every engine except WhisperX; it is not measured on faster-whisper or the NeMo engines, and an engine that returns no words (such as `CANARY`) falls back to character-share timing. In `HYBRID_ENGINES` mode `auto` doesn't ask, since the unit, and so the engine, is chosen after the request is read.
 
 ### Word Timestamps
 

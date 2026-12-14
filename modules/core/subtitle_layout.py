@@ -370,8 +370,9 @@ def _chunk_times(segment: dict, tokens: list[str], chunks: list[tuple[int, int]]
     start, end = _span(segment)
     token_times = word_times or _char_share_times(tokens, start, end)
     bounds = [[token_times[first][0], token_times[last][1]] for first, last in chunks]
-    if word_times:
-        bounds[0][0], bounds[-1][1] = max(start, bounds[0][0]), end
+    if word_times:  # every cue inside the segment; the last keeps its end
+        bounds = [[min(max(start, a), end), min(max(start, b), end)] for a, b in bounds]
+        bounds[-1][1] = end
     else:
         bounds[0][0], bounds[-1][1] = start, end
     return _in_order(bounds)
