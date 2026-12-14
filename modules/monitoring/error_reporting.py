@@ -133,6 +133,8 @@ def before_send(event: dict[str, Any], _hint: Any) -> dict[str, Any]:
         request.pop("data", None)
         request.pop("cookies", None)
         request.pop("query_string", None)
+        if isinstance(request.get("url"), str):
+            request["url"] = request["url"].split("?", 1)[0]  # the query can carry local_path
         headers = request.get("headers")
         if isinstance(headers, dict):
             request["headers"] = {key: value for key, value in headers.items() if str(key).lower() in _SAFE_HEADERS}
