@@ -208,8 +208,9 @@ services:
       - SUBTITLE_DEFAULT_LAYOUT=${SUBTITLE_DEFAULT_LAYOUT:-true}
       - SUBTITLE_MAX_LINE_WIDTH=${SUBTITLE_MAX_LINE_WIDTH:-42}
       - SUBTITLE_MAX_LINES=${SUBTITLE_MAX_LINES:-2}
-      # Ask the engine for word timings to time split cues. Off: on Intel GPU it costs ~5-8%
-      # and moved cue starts early; split cues are timed by character share instead.
+      # Time cues from word timings: a cue starts at its first word. auto = only with
+      # INTEL_WORD_TIMESTAMPS=true on INTEL-WHISPER (about +7% decode time); true = every engine
+      # but WhisperX; false = never (cues timed by character share).
       - SUBTITLE_LAYOUT_WORDS=${SUBTITLE_LAYOUT_WORDS:-auto}
       # --- [SUNG LINES] ---
       # auto: on requests that isolate vocals, keep what characters sing and drop soundtrack songs.

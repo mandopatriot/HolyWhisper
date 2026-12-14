@@ -317,7 +317,7 @@ def _layout_wants_words(params: RequestParams) -> bool:
 
 
 def _layout_words_on() -> bool:
-    """SUBTITLE_LAYOUT_WORDS, with ``auto`` (None) meaning INTEL-WHISPER with INTEL_WORD_TIMESTAMPS on."""
+    """SUBTITLE_LAYOUT_WORDS; ``auto`` (None) is ASR_ENGINE=INTEL-WHISPER with INTEL_WORD_TIMESTAMPS on (measured)."""
     setting = config_subtitles.SUBTITLE_LAYOUT_WORDS
     if setting is None:
         return config.ASR_ENGINE == engine_registry.ENGINE_INTEL_WHISPER and config_intel.INTEL_WORD_TIMESTAMPS

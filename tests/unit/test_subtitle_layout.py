@@ -103,6 +103,13 @@ class TestCues:
         cues = _cues([{"start": 10.0, "end": 12.0, "text": "Okay then.", "words": words}])
         assert (cues[0]["start"], cues[0]["end"]) == (pytest.approx(10.0), pytest.approx(12.0))
 
+    def test_words_after_the_segment_never_push_a_split_cue_past_it(self):
+        """Matched words that all lie past the segment end are held to it (cubic, PR #51)."""
+        tokens = _LONG.split()
+        words = [{"word": f" {token}", "start": 40.0 + i * 0.3, "end": 40.25 + i * 0.3} for i, token in enumerate(tokens)]
+        cues = _cues([{"start": 9.9, "end": 30.0, "text": _LONG, "words": words}])
+        assert all(cue["start"] <= 30.0 for cue in cues)
+
     def test_without_words_a_one_cue_segment_keeps_its_times(self):
         """No words: the decoder segment's start stands, as before."""
         cues = _cues([{"start": 661.33, "end": 668.91, "text": "Wee, finish."}])

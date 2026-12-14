@@ -98,3 +98,14 @@ def test_layout_words_setting_parses(monkeypatch, raw, expected):
     finally:
         monkeypatch.undo()
         importlib.reload(config_subtitles)
+
+
+def test_auto_does_not_ask_in_hybrid_mode():
+    """The unit is chosen later, so a hybrid request may be decoded by another engine: auto stays to the measured case."""
+    with (
+        mock.patch.multiple("modules.core.config_subtitles", SUBTITLE_DEFAULT_LAYOUT=True, SUBTITLE_LAYOUT_WORDS=None),
+        mock.patch("modules.core.config.ASR_ENGINE", "FASTER-WHISPER"),
+        mock.patch("modules.core.config.HYBRID_ENGINES", True, create=True),
+        mock.patch("modules.core.config_intel.INTEL_WORD_TIMESTAMPS", True),
+    ):
+        assert _params({"output": "srt"})["word_timestamps"] is False
