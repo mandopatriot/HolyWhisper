@@ -163,6 +163,12 @@ def test_before_send_drops_the_query_from_the_request_url() -> None:
     assert error_reporting.before_send(event, None)["request"]["url"] == "http://host/asr"
 
 
+def test_before_send_redacts_every_tag() -> None:
+    """Tags set outside this module's helpers are redacted on the way out too."""
+    event = {"tags": {"source": "/media/films/x.mkv", "token": "api_key=SECRET", "unit": "GPU"}}
+    assert error_reporting.before_send(event, None)["tags"] == {"source": "[path]", "token": "api_key=[scrubbed]", "unit": "GPU"}
+
+
 def test_before_send_scrubs_extra() -> None:
     assert error_reporting.before_send({"extra": {"api_key": "s"}}, None)["extra"]["api_key"] == "[scrubbed]"
     assert error_reporting.before_send({"extra": None}, None) == {"extra": None}
