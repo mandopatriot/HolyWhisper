@@ -360,10 +360,9 @@ def _execute_transcription_pipeline(model, processed_path, *, params, unit_id, p
     scheduler.update_task_metadata(start_inference=perf["start_inf"])
     scheduler.update_task_progress(None, "Inference")
     check_preemption()
-    # Regions -> per-region language -> runs of one language -> one decoder call per language,
-    # each told its language (run_decoding). Detection runs before the decode because the runs
-    # are what make decoding by region safe on film that is not code-switching at all: a decode
-    # window of one line is mislabelled one time in five, a run of several seconds is not.
+    # Regions -> per-region language -> runs of one language -> one decoder call per language, each told its language
+    # (run_decoding). Detection runs before the decode because the runs are what make decoding by region safe on film that
+    # is not code-switching at all: a decode window of one line is mislabelled one time in five, a run of several seconds is not.
     regions = speech_clips.regions_for(processed_path, follows_switches)
     runs = language_runs.build(regions, segment_languages.for_clips(model, processed_path, regions, check_preemption), language)
     sung = sung_lines.prepare(params.get("mix_path"), processed_path, check_preemption)  # SUNG_LINES_RECOVER: tags before the decode
