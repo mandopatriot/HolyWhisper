@@ -44,6 +44,15 @@ def take(kwargs: dict) -> List[dict]:
     return joined(spans, [])
 
 
+def take_if_masked(kwargs: dict) -> List[dict]:
+    """:func:`take`, but ``[]`` when the call's ``vad_filter`` is off: without a mask nothing is hidden.
+
+    The key is removed either way, so it never reaches the engine's own options.
+    """
+    regions = take(kwargs)
+    return regions if kwargs.get("vad_filter") else []
+
+
 def joined(regions: List[dict], extra: List[dict]) -> List[dict]:
     """``regions`` and ``extra`` (seconds) as one sorted list with overlaps merged."""
     out: List[dict] = []

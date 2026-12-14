@@ -258,8 +258,8 @@ class IntelWhisperEngine:
 
         audio_data = self._prepare_transcription_audio(audio_data)
         total_duration = len(audio_data) / 16000.0
-        extra = extra_speech.take(kwargs)  # SUNG_LINES_RECOVER's sung seconds; they matter only under the mask
-        unpadded, speech_ts = self._get_speech_ts_safe(audio_data, extra if kwargs.get("vad_filter") else [], **kwargs)
+        extra = extra_speech.take_if_masked(kwargs)  # SUNG_LINES_RECOVER's sung seconds, joined to the VAD's speech
+        unpadded, speech_ts = self._get_speech_ts_safe(audio_data, extra, **kwargs)
         speech_ts_for_split = [] if speech_ts is _VAD_FAILURE_SENTINEL else speech_ts
         empty_result = self._empty_result_if_no_vad_speech(kwargs, speech_ts, language)
         if empty_result is not None:
