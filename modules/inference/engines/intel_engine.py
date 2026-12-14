@@ -26,7 +26,7 @@ _LANGUAGE_ID_WINDOW_SAMPLES = 30 * 16000
 
 
 def find_split_points(audio_len_sec: float, speech_ts: List[dict], target_chunk_len: float = 300.0) -> List[float]:
-    """Find split points at silent gaps closest to target_chunk_len, so words are never split."""
+    """Find split points at the silent gap closest to target_chunk_len, so words aren't split; with no gap nearby, split at the target."""
     split_points = [0.0]
     gaps = _build_speech_gaps(audio_len_sec, speech_ts)
 
