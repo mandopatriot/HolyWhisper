@@ -10,7 +10,7 @@ from typing import Any, List, Optional, Tuple
 import numpy as np
 
 from modules.core import config, config_intel, model_integrity, model_provisioning, utils
-from modules.inference.engines import intel_beam, intel_compact, intel_timing, intel_tokens, intel_words
+from modules.inference.engines import extra_speech, intel_beam, intel_compact, intel_timing, intel_tokens, intel_words
 from modules.inference.pipeline import vad
 
 logger = logging.getLogger(__name__)
@@ -252,16 +252,14 @@ class IntelWhisperEngine:
         logger.error("[Intel] Initialization error details: %s", e)
 
     def transcribe(self, audio_data: Any, language: Optional[str] = None, task: str = "transcribe", **kwargs: Any) -> Tuple[Any, Namespace]:
-        """
-        Transcribe audio data using the OpenVINO pipeline in a chunked manner
-        to support incremental progress logging, live updates, and status checks.
-        """
+        """Transcribe with the OpenVINO pipeline in chunks, for progress, live updates and status checks."""
         if self.pipeline is None:
             raise RuntimeError("Intel Whisper pipeline not initialized.")
 
         audio_data = self._prepare_transcription_audio(audio_data)
         total_duration = len(audio_data) / 16000.0
-        unpadded, speech_ts = self._get_speech_ts_safe(audio_data, **kwargs)
+        extra = extra_speech.take(kwargs)  # SUNG_LINES_RECOVER's sung seconds, joined to the VAD's speech
+        unpadded, speech_ts = self._get_speech_ts_safe(audio_data, extra, **kwargs)
         speech_ts_for_split = [] if speech_ts is _VAD_FAILURE_SENTINEL else speech_ts
         empty_result = self._empty_result_if_no_vad_speech(kwargs, speech_ts, language)
         if empty_result is not None:
@@ -297,12 +295,12 @@ class IntelWhisperEngine:
             audio_data = vad.decode_audio(audio_data)
         return IntelWhisperEngine.sanitize_audio(self, audio_data)
 
-    def _get_speech_ts_safe(self, audio_data, **kwargs) -> tuple:
+    def _get_speech_ts_safe(self, audio_data, extra=(), **kwargs) -> tuple:
         """``(unpadded, padded)`` speech regions (see intel_timing), or ``(None, sentinel)`` on failure."""
         try:
             threshold, min_silence, pad = _vad_tuning(kwargs)
             detect = vad.get_speech_timestamps
-            return intel_timing.speech_regions(detect, audio_data, threshold=threshold, min_silence_ms=min_silence, pad_ms=pad)
+            return intel_timing.speech_regions(detect, audio_data, threshold=threshold, min_silence_ms=min_silence, pad_ms=pad, extra=extra)
         except (RuntimeError, ValueError) as e:
             logger.warning("[Intel] VAD detection failed: %s", e)
             return None, _VAD_FAILURE_SENTINEL

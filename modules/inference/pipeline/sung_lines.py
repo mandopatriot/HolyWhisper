@@ -13,6 +13,10 @@ clip, one piece of a file sent in pieces -- is returned as decoded, with nothing
 again and no model loaded (a short isolated request costs one duration probe).
 A request may name its own mode with ``sung_lines=auto|always|never``.
 
+``SUNG_LINES_RECOVER``: where ``auto`` acts, :func:`prepare` runs the tagger before the decode
+instead of after it, and the seconds it hears as singing are decoded although the speech VAD
+left them out (``extra_speech``); :func:`apply` then reuses the same tags.
+
 A failure here never fails the transcription: the segments are returned as decoded.
 """
 
@@ -20,9 +24,13 @@ from __future__ import annotations
 
 import logging
 import time
+from dataclasses import dataclass, field
 from typing import Any, Callable, Optional
 
-from modules.core import config_sung, utils
+import numpy as np
+
+from modules.core import config_sung, engine_registry, utils
+from modules.inference.engines import extra_speech
 from modules.inference.pipeline import sound_tagger, sung_models, sung_rule, vad, voice_embedder
 
 logger = logging.getLogger(__name__)
@@ -31,19 +39,85 @@ logger = logging.getLogger(__name__)
 _ANY_EXCEPTION: tuple[type[Exception], ...] = (Exception,)
 _RATE = 16000
 
+#: Engines whose speech mask takes extra regions (extra_speech).
+_RECOVERING_ENGINES = frozenset({engine_registry.ENGINE_INTEL_WHISPER, engine_registry.ENGINE_FASTER_WHISPER})
 
-def apply(segments: list, mix_path: Optional[str], stem_path: Optional[str], pause: Optional[Callable[[], Any]] = None) -> list:
+
+@dataclass
+class Prepared:
+    """What :func:`prepare` found before the decode: the tagger's steps, and the sung seconds to decode."""
+
+    steps: Any = None
+    regions: list = field(default_factory=list)
+
+    def decode_options(self, model: Any) -> dict:
+        """The transcribe kwargs that hand the sung seconds to ``model``'s mask, or ``{}``."""
+        if not self.regions or getattr(model, "engine_type", "") not in _RECOVERING_ENGINES:
+            return {}
+        return {extra_speech.KEY: self.regions}
+
+
+def prepare(mix_path: Optional[str], stem_path: Optional[str], pause: Optional[Callable[[], Any]] = None) -> Prepared:
+    """Before the decode: the tagger's steps and the sung seconds, where ``auto`` acts and recovery is on.
+
+    Anything else -- ``SUNG_LINES_RECOVER=0``, another mode, a request that didn't isolate,
+    short audio, a failure -- is an empty :class:`Prepared`, and :func:`apply` tags after the
+    decode as it always did.
+    """
+    floor = config_sung.SUNG_LINES_RECOVER
+    if floor <= 0 or not _voices_from(mix_path, stem_path):
+        return Prepared()
+    try:
+        return _prepared(mix_path, floor, pause)
+    except _ANY_EXCEPTION as exc:
+        logger.warning("[Sung] Sung lines not recovered: %s: %s", type(exc).__name__, exc)
+        return Prepared()
+
+
+def _prepared(mix_path: str, floor: float, pause: Optional[Callable[[], Any]]) -> Prepared:
+    started = time.monotonic()
+    steps = _steps(mix_path, True, pause)
+    if steps is None:
+        return Prepared()
+    regions = sung_seconds(steps, config_sung.SUNG_LINES_RATIO, floor, config_sung.SUNG_LINES_TAGGER_STEP_SEC)
+    logger.info(
+        "[Sung] Recovering sung lines: %d stretches, %.0f s of singing added to the speech mask (%.1f s)",
+        len(regions),
+        sum(r["end"] - r["start"] for r in regions),
+        time.monotonic() - started,
+    )
+    return Prepared(steps, regions)
+
+
+def sung_seconds(steps: Any, ratio: float, floor: float, step_sec: float) -> list:
+    """The steps where Singing stands at ``ratio`` or more against Speech and is at least ``floor``, joined into spans."""
+    steps = np.asarray(steps, dtype=np.float64).reshape(-1, 2)
+    sung = np.flatnonzero((sung_rule.sung_ratio(steps) >= ratio) & (steps[:, 1] >= floor))
+    spans: list = []
+    for k in sung:
+        start = round(float(k) * step_sec, 3)
+        if spans and spans[-1]["end"] >= start:
+            spans[-1]["end"] = round(float(k + 1) * step_sec, 3)
+        else:
+            spans.append({"start": start, "end": round(float(k + 1) * step_sec, 3)})
+    return spans
+
+
+def apply(
+    segments: list, mix_path: Optional[str], stem_path: Optional[str], pause: Optional[Callable[[], Any]] = None, steps: Any = None
+) -> list:
     """``segments`` with sung lines flagged and, in ``auto``, background songs dropped.
 
     ``mix_path`` is the request's audio and ``stem_path`` what was decoded: the vocal stem
     when the request isolated vocals, else the same file. ``pause`` is the request's
-    preemption check, called while the tagger works through the audio.
+    preemption check, called while the tagger works through the audio. ``steps`` are the
+    tagger's steps from :func:`prepare`, so the audio isn't tagged twice.
     """
     voices_from = _voices_from(mix_path, stem_path)
     if not segments or voices_from is None:
         return segments
     try:
-        return _apply(segments, (mix_path, voices_from or None), pause)
+        return _apply(segments, (mix_path, voices_from or None), pause, steps)
     except _ANY_EXCEPTION as exc:
         logger.warning("[Sung] Sung lines left as decoded: %s: %s", type(exc).__name__, exc)
         return segments
@@ -69,15 +143,13 @@ def requested_mode() -> str:
     return config_sung.mode_from(request.get("sung_lines"), config_sung.SUNG_LINES)
 
 
-def _apply(segments: list, paths: tuple, pause: Optional[Callable[[], Any]]) -> list:
+def _apply(segments: list, paths: tuple, pause: Optional[Callable[[], Any]], steps: Any = None) -> list:
     mix_path, stem_path = paths
     started = time.monotonic()
-    mix = _audio_to_judge(mix_path, checked=bool(stem_path))
-    if mix is None:
+    steps = _given_or_tagged(steps, mix_path, bool(stem_path), pause)
+    if steps is None:
         return segments
-    step_sec = config_sung.SUNG_LINES_TAGGER_STEP_SEC
-    tags = sound_tagger.segment_tags(sound_tagger.tags(mix, sung_models.tagger_weights(), pause, step_sec), segments, step_sec)
-    del mix
+    tags = sound_tagger.segment_tags(steps, segments, config_sung.SUNG_LINES_TAGGER_STEP_SEC)
     limits = _limits()
     # Nothing sung, nothing to judge: the stem is not decoded and the voice model is not loaded.
     voices = _voices(stem_path, segments, pause) if _any_sung(tags, limits) else None
@@ -92,6 +164,19 @@ def _apply(segments: list, paths: tuple, pause: Optional[Callable[[], Any]]) -> 
         time.monotonic() - started,
     )
     return [_flagged(segment, verdict) for segment, verdict in zip(segments, verdicts) if verdict != sung_rule.BACKGROUND]
+
+
+def _given_or_tagged(steps: Any, mix_path: str, checked: bool, pause: Optional[Callable[[], Any]]) -> Any:
+    """The steps :func:`prepare` already made, else the tagger's over the request's audio now."""
+    return _steps(mix_path, checked, pause) if steps is None else steps
+
+
+def _steps(mix_path: str, checked: bool, pause: Optional[Callable[[], Any]]) -> Any:
+    """The tagger's Speech and Singing per step over the request's audio; None when ``auto`` (``checked``) leaves it alone."""
+    mix = _audio_to_judge(mix_path, checked)
+    if mix is None:
+        return None
+    return sound_tagger.tags(mix, sung_models.tagger_weights(), pause, config_sung.SUNG_LINES_TAGGER_STEP_SEC)
 
 
 def _audio_to_judge(mix_path: str, checked: bool) -> Any:

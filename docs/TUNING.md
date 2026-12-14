@@ -299,6 +299,30 @@ A character singing in the scene belongs in the subtitle; a song on the soundtra
 - A long isolated file with nothing sung costs the tagger only: the stem is not decoded and the voice model is not loaded.
 - **On the A380 host** (2026-12-13, three isolated episodes of 23–37 minutes, from the server's `[Sung]` log lines): the tagger took 35–58 s, 92–97 s per hour of audio; the voice model 21 s and 30 s on the two episodes with sung segments, 55–78 s per hour, and nothing on the one without. Under `auto` the whole step took 56–65 s, 15–21% of those requests.
 
+#### Recovering sung lines the speech mask hides (`SUNG_LINES_RECOVER`)
+
+On an isolated request the decoder hears only what Silero calls speech; everything else is zeroed (INTEL-WHISPER) or cut out (FASTER-WHISPER). Silero reads much singing on a vocal stem as non-speech: on the eight titles' stems it left out 85 of 582 scene-sung cues (15%), and in Bubble Guppies 34 of 107. With `SUNG_LINES_RECOVER` (0.1) the sound tagger runs before the decode on the requests `auto` acts on, and every second where Singing is at least 0.1 and stands at `SUNG_LINES_RATIO` or more against Speech is decoded too. The tags are then reused by the rule, so the tagger still runs once.
+
+**Measured** on dev01 (2026-12-13) with the Intel engine on the CPU, greedy as on the A380, on the server's own vocal stems. One run per setting; scored against the human subtitle (a cue counts when half its words are within 1 s):
+
+| title | setting | sung cues in the transcript | spoken cues in the transcript | cues where the human subtitle has nothing |
+| --- | --- | --- | --- | --- |
+| Bubble Guppies | off | 46 of 107 | 401 of 504 | 3 |
+| | 0.1 (default) | 79 | 405 | 5 |
+| | 0.05 | 84 | 411 | 5 |
+| Whose Line | off | 39 of 54 | 294 of 332 | 7 |
+| | 0.1 (default) | 40 | 297 | 5 |
+| | 0.05 | 32 | 289 | 7 |
+| Derry Girls (soundtrack songs) | off | 4 of 12 lyric cues | 423 of 455 | 1 |
+| | 0.1 (default) | 4 | 423 | 1 |
+| | 0.05 | 10 | 415 | 1 |
+
+- **0.1 helped without hurting on all three.** Whole songs that were silent appear in Bubble Guppies, and the rule keeps and marks them.
+- **0.05 lets soundtrack lyrics in:** Derry Girls gets 6 more lyric cues, of which the rule drops only some, and loses 8 spoken lines.
+- **Unmasking moves the decode around it:** 20–34 nearby cues per title came out reworded, as the 30-second windows change. With one run each, that variation is as large as the effect on Whose Line.
+- Decodes took 1–6% longer.
+- **Not covered:** requests decoded by speech region (no language given, or translations), which don't use the engine's VAD; engines other than INTEL-WHISPER and FASTER-WHISPER. FASTER-WHISPER takes the same regions into its own VAD but was not measured.
+
 **Models.** A sound tagger (21 MB) and a voice model (26 MB), kept in the model cache, pinned by sha256, and run on the CPU in numpy and ONNX Runtime; NOTICE.md has their sources and licences.
 
 - **At startup** a model is downloaded with the others only when every request would use it: the tagger under `SUNG_LINES=always`, and both under `auto` on a server with `ENABLE_VOCAL_SEPARATION=true` (where the voice model then runs on the long requests that contain sung segments).
