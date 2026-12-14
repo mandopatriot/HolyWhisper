@@ -188,7 +188,33 @@ The `vad_filter` parameter (default: `true`) enables Voice Activity Detection to
 
 ### Intel VAD mode: mask or compact (`INTEL_VAD_MODE`)
 
-On `INTEL-WHISPER`, with `vad_filter` on, `mask` (the default) zeroes everything outside the speech regions and decodes the full timeline. `compact` joins the speech regions with `INTEL_COMPACT_GAP_SEC` of silence between them, decodes that, and maps the times back. Measured on an Arc A380 (large-v3 fp16, greedy; image all-fixes-4c261f0, compact with a 1.0 s gap), each file run once per mode:
+On `INTEL-WHISPER`, with `vad_filter` on, `compact` (the default) joins the speech regions with `INTEL_COMPACT_GAP_SEC` of silence between them, decodes that, and maps the times back. `mask` zeroes everything outside the speech regions and decodes the full timeline.
+
+#### The default: compact with a looser speech detector (`INTEL_VAD_THRESHOLD=0.3`)
+
+Since 2026-12-14 INTEL-WHISPER uses `compact` together with `INTEL_VAD_THRESHOLD=0.3`, its own Silero threshold for every speech-detection step of a request (the mask, region splitting, gap filling, resume and the speech check). Other engines keep `VAD_THRESHOLD` (0.5), and a deployment that set `VAD_THRESHOLD` keeps that value on INTEL-WHISPER too unless it also sets `INTEL_VAD_THRESHOLD`.
+
+**Measured** on an Arc A380 (large-v3 fp16, greedy), ten titles (6.85 h), Bazarr's request (`language=en`, SRT), one run each. The combination was run twice, on all-fixes-b8dc3b8 and on all-fixes-d2a48c6 (v1.6.0 merged), with byte-identical output:
+
+| | mask, 0.5 (before) | compact, 0.5 | mask, 0.3 | compact, 0.3 (default) | subgen large-v3 |
+| --- | --- | --- | --- | --- | --- |
+| WER vs human subtitles | 0.219 | 0.210 | 0.213 | **0.191** | 0.167 |
+| deletions | 0.121 | 0.119 | 0.104 | **0.096** | 0.046 |
+| WER vs Parakeet (8 titles) | 0.146 | **0.134** | 0.167 | 0.146 | 0.199 |
+| spoken lines kept, of 6136 | 5161 | 5209 | 5283 | **5370** | 5640 |
+| sung lines kept, of 254 | 43 | 53 | 55 | **63** | 172 |
+| lines in silence (no human cue, no Parakeet word) | 5 | **1** | 42 | 15 | 169 |
+| × real time | 0.101–0.112 | 0.092 | 0.102 | 0.093–0.094 | 0.282 |
+| line starts within 0.2 s of the human cue (mean per title, Whose Line left out) | **54.6%** | – | – | 50.8% | 45.3% (turbo 40.9%) |
+| line starts more than 1 s off (same) | **5.9%** | – | – | 7.0% | 10.6% (turbo 10.8%) |
+
+- **What it gains.** The looser detector lets quiet, narrated and music-backed speech reach the decoder, and compact's joining keeps most of the background noise it also lets in out of the transcript: 0.3 alone added 37 lines in silence (27 of them in Cars), with compact 10. Compact also ends the decoder loops mask mode fell into over real dialogue (Secret Invasion S01E05: three "I'm sorry." loops of 20–60 s, each hiding the lines under it).
+- **What it costs: line starts.** Starts within 0.2 s fall from 54.6% to 50.8% (weighted by cues: 53.1% → 50.9%), and starts more than 1 s off rise from 5.9% to 7.0%. It hurts most on dialogue-heavy TV: S01E05 62% → 52% within 0.2 s, Bubble Guppies 52% → 39%, The Office 56% → 48%, Reacher 50% → 46%. It is even or better on Cars (47% → 50%), Derry Girls, Ted Lasso, Chernobyl and Kim's Convenience. Both stay ahead of subgen's starts (45% and 41% within 0.2 s).
+- **To keep the old behaviour:** `INTEL_VAD_MODE=mask` and `INTEL_VAD_THRESHOLD=0.5`.
+
+#### Compact alone, first measurement
+
+Measured on an Arc A380 (large-v3 fp16, greedy; image all-fixes-4c261f0, compact with a 1.0 s gap), each file run once per mode:
 
 | file | reference | WER, mask → compact | sung lines kept, mask → compact | starts, mask → compact |
 | --- | --- | --- | --- | --- |
@@ -198,7 +224,7 @@ On `INTEL-WHISPER`, with `vad_filter` on, `mask` (the default) zeroes everything
 | Derry Girls S01E01 | SDH | 0.170 → 0.169 | 0 → 2 of 12 | within 0.2 s: **60% → 51%** |
 | Bubble Guppies S01E01 | roll-up captions | 0.375 → 0.368 | 17 → 22 of 107 | within 0.2 s: **52% → 38%** |
 
-In these samples compact transcribed as well or better and kept more sung lines than mask (both modes still miss most sung lines), and its gap and tail rules hold Secret Invasion's starts. On other material its line starts are less exact: Cars has more lines starting far too early, where a line opens inside a noise-only region joined in front of the speech, and Derry Girls and Bubble Guppies have fewer starts within 0.2 s. That is why `mask` stays the default. Choose `compact` when the words matter more than the start times, for example for search or for subtitles a person will re-time.
+In these samples compact transcribed as well or better and kept more sung lines than mask (both modes still miss most sung lines), and its gap and tail rules hold Secret Invasion's starts. On other material its line starts are less exact: Cars has more lines starting far too early, where a line opens inside a noise-only region joined in front of the speech, and Derry Girls and Bubble Guppies have fewer starts within 0.2 s. That is why `mask` stayed the default until the measurement above, which ran compact with the 0.5 s gap and the looser detector.
 
 ### Intel beam search (`INTEL_GPU_BEAM_SEARCH`)
 

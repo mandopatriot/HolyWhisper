@@ -17,6 +17,7 @@ import logging
 
 from modules.core import config, engine_registry
 from modules.inference.pipeline import vad
+from modules.inference.runtime import vad_threshold
 
 logger = logging.getLogger(__name__)
 
@@ -38,7 +39,7 @@ def regions_for(processed_path: str, follows_switches: bool) -> list:
     # and padding destroys that answer before it can be asked. Padding is applied after.
     regions = vad.get_speech_timestamps_from_path(
         processed_path,
-        config.VAD_THRESHOLD,
+        vad_threshold.current(),
         min_silence_duration_ms=config.SEGMENT_SPLIT_MIN_SILENCE_MS,
         speech_pad_ms=0,
     )
