@@ -144,4 +144,3 @@ def test_log_detection_result_handles_invalid_candidate_list():
 
     with mock.patch("modules.api.routes.detect.logger.info"):
         _log_detection_result(result, 0.0)
-
