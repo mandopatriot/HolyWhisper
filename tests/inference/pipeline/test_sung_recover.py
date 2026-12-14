@@ -91,6 +91,25 @@ def test_short_audio_is_probed_once_for_the_whole_request(tagger):
     tagger.decode.assert_not_called()
 
 
+def test_prepare_skips_an_engine_that_cannot_take_the_regions(tagger):
+    """WHISPERX, Parakeet and the rest never receive the regions: nothing is tagged before their decode."""
+    prepared = sung_lines.prepare(MIX, STEM, None, mock.Mock(engine_type="WHISPERX"))
+    assert prepared.steps is None and not prepared.regions
+    tagger.tags.assert_not_called()
+    assert sung_lines.prepare(MIX, STEM, None, mock.Mock(engine_type="INTEL-WHISPER")).regions
+
+
+@pytest.mark.parametrize(("probed", "decoded_sec"), [(0.0, 300), (700.0, 300)], ids=["probe-failed", "probe-long"])
+def test_short_audio_found_by_the_decode_is_left_alone(tagger, probed, decoded_sec):
+    """A probe that fails (0.0) or overstates the length: the decoded audio decides, and the tagger is skipped."""
+    tagger.decode.return_value = np.zeros(decoded_sec * 16000, dtype=np.float32)
+    with mock.patch.object(sung_lines.utils, "get_audio_duration", return_value=probed):
+        prepared = sung_lines.prepare(MIX, STEM)
+    assert prepared.short and prepared.steps is None
+    tagger.decode.assert_called_once_with(MIX)
+    tagger.tags.assert_not_called()
+
+
 def test_a_failure_in_prepare_is_logged_and_recovers_nothing(tagger, caplog):
     """The transcription goes on with the speech mask as it is, and apply tags afterwards."""
     tagger.tags.side_effect = RuntimeError("tagger broke")

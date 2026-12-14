@@ -62,21 +62,27 @@ class Prepared:
         return {extra_speech.KEY: self.regions}
 
 
-def prepare(mix_path: Optional[str], stem_path: Optional[str], pause: Optional[Callable[[], Any]] = None) -> Prepared:
+def prepare(mix_path: Optional[str], stem_path: Optional[str], pause: Optional[Callable[[], Any]] = None, model: Any = None) -> Prepared:
     """Before the decode: the tagger's steps and the sung seconds, where ``auto`` acts and recovery is on.
 
-    Anything else -- ``SUNG_LINES_RECOVER=0``, another mode, a request that didn't isolate,
-    short audio, a failure -- is an empty :class:`Prepared`, and :func:`apply` tags after the
-    decode as it always did.
+    Anything else -- ``SUNG_LINES_RECOVER=0``, another mode, a request that didn't isolate, an
+    engine that can't take the sung seconds (``model``), short audio, a failure -- is an empty
+    :class:`Prepared`, and :func:`apply` tags after the decode as it always did, so nothing
+    delays the start of decoding there.
     """
     floor = config_sung.SUNG_LINES_RECOVER
-    if floor <= 0 or not _voices_from(mix_path, stem_path):
+    if floor <= 0 or not _voices_from(mix_path, stem_path) or not _takes_regions(model):
         return Prepared()
     try:
         return _prepared(mix_path, floor, pause)
     except _ANY_EXCEPTION as exc:
         logger.warning("[Sung] Sung lines not recovered: %s: %s", type(exc).__name__, exc)
         return Prepared()
+
+
+def _takes_regions(model: Any) -> bool:
+    """No model given (callers that only want the tags), or an engine that decodes the sung seconds."""
+    return model is None or getattr(model, "engine_type", "") in _RECOVERING_ENGINES
 
 
 def _prepared(mix_path: str, floor: float, pause: Optional[Callable[[], Any]]) -> Prepared:
