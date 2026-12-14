@@ -306,6 +306,10 @@ A character singing in the scene belongs in the subtitle; a song on the soundtra
 - `always` never loads the voice model, and `never` loads neither.
 - Both are unloaded with the engines.
 
+### Speech in a language Whisper doesn't know (known limit)
+
+A request that names its language (Bazarr sends `language=en`) decodes every passage as that language. For a language Whisper knows, that mostly works out: Spanish dialogue comes out as an English translation, close to what forced subtitles give, and some lines stay in their own language. For a language it barely knows or an invented one (Arapaho, Scottish Gaelic, a film's alien language), it writes invented words or plausible English that was never said, such as "He na know a man." or "DINGRAR!". There is no setting for this. A check was measured on 2026-12-13 and not built: Whisper's language identification can't tell an unknown language from accented or noisy English on short lines (at any model size, it tagged about half of such passages while also tagging up to 1.5% of ordinary English lines), and the one combination that looked safe needs the decoder's word confidence, which OpenVINO GenAI does not report. In ten ordinary English titles (6.85 hours) there was one such passage.
+
 ### Word Timestamps
 
 Enable `word_timestamps=true` in API calls to get word-level timing information in JSON output. This is useful for precise subtitle alignment and karaoke-style displays.
