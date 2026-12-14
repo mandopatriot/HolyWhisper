@@ -13,7 +13,7 @@ It is **off by default** and turns on only when `SENTRY_DSN` is set. The code is
 | `SENTRY_TRACES_SAMPLE_RATE` | `0.0` | Performance-tracing sample rate, clamped to 0-1. |
 | `SENTRY_PROFILES_SAMPLE_RATE` | `0.0` | Profile session sample rate (`profile_session_sample_rate` in sentry-sdk 3.x), clamped to 0-1. |
 
-Each event is tagged with the release `whisper-pro-asr@<VERSION>`. At startup, global tags `engine`, `device` and `build_target` are set, so every crash shows which accelerator path it happened on. Stack traces are attached to `logger.error` messages too. An explicit `LoggingIntegration(level=None, breadcrumb_level=INFO, event_level=ERROR)` keeps the last 100 INFO+ log lines as breadcrumbs and sends ERROR+ records as events. `level=None` keeps the Sentry Logs channel off, because it has no redaction hook. `uvicorn.access` is excluded from both. `uvicorn.access` is ignored.
+Each event is tagged with the release `whisper-pro-asr@<VERSION>`. Once startup has finished, global tags `engine`, `device` and `build_target` are set, so a crash after that shows which accelerator path it happened on (a crash during startup itself carries only the release). Stack traces are attached to `logger.error` messages too. An explicit `LoggingIntegration(level=None, breadcrumb_level=INFO, event_level=ERROR)` keeps the last 100 INFO+ log lines as breadcrumbs and sends ERROR+ records as events. `level=None` keeps the Sentry Logs channel off, because it has no redaction hook. `uvicorn.access` is excluded from both.
 
 ## What is captured
 
