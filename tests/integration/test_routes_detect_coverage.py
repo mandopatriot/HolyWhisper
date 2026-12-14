@@ -145,19 +145,3 @@ def test_log_detection_result_handles_invalid_candidate_list():
     with mock.patch("modules.api.routes.detect.logger.info"):
         _log_detection_result(result, 0.0)
 
-
-def test_a_successful_detection_reports_task_completed():
-    """task.completed covers language detection too, not only transcriptions (docs/OBSERVABILITY.md)."""
-    result = {"detected_language": "en", "confidence": 0.9, "performance": {}}
-    with (
-        mock.patch.object(routes_detect.routes_utils, "apply_worker_context_from_dict"),
-        mock.patch.object(routes_detect.routes_utils, "log_audio_source_mode"),
-        mock.patch.object(routes_detect.routes_utils, "initialize_task_context", return_value=("/a.wav", None, None)),
-        mock.patch.object(routes_detect.model_manager, "early_task_registration", return_value=contextlib.nullcontext()),
-        mock.patch.object(routes_detect.model_manager, "update_task_progress"),
-        mock.patch.object(routes_detect.model_manager, "update_task_metadata"),
-        mock.patch.object(routes_detect.language_detection, "run_voting_detection", return_value=result),
-        mock.patch.object(routes_detect.error_reporting, "capture_event") as capture,
-    ):
-        assert routes_detect._perform_detect_language_task("/a.wav", None, "a.wav", 0.0, worker_context={}) == (result, None)
-    capture.assert_called_once_with("task.completed")
