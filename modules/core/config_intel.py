@@ -12,8 +12,6 @@ from modules.core import config_paths
 
 logger = logging.getLogger(__name__)
 
-from modules.core import config_paths
-
 
 def _flag(name: str, default: str) -> bool:
     return os.environ.get(name, default).strip().lower() in ("true", "1", "yes")
