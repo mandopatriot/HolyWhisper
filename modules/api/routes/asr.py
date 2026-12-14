@@ -15,7 +15,7 @@ from fastapi.responses import JSONResponse
 
 from modules.api.support import request_utils as routes_utils
 from modules.api.support.local_path import normalize_bazarr_request_params
-from modules.core import config, config_subtitles, engine_registry, languages, subtitles, utils
+from modules.core import config, config_intel, config_subtitles, engine_registry, languages, subtitles, utils
 from modules.inference.pipeline import language_detection
 from modules.inference.runtime import model_manager
 from modules.inference.runtime.concurrency import _check_preemption
@@ -311,9 +311,17 @@ def _request_words_for_layout(params: RequestParams) -> None:
 
 def _layout_wants_words(params: RequestParams) -> bool:
     # WhisperX returns no word timings and warns about the option on every call.
-    if not config_subtitles.SUBTITLE_LAYOUT_WORDS or config.ASR_ENGINE == engine_registry.ENGINE_WHISPERX:
+    if not _layout_words_on() or config.ASR_ENGINE == engine_registry.ENGINE_WHISPERX:
         return False
     return subtitles.server_lays_out(params, _normalize_output_format(params.get("output_format", "srt")))
+
+
+def _layout_words_on() -> bool:
+    """SUBTITLE_LAYOUT_WORDS; ``auto`` (None) is ASR_ENGINE=INTEL-WHISPER with INTEL_WORD_TIMESTAMPS on (measured)."""
+    setting = config_subtitles.SUBTITLE_LAYOUT_WORDS
+    if setting is None:
+        return config.ASR_ENGINE == engine_registry.ENGINE_INTEL_WHISPER and config_intel.INTEL_WORD_TIMESTAMPS
+    return bool(setting)
 
 
 def _build_base_request_params(
