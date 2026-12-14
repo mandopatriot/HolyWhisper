@@ -210,7 +210,7 @@ services:
       - SUBTITLE_MAX_LINES=${SUBTITLE_MAX_LINES:-2}
       # Ask the engine for word timings to time split cues. Off: on Intel GPU it costs ~5-8%
       # and moved cue starts early; split cues are timed by character share instead.
-      - SUBTITLE_LAYOUT_WORDS=${SUBTITLE_LAYOUT_WORDS:-false}
+      - SUBTITLE_LAYOUT_WORDS=${SUBTITLE_LAYOUT_WORDS:-auto}
       # --- [SUNG LINES] ---
       # auto: on requests that isolate vocals, keep what characters sing and drop soundtrack songs.
       # always: flag every sung line on any request. never: off. (docs/TUNING.md, "Sung lines")

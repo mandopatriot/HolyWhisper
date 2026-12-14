@@ -82,14 +82,31 @@ class TestCues:
         assert all(not cue["text"].startswith("of ") for cue in cues[1:])
 
     def test_split_times_follow_the_words_when_they_spell_the_text(self):
-        """Word timings time each part; the first cue keeps the segment start."""
+        """Word timings time each part; the first cue starts at its first word, inside the segment."""
         tokens = _LONG.split()
         words = [{"word": f" {token}", "start": 10.0 + i * 0.3, "end": 10.25 + i * 0.3} for i, token in enumerate(tokens)]
         cues = _cues([{"start": 9.9, "end": 30.0, "text": _LONG, "words": words}])
         second_first = len(" ".join(_lines(cues[0])).split())
         assert cues[1]["start"] == pytest.approx(10.0 + second_first * 0.3)
-        assert cues[0]["start"] == 9.9
+        assert cues[0]["start"] == pytest.approx(10.0)
         assert all("words" not in cue for cue in cues), "split cues drop the words they no longer match"
+
+    def test_a_one_cue_segment_runs_from_its_first_word_to_its_last(self):
+        """A segment that starts on noise before the speech (Cars 11:01, speech at 11:06) shows its text when it is spoken."""
+        words = [{"word": " Wee,", "start": 666.14, "end": 666.5}, {"word": " finish.", "start": 667.0, "end": 667.6}]
+        cues = _cues([{"start": 661.33, "end": 668.91, "text": "Wee, finish.", "words": words}])
+        assert (cues[0]["start"], cues[0]["end"]) == (pytest.approx(666.14), pytest.approx(667.6))
+
+    def test_word_times_never_move_a_cue_outside_its_segment(self):
+        """Words placed before a corrected segment start, or past its end, are held to the segment."""
+        words = [{"word": " Okay", "start": 9.5, "end": 10.2}, {"word": " then.", "start": 10.4, "end": 12.5}]
+        cues = _cues([{"start": 10.0, "end": 12.0, "text": "Okay then.", "words": words}])
+        assert (cues[0]["start"], cues[0]["end"]) == (pytest.approx(10.0), pytest.approx(12.0))
+
+    def test_without_words_a_one_cue_segment_keeps_its_times(self):
+        """No words: the decoder segment's start stands, as before."""
+        cues = _cues([{"start": 661.33, "end": 668.91, "text": "Wee, finish."}])
+        assert cues[0]["start"] == pytest.approx(661.33)
 
     def test_word_timed_speech_over_five_seconds_is_split(self):
         """A short text spoken over more than 5 s becomes cues of at most 5 s of speech."""
