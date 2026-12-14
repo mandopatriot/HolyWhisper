@@ -165,8 +165,8 @@ def test_before_send_drops_the_query_from_the_request_url() -> None:
 
 def test_before_send_redacts_every_tag() -> None:
     """Tags set outside this module's helpers are redacted on the way out too."""
-    event = {"tags": {"source": "/media/films/x.mkv", "token": "api_key=SECRET", "unit": "GPU"}}
-    assert error_reporting.before_send(event, None)["tags"] == {"source": "[path]", "token": "api_key=[scrubbed]", "unit": "GPU"}
+    event = {"tags": {"source": "/media/films/x.mkv", "note": "api_key=SECRET /a/b.wav", "unit": "GPU"}}
+    assert error_reporting.before_send(event, None)["tags"] == {"source": "[path]", "note": "api_key=[scrubbed] [path]", "unit": "GPU"}
 
 
 def test_before_send_scrubs_extra() -> None:
