@@ -17,6 +17,16 @@ def _flag(name: str, default: str) -> bool:
     return os.environ.get(name, default).strip().lower() in ("true", "1", "yes")
 
 
+def _layout_words(raw: str):
+    """``True`` or ``False`` when set so; ``None`` for ``auto`` (and anything else)."""
+    value = str(raw or "").strip().lower()
+    if value in ("true", "1", "yes"):
+        return True
+    if value in ("false", "0", "no"):
+        return False
+    return None
+
+
 #: Lay out SRT/VTT for requests without ``max_line_width``. Off restores one cue per segment.
 SUBTITLE_DEFAULT_LAYOUT = _flag("SUBTITLE_DEFAULT_LAYOUT", "true")
 #: Characters per line: the common broadcast and streaming limit (Netflix, BBC: 42).
@@ -32,12 +42,17 @@ SUBTITLE_MAX_DURATION = config_paths.float_env("SUBTITLE_MAX_DURATION", 5.0, min
 #: Gap left between one cue's end and the next one's start: two frames at 24 fps (84 ms), so
 #: a player shows a change of cue rather than one block that changes text.
 SUBTITLE_MIN_GAP = config_paths.float_env("SUBTITLE_MIN_GAP", 0.084, minimum=0.0, maximum=1.0)
-#: Ask the engine for word timings when laying out, so a split segment's cues are timed from
-#: its words rather than from their share of the characters. Off by default: on the A380
-#: (INTEL-WHISPER, Cars) it moved cue starts after a pause early (104 more than 0.3 s early,
-#: against 61 without), because DTW word times run about 0.2 s early, and added 5-8% decode
-#: time, for nearly the same readability. A client that wants words asks for them itself.
-SUBTITLE_LAYOUT_WORDS = _flag("SUBTITLE_LAYOUT_WORDS", "false")
+#: Ask the engine for word timings when laying out, so cues are timed from the words: the
+#: first cue starts at its first word (never before the segment), the last keeps the segment's
+#: end, and split cues follow their
+#: words. ``auto`` (the default) asks only on INTEL-WHISPER with INTEL_WORD_TIMESTAMPS on, the
+#: measured case: on four A380 titles, starts more than 1 s off the human cue fell from 6.8%
+#: to 3.9% of cues (compact + 0.3: 7.1% to 3.6%), with reading speed kept, for about 7% more
+#: decode time.
+#: ``true`` asks on every engine that can give words, ``false`` never asks.
+#: Earlier (before the INTEL word-lead correction, and with the segment start kept) words
+#: moved starts after a pause early, so this was off.
+SUBTITLE_LAYOUT_WORDS = _layout_words(os.environ.get("SUBTITLE_LAYOUT_WORDS", "auto"))
 
 #: A minimum above the maximum would be silently capped by it; keep the pair consistent.
 SUBTITLE_MIN_DURATION = min(SUBTITLE_MIN_DURATION, SUBTITLE_MAX_DURATION)
