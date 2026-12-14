@@ -10,10 +10,11 @@ Applied by the writers only when the request leaves the layout to the server (no
    clause end, else before a conjunction or preposition, and not right after an article or
    a preposition. Each cue is timed from its words when the segment's words spell its text,
    and from its share of the characters otherwise. With words, the first cue starts at its
-   first word and the last ends at its last word, but never outside the segment, so earlier
-   timing corrections are never undone: a decoder segment that begins on noise before the
-   speech no longer shows its text seconds early. Without words, the first cue keeps the
-   segment's start and the last its end.
+   first word, never before the segment, so earlier timing corrections are never undone: a
+   decoder segment that begins on noise before the speech no longer shows its text seconds
+   early. The last cue keeps the segment's end, so the text stays up as long as before (ending
+   it at the last word made one cue in four shorter than 1.2 s). Without words, the first cue
+   keeps the segment's start as well.
 2. **Lines.** A cue that does not fit one line is broken into two of balanced length, at the
    best break available, slightly bottom-heavy (:func:`_line_break`).
 3. **Times.** Cues are sorted by start, and a cue that repeats the one before it within
@@ -370,19 +371,19 @@ def _chunk_times(segment: dict, tokens: list[str], chunks: list[tuple[int, int]]
     token_times = word_times or _char_share_times(tokens, start, end)
     bounds = [[token_times[first][0], token_times[last][1]] for first, last in chunks]
     if word_times:
-        bounds[0][0], bounds[-1][1] = max(start, bounds[0][0]), min(end, bounds[-1][1])
+        bounds[0][0], bounds[-1][1] = max(start, bounds[0][0]), end
     else:
         bounds[0][0], bounds[-1][1] = start, end
     return _in_order(bounds)
 
 
 def _word_span(segment: dict, word_times) -> dict:
-    """A one-cue segment's times: its first word to its last, inside the segment; unchanged without words."""
+    """A one-cue segment's times: from its first word (never before the segment) to the segment's end."""
     if not word_times:
         return {}
     start, end = _span(segment)
-    first = max(start, word_times[0][0])
-    return {"start": first, "end": max(first, min(end, word_times[-1][1]))}
+    first = min(max(start, word_times[0][0]), end)
+    return {"start": first, "end": end}
 
 
 def _span(segment: dict) -> tuple[float, float]:
