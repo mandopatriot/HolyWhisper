@@ -32,7 +32,7 @@ import logging
 from modules.core import config
 from modules.inference.engines import extra_speech
 from modules.inference.pipeline import vad
-from modules.inference.runtime import model_segment_processing, resume_tail, speech_clips
+from modules.inference.runtime import model_segment_processing, resume_tail, speech_clips, vad_threshold
 from modules.inference.runtime.concurrency import _determine_preemption_needed, _get_current_task_info
 
 logger = logging.getLogger(__name__)
@@ -218,7 +218,7 @@ def _speech_after(processed_path: str, start: float, duration: float) -> list:
     """The decode VAD's speech regions from ``start`` to the end of the file, padded."""
     regions = vad.get_speech_timestamps_from_path(
         processed_path,
-        config.VAD_THRESHOLD,
+        vad_threshold.current(),
         min_silence_duration_ms=config.VAD_MIN_SILENCE_DURATION_MS,
         speech_pad_ms=config.VAD_SPEECH_PAD_MS,
         start_offset=start,

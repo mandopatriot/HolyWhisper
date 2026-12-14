@@ -124,10 +124,23 @@ def beam_search_runs_on(device: str) -> bool:
     return name.startswith("CPU") or (INTEL_GPU_BEAM_SEARCH and name.startswith("GPU"))
 
 
-#: What the engine decodes when ``vad_filter`` is on (``intel_compact``). ``mask`` zeroes
-#: non-speech in place and decodes the full timeline; ``compact`` joins the padded speech
-#: regions, decodes that, and maps times back, as faster-whisper does. Anything else is mask.
-INTEL_VAD_MODE = os.environ.get("INTEL_VAD_MODE", "mask").strip().lower()
+#: What the engine decodes when ``vad_filter`` is on (``intel_compact``). ``compact`` (the
+#: default) joins the padded speech regions, decodes that, and maps times back, as
+#: faster-whisper does; ``mask`` zeroes non-speech in place and decodes the full timeline.
+#: Anything other than ``mask`` is compact. Measured on the Arc A380 together with
+#: INTEL_VAD_THRESHOLD=0.3 (docs/TUNING.md): mask mode fell into decoder loops over real
+#: dialogue that compact mode does not.
+INTEL_VAD_MODE = "mask" if os.environ.get("INTEL_VAD_MODE", "compact").strip().lower() == "mask" else "compact"
+
+#: Silero threshold for every speech-detection step of an INTEL-WHISPER request (the decode
+#: mask, region splitting, gap filling, resume, the after-decode speech check; see
+#: ``runtime.vad_threshold``). 0.3 lets through quiet, narrated and music-backed speech that
+#: 0.5 left out; with compact mode it kept 209 more spoken lines on ten titles for 10 more
+#: lines in silence. A deployment that set VAD_THRESHOLD keeps that value here unless it also
+#: sets INTEL_VAD_THRESHOLD. Other engines keep VAD_THRESHOLD.
+INTEL_VAD_THRESHOLD = config_paths.float_env(
+    "INTEL_VAD_THRESHOLD", config_paths.float_env("VAD_THRESHOLD", 0.3, minimum=0.0, maximum=1.0), minimum=0.0, maximum=1.0
+)
 
 #: Silence (seconds) put between joined speech regions in ``compact`` mode. Longer gaps read
 #: to the decoder as a real pause, so it is less likely to start the next line where the

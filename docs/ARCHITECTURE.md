@@ -314,7 +314,7 @@ graph TD
 │   │   ├── engine_registry.py # AUTO default engine + device ordering, NeMo engine tables
 │   │   ├── nemo_catalog.py  # Pinned NeMo ONNX models (Parakeet/Canary) and their files
 │   │   ├── config_nemo.py   # NEMO_* settings
-│   │   ├── config_intel.py  # INTEL_WORD_TIMESTAMPS, INTEL_WORD_LEAD_SEC, INTEL_KEEP_DRIFTED_GRID_WORDS, INTEL_WORKER_GPU_MEM_LIMIT_MB, INTEL_WORKER_GPU_MEM_HEADROOM_MB, INTEL_WORKER_RECYCLE_REQUESTS, INTEL_REPETITION_PENALTY, INTEL_MAX_NEW_TOKENS_EN, INTEL_MAX_NEW_TOKENS, INTEL_GPU_BEAM_SEARCH, INTEL_BEAM_NO_REPEAT_NGRAM_SIZE, INTEL_VAD_MODE
+│   │   ├── config_intel.py  # INTEL_WORD_TIMESTAMPS, INTEL_WORD_LEAD_SEC, INTEL_KEEP_DRIFTED_GRID_WORDS, INTEL_WORKER_GPU_MEM_LIMIT_MB, INTEL_WORKER_GPU_MEM_HEADROOM_MB, INTEL_WORKER_RECYCLE_REQUESTS, INTEL_REPETITION_PENALTY, INTEL_MAX_NEW_TOKENS_EN, INTEL_MAX_NEW_TOKENS, INTEL_GPU_BEAM_SEARCH, INTEL_BEAM_NO_REPEAT_NGRAM_SIZE, INTEL_VAD_MODE, INTEL_VAD_MODE, INTEL_VAD_THRESHOLD
 │   │   ├── config_intel_timing.py # INTEL_SEGMENT_TIMING
 │   │   ├── logging_setup.py # Task-specific logging
 │   │   ├── process_exec.py  # Subprocess execution helpers
@@ -341,6 +341,7 @@ graph TD
 │   │   │   ├── model_manager.py
 │   │   │   ├── model_segment_processing.py
 │   │   │   ├── word_timing.py   # word_timing field (dtw / asr / align / mixed) and the INTEL lead marker
+│   │   │   ├── vad_threshold.py # the request's Silero threshold: INTEL_VAD_THRESHOLD on INTEL-WHISPER, VAD_THRESHOLD otherwise
 │   │   │   └── concurrency.py
 │   │   ├── scheduler/       # Scheduling state and policies
 │   │   │   ├── __init__.py

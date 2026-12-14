@@ -184,9 +184,14 @@ services:
       - INTEL_WORKER_RECYCLE_REQUESTS=${INTEL_WORKER_RECYCLE_REQUESTS:-50}
       # Correct INTEL-WHISPER segment times after decoding (transcripts unchanged; false = raw decoder times)
       - INTEL_SEGMENT_TIMING=${INTEL_SEGMENT_TIMING:-true}
-      # mask = zero non-speech and decode the full timeline; compact = decode the joined speech
-      # regions and map times back (faster-whisper's vad_filter approach).
-      - INTEL_VAD_MODE=${INTEL_VAD_MODE:-mask}
+      # compact (default) = decode the joined speech regions and map times back (faster-whisper's
+      # vad_filter approach); mask = zero non-speech and decode the full timeline.
+      - INTEL_VAD_MODE=${INTEL_VAD_MODE:-compact}
+      # INTEL-WHISPER's Silero threshold (default 0.3). Empty = 0.3, or VAD_THRESHOLD if that is set,
+      # so a deployment's explicit VAD_THRESHOLD still wins; other engines use VAD_THRESHOLD (0.5).
+      - INTEL_VAD_THRESHOLD=${INTEL_VAD_THRESHOLD:-}
+      # Silero threshold for the other engines (default 0.5; empty = 0.5).
+      - VAD_THRESHOLD=${VAD_THRESHOLD:-}
       # Silence (s) between joined speech regions in compact mode (0-3).
       - INTEL_COMPACT_GAP_SEC=${INTEL_COMPACT_GAP_SEC:-0.5}
       # Greedy-decoding repetition penalty (1.0 = off, 1.0-2.0); never used under beam search.

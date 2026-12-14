@@ -118,7 +118,7 @@ def _vad_tuning(kwargs: dict) -> tuple[float, int, int]:
     since a caller naming this engine's own parameter is being specific.
     """
     nested = kwargs.get("vad_parameters") or {}
-    threshold = kwargs.get("vad_threshold", nested.get("threshold", config.VAD_THRESHOLD))
+    threshold = kwargs.get("vad_threshold", nested.get("threshold", config_intel.INTEL_VAD_THRESHOLD))
     min_silence = kwargs.get("min_silence_duration_ms", nested.get("min_silence_duration_ms", config.VAD_MIN_SILENCE_DURATION_MS))
     pad = kwargs.get("speech_pad_ms", nested.get("speech_pad_ms", config.VAD_SPEECH_PAD_MS))
     return threshold, min_silence, pad
