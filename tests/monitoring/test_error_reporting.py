@@ -84,6 +84,7 @@ def test_disabled_when_opted_out() -> None:
 
 def test_missing_sdk_keeps_reporting_off(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("SENTRY_ENABLED")
+    monkeypatch.setenv("SENTRY_DSN", DSN)  # past the no-DSN lock, so init reaches the lazy import
     monkeypatch.setitem(sys.modules, "sentry_sdk", None)
     assert error_reporting.init("1.6.0") is False
 

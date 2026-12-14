@@ -299,7 +299,7 @@ Used by the dashboard to report its own uncaught JS errors. The body is JSON `{"
 
 View or update service settings at runtime.
 
-**GET**: Returns current configuration values (`ASR_MODEL`, `ASR_DEVICE`, `ASR_ENGINE`, `TELEMETRY_RETENTION_HOURS`, `LOG_RETENTION_DAYS`, and `CRASH_REPORTING` as `{"enabled": bool, "locked": bool}`; `locked` is true when `SENTRY_ENABLED=false` forces it off).
+**GET**: Returns current configuration values (`ASR_MODEL`, `ASR_DEVICE`, `ASR_ENGINE`, `TELEMETRY_RETENTION_HOURS`, `LOG_RETENTION_DAYS`, and `CRASH_REPORTING` as `{"enabled": bool, "locked": bool}`; `locked` is true when no `SENTRY_DSN` is set, the default in this build, or when `SENTRY_ENABLED=false` forces it off).
 
 **POST** (JSON body):
 

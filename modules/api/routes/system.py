@@ -445,7 +445,7 @@ def _validate_crash_reporting(data: dict) -> Optional[JSONResponse]:
     if not isinstance(data["crash_reporting_enabled"], bool):
         return JSONResponse(content={"error": "crash_reporting_enabled must be true or false"}, status_code=400)
     if data["crash_reporting_enabled"] and error_reporting.locked_off():
-        return JSONResponse(content={"error": "Crash reporting is turned off by SENTRY_ENABLED=false"}, status_code=409)
+        return JSONResponse(content={"error": f"Crash reporting can't be turned on: {error_reporting.locked_reason()}"}, status_code=409)
     return None
 
 

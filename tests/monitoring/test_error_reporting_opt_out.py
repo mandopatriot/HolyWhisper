@@ -1,6 +1,7 @@
 """Sentry is off by default in this build: on only with the operator's own SENTRY_DSN, then opt-out as upstream."""
 
 import json
+import re
 import sys
 import threading
 import types
@@ -92,11 +93,12 @@ def test_reporting_is_on_with_the_operators_own_dsn(monkeypatch: pytest.MonkeyPa
     assert error_reporting.settings() == {"enabled": True, "locked": False}
 
 
-def test_sentry_dsn_overrides_the_project_dsn(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_reporting_sends_to_exactly_the_dsn_in_sentry_dsn(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     sdk = _fake_sdk(monkeypatch)
-    monkeypatch.setenv("SENTRY_DSN", "https://own@o1.ingest.sentry.io/2")
+    other = "https://other@o2.ingest.sentry.io/3"
+    monkeypatch.setenv("SENTRY_DSN", other)
     error_reporting.init("1.6.1", str(tmp_path))
-    assert sdk.init_kwargs["dsn"] == "https://own@o1.ingest.sentry.io/2"
+    assert sdk.init_kwargs["dsn"] == other
 
 
 @pytest.mark.parametrize("value", ["false", "0", "no", "OFF"])
@@ -271,9 +273,30 @@ def test_settings_route_rejects_a_non_boolean_switch(client: TestClient, value: 
 
 
 def test_settings_route_refuses_to_enable_when_locked(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SENTRY_DSN", _OWN_DSN)
     monkeypatch.setenv("SENTRY_ENABLED", "false")
-    assert client.post("/system/settings", json={"crash_reporting_enabled": True}, headers=_ADMIN).status_code == 409
+    response = client.post("/system/settings", json={"crash_reporting_enabled": True}, headers=_ADMIN)
+    assert response.status_code == 409
+    assert "SENTRY_ENABLED=false" in response.json()["error"]
     assert system_routes._validate_crash_reporting({"crash_reporting_enabled": False}) is None
+
+
+def test_settings_route_names_the_missing_dsn_as_the_lock(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The default lock in this build is the missing DSN, not SENTRY_ENABLED, and the 409 says so."""
+    monkeypatch.delenv("SENTRY_DSN", raising=False)
+    monkeypatch.delenv("SENTRY_ENABLED", raising=False)
+    response = client.post("/system/settings", json={"crash_reporting_enabled": True}, headers=_ADMIN)
+    assert response.status_code == 409
+    assert "SENTRY_DSN" in response.json()["error"]
+    assert "SENTRY_ENABLED" not in response.json()["error"]
+
+
+def test_the_dashboard_switch_starts_off_and_locked_until_settings_load() -> None:
+    """A failed or unauthenticated settings load must not leave the switch looking on."""
+    page = (Path(__file__).resolve().parents[2] / "modules/monitoring/templates/dashboard.html").read_text(encoding="utf-8")
+    tag = re.search(r'<input[^>]*id="crash-reporting-switch"[^>]*>', page).group(0)
+    assert " disabled" in tag
+    assert " checked" not in tag
 
 
 def test_runtime_tags_go_to_the_global_scope(monkeypatch):
