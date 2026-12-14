@@ -165,7 +165,7 @@ function _applyCrashReportingSwitch(state) {
         toggle.checked = false;
         delete toggle.dataset.userEdited;
         document.getElementById('crash-reporting-hint').textContent =
-            'Turned off by SENTRY_ENABLED=false in the server environment.';
+            'Off: the server sets no SENTRY_DSN (this build sends nothing without one), or SENTRY_ENABLED=false.';
         return;
     }
     if (toggle.dataset.userEdited !== '1') {
