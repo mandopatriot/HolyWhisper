@@ -1,5 +1,7 @@
 """extra_speech: the regions SUNG_LINES_RECOVER adds to an engine's speech, and faster-whisper's VAD hook."""
 
+import inspect
+import logging
 import sys
 import threading
 from types import ModuleType, SimpleNamespace
@@ -14,9 +16,11 @@ from modules.inference.engines import extra_speech
 def _fresh_install():
     """Each test starts with the hook not installed and no regions set."""
     extra_speech._INSTALLED.clear()
+    extra_speech._WARNED.clear()
     extra_speech._LOCAL.regions = None
     yield
     extra_speech._INSTALLED.clear()
+    extra_speech._WARNED.clear()
     extra_speech._LOCAL.regions = None
 
 
@@ -130,3 +134,28 @@ def test_the_regions_are_cleared_when_the_block_raises(fw):
         with extra_speech.faster_whisper_vad([{"start": 5.0, "end": 6.0}]):
             raise RuntimeError("decode failed")
     assert fw.get_speech_timestamps([0.0] * (20 * 16000)) == [{"start": 16000, "end": 32000}, {"start": 160000, "end": 176000}]
+
+
+def test_a_faster_whisper_without_the_vad_hook_warns_once_and_decodes_as_before(caplog):
+    """A library update that moved get_speech_timestamps: one WARNING, and the call goes on without regions."""
+    moved = ModuleType("faster_whisper.transcribe")
+    with mock.patch.dict(sys.modules, {"faster_whisper.transcribe": moved}), caplog.at_level(logging.WARNING):
+        for _ in range(2):
+            with extra_speech.faster_whisper_vad([{"start": 5.0, "end": 6.0}]):
+                assert getattr(extra_speech._LOCAL, "regions", None) is None
+        assert extra_speech.faster_whisper_reachable() is False
+    assert caplog.text.count("SUNG_LINES_RECOVER can't reach faster-whisper's VAD") == 1
+
+
+def test_a_missing_faster_whisper_is_simply_unreachable():
+    """No library at all (an Intel-only worker): no warning, nothing to install."""
+    with mock.patch.object(extra_speech.importlib, "import_module", side_effect=ImportError("no faster_whisper")):
+        assert extra_speech.faster_whisper_reachable() is False
+
+
+def test_the_installed_faster_whisper_still_calls_its_vad_through_the_module():
+    """Against the real library, where installed: transcribe looks get_speech_timestamps up in its own module."""
+    real = pytest.importorskip("faster_whisper.transcribe")
+    assert callable(real.get_speech_timestamps)
+    transcribe = real.WhisperModel.transcribe
+    assert transcribe.__globals__ is vars(real) and "get_speech_timestamps(" in inspect.getsource(transcribe)

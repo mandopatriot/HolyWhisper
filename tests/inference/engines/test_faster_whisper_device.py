@@ -88,3 +88,24 @@ def _recording(opened, regions):
     """A stand-in for the hook: records what it was opened with."""
     opened.append(regions)
     yield
+
+
+class TestTheVadHookIsCheckedAtLoad:
+    """A faster-whisper update that moved the VAD hook is reported when the engine loads, not silently."""
+
+    def _load(self, recover):
+        with (
+            mock.patch("modules.inference.engines.faster_whisper_engine._init_whisper_model", return_value=_Model("cpu")),
+            mock.patch("modules.core.config_sung.SUNG_LINES_RECOVER", recover),
+            mock.patch.object(extra_speech, "faster_whisper_reachable") as reachable,
+        ):
+            FasterWhisperEngine("model", device="cpu")
+        return reachable
+
+    def test_with_recovery_on_the_hook_is_checked(self):
+        """SUNG_LINES_RECOVER above 0: one check at load."""
+        assert self._load(0.1).call_count == 1
+
+    def test_with_recovery_off_nothing_is_checked(self):
+        """SUNG_LINES_RECOVER=0: faster-whisper's internals are none of this engine's business."""
+        assert self._load(0.0).call_count == 0
