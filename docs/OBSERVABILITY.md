@@ -1,9 +1,10 @@
 # Observability: Sentry Crash Reporting and Analytics Events
 
 Whisper Pro ASR can send crashes and product-analytics events to [Sentry](https://sentry.io).
-Since v1.6.1 it is **on by default** and reports to the project's own Sentry project
-(the DSN ships in the image as `error_reporting.DEFAULT_DSN`; a DSN only allows sending events, never reading them).
-Operators opt out in either of two ways:
+
+**Off by default in this build.** Upstream v1.6.1 turned reporting on by default, sending to the upstream project's own Sentry project with a DSN shipped in the image. This build ships no DSN and sends nothing unless you set `SENTRY_DSN` to a Sentry project of your own. Without it the dashboard switch shows as locked, and `SENTRY_ENABLED=true` alone changes nothing.
+
+With `SENTRY_DSN` set, reporting is on, and operators can opt out in either of two ways:
 
 - **Environment**: `SENTRY_ENABLED=false` (also `0`, `no`, `off`). This also locks the dashboard switch off.
 - **Dashboard**: Settings → *Crash reporting & usage analytics* switch → *Save Configuration*. The choice takes effect
@@ -17,8 +18,8 @@ The code is in `modules/monitoring/error_reporting.py`, and the `sentry-sdk` pac
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
-| `SENTRY_ENABLED` | `true` | `false` turns reporting off and locks the dashboard switch. |
-| `SENTRY_DSN` | *(project DSN)* | Send to a different Sentry project instead. Empty means the project DSN. |
+| `SENTRY_DSN` | *(unset)* | Your own Sentry project. Unset (the default in this build): nothing is sent and the dashboard switch is locked off. |
+| `SENTRY_ENABLED` | *(unset)* | `false` turns reporting off even with `SENTRY_DSN` set, and locks the dashboard switch. |
 | `SENTRY_ENVIRONMENT` | `production` | Sentry environment tag. |
 | `SENTRY_TRACES_SAMPLE_RATE` | `0.0` | Performance-tracing sample rate, clamped to 0-1. |
 | `SENTRY_PROFILES_SAMPLE_RATE` | `0.0` | Profile session sample rate (`profile_session_sample_rate` in sentry-sdk 3.x), clamped to 0-1. |

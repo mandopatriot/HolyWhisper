@@ -1,4 +1,4 @@
-"""Sentry is on by default; operators opt out by environment or from the dashboard."""
+"""Sentry is off by default in this build: on only with the operator's own SENTRY_DSN, then opt-out as upstream."""
 
 import json
 import sys
@@ -49,13 +49,46 @@ def _fake_sdk(monkeypatch: pytest.MonkeyPatch) -> Any:
     )
     monkeypatch.setitem(sys.modules, "sentry_sdk.integrations.logging", logging_mod)
     monkeypatch.delenv("SENTRY_ENABLED")
+    monkeypatch.setenv("SENTRY_DSN", _OWN_DSN)  # this build reports only to the operator's own project
     return sdk
 
 
-def test_reporting_is_on_by_default_with_the_project_dsn(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+_OWN_DSN = "https://own@o1.ingest.sentry.io/2"
+
+
+def test_with_no_sentry_environment_nothing_initializes_and_no_dsn_ships(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Off by default in this build: no SENTRY_DSN, no SENTRY_ENABLED -> no SDK start, locked switch, no shipped DSN."""
     sdk = _fake_sdk(monkeypatch)
-    assert error_reporting.init("1.6.1", str(tmp_path)) is True
-    assert sdk.init_kwargs["dsn"] == error_reporting.DEFAULT_DSN
+    monkeypatch.delenv("SENTRY_DSN")
+    assert error_reporting.init("1.6.2", str(tmp_path)) is False
+    assert sdk.init_kwargs is None and not error_reporting.is_enabled()
+    assert error_reporting.settings() == {"enabled": False, "locked": True}
+    assert not hasattr(error_reporting, "DEFAULT_DSN")
+    source = Path(error_reporting.__file__).read_text(encoding="utf-8")
+    assert "ingest" not in source and "sentry.io" not in source, "no Sentry DSN may ship in the image"
+
+
+def test_sentry_enabled_true_without_a_dsn_still_sends_nothing(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    sdk = _fake_sdk(monkeypatch)
+    monkeypatch.delenv("SENTRY_DSN")
+    monkeypatch.setenv("SENTRY_ENABLED", "true")
+    assert error_reporting.init("1.6.2", str(tmp_path)) is False
+    assert sdk.init_kwargs is None
+
+
+def test_the_dashboard_cannot_turn_reporting_on_without_a_dsn(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    sdk = _fake_sdk(monkeypatch)
+    monkeypatch.delenv("SENTRY_DSN")
+    error_reporting.init("1.6.2", str(tmp_path))
+    with pytest.raises(error_reporting.ReportingSwitchError, match="SENTRY_DSN"):
+        error_reporting.set_enabled(True)
+    assert sdk.init_kwargs is None
+
+
+def test_reporting_is_on_with_the_operators_own_dsn(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    sdk = _fake_sdk(monkeypatch)
+    assert error_reporting.init("1.6.2", str(tmp_path)) is True
+    assert sdk.init_kwargs["dsn"] == _OWN_DSN
     assert error_reporting.settings() == {"enabled": True, "locked": False}
 
 
@@ -121,9 +154,13 @@ def test_a_failing_client_close_still_turns_reporting_off(monkeypatch: pytest.Mo
 
 @pytest.mark.parametrize("content", ["not json", "[]", '{"enabled": "yes"}'])
 def test_unreadable_preference_keeps_the_default(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, content: str) -> None:
+    """With the operator's DSN set, an unreadable switch file keeps reporting on, as upstream; without one it stays off."""
     monkeypatch.delenv("SENTRY_ENABLED")
+    monkeypatch.setenv("SENTRY_DSN", _OWN_DSN)
     (tmp_path / "sentry_preference.json").write_text(content)
     assert error_reporting.wanted() is True
+    monkeypatch.delenv("SENTRY_DSN")
+    assert error_reporting.wanted() is False
 
 
 def test_a_failed_save_still_turns_reporting_off_and_keeps_the_old_choice(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

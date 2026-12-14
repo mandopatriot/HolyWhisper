@@ -1,10 +1,11 @@
-"""Sentry crash reporting and product analytics events, on by default with an opt-out.
+"""Sentry crash reporting and product analytics events: off by default in this build.
 
-Events go to the project's own Sentry DSN (:data:`DEFAULT_DSN`) unless the operator
-opts out: ``SENTRY_ENABLED=false`` in the environment (which also locks the dashboard
-switch), or the dashboard Settings switch (persisted in ``STATE_DIR``). ``SENTRY_DSN``
-points reporting at a different Sentry project. ``sentry-sdk`` is imported lazily, so
-the service runs unchanged when the package is absent. No request bodies, audio,
+Reporting runs only when ``SENTRY_DSN`` names a Sentry project (the operator's own); no DSN
+ships in the image, so nothing is ever sent anywhere by default. With a DSN set, reporting is
+on unless the operator opts out: ``SENTRY_ENABLED=false`` in the environment (which also locks
+the dashboard switch), or the dashboard Settings switch (persisted in ``STATE_DIR``). Without
+a DSN the switch shows as locked. ``sentry-sdk`` is imported lazily, so the service runs
+unchanged when the package is absent. No request bodies, audio,
 transcripts, file names, IPs or API keys are ever sent (``data_collection`` options
 and the ``before_send`` / ``before_breadcrumb`` scrubbers).
 
@@ -60,9 +61,6 @@ _IP_RE = re.compile(
 _SAFE_HEADERS = frozenset({"accept", "content-type", "content-length"})
 _SECRET_RE = re.compile(r"(?i)\b(api[_-]?key|admin[_-]?api[_-]?key|token|authorization|password|secret|dsn)\b\s*[=:]\s*\S+")
 
-#: The project's own Sentry DSN. A DSN is a public client key (it only allows sending
-#: events, never reading them), so it is safe to ship in the image.
-DEFAULT_DSN = "https://3791d0776b78a2fc1069682edaf5f291@o4506992967352320.ingest.us.sentry.io/4512600002854912"
 _PREFERENCE_FILE = "sentry_preference.json"
 _FALSE_VALUES = frozenset({"0", "false", "no", "off"})
 
@@ -223,8 +221,15 @@ def _init_options(dsn: str, version: str, sentry_logging: Any) -> dict[str, Any]
 
 
 def locked_off() -> bool:
-    """True when the environment opts out (SENTRY_ENABLED=false); the dashboard cannot override it."""
-    return _env("SENTRY_ENABLED").lower() in _FALSE_VALUES
+    """True when reporting cannot be turned on: SENTRY_ENABLED=false, or no SENTRY_DSN (this build
+    ships no DSN of its own). The dashboard cannot override either."""
+    return _env("SENTRY_ENABLED").lower() in _FALSE_VALUES or not _env("SENTRY_DSN")
+
+
+def _locked_reason() -> str:
+    if not _env("SENTRY_DSN"):
+        return "no SENTRY_DSN is set (this build sends nothing unless you name your own Sentry project)"
+    return "SENTRY_ENABLED=false"
 
 
 def _preference_path() -> str:
@@ -273,9 +278,9 @@ def init(version: str, state_dir: str = "") -> bool:
     """Start Sentry unless opted out. Returns True when reporting is active."""
     _STATE["version"], _STATE["state_dir"] = version, state_dir
     if not wanted():
-        logger.info("[Sentry] Crash reporting is turned off (opted out)")
+        logger.info("[Sentry] Crash reporting is off: %s", _locked_reason() if locked_off() else "turned off from the dashboard")
         return False
-    return _start(_env("SENTRY_DSN") or DEFAULT_DSN)
+    return _start(_env("SENTRY_DSN"))
 
 
 def _start(dsn: str) -> bool:
@@ -317,7 +322,7 @@ def set_enabled(enabled: bool) -> None:
     """
     with _SWITCH_LOCK:
         if enabled and locked_off():
-            raise ReportingSwitchError("Crash reporting is turned off by SENTRY_ENABLED=false")
+            raise ReportingSwitchError(f"Crash reporting can't be turned on: {_locked_reason()}")
         try:
             _write_preference(enabled)
         finally:
@@ -333,7 +338,7 @@ def _disable_now() -> None:
 
 
 def _enable_now() -> None:
-    if not is_enabled() and not _start(_env("SENTRY_DSN") or DEFAULT_DSN):
+    if not is_enabled() and not _start(_env("SENTRY_DSN")):
         raise ReportingSwitchError("Crash reporting could not be started; see the server log")
 
 
