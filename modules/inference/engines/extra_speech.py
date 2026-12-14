@@ -14,8 +14,11 @@ from __future__ import annotations
 
 import contextlib
 import importlib
+import logging
 import threading
 from typing import Any, Iterator, List
+
+logger = logging.getLogger(__name__)
 
 #: The transcribe keyword the regions travel under.
 KEY = "extra_speech_regions"
@@ -24,6 +27,7 @@ _SAMPLE_RATE = 16000
 _LOCAL = threading.local()
 _INSTALL_LOCK = threading.Lock()
 _INSTALLED: List[Any] = []  # the wrapper put into faster_whisper.transcribe, once
+_WARNED: List[bool] = []  # whether the "can't reach faster-whisper's VAD" warning was logged
 
 
 def take(kwargs: dict) -> List[dict]:
@@ -75,10 +79,9 @@ def faster_whisper_vad(regions: List[dict]) -> Iterator[None]:
     regions there keeps all of that. The wrapper is installed once and reads a thread-local
     list, so a call in another thread, or one with nothing to add, is untouched.
     """
-    if not regions:
+    if not regions or not _install():
         yield
         return
-    _install()
     _LOCAL.regions = regions
     try:
         yield
@@ -86,13 +89,38 @@ def faster_whisper_vad(regions: List[dict]) -> Iterator[None]:
         _LOCAL.regions = None
 
 
-def _install() -> None:
+def faster_whisper_reachable() -> bool:
+    """Whether faster-whisper's VAD can take the regions; logs one WARNING when it can't.
+
+    The hook replaces ``faster_whisper.transcribe.get_speech_timestamps``. A faster-whisper
+    that renames or moves it would otherwise turn recovery off without a word, so the
+    engine asks this when it loads and the decode asks again before installing.
+    """
+    try:
+        module = importlib.import_module("faster_whisper.transcribe")
+    except ImportError:
+        return False
+    if callable(getattr(module, "get_speech_timestamps", None)):
+        return True
+    if not _WARNED:
+        _WARNED.append(True)
+        logger.warning(
+            "[Sung] SUNG_LINES_RECOVER can't reach faster-whisper's VAD (faster_whisper.transcribe.get_speech_timestamps "
+            "is gone); sung lines are not recovered on FASTER-WHISPER."
+        )
+    return False
+
+
+def _install() -> bool:
+    """Put the wrapper in place once; False when faster-whisper's VAD can't be reached."""
+    if not faster_whisper_reachable():
+        return False
     module = importlib.import_module("faster_whisper.transcribe")
     with _INSTALL_LOCK:
-        if _INSTALLED and module.get_speech_timestamps is _INSTALLED[0]:
-            return
-        _INSTALLED[:] = [_wrapped(module.get_speech_timestamps)]
-        module.get_speech_timestamps = _INSTALLED[0]
+        if not (_INSTALLED and module.get_speech_timestamps is _INSTALLED[0]):
+            _INSTALLED[:] = [_wrapped(module.get_speech_timestamps)]
+            module.get_speech_timestamps = _INSTALLED[0]
+    return True
 
 
 def _wrapped(detect: Any) -> Any:
