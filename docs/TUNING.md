@@ -354,7 +354,7 @@ Only where the engine's speech VAD masks the audio (`vad_filter` on, the default
   - Spoken cues were lost on no title except Whose Line (291 to 289).
   - More background-song cues are kept (Reacher 1 to 7, Cars 41 to 46), since unmasked songs reach the decoder and the rule drops only some of them.
   - The tagger now runs before the decode, 20–100 s per title (356 s over the eight titles, about 7% of their 79 min), and its tags are reused by the rule, so it moves work the rule did anyway. The total time didn't rise in these runs: they were faster than the baseline's on every title (60.6 against 67.8 min for the seven titles). One run each, in different windows, so that comparison doesn't measure the setting's own cost.
-  - Encanto (102 min) with the setting kept 383 of 421 scene-sung cues and 772 of 957 spoken ones, at 0.184× real time. It has no baseline run.
+  - Encanto (102 min), measured afterwards on b8dc3b8 as its baseline: 311 → 383 of 421 scene-sung cues, 725 → 772 of 957 spoken ones, background-song cues 20 → 13 of 198, and 6 → 3 cues where the human subtitle has nothing, in 1135 → 1129 s. Over all eight titles: 396 → 504 of 582 scene-sung and 4889 → 4952 of 5683 spoken cues.
 
 ### Speech in a language Whisper doesn't know (known limit)
 
