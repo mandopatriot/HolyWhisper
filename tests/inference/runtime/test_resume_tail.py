@@ -90,6 +90,18 @@ class TestResumedCall:
         assert resumed["vad_filter"] is False
 
 
+def test_a_slice_resume_moves_the_extra_speech_regions_onto_the_slice(monkeypatch):
+    """The slice starts at 0 s: SUNG_LINES_RECOVER's regions are moved back by the slice's start."""
+    model = mock.Mock()
+    model.transcribe.return_value = (iter(()), SimpleNamespace(language="en"))
+    monkeypatch.setattr(resume_tail.vad, "extract_slice_to_file", lambda path, start, end: "slice.wav")
+    monkeypatch.setattr(resume_tail, "_remove_quietly", lambda path: None)
+    call = {"language": "en", "extra_speech_regions": [{"start": 50.0, "end": 60.0}, {"start": 150.0, "end": 160.0}]}
+    with resume_tail.decoding(model, "f.wav", call, start=100.0):
+        pass
+    assert model.transcribe.call_args.kwargs["extra_speech_regions"] == [{"start": 50.0, "end": 60.0}]
+
+
 class TestShift:
     """Segments and words move onto the file's timeline."""
 

@@ -59,6 +59,14 @@ SUNG_LINES_KEEP_SPEECH = config_paths.float_env("SUNG_LINES_KEEP_SPEECH", 0.15, 
 #: ones: a spoken "Aww." or "Mm-hmm." over music that the tagger heard as singing. A
 #: soundtrack song is a long run. 0 turns this off. Measured in docs/TUNING.md.
 SUNG_LINES_MIN_RUN_SEC = config_paths.float_env("SUNG_LINES_MIN_RUN_SEC", 6.0, minimum=0.0, maximum=600.0)
+#: Recover sung lines the speech mask hides: on a request ``auto`` acts on, the sound tagger
+#: runs before the decode, and every second where it hears singing (Singing at or above
+#: ``SUNG_LINES_RATIO`` against Speech, and Singing at least this) is decoded although the
+#: speech VAD left it out. Silero reads much singing on a vocal stem as non-speech, so whole
+#: songs never reached the decoder. Only INTEL-WHISPER and FASTER-WHISPER take the seconds, and
+#: only where their speech VAD masks the audio (extra_speech). 0 turns this off. Measured in
+#: docs/TUNING.md.
+SUNG_LINES_RECOVER = config_paths.float_env("SUNG_LINES_RECOVER", 0.1, minimum=0.0, maximum=1.0)
 #: ``auto`` leaves shorter audio alone: a clip or one piece of a file has too little dialogue
 #: to know the speakers by, and a client that sends a file in pieces gets each piece judged
 #: without the others.

@@ -141,6 +141,16 @@ class TestAPause:
         assert scan.call_args.args[1] == resumable_decode.config.VAD_THRESHOLD
         assert model.calls[1]["clip_timestamps"] == [11.0, 15.0, 20.0, 30.0]
 
+    def test_a_vad_resume_keeps_the_calls_extra_speech_regions(self, monkeypatch):
+        """SUNG_LINES_RECOVER's sung seconds after the pause point are decoded too, padded like speech."""
+        model = _Model([_segment(0.0, 10.0, "a"), _segment(10.0, 12.0)], [_segment(11.0, 15.0, "b")])
+        pending = iter([True])
+        monkeypatch.setattr(resumable_decode.vad, "get_speech_timestamps_from_path", mock.Mock(return_value=[{"start": 11.0, "end": 15.0}]))
+        monkeypatch.setattr(resumable_decode.config, "VAD_SPEECH_PAD_MS", 500)
+        call = {"language": "en", "vad_filter": True, "extra_speech_regions": [{"start": 5.0, "end": 6.0}, {"start": 40.0, "end": 44.0}]}
+        resumable_decode.decode(model, "f.wav", call, None, consume=_consume(lambda: next(pending, False), mock.Mock()))
+        assert model.calls[1]["clip_timestamps"] == [11.0, 15.0, 39.5, 44.5]
+
     def test_a_whole_file_decode_without_the_vad_resumes_on_the_rest_of_the_file(self, monkeypatch):
         """``vad_filter=False`` asked for every sample decoded: the remainder is one clip from
         the pause point to the end of the file, and the VAD is never consulted."""

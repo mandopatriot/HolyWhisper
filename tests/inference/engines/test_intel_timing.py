@@ -65,6 +65,27 @@ class TestSpeechRegions:
         assert unpadded is None
         assert padded == [{"start": 1.5, "end": 4.5}]
 
+    def test_extra_regions_join_the_unpadded_speech_and_are_padded_with_it(self):
+        """SUNG_LINES_RECOVER's sung seconds count as speech: the start correction and the mask both see them."""
+        detect = mock.Mock(return_value=[{"start": 2.0, "end": 4.0}])
+        extra = [{"start": 4.2, "end": 6.0}, {"start": 9.0, "end": 10.0}]
+        with mock.patch.object(intel_timing.config_intel_timing, "INTEL_SEGMENT_TIMING", True):
+            unpadded, padded = intel_timing.speech_regions(
+                detect, np.zeros(16000 * 12), threshold=0.5, min_silence_ms=500, pad_ms=500, extra=extra
+            )
+        assert unpadded == [{"start": 2.0, "end": 4.0}, {"start": 4.2, "end": 6.0}, {"start": 9.0, "end": 10.0}]
+        assert padded == [{"start": 1.5, "end": 4.1}, {"start": 4.1, "end": 6.5}, {"start": 8.5, "end": 10.5}]
+
+    def test_with_the_setting_off_extra_regions_are_padded_and_joined_to_the_padded_speech(self):
+        """No unpadded regions to join to: the extra ones are padded here first."""
+        detect = mock.Mock(return_value=[{"start": 1.5, "end": 4.5}])
+        with mock.patch.object(intel_timing.config_intel_timing, "INTEL_SEGMENT_TIMING", False):
+            unpadded, padded = intel_timing.speech_regions(
+                detect, np.zeros(16000 * 12), threshold=0.4, min_silence_ms=300, pad_ms=500, extra=[{"start": 4.8, "end": 6.0}]
+            )
+        assert unpadded is None
+        assert padded == [{"start": 1.5, "end": 6.5}]
+
 
 class TestMaskAudio:
     def test_only_the_padded_speech_is_kept_and_the_input_is_not_mutated(self):

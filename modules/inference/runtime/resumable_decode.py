@@ -30,6 +30,7 @@ import contextlib
 import logging
 
 from modules.core import config
+from modules.inference.engines import extra_speech
 from modules.inference.pipeline import vad
 from modules.inference.runtime import model_segment_processing, resume_tail, speech_clips
 from modules.inference.runtime.concurrency import _determine_preemption_needed, _get_current_task_info
@@ -169,7 +170,8 @@ def _left(spans: list | None, results: list, info, processed_path: str, *, call:
     call's own VAD setting, so nothing is scanned here; otherwise the remaining clips."""
     if tail:
         return resume_tail.remaining(_last_end(results), _duration(info))
-    return _remaining(spans, results, info, processed_path, vad_filter=bool(call.get("vad_filter")))
+    vad_filter = bool(call.get("vad_filter"))
+    return _remaining(spans, results, info, processed_path, vad_filter=vad_filter, extra=call.get(extra_speech.KEY) or [])
 
 
 def _last_end(results: list) -> float:
@@ -180,12 +182,13 @@ def _duration(info) -> float:
     return float(getattr(info, "duration", 0.0) or 0.0)
 
 
-def _remaining(clips: list | None, results: list, info, processed_path: str, *, vad_filter: bool) -> list:
+def _remaining(clips: list | None, results: list, info, processed_path: str, *, vad_filter: bool, extra: list = ()) -> list:
     """What is still undecoded after ``results``: clips past the last consumed segment.
 
     A whole-file call has no clips to trim. With ``vad_filter`` on, the remainder is scanned
     with the decode VAD's own settings -- the same speech the call would have compacted --
-    and decoded as clips from the pause point on; with it off the caller asked for every
+    and decoded as clips from the pause point on, joined with any extra speech regions the call
+    carried (extra_speech: SUNG_LINES_RECOVER's sung seconds); with it off the caller asked for every
     sample decoded, so the remainder is one clip to the end of the file. Empty when nothing
     is left, and the caller returns then: an empty seek list must never reach the decoder,
     which reads it as the whole file.
@@ -195,10 +198,15 @@ def _remaining(clips: list | None, results: list, info, processed_path: str, *, 
     if clips is not None:
         spans = clips
     elif vad_filter:
-        spans = _speech_after(processed_path, last_end, duration)
+        spans = extra_speech.joined(_speech_after(processed_path, last_end, duration), _padded(extra, duration))
     else:
         spans = [{"start": last_end, "end": duration}]
     return _after(spans, last_end)
+
+
+def _padded(extra, duration: float) -> list:
+    """The call's extra speech regions padded like the decode VAD's speech."""
+    return extra_speech.padded(list(extra), config.VAD_SPEECH_PAD_MS / 1000.0, duration) if extra else []
 
 
 def _after(spans: list, last_end: float) -> list:

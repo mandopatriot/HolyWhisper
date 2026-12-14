@@ -306,6 +306,56 @@ A character singing in the scene belongs in the subtitle; a song on the soundtra
 - `always` never loads the voice model, and `never` loads neither.
 - Both are unloaded with the engines.
 
+#### Recovering sung lines the speech mask hides (`SUNG_LINES_RECOVER`)
+
+On an isolated request the decoder hears only what Silero calls speech (with `vad_filter` on, the default): everything else is zeroed (INTEL-WHISPER) or cut out (FASTER-WHISPER). Silero reads much singing on a vocal stem as non-speech. On the eight titles' stems the decode mask (Silero's speech, padded, and joined with the speech around it) left out 85 of 582 scene-sung cues (15%), 34 of 107 in Bubble Guppies. That is a different measure from the 7–67% above, which is how many sung cues Silero itself detects as speech. With `SUNG_LINES_RECOVER` (0.1) the sound tagger runs before the decode on the requests `auto` acts on, and every second where Singing is at least 0.1 and stands at `SUNG_LINES_RATIO` or more against Speech is decoded too. The tags are then reused by the rule, so the tagger still runs once.
+
+Only where the engine's speech VAD masks the audio (`vad_filter` on, the default): FASTER-WHISPER requests decoded by speech region (no language given, or translations) decode the clips the VAD found and ignore it, and INTEL-WHISPER decodes those requests without the mask, so nothing is hidden there. Other engines never receive the regions.
+
+**Measured** on a test host (2026-12-13) with INTEL-WHISPER on the CPU, greedy as on the A380, on the server's own vocal stems. One run per setting; scored against the human subtitle (a cue counts when half its words are within 1 s):
+
+| title | setting | sung cues in the transcript | spoken cues in the transcript | cues where the human subtitle has nothing |
+| --- | --- | --- | --- | --- |
+| Bubble Guppies | off | 46 of 107 | 401 of 504 | 3 |
+| | 0.1 (default) | 79 | 405 | 5 |
+| | 0.05 | 84 | 411 | 5 |
+| Whose Line | off | 39 of 54 | 294 of 332 | 7 |
+| | 0.1 (default) | 40 | 297 | 5 |
+| | 0.05 | 32 | 289 | 7 |
+| Derry Girls (soundtrack songs) | off | 4 of 12 lyric cues | 423 of 455 | 1 |
+| | 0.1 (default) | 4 | 423 | 1 |
+| | 0.05 | 10 | 415 | 1 |
+
+- **The gain is one title.** At 0.1 Bubble Guppies gets 33 more sung cues (whole songs that were silent appear, and the rule keeps and marks them) and 4 more spoken ones. Whose Line's +1 is within the run-to-run variation below, and Derry Girls is unchanged. Nothing got worse at 0.1.
+- **0.05 is too low:** Whose Line loses 7 sung cues (39 to 32), and Derry Girls gets 6 more soundtrack lyric cues, of which the rule drops only some, and loses 8 spoken lines.
+- **Unmasking moves the decode around it:** 20–34 nearby cues per title came out reworded, as the 30-second windows change. With one run each, that variation is as large as the effect on Whose Line.
+- **Cost:** decodes took 1–6% longer, from the audio no longer masked.
+- **FASTER-WHISPER** (int8 on the CPU of the same host, 2026-12-14), measured end to end: the request sends the original audio with `clean_audio=true`, and the server isolates, tags, decodes and applies the rule. The numbers are after the rule:
+
+  | title | setting | sung cues | spoken cues | cues where the human subtitle has nothing |
+  | --- | --- | --- | --- | --- |
+  | Bubble Guppies | off | 59 of 107 | 370 of 504 | 2 |
+  | | 0.1 (default) | 75 | 392 | 5 |
+  | Derry Girls (soundtrack songs) | off | 1 of 12 lyric cues | 419 of 455 | 0 |
+  | | 0.1 (default) | 0 | 417 | 0 |
+
+  The same picture as on INTEL-WHISPER: 16 more sung and 22 more spoken cues on Bubble Guppies, and Derry Girls within the run-to-run variation.
+- **On the Arc A380** (2026-12-14), INTEL-WHISPER on the GPU at defaults with `clean_audio=true`, the eight sung titles: the same server build with the setting at 0.1, against the isolation runs of the build before it. Seven titles have that baseline (4.9 h of audio):
+
+  | | before (b8dc3b8) | 0.1 (default) |
+  | --- | --- | --- |
+  | scene-sung cues kept | 85 of 161 | 121 |
+  | background-song cues kept | 42 of 155 | 53 |
+  | spoken cues kept | 4164 of 4726 | 4180 |
+  | cues where the human subtitle has nothing | 98 | 100 |
+  | wall time | 67.8 min (0.232× real time) | 60.6 min (0.207×) |
+
+  - Bubble Guppies went from 50 to 80 scene-sung cues (the CPU run above predicted 46 to 79), and Whose Line from 35 to 41.
+  - Spoken cues were lost on no title except Whose Line (291 to 289).
+  - More background-song cues are kept (Reacher 1 to 7, Cars 41 to 46), since unmasked songs reach the decoder and the rule drops only some of them.
+  - The tagger now runs before the decode, 20–100 s per title (356 s over the eight titles, about 7% of their 79 min), and its tags are reused by the rule, so it moves work the rule did anyway. The total time didn't rise in these runs: they were faster than the baseline's on every title (60.6 against 67.8 min for the seven titles). One run each, in different windows, so that comparison doesn't measure the setting's own cost.
+  - Encanto (102 min) with the setting kept 383 of 421 scene-sung cues and 772 of 957 spoken ones, at 0.184× real time. It has no baseline run.
+
 ### Speech in a language Whisper doesn't know (known limit)
 
 A transcription request that names its language (Bazarr sends `language=en`) decodes every passage as that language, unless `ASR_FORCE_TRANSCRIPTION` (or the request's `force_transcription`) is on. Translation requests, and transcriptions with forced transcription on, follow the language of each passage instead (see `ASR_FORCE_TRANSCRIPTION` in the README), and this paragraph doesn't apply to them. For a language Whisper knows, that mostly works out: Spanish dialogue comes out as an English translation, close to what forced subtitles give, and some lines stay in their own language. For a language it barely knows or an invented one (Arapaho, Scottish Gaelic, a film's alien language), it writes invented words or plausible English that was never said, such as "He na know a man." or "DINGRAR!". There is no setting for this. A check was measured on 2026-12-13 and not built: Whisper's language identification can't tell an unknown language from accented or noisy English on short lines (at any model size, it tagged about half of such passages while also tagging up to 1.5% of ordinary English lines), and the one combination that looked safe needs the decoder's word confidence, which OpenVINO GenAI does not report. In ten ordinary English titles (6.85 hours) there was one such passage.

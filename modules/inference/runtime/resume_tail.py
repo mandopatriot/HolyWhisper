@@ -25,6 +25,7 @@ import os
 from types import SimpleNamespace
 
 from modules.core import config, engine_registry
+from modules.inference.engines import extra_speech
 from modules.inference.pipeline import vad
 
 logger = logging.getLogger(__name__)
@@ -87,7 +88,7 @@ def decoding(model, processed_path: str, call: dict, *, start: float):
     slice_path = vad.extract_slice_to_file(processed_path, start, None)
     stream = None
     try:
-        segments, info = model.transcribe(slice_path, **call)
+        segments, info = model.transcribe(slice_path, **extra_speech.shifted(call, start))
         stream = Shifted(segments, start)
         yield stream, info
     finally:
