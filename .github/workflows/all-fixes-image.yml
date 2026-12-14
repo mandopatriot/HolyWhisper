@@ -91,8 +91,11 @@ jobs:
             case "$BRANCH" in
               *[!A-Za-z0-9._-]* | .* | -*) echo "::error::branch must be a plain name of letters, digits, . _ -"; exit 1 ;;
             esac
+            if [ "${#BRANCH}" -gt 100 ]; then
+              echo "::error::branch name too long for an image tag (128 characters with proto- and the sha)"; exit 1
+            fi
             tags="$IMAGE:proto-$BRANCH-$short"
-            scope=proto-intel
+            scope="proto-$BRANCH-intel"
             what="the $BRANCH branch (prototype)"
           fi
           {
