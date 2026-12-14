@@ -91,14 +91,14 @@ class TestCues:
         assert cues[0]["start"] == pytest.approx(10.0)
         assert all("words" not in cue for cue in cues), "split cues drop the words they no longer match"
 
-    def test_a_one_cue_segment_runs_from_its_first_word_to_its_last(self):
+    def test_a_one_cue_segment_starts_at_its_first_word_and_keeps_its_end(self):
         """A segment that starts on noise before the speech (Cars 11:01, speech at 11:06) shows its text when it is spoken."""
         words = [{"word": " Wee,", "start": 666.14, "end": 666.5}, {"word": " finish.", "start": 667.0, "end": 667.6}]
         cues = _cues([{"start": 661.33, "end": 668.91, "text": "Wee, finish.", "words": words}])
-        assert (cues[0]["start"], cues[0]["end"]) == (pytest.approx(666.14), pytest.approx(667.6))
+        assert (cues[0]["start"], cues[0]["end"]) == (pytest.approx(666.14), pytest.approx(668.91))
 
     def test_word_times_never_move_a_cue_outside_its_segment(self):
-        """Words placed before a corrected segment start, or past its end, are held to the segment."""
+        """Words placed before a corrected segment start are held to the segment; the end is the segment's."""
         words = [{"word": " Okay", "start": 9.5, "end": 10.2}, {"word": " then.", "start": 10.4, "end": 12.5}]
         cues = _cues([{"start": 10.0, "end": 12.0, "text": "Okay then.", "words": words}])
         assert (cues[0]["start"], cues[0]["end"]) == (pytest.approx(10.0), pytest.approx(12.0))
