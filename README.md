@@ -498,7 +498,7 @@ The service is highly tunable via environment variables in `docker-compose.yml`.
 | `CORS_ALLOW_ALL` | `false` | Enables wildcard CORS (`*`). Defaults to `false` for cross-origin security. |
 | `ALLOWED_MODELS` | *(empty)* | Comma-separated list of additional allowed Hugging Face models for dynamic runtime loading. |
 | **Crash reporting (opt-in)** | | |
-| `SENTRY_DSN` | *(unset)* | Sentry project DSN. Unset (the default), nothing is sent and sentry-sdk isn't loaded; set, crashes, dashboard JS errors and a fixed catalog of product events are reported, with paths, file names, secrets and client IPs redacted ([docs/OBSERVABILITY.md](docs/OBSERVABILITY.md)). |
+| `SENTRY_DSN` | *(unset)* | Sentry project DSN. Unset (the default), nothing is sent and sentry-sdk isn't loaded; set, crashes, dashboard JS errors and a fixed catalog of product events are reported, with media paths, file names, `key=value` secrets and client IPs redacted from messages, exception values, breadcrumbs, tags and the request URL. Stack frames keep the service's own source file names ([docs/OBSERVABILITY.md](docs/OBSERVABILITY.md)). |
 | `SENTRY_ENVIRONMENT` | `production` | Sentry environment tag. Only with `SENTRY_DSN`. |
 | `SENTRY_TRACES_SAMPLE_RATE` | `0.0` | Performance-tracing sample rate, 0–1. Only with `SENTRY_DSN`. |
 | `SENTRY_PROFILES_SAMPLE_RATE` | `0.0` | Profile session sample rate, 0–1. Only with `SENTRY_DSN`. |
