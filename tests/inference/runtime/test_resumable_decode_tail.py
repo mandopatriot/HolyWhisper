@@ -16,7 +16,6 @@ import numpy as np
 import pytest
 
 from modules.core import engine_registry
-from modules.inference.engines import intel_window_pad
 from modules.inference.runtime import resumable_decode
 
 SR = 16000
