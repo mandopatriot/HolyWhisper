@@ -340,7 +340,21 @@ Only where the engine's speech VAD masks the audio (`vad_filter` on, the default
   | | 0.1 (default) | 0 | 417 | 0 |
 
   The same picture as on INTEL-WHISPER: 16 more sung and 22 more spoken cues on Bubble Guppies, and Derry Girls within the run-to-run variation.
-- **Not yet measured:** the A380 itself and the other five sung titles, to be measured before the default is relied on.
+- **On the Arc A380** (2026-12-14), INTEL-WHISPER on the GPU at defaults with `clean_audio=true`, the eight sung titles: the same server build with the setting at 0.1, against the isolation runs of the build before it. Seven titles have that baseline (4.9 h of audio):
+
+  | | before (b8dc3b8) | 0.1 (default) |
+  | --- | --- | --- |
+  | scene-sung cues kept | 85 of 161 | 121 |
+  | background-song cues kept | 42 of 155 | 53 |
+  | spoken cues kept | 4164 of 4726 | 4180 |
+  | cues where the human subtitle has nothing | 98 | 100 |
+  | wall time | 67.8 min (0.232× real time) | 60.6 min (0.207×) |
+
+  - Bubble Guppies went from 50 to 80 scene-sung cues (the CPU run above predicted 46 to 79), and Whose Line from 35 to 41.
+  - Spoken cues were lost on no title except Whose Line (291 to 289).
+  - More background-song cues are kept (Reacher 1 to 7, Cars 41 to 46), since unmasked songs reach the decoder and the rule drops only some of them.
+  - The tagger now runs before the decode, 20–100 s per title, and its tags are reused by the rule. The setting's runs were still faster than the baseline's on every title, so the window-to-window variation is larger than the setting's cost.
+  - Encanto (102 min) with the setting kept 383 of 421 scene-sung cues and 772 of 957 spoken ones, at 0.184× real time. It has no baseline run.
 
 ### Speech in a language Whisper doesn't know (known limit)
 
