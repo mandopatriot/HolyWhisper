@@ -366,7 +366,8 @@ def _execute_transcription_pipeline(model, processed_path, *, params, unit_id, p
     # window of one line is mislabelled one time in five, a run of several seconds is not.
     regions = speech_clips.regions_for(processed_path, follows_switches)
     runs = language_runs.build(regions, segment_languages.for_clips(model, processed_path, regions, check_preemption), language)
-    call_options = decode_options.for_decode(params, was_auto_detect)
+    sung = sung_lines.prepare(params.get("mix_path"), processed_path, check_preemption)  # SUNG_LINES_RECOVER: tags before the decode
+    call_options = decode_options.for_decode(params, was_auto_detect) | sung.decode_options(model)
     results, info, clip_regions = run_decoding.decode(
         model,
         processed_path,
@@ -411,7 +412,7 @@ def _execute_transcription_pipeline(model, processed_path, *, params, unit_id, p
 
     # Inside the timed span: the speech check's VAD pass is part of producing the transcript.
     results = speech_check.drop_unspoken_stock_phrases(results, processed_path)
-    results = sung_lines.apply(results, params.get("mix_path"), processed_path, check_preemption)
+    results = sung_lines.apply(results, params.get("mix_path"), processed_path, check_preemption, sung.steps)
     perf["dur_inf"] = time.time() - perf["start_inf"]
     perf["dur_queue"] = _get_queue_duration_from_registry()
 

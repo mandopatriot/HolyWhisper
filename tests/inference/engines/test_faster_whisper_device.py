@@ -5,6 +5,10 @@ no answer to give -- so with isolation on, which is the default, the dashboard's
 chip was always a prediction from configuration rather than a measurement.
 """
 
+import contextlib
+from unittest import mock
+
+from modules.inference.engines import extra_speech
 from modules.inference.engines.faster_whisper_engine import FasterWhisperEngine
 
 
@@ -40,3 +44,47 @@ class TestTheDeviceALoadedEngineReports:
     def test_a_model_without_a_handle_falls_back_to_the_requested_device(self):
         engine = self._engine(object())
         assert engine._loaded_device("cpu") == "cpu"
+
+
+class TestExtraSpeechRegions:
+    """SUNG_LINES_RECOVER's sung seconds reach faster-whisper's VAD, and never its transcribe call."""
+
+    def _engine(self):
+        engine = FasterWhisperEngine.__new__(FasterWhisperEngine)
+        engine.model = mock.Mock()
+        engine.model.transcribe.return_value = ("segments", "info")
+        return engine
+
+    def test_the_regions_open_the_vad_hook_around_the_call(self):
+        """The library is called inside the hook, without the key."""
+        engine = self._engine()
+        regions = [{"start": 5.0, "end": 6.0}]
+        opened = []
+        with mock.patch.object(extra_speech, "faster_whisper_vad", side_effect=lambda r: _recording(opened, r)):
+            assert engine.transcribe("a.wav", language="en", **{extra_speech.KEY: regions}) == ("segments", "info")
+        assert opened == [regions]
+        assert extra_speech.KEY not in engine.model.transcribe.call_args.kwargs
+
+    def test_a_call_decoding_clips_adds_nothing(self):
+        """vad_filter off and clips given: faster-whisper's VAD doesn't run, so there is nothing to join to."""
+        engine = self._engine()
+        opened = []
+        with mock.patch.object(extra_speech, "faster_whisper_vad", side_effect=lambda r: _recording(opened, r)):
+            engine.transcribe("a.wav", vad_filter=False, clip_timestamps=[0.0, 5.0], **{extra_speech.KEY: [{"start": 1.0, "end": 2.0}]})
+        assert opened == [[]]
+
+    def test_no_regions_is_the_call_it_always_was(self):
+        """Nothing in the call: an empty hook, and the same library arguments."""
+        engine = self._engine()
+        opened = []
+        with mock.patch.object(extra_speech, "faster_whisper_vad", side_effect=lambda r: _recording(opened, r)):
+            engine.transcribe("a.wav", language="en")
+        assert opened == [[]]
+        assert engine.model.transcribe.call_args.kwargs["vad_filter"] is True
+
+
+@contextlib.contextmanager
+def _recording(opened, regions):
+    """A stand-in for the hook: records what it was opened with."""
+    opened.append(regions)
+    yield
