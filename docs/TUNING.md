@@ -240,6 +240,7 @@ A character singing in the scene belongs in the subtitle; a song on the soundtra
 2. A speaker model (WeSpeaker ResNet34) embeds each segment's voice from the vocal stem. The segments that are confidently speech are clustered into the file's dialogue speakers; a voice counts as a speaker with at least 30 s of speech.
 3. Sung segments less than 5 s apart form a run. The run's mean voice is compared with every speaker: at `SUNG_LINES_MATCH` (0.35) or more it is scene singing, below it a background song. Where there is nothing to compare, nothing is dropped: with no dialogue speaker in the file (under 30 s of clear speech in any one voice), or for a sung segment with under a second of voice in the stem, the segment is kept and flagged `sung` without `scene`.
 4. In a background run, a segment with Speech of at least `SUNG_LINES_KEEP_SPEECH` (0.15) is somebody talking over the song, and is kept as an ordinary line. Setting it to 1 removes this guard, so the whole run is dropped.
+5. A run that matches no speaker but whose segments last less than `SUNG_LINES_MIN_RUN_SEC` (6 s) in total is too little to judge, and is kept as ordinary lines, unmarked. Setting it to 0 removes this guard.
 
 **Measured** on dev01 with the server's own modules, human subtitles as the reference and their cues standing in for segments: Bubble Guppies S01E01, Whose Line S01E01 and Encanto for scene singing; Derry Girls S01E01, Reacher S01E01, Cars and Encanto's two soundtrack songs for background; Kim's Convenience and Ted Lasso S01E01 as episodes with no captioned songs. The vocal stems came from the server's own isolation path.
 
@@ -247,22 +248,35 @@ A character singing in the scene belongs in the subtitle; a song on the soundtra
 | --- | --- | --- | --- | --- | --- |
 | Bubble Guppies | 93 of 107 | 100 of 107 | – | 3 of 504 | 85 of 114 |
 | Whose Line | 35 of 54 | 54 of 54 | – | 0 of 332 | 35 of 40 |
-| Encanto | 556 of 619 | 419 of 421 | 164 of 198 | 13 of 957 | 367 of 390 |
-| Derry Girls | 12 of 12 | – | 5 of 12 | 0 of 455 | 2 of 5 |
-| Reacher | 65 of 80 | – | 51 of 80 | 2 of 870 | – |
-| Cars | 58 of 63 | – | 8 of 63 | 1 of 1509 | 47 of 84 |
+| Encanto | 556 of 619 | 421 of 421 | 161 of 198 | 6 of 957 | 367 of 390 |
+| Derry Girls | 12 of 12 | – | 4 of 12 | 0 of 455 | 2 of 5 |
+| Reacher | 65 of 80 | – | 46 of 80 | 1 of 870 | – |
+| Cars | 58 of 63 | – | 8 of 63 | 0 of 1509 | 47 of 84 |
 | Kim's Convenience | – | – | – | 0 of 474 | – |
-| Ted Lasso | – | – | – | 5 of 582 | 0 of 2 |
-| **all eight** | 819 of 935 (88%) | 573 of 582 (98%) | 228 of 353 (65%) | 24 of 5683 (0.4%) | 536 of 635 (84%) |
+| Ted Lasso | – | – | – | 0 of 582 | 0 of 2 |
+| **all eight** | 819 of 935 (88%) | 575 of 582 (99%) | 219 of 353 (62%) | 10 of 5683 (0.2%) | 536 of 635 (84%) |
 
-- **Scene singing is mostly safe:** 9 of 582 lines lost, 7 of them one run in Bubble Guppies.
+- **Scene singing is mostly safe:** 7 of 582 lines lost, all one run in Bubble Guppies.
+- **A short run that matches no speaker is kept, not dropped** (`SUNG_LINES_MIN_RUN_SEC`, 6 s); one that does match is scene singing as before. The voice match needs audio to judge by, and the wrong drops were short runs: a spoken "Aww." or "Mm-hmm." over music that the tagger heard as singing, in a voice the match then could not place. A soundtrack song is a long run. Measured on the same eight titles with subtitle cues as segments, and again with the cues of 13 real transcripts of the same audio (two from the A380 with isolation, subgen large-v3, and this server at defaults), each labelled by the human cue it overlaps:
+
+  | guard | spoken lines dropped, cues | background lines dropped, cues | spoken lines dropped, transcripts | background lines dropped, transcripts |
+  | --- | --- | --- | --- | --- |
+  | none | 24 of 5683 | 228 of 353 (65%) | 22 of 6815 | 86 of 162 (53%) |
+  | never drop a segment under 3 words or 1.5 s | 10 | 173 (49%) | 9 | 70 (43%) |
+  | never drop a segment under 3 words | 10 | 193 (55%) | 11 | 75 (46%) |
+  | never drop a run under 4 s | 10 | 223 (63%) | 10 | 86 (53%) |
+  | **never drop a run under 6 s (the default)** | 10 | 219 (62%) | 7 | 82 (51%) |
+  | never drop a run under 8 s | 10 | 219 (62%) | 4 | 81 (50%) |
+
+  A guard on the segment saves the same spoken lines but keeps a quarter of the background lines the rule drops, because lyrics come in short pieces too; and it still dropped two of the four spoken lines the A380 run below lost ("Wabba da bees!" and "Oh, that's nice." have three words). The run guard kept all four. The lines it saves are left unmarked: 29 of them were spoken against 16 sung, so a music note on them would be wrong more often than right.
 - **The known miss is a soundtrack song with characters talking over it.** Cars' opening race and "Life is a Highway" run under commentary and dialogue; the talkers' voices are in the run, so it reads as scene singing and is kept, which is what happens without the rule. Songs nobody talks over separate cleanly: given the sung lines, a run's voice scored 0.08–0.33 against the nearest speaker for those, and 0.44–0.81 for character songs.
-- **The spoken lines lost** are short shouts over a loud song. Without the speech guard about twice as many are lost (0.8%), and about 9 points more background lines are dropped.
+- **The spoken lines still lost** are short shouts over a loud song. Without the speech guard (and before the short-run guard) about twice as many were lost, 0.8% against 0.4%, and about 9 points more background lines were dropped.
 - **Singers need clear speech elsewhere in the file.** Whose Line's performers mostly speak right around their songs; with that speech hidden, its songs no longer matched.
 - **The voices must come from the vocal stem.** From the plain mix, the match on Encanto (music under most dialogue) fell from 96% to 70%. That is why `auto` acts only on isolated requests.
 - **Why a tagger:** Silero on the stem found 7–67% of sung cues, and the level of music under a voice flagged 9–30% of spoken lines. The tagger separates sung from spoken cues with AUC 0.96–1.00 per title; a 327 MB model from the same family (CNN14) did no better than the 21 MB one used.
 - **Short audio is left alone** (`SUNG_LINES_MIN_AUDIO_SEC`, 600 s): a clip, or one piece of a file sent in pieces, has too little dialogue to know the speakers by. It costs one duration probe, and nothing is decoded again or loaded; only where the probe cannot read a duration is the audio decoded to measure it.
-- These are cue-level figures on six titles with songs. The server judges its own transcribed segments, which has not been measured on the A380 yet.
+- These are cue-level figures on six titles with songs; the server judges its own transcribed segments.
+- **First A380 pass** (2026-12-13, three episodes with `clean_audio=true`, before the short-run guard). Secret Invasion S01E05, with no songs: nothing marked, nothing dropped. Derry Girls: one soundtrack lyric dropped, rightly. Bubble Guppies: 6 of 376 segments dropped, among them four short spoken lines and one line the characters sing; those five are the wrong drops the short-run guard is for. Music notes: 40 of the 54 cues marked were on a line the human subtitle also marks as sung (74%), 42 counting two lyrics it does not caption there; 51 of the 54 were in Bubble Guppies.
 
 **Cost.** Both models run on the CPU after decoding, so this adds to every request `auto` acts on (and, for the tagger, every request under `always`). Measured with the server's modules on two cores of dev01 while its other six were busy, on a 54-minute episode (Reacher, 671–752 transcribed segments):
 
@@ -280,10 +294,10 @@ A character singing in the scene belongs in the subtitle; a song on the soundtra
   | `1.0` (default) | about 2 min per hour of audio (122 s) | 819 of 935 | 573 of 582 (98%) | 228 of 353 | 24 of 5683 |
   | `0.5` | about 4 min per hour of audio (215 s) | 814 of 935 | 579 of 582 (99.5%) | 231 of 353 | 25 of 5683 |
 
-  The two tell sung from spoken cues equally well (AUC within 0.004 on every title); the difference is single runs whose verdict flips, the largest a seven-line run in Bubble Guppies.
+  Both rows were measured without the short-run guard (`SUNG_LINES_MIN_RUN_SEC=0`). The two tell sung from spoken cues equally well (AUC within 0.004 on every title); the difference is single runs whose verdict flips, the largest a seven-line run in Bubble Guppies.
 - Both steps yield to priority requests: the tagger calls the request's preemption check after every batch of 64 windows (64 s of audio at the default step, 32 s at `0.5`), and the voice model every 50 segments.
 - A long isolated file with nothing sung costs the tagger only: the stem is not decoded and the voice model is not loaded.
-- Not timed on the A380 host yet. For scale, isolation itself took about 3.4% of the audio's length there (about 120 s per hour), so on two cores the two models add about as much again; more cores shorten the tagger.
+- **On the A380 host** (2026-12-13, three isolated episodes of 23–37 minutes, from the server's `[Sung]` log lines): the tagger took 35–58 s, 92–97 s per hour of audio; the voice model 21 s and 30 s on the two episodes with sung segments, 55–78 s per hour, and nothing on the one without. Under `auto` the whole step took 56–65 s, 15–21% of those requests.
 
 **Models.** A sound tagger (21 MB) and a voice model (26 MB), kept in the model cache, pinned by sha256, and run on the CPU in numpy and ONNX Runtime; NOTICE.md has their sources and licences.
 

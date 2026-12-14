@@ -65,7 +65,7 @@ def test_the_runs_voice_is_the_mean_of_its_segments():
 
 def test_runs_more_than_the_gap_apart_are_judged_separately():
     """Each run gets its own verdict; a wider gap setting makes them one run."""
-    rows = _talk(ALICE) + [(_seg(100.0), SONG, ALICE), (_seg(110.1), SONG, SINGER)]
+    rows = _talk(ALICE) + [(_seg(100.0), SONG, ALICE), (_seg(110.1, length=6.0), SONG, SINGER)]
     assert _verdicts(rows)[-2:] == [sung_rule.SCENE, sung_rule.BACKGROUND]
     assert _verdicts(rows, run_gap_sec=6.0)[-2:] == [sung_rule.SCENE, sung_rule.SCENE]  # one run: mean cosine 0.71
 
@@ -76,6 +76,28 @@ def test_someone_talking_over_a_background_song_is_an_ordinary_line():
     rows = _talk(ALICE) + [(_seg(100.0), SONG, SINGER), (_seg(106.0), shout, SINGER)]
     assert _verdicts(rows)[-2:] == [sung_rule.BACKGROUND, None]
     assert _verdicts(rows, keep_speech=1.0)[-2:] == [sung_rule.BACKGROUND, sung_rule.BACKGROUND]
+
+
+def test_a_run_too_short_to_judge_is_kept_as_ordinary_lines():
+    """Under 6 s of sung segments in a voice nobody speaks with: not dropped, and not marked as sung."""
+    rows = _talk(ALICE) + [(_seg(100.0, length=2.0), SONG, SINGER), (_seg(103.0, length=3.9), SONG, SINGER)]
+    assert _verdicts(rows)[-2:] == [None, None]
+    assert _verdicts(rows, min_run_sec=5.9)[-2:] == [sung_rule.BACKGROUND, sung_rule.BACKGROUND]
+    assert _verdicts(rows, min_run_sec=0.0)[-2:] == [sung_rule.BACKGROUND, sung_rule.BACKGROUND]
+
+
+def test_a_runs_length_is_its_segments_added_up_not_its_span():
+    """Two 2 s segments 4 s apart span 8 s and hold 4 s of singing; two of 3 s hold exactly 6."""
+    short = _talk(ALICE) + [(_seg(100.0, length=2.0), SONG, SINGER), (_seg(106.0, length=2.0), SONG, SINGER)]
+    assert _verdicts(short)[-2:] == [None, None]
+    enough = _talk(ALICE) + [(_seg(100.0, length=3.0), SONG, SINGER), (_seg(104.0, length=3.0), SONG, SINGER)]
+    assert _verdicts(enough)[-2:] == [sung_rule.BACKGROUND, sung_rule.BACKGROUND]
+
+
+def test_a_short_run_in_a_speakers_voice_is_still_scene_singing():
+    """The guard is against dropping; a match is a match at any length."""
+    rows = _talk(ALICE) + [(_seg(100.0, length=1.0), SONG, ALICE)]
+    assert _verdicts(rows)[-1] == sung_rule.SCENE
 
 
 def test_with_no_dialogue_speaker_nothing_is_judged():
@@ -89,14 +111,14 @@ def test_with_no_dialogue_speaker_nothing_is_judged():
 def test_a_sung_segment_without_a_voice_stays_sung_and_is_left_out_of_its_run():
     """A NaN voice takes no part in the run and gets no verdict of its own."""
     silent = np.full(4, np.nan)
-    rows = _talk(ALICE) + [(_seg(100.0), SONG, SINGER), (_seg(106.0), SONG, silent)]
+    rows = _talk(ALICE) + [(_seg(100.0, length=6.0), SONG, SINGER), (_seg(106.0), SONG, silent)]
     assert _verdicts(rows)[-2:] == [sung_rule.BACKGROUND, sung_rule.SUNG]
 
 
 def test_speakers_come_only_from_confident_speech():
     """A singer's unmarked lines can't make the singer a speaker: clean speech needs both the ratio and the level."""
     murky = (0.3, 0.02)  # Speech 0.3 passes the level; ratio -1.16 is neither sung nor clean
-    rows = _talk(ALICE) + [(_seg(100.0 + 6 * k), murky, SINGER) for k in range(8)] + [(_seg(200.0), SONG, SINGER)]
+    rows = _talk(ALICE) + [(_seg(100.0 + 6 * k), murky, SINGER) for k in range(8)] + [(_seg(200.0, length=6.0), SONG, SINGER)]
     assert _verdicts(rows)[-1] == sung_rule.BACKGROUND
 
 
@@ -108,14 +130,14 @@ def test_two_speakers_are_two_clusters_and_a_run_matches_either():
 
 def test_one_clean_segment_long_enough_is_a_speaker():
     """A single 40 s segment is a cluster of one."""
-    rows = [(_seg(0.0, length=40.0), SPEECH, ALICE), (_seg(100.0), SONG, ALICE), (_seg(200.0), SONG, SINGER)]
+    rows = [(_seg(0.0, length=40.0), SPEECH, ALICE), (_seg(100.0), SONG, ALICE), (_seg(200.0, length=6.0), SONG, SINGER)]
     assert _verdicts(rows)[1:] == [sung_rule.SCENE, sung_rule.BACKGROUND]
 
 
 def test_the_thresholds_move_the_verdicts():
     """match and ratio are the settings the rule is tuned with."""
     half = ALICE + SINGER  # cosine 0.71 to Alice
-    rows = _talk(ALICE) + [(_seg(100.0), SONG, half)]
+    rows = _talk(ALICE) + [(_seg(100.0, length=6.0), SONG, half)]
     assert _verdicts(rows)[-1] == sung_rule.SCENE
     assert _verdicts(rows, match=0.8)[-1] == sung_rule.BACKGROUND
     assert _verdicts(rows, ratio=1.5)[-1] is None  # the song's ratio is 0.93

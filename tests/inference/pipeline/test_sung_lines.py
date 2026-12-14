@@ -36,6 +36,7 @@ def _defaults():
         SUNG_LINES_RATIO=-0.75,
         SUNG_LINES_MATCH=0.35,
         SUNG_LINES_KEEP_SPEECH=0.15,
+        SUNG_LINES_MIN_RUN_SEC=6.0,
         SUNG_LINES_MIN_AUDIO_SEC=600.0,
         SUNG_LINES_TAGGER_STEP_SEC=1.0,
     ):
@@ -86,11 +87,12 @@ def test_auto_on_an_isolated_request_drops_background_and_flags_the_rest(models)
 
 
 def test_the_rule_gets_the_configured_thresholds(models):
-    """The three settings reach the rule; its fixed numbers stay."""
-    with mock.patch.multiple(config_sung, SUNG_LINES_RATIO=-1.0, SUNG_LINES_MATCH=0.5, SUNG_LINES_KEEP_SPEECH=1.0):
+    """The four settings reach the rule; its fixed numbers stay."""
+    settings = {"SUNG_LINES_RATIO": -1.0, "SUNG_LINES_MATCH": 0.5, "SUNG_LINES_KEEP_SPEECH": 1.0, "SUNG_LINES_MIN_RUN_SEC": 0.0}
+    with mock.patch.multiple(config_sung, **settings):
         sung_lines.apply(_segments(), MIX, STEM)
     limits = models.verdicts.call_args.args[3]
-    assert (limits.ratio, limits.match, limits.keep_speech) == (-1.0, 0.5, 1.0)
+    assert (limits.ratio, limits.match, limits.keep_speech, limits.min_run_sec) == (-1.0, 0.5, 1.0, 0.0)
     assert limits.speaker_sec == 30.0
 
 
