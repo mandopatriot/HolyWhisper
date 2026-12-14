@@ -187,8 +187,17 @@ def _transcribe(handle: str, audio_path: str, params: Optional[dict] = None) -> 
     """
     engine = _get_engine(handle)
     segments, info = engine.transcribe(audio_path, **(params or {}))
-    yield {"event": "info", "info": _info_to_dict(info)}
+    sent = _info_to_dict(info)
+    yield {"event": "info", "info": sent}
     for segment in segments:
+        # An engine such as INTEL-WHISPER reports a placeholder language up front and settles
+        # it while decoding: forward the settled language BEFORE the segment that settled it,
+        # so a parent that pauses right after that segment already holds the real language
+        # and a resumed call pins it rather than the placeholder.
+        current = getattr(info, "language", None)
+        if current and current != sent["language"]:
+            sent = _info_to_dict(info)
+            yield {"event": "info", "info": sent}
         yield {"event": "segment", "segment": _segment_to_dict(segment)}
     # Last, once the decode is done: what this worker now holds on the GPU (None when its
     # DRM fdinfo cannot be read) and the card's own memory (None off a GPU), for the

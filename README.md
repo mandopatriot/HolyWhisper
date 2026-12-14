@@ -34,6 +34,8 @@ services:
     image: ventura8/whisper-pro-asr:latest
     container_name: whisper-pro-asr
     ports:
+      # Reachable from other machines? Set BOTH API_KEY (history, transcription) and
+      # ADMIN_API_KEY (settings, logs, purge). Use "127.0.0.1:9000:9000" to keep it local.
       - "9000:9000"
     restart: unless-stopped
 
@@ -75,6 +77,9 @@ services:
     # If using WSL2 AMD detection, also apply `docker-compose.wsl.yml` to mount `/usr/lib/wsl:/usr/lib/wsl:ro` (WSL driver libraries, read-only).
     
     environment:
+      # --- [AUTHENTICATION] --- set both in .env when the port is reachable from other machines
+      - API_KEY=${API_KEY:-}
+      - ADMIN_API_KEY=${ADMIN_API_KEY:-}
       # --- [SSD WRITE PROTECTION] ---
       - WHISPER_TEMP_DIR=/tmp/whisper
 
@@ -332,7 +337,8 @@ CodeRabbit review guidance is stored in [.coderabbit.yaml](.coderabbit.yaml) and
 - **Persistent History Dashboard**: Maintains a durable log of all ASR and Language Detection tasks, including the hardware unit used for each completed task. Completed transcriptions are stored indefinitely and can be downloaded as `.srt` files directly from the dashboard.
 - **Industrial Telemetry**: Real-time progress monitoring, including completion percentages (%), segment counts (`Seg 11 | 01:20 / 05:00`), active processing stages (e.g., UVR Preprocessing, Transcribing), and detailed hardware state reporting. NVIDIA usage is sourced from `nvidia-smi`; AMD GPU utilization is tracked by task and preprocessor activity inference (reporting `100%` when busy, `0%` when idle); Intel GPU and NPU utilization prefer native device counters before falling back to Windows performance counters or task/activity inference when needed.
 - **Granular Performance Auditing**: Every task provides a detailed breakdown of its execution phases, including exact time spent in **Queue**, **Vocal Isolation**, and **AI Inference**.
-- **Material Design Dashboard**: A comprehensive monitoring interface at `/dashboard` (or the root `/` when accessed via browser) featuring live task progress bars, system resource visualization, real-time auto-scrolling logs, and a **Live Refresh** toggle with fixed polling intervals (1s, 2s, 5s, 10s).
+- **Opt-in Sentry Crash Reporting & Analytics**: Set `SENTRY_DSN` to send crashes, dashboard JS errors and a fixed catalog of product events (`app.started`, `task.completed`, `task.failed`, `engine.init_failed`, `engine.device_unavailable`, `dashboard.js_error`) with PII scrubbed. Off by default; see [docs/OBSERVABILITY.md](docs/OBSERVABILITY.md).
+- **Material 3 Expressive Dashboard**: `/dashboard` and `/analytics` share one Material 3 Expressive layer (`modules/monitoring/templates/m3_expressive.css`, merged last by `template_loader`): the M3 color roles the dashboard uses, with tonal surface containers, the expressive shape scale (up to 48px corners, shape-morph on press), spring-approximated motion via CSS `linear()` easing, Roboto Flex emphasized typography, Material Symbols Rounded icons with animated FILL, a connected button-group tab bar, wavy busy progress, and `prefers-reduced-motion` support. A comprehensive monitoring interface at `/dashboard` (or the root `/` when accessed via browser) featuring live task progress bars, system resource visualization, real-time auto-scrolling logs, and a **Live Refresh** toggle with fixed polling intervals (1s, 2s, 5s, 10s).
 - **Bazarr Optimized**: Purpose-built for high-volume subtitle automation with stable SRT, VTT, and verbose JSON output formats.
 
 ---
@@ -491,6 +497,11 @@ The service is highly tunable via environment variables in `docker-compose.yml`.
 | `CORS_ORIGINS` | *(empty)* | Comma-separated list of allowed CORS origins (e.g. `http://localhost:3000`). |
 | `CORS_ALLOW_ALL` | `false` | Enables wildcard CORS (`*`). Defaults to `false` for cross-origin security. |
 | `ALLOWED_MODELS` | *(empty)* | Comma-separated list of additional allowed Hugging Face models for dynamic runtime loading. |
+| **Crash reporting (opt-in)** | | |
+| `SENTRY_DSN` | *(unset)* | Sentry project DSN. Unset (the default), nothing is sent and sentry-sdk isn't loaded; set, crashes, dashboard JS errors and a fixed catalog of product events are reported, with media paths, file names, `key=value` secrets and client IPs redacted from messages, exception values, breadcrumbs, tags and the request URL. Stack frames keep the service's own source file names ([docs/OBSERVABILITY.md](docs/OBSERVABILITY.md)). |
+| `SENTRY_ENVIRONMENT` | `production` | Sentry environment tag. Only with `SENTRY_DSN`. |
+| `SENTRY_TRACES_SAMPLE_RATE` | `0.0` | Performance-tracing sample rate, 0–1. Only with `SENTRY_DSN`. |
+| `SENTRY_PROFILES_SAMPLE_RATE` | `0.0` | Profile session sample rate, 0–1. Only with `SENTRY_DSN`. |
 
 ### 📦 Which Image Should I Pick?
 
@@ -598,7 +609,7 @@ services:
     container_name: whisper-pro-asr
     restart: unless-stopped
     ports:
-      - "9000:9000"
+      - "9000:9000" # set API_KEY and ADMIN_API_KEY when reachable from other machines
  
     # --- [HARDWARE ACCELERATION] ---
     # The application performs automated detection of both Intel and NVIDIA hardware.

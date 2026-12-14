@@ -210,7 +210,7 @@ class IsolatedEngine(BaseASREngine):
         if not (word_timestamps and self.engine_type == worker_recycle.ENGINE):
             stream = self._stream("transcribe", audio_path=audio_path, params=params)
             info = self._read_leading_info(stream)
-            return self._iter_segments(stream, word_timestamps), info
+            return self._iter_segments(stream, word_timestamps, info), info
         try:
             stream = self._stream("transcribe", audio_path=audio_path, params=params)
             info = self._read_leading_info(stream)
@@ -219,7 +219,7 @@ class IsolatedEngine(BaseASREngine):
                 raise
             self._log_phrase_retry(exc)
             return self._phrases_only(audio_path, params)
-        return self._with_phrase_fallback(self._iter_segments(stream, True), audio_path, params), info
+        return self._with_phrase_fallback(self._iter_segments(stream, True, info), audio_path, params), info
 
     def _with_phrase_fallback(
         self, segments: Iterator[SegmentWrapper], audio_path: str, params: dict[str, Any]
@@ -254,7 +254,7 @@ class IsolatedEngine(BaseASREngine):
         self._ensure_loaded()
         stream = self._stream("transcribe", audio_path=audio_path, params={**params, "word_timestamps": False})
         info = self._read_leading_info(stream)
-        return self._iter_segments(stream, False), info
+        return self._iter_segments(stream, False, info), info
 
     def _stream(self, cmd: str, **args: Any) -> Iterator[dict[str, Any]]:
         """``channel.stream(cmd)`` on this engine's handle, reloading once if the worker was recycled.
@@ -293,7 +293,9 @@ class IsolatedEngine(BaseASREngine):
         stream.close()
         raise worker_channel.WorkerError(f"{self.engine_type} worker sent no info event")
 
-    def _iter_segments(self, stream: Iterator[dict], word_timestamps: bool = False) -> Iterator[SegmentWrapper]:
+    def _iter_segments(
+        self, stream: Iterator[dict], word_timestamps: bool = False, info: Optional[InferenceInfo] = None
+    ) -> Iterator[SegmentWrapper]:
         # try/finally, because callers routinely stop early: a cancelled task, an HTTP client
         # that disconnects, or any exception mid-transcription abandons this generator. Without
         # the finally the stream was never closed on those paths, so the worker kept producing
@@ -305,6 +307,8 @@ class IsolatedEngine(BaseASREngine):
                     yield _segment_from_dict(event["segment"])
                 elif event.get("event") == "gpu_memory":
                     self._after_finished_request(event, word_timestamps)
+                elif event.get("event") == "info":
+                    _settle(info, event["info"])
         finally:
             stream.close()
 
@@ -395,6 +399,15 @@ class IsolatedEngine(BaseASREngine):
 def _crashed(exc: Exception) -> bool:
     """Whether a worker error means the worker died: not a reported failure, not a timeout."""
     return not isinstance(exc, (worker_channel.WorkerReportedError, worker_channel.WorkerTimeoutError))
+
+
+def _settle(info: Optional[InferenceInfo], payload: dict[str, Any]) -> None:
+    """The worker settled the language mid-stream: update the caller's info in place, as an
+    in-process engine's own info object would be, so a resume pins the language in use."""
+    if info is None:
+        return
+    settled = _info_from_dict(payload)
+    info.language, info.language_probability = settled.language, settled.language_probability
 
 
 def _info_from_dict(payload: dict[str, Any]) -> InferenceInfo:
