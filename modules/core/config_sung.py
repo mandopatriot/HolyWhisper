@@ -27,14 +27,24 @@ def mode_from(value, default: str = AUTO) -> str:
 #: What happens to sung lines.
 #:
 #: - ``auto``: on a request that isolates vocals (``clean_audio=true`` or
-#:   ``ENABLE_VOCAL_SEPARATION``), a sung run in a voice that also speaks in the file is kept
-#:   as scene singing, and a run in a voice that never speaks is dropped as a background
-#:   song. A request that does not isolate is left as it is, at no cost: the voices come
-#:   from the vocal stem.
+#:   ``ENABLE_VOCAL_SEPARATION``) and is at least ``SUNG_LINES_MIN_AUDIO_SEC`` long, every sung
+#:   line is kept and flagged. With
+#:   ``SUNG_LINES_DROP_BACKGROUND``, a sung run in a voice that also speaks in the file is kept
+#:   as scene singing and a run in a voice that never speaks is dropped as a background song
+#:   (the speech and short-run guards keep some of its lines, unflagged).
+#:   A request that does not isolate is left as it is, at no cost.
 #: - ``always``: every sung line is kept and flagged, on any request. Only the sound tagger
 #:   runs.
 #: - ``never``: nothing is flagged or dropped.
 SUNG_LINES = mode_from(os.environ.get("SUNG_LINES"))
+
+#: Under ``auto``, drop sung runs whose voice matches none of the file's dialogue speakers, as
+#: background songs. Off by default: on held-out musicals a character's singing voice often
+#: doesn't match their speaking voice, and the rule dropped the songs (Descendants: 265 of 290
+#: sung lines dropped, 19 kept as scene singing), while no match bar kept those and still
+#: dropped soundtrack songs (docs/TUNING.md). Off, ``auto`` marks every sung line and drops
+#: none, and the voice model isn't needed.
+SUNG_LINES_DROP_BACKGROUND = os.environ.get("SUNG_LINES_DROP_BACKGROUND", "false").strip().lower() in ("true", "1", "yes")
 
 #: Write a segment flagged ``sung`` between music notes in SRT, VTT, TXT and TSV output
 #: ("\u266a La la la \u266a"), as subtitles mark lyrics. JSON keeps the plain text and the flag

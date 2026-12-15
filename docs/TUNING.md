@@ -232,7 +232,26 @@ These are CPU figures with one looping clip; the Arc A380 hasn't been measured y
 
 ### Sung lines (`SUNG_LINES`)
 
-A character singing in the scene belongs in the subtitle; a song on the soundtrack doesn't. With vocal isolation on, the decoder hears both, and background lyrics turn up as lines (48 extra cues in silence on Cars). `SUNG_LINES=auto` (the default) sorts them on requests that isolate vocals: it finds the sung segments, matches each sung run's voice to the people who speak in the file, keeps the runs that match (flagged `sung`, written `♪ … ♪`) and drops the ones that don't. It does nothing, and costs nothing, on a request that doesn't isolate.
+A character singing in the scene belongs in the subtitle; a song on the soundtrack doesn't. With vocal isolation on, the decoder hears both, and background lyrics turn up as lines (48 extra cues in silence on Cars). `SUNG_LINES=auto` (the default) finds the sung segments on requests that isolate vocals and flags them (`sung`, written `♪ … ♪`). With `SUNG_LINES_DROP_BACKGROUND=true` it also matches each sung run's voice to the people who speak in the file, keeps the runs that match and drops the ones that don't. It does nothing, and costs nothing, on a request that doesn't isolate.
+
+**The drop is off by default** (`SUNG_LINES_DROP_BACKGROUND=false`). The voice match assumes a character's singing voice matches their speaking voice. On the eight tuning titles below it did, but on held-out musicals it didn't, and the rule dropped their songs. Measured on the Arc A380 (isolated requests, the drop on):
+
+| title | sung segments | kept as scene singing | dropped as background |
+| --- | --- | --- | --- |
+| Descendants (musical) | 311 | 5 | 289 |
+| Hercules (musical) | 281 | 63 | 188 |
+| Charlie's Angels (soundtrack songs) | 158 | 57 | 58 |
+
+No `SUNG_LINES_MATCH` value fixes it. Replaying the rule on the server path's own inputs (dev01, the same thresholds otherwise), at each match bar (kept / dropped):
+
+| title | 0.35 (default) | 0.25 | 0.15 |
+| --- | --- | --- | --- |
+| Descendants: songs that should be kept | 19 / 265 | 94 / 198 | 304 / 27 |
+| Reacher: soundtrack that should be dropped | 0 / 32 | 23 / 14 | 38 / 4 |
+| Cars: mostly soundtrack | 157 / 44 | 214 / 3 | 218 / 0 |
+| Charlie's Angels: soundtrack | 98 / 44 | 118 / 37 | 162 / 0 |
+
+At 0.25 Reacher already keeps most of its soundtrack while Descendants keeps a third of its songs, and at 0.15 almost nothing is dropped anywhere. Dropping a musical's songs is worse than keeping a soundtrack's lyrics with music notes, so `auto` marks and keeps them all until a better test than the voice match exists. With the drop off, the voice model isn't downloaded or run. The rest of this section describes the rule with the drop on.
 
 **How it decides.**
 
@@ -301,9 +320,9 @@ A character singing in the scene belongs in the subtitle; a song on the soundtra
 
 **Models.** A sound tagger (21 MB) and a voice model (26 MB), kept in the model cache, pinned by sha256, and run on the CPU in numpy and ONNX Runtime; NOTICE.md has their sources and licences.
 
-- **At startup** a model is downloaded with the others only when every request would use it: the tagger under `SUNG_LINES=always`, and both under `auto` on a server with `ENABLE_VOCAL_SEPARATION=true` (where the voice model then runs on the long requests that contain sung segments).
-- **Otherwise** each is downloaded and loaded by the first request that needs it: the tagger by any request the setting acts on, the voice model by `auto` only. That request waits for the download; if it fails, the request's lines are returned as decoded, and requests in the next 10 minutes go without the model at once rather than each waiting through its own attempts.
-- `always` never loads the voice model, and `never` loads neither.
+- **At startup** a model is downloaded with the others only when every request would use it: the tagger under `SUNG_LINES=always` or under `auto` on a server with `ENABLE_VOCAL_SEPARATION=true`, and the voice model there too only with `SUNG_LINES_DROP_BACKGROUND=true` (it then runs on the long requests that contain sung segments).
+- **Otherwise** each is downloaded and loaded by the first request that needs it: the tagger by any request the setting acts on, the voice model only by `auto` with `SUNG_LINES_DROP_BACKGROUND=true`. That request waits for the download; if it fails, the request's lines are returned as decoded, and requests in the next 10 minutes go without the model at once rather than each waiting through its own attempts.
+- `always`, and `auto` with the drop off (the default), never load the voice model; `never` loads neither.
 - Both are unloaded with the engines.
 
 #### Recovering sung lines the speech mask hides (`SUNG_LINES_RECOVER`)

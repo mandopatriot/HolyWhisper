@@ -1,11 +1,12 @@
-"""SUNG_LINES: keep what a character sings in the scene, drop the soundtrack's songs.
+"""SUNG_LINES: flag sung lines, and optionally drop the soundtrack's songs.
 
 Runs on the decoded segments, before post-processing. The sound tagger reads the original
-audio and says which segments are sung; on a request that isolated vocals, the voice
-embedder reads the stem and ``sung_rule`` decides, run by run, whether a singer is one of
-the file's dialogue speakers. Kept sung segments get ``sung: true`` (and ``scene: true``
-when the voice matched), which the subtitle writers turn into music notes; background-song
-segments are dropped in ``auto``.
+audio and says which segments are sung. Sung segments get ``sung: true``, which the subtitle
+writers turn into music notes. For an ``auto`` request that isolated vocals, with
+``SUNG_LINES_DROP_BACKGROUND`` on, the voice embedder also reads the stem and ``sung_rule``
+decides, run by run, whether a singer is one of the file's dialogue speakers: a matched run
+gets ``scene: true``, and an unmatched one is dropped as a background song, except the lines
+its speech and short-run guards keep as ordinary ones. ``always`` uses the tagger only.
 
 ``auto`` acts only where it can know the speakers: the request isolated vocals, and the
 audio is at least ``SUNG_LINES_MIN_AUDIO_SEC`` long. Anything else -- a plain request, a
@@ -121,7 +122,7 @@ def apply(
     pause: Optional[Callable[[], Any]] = None,
     prepared: Optional[Prepared] = None,
 ) -> list:
-    """``segments`` with sung lines flagged and, in ``auto``, background songs dropped.
+    """``segments`` with sung lines flagged and, with SUNG_LINES_DROP_BACKGROUND in ``auto``, background songs dropped.
 
     ``mix_path`` is the request's audio and ``stem_path`` what was decoded: the vocal stem
     when the request isolated vocals, else the same file. ``pause`` is the request's
@@ -171,8 +172,8 @@ def _apply(segments: list, paths: tuple, pause: Optional[Callable[[], Any]], ste
         return segments
     tags = sound_tagger.segment_tags(steps, segments, config_sung.SUNG_LINES_TAGGER_STEP_SEC)
     limits = _limits()
-    # Nothing sung, nothing to judge: the stem is not decoded and the voice model is not loaded.
-    voices = _voices(stem_path, segments, pause) if _any_sung(tags, limits) else None
+    # Nothing sung, or nothing to drop: the stem is not decoded and the voice model is not loaded.
+    voices = _voices(stem_path, segments, pause) if _judges_voices(tags, limits) else None
     verdicts = sung_rule.verdicts(segments, tags, voices, limits)
     logger.info(
         "[Sung] %d of %d segments sung: %d scene singing, %d background dropped, %d unjudged (%.1f s)",
@@ -224,6 +225,11 @@ def _too_short(seconds: float) -> bool:
         return False
     logger.info("[Sung] %.0f s of audio is too short to know the speakers by; sung lines left as decoded.", seconds)
     return True
+
+
+def _judges_voices(tags: Any, limits: sung_rule.Thresholds) -> bool:
+    """Whether to read voices: only to drop background songs (SUNG_LINES_DROP_BACKGROUND), and only when something is sung."""
+    return config_sung.SUNG_LINES_DROP_BACKGROUND and _any_sung(tags, limits)
 
 
 def _any_sung(tags: Any, limits: sung_rule.Thresholds) -> bool:
