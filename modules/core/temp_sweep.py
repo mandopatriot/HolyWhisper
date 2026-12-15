@@ -45,7 +45,8 @@ def _remove(path: str) -> bool:
 #: Shared system temp roots (/tmp and /var/tmp): other programs' tmp*.wav may be there, so they are
 #: never swept. TEMP_DIR is one of them only when WHISPER_TEMP_DIR is unset outside the image.
 #: Built from path parts only because Bandit's B108 flags a "/tmp" literal as a predictable temp
-#: path; this is the opposite case, a deny-list nothing is written to, and the repo bans # nosec.
+#: path; this is the opposite case, a deny-list nothing is written to, and the repo bans inline
+#: Bandit suppressions.
 SHARED_ROOTS = tuple(os.path.join(os.sep, *parts) for parts in (("tmp",), ("var", "tmp")))
 
 
