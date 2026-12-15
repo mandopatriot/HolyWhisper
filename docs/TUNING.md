@@ -292,12 +292,14 @@ These are CPU figures with one looping clip.
 At 224 every one of the 14 non-empty windows was 3–19% slower than at 448, in both passes, and the text was identical on 19 of the 20 windows. The 20th, Chernobyl 1100, is a window that crashed on the old build. Why a cap the windows never reach costs time isn't known. So since 2026-12-15 the English default is 448, and 224 is opt-in.
 
 **What covers the loop memory now:**
+
 - **Fewer loops:** compact mode ends the decoder loops mask mode fell into over dialogue (see "Intel VAD mode" above).
-- **Memory released after the request:** the worker's GPU memory recycle (`INTEL_WORKER_GPU_MEM_LIMIT_MB`, 5500 MiB on the A380) rebuilds the pipeline after a request that left it above the limit.
+- **Memory released after the request:** the worker's GPU memory recycle (`INTEL_WORKER_GPU_MEM_LIMIT_MB`, 5500 MiB on the A380) rebuilds the pipeline after a request that left it above the limit and at least 256 MiB above its lowest reading since load.
 - **The text:** the loop re-decode (`INTEL_LOOP_REDECODE`) and the repeat filter handle what a loop writes.
 - **Not covered:** none of these limits the memory a loop takes while its own request is still running. That's what 224 did.
 
 **The rule for the first GPU run at 448:** the ten-title SRT run of window 7 is repeated in the same order after a restart, and the worker's GPU memory and recycles are compared title by title on S01E05, Chernobyl and Cars. At 224, the worker's reading after each request was 4784, 5151 and 5677 MiB, with one recycle after Cars, identical in both window 7 runs. The English default goes back to 224 if any of these happens on those titles:
+
 - a reading more than 300 MiB above the same title's at 224;
 - a worker death or a GPU out-of-memory error;
 - more recycles than at 224.

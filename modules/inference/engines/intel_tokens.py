@@ -5,9 +5,9 @@ applies per window. A window that loops can run to it and keep the memory it nee
 (openvinotoolkit/openvino.genai#5263); one that stops short of it is unchanged. On CPU
 (docs/TUNING.md) English film audio never used more than 150 content tokens in a window,
 and 224 left every English transcript identical while cutting a looping clip's tokens,
-time and memory. On the Arc A380, 224 slowed every English window by 3-19% with the same
-text, so both default to 448 (no cap); INTEL_MAX_NEW_TOKENS_EN=224 is opt-in. Dense speech
-in other scripts used up to 336.
+time and memory. On the Arc A380, 224 slowed each of the 14 non-empty English windows
+tested by 3-19%, with the same text on 19 of 20, so both default to 448 (no cap);
+INTEL_MAX_NEW_TOKENS_EN=224 is opt-in. Dense speech in other scripts used up to 336.
 
 The language is the request's, or the one detected before decoding. Auto-detection on
 the engine's first chunk is decoded with INTEL_MAX_NEW_TOKENS, and the cap follows the
