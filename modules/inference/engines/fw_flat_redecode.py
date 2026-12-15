@@ -19,6 +19,7 @@ from __future__ import annotations
 import dataclasses
 import importlib
 import logging
+import re
 from typing import Any, Callable, Iterable, Iterator, List, Optional
 
 from modules.core import config_intel
@@ -28,12 +29,16 @@ logger = logging.getLogger(__name__)
 
 SAMPLE_RATE = 16000
 MAX_ADDED = 0.20
+_WORD = re.compile(r"[^\W_]+(?:'[^\W_]+)*")
+
+
+def _word_count(items: List[Any]) -> int:
+    return sum(len(_WORD.findall(str(item.text or "").lower())) for item in items)
 
 
 def _added_share(new: List[Any], old: List[Any]) -> float:
     """How many more words the re-decode has than the original, as a share of the original's."""
-    before = len(flat._words(flat._text(old)))
-    after = len(flat._words(flat._text(new)))
+    before, after = _word_count(old), _word_count(new)
     return (after - before) / before if before else 0.0
 
 
@@ -56,24 +61,21 @@ def _worth(held: List[Any]) -> bool:
     return _flat_count(held) >= flat.MIN_SEGMENTS and held[-1].end - held[0].start <= flat.MAX_SPAN_SEC
 
 
-class _Redecoder:
-    """Decodes a span of the request's audio again, the audio read once, on first use."""
+def _redecoder(model: Any, audio_path: str, params: dict) -> Callable[[float, float], List[Any]]:
+    """A function that decodes a span of the request's audio again; the audio is read once, on first use."""
+    cache: dict = {}
 
-    def __init__(self, model: Any, audio_path: str, params: dict):
-        self.model, self.audio_path, self.params = model, audio_path, params
-        self._audio: Optional[Any] = None
-
-    def _samples(self) -> Any:
-        if self._audio is None:
-            self._audio = _decode_audio(self.audio_path)
-        return self._audio
-
-    def __call__(self, start: float, end: float) -> List[Any]:
-        clip = self._samples()[int(start * SAMPLE_RATE) : int(end * SAMPLE_RATE)]
-        params = {**self.params, "initial_prompt": flat.STYLE_TEXT, "vad_filter": False}
-        params.pop("clip_timestamps", None)
-        segments, _ = self.model.transcribe(clip, **params)
+    def redecode(start: float, end: float) -> List[Any]:
+        if "audio" not in cache:
+            cache["audio"] = _decode_audio(audio_path)
+        first, stop = int(start * SAMPLE_RATE), int(end * SAMPLE_RATE)
+        clip = cache["audio"][first:stop]
+        call = {**params, "initial_prompt": flat.STYLE_TEXT, "vad_filter": False}
+        call.pop("clip_timestamps", None)
+        segments, _ = model.transcribe(clip, **call)
         return [_shifted(segment, start) for segment in segments]
+
+    return redecode
 
 
 def _decode_audio(audio_path: str) -> Any:
@@ -131,4 +133,4 @@ def wrap(model: Any, audio_path: Any, result: tuple, params: dict) -> tuple:
     language = _language(params, info)
     if not language:
         return result
-    return repaired(segments, _Redecoder(model, audio_path, {**params, "language": language, "multilingual": False})), info
+    return repaired(segments, _redecoder(model, audio_path, {**params, "language": language, "multilingual": False})), info
