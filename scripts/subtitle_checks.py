@@ -62,7 +62,8 @@ def _words(text: str) -> list[str]:
 
 
 def _letters_without_capitals(text: str) -> bool:
-    return any(ch.isalpha() for ch in text) and not any(ch.isupper() for ch in text)
+    """Lower-case letters and no capital. Scripts without case (Hangul, Arabic) have neither, so never match."""
+    return any(ch.islower() for ch in text) and not any(ch.isupper() for ch in text)
 
 
 def is_lowercase_line(cue: dict) -> bool:
@@ -144,11 +145,15 @@ def _three_word_runs(text: str) -> set[str]:
     return {" ".join(trio) for trio in zip(words, words[1:], words[2:])}
 
 
+def _padded(text: str) -> str:
+    return f" {' '.join(_words(text))} "
+
+
 def _echoes(cue: dict, runs: set[str], reference: list[dict]) -> bool:
-    # Padded with spaces, so a run matches whole words only ("a car is" isn't inside "ha car is").
-    text = f" {' '.join(_words(cue['text']))} "
-    near = f" {' '.join(' '.join(_words(ref['text'])) for ref in _touching(cue, reference, margin=3.0))} "
-    return any(f" {run} " in text and f" {run} " not in near for run in runs)
+    """A prompt run in the cue that no single nearby reference cue has (runs match whole words only)."""
+    text = _padded(cue["text"])
+    near = [_padded(ref["text"]) for ref in _touching(cue, reference, margin=3.0)]
+    return any(f" {run} " in text and not any(f" {run} " in ref for ref in near) for run in runs)
 
 
 def prompt_echoes(cues: list[dict], prompt: str, reference: Optional[list[dict]] = None) -> list[dict]:

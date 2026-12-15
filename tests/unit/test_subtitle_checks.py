@@ -136,3 +136,16 @@ def test_clock_rounds_before_splitting():
     """59.97 s is 0:01:00.0, not 0:00:60.0."""
     assert checks.describe(_cue(59.97, 61, "x")).startswith("0:01:00.0 ")
     assert checks.describe(3599.96).startswith("1:00:00.0 ")
+
+
+def test_scripts_without_case_are_not_lowercase_streams():
+    """Hangul and Arabic have letters but no case: never a lowercase line."""
+    assert not checks.is_lowercase_line(_cue(0, 1, "안녕하세요 반갑습니다 정말로"))
+    assert not checks.is_lowercase_line(_cue(0, 1, "مرحبا كيف حالك اليوم"))
+
+
+def test_an_echo_split_across_two_reference_cues_is_not_excused():
+    """Each nearby reference cue is checked on its own: words split over two cues don't excuse an echo."""
+    reference = [_cue(10, 11, "I don't"), _cue(11, 12, "know, sir.")]
+    cue = _cue(10, 12, "I don't know, sir.")
+    assert checks.prompt_echoes([cue], "I don't know, sir!", reference) == [cue]
