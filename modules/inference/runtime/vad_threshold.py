@@ -1,7 +1,8 @@
 """The Silero threshold a request's speech detection uses: ``INTEL_VAD_THRESHOLD`` on INTEL-WHISPER.
 
-``VAD_THRESHOLD`` drives the decode mask, the speech-region splitting, gap filling, the resume
-path and the after-decode speech check. On INTEL-WHISPER all of them use ``INTEL_VAD_THRESHOLD``
+``VAD_THRESHOLD`` drives the decode mask, the speech-region splitting, the decode of each gap
+clip, the resume path and the after-decode speech check (finding the gaps uses
+``LD_VAD_THRESHOLD``). On INTEL-WHISPER all of them use ``INTEL_VAD_THRESHOLD``
 instead (0.3 by default, measured with compact mode on the Arc A380); every other engine keeps
 ``VAD_THRESHOLD`` (0.5), which has no measurement for a lower value. The engine is the one
 serving the request's unit, so a CPU unit that fell back to faster-whisper keeps 0.5.

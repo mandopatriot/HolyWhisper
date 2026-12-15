@@ -23,10 +23,17 @@ LOOP_MIN_SEGMENTS = 6
 LOOP_MAX_SEGMENT_SEC = 2.0
 
 
+def _short(item: Any) -> bool:
+    """A closed segment (a real end, not GenAI's open -1) of LOOP_MAX_SEGMENT_SEC or less."""
+    end = float(item.end_ts)
+    return end >= 0 and 0 <= end - flat.start_of(item) <= LOOP_MAX_SEGMENT_SEC
+
+
 def _is_loop_step(chunks: List[Any], first: int, index: int) -> bool:
+    """Whether segment ``index`` continues the run that starts at ``first``: both short and closed, same words."""
     words = flat.words(chunks[first].text)
-    short = flat.end_of(chunks[index]) - flat.start_of(chunks[index]) <= LOOP_MAX_SEGMENT_SEC
-    return bool(words) and flat.words(chunks[index].text) == words and short
+    same = flat.words(chunks[index].text) == words
+    return bool(words) and same and _short(chunks[first]) and _short(chunks[index])
 
 
 def loop_spans(chunks: List[Any]) -> List[tuple]:

@@ -94,8 +94,57 @@ def test_switched_off_or_no_language_leaves_the_result(monkeypatch):
     assert not calls
 
 
+def test_a_long_first_segment_or_an_open_end_is_not_part_of_a_loop():
+    """Every looped segment is closed and 2 s or less: a long first one or an open-ended last one stays out."""
+    long_first = [_chunk(0.0, 5.0, "I'm sorry.")] + [_chunk(5.0 + k, 6.0 + k, "I'm sorry.") for k in range(6)]
+    assert loop.loop_spans(long_first) == [(1, 7)]
+    open_end = [_chunk(float(k), k + 1.0, "I'm sorry.") for k in range(6)] + [_chunk(6.0, -1.0, "I'm sorry.")]
+    assert loop.loop_spans(open_end) == [(0, 6)]
+    too_few = open_end[1:]
+    assert not loop.loop_spans(too_few)
+
+
 def test_redecoded_runs_loops_then_lowercase_streams(monkeypatch):
-    """Both passes run on one chunk's result; nothing to do returns it unchanged."""
+    """A loop and a later lowercase stream in one chunk's result: both re-decoded, in that order, both replaced."""
+    stream = [
+        _chunk(10.0, 13.0, "only dead men keep"),
+        _chunk(13.0, 16.0, "secrets you taught me"),
+        _chunk(16.0, 19.0, "that son fury why"),
+    ]
+    chunks = list(LOOPED[:-1]) + stream + [_chunk(19.0, 21.0, "Bye.")]
+    # The stream's clip starts at the segment before it ("Where were you?", 8-10 s after the loop's repair).
+    punctuated = [
+        _chunk(0.0, 2.0, "Where were you?"),
+        _chunk(2.0, 5.0, "Only dead men keep secrets."),
+        _chunk(5.0, 8.0, "You taught me that, son."),
+        _chunk(8.0, 11.0, "Fury, why?"),
+    ]
+    replies = [FIXED, punctuated]
+    calls = []
+
+    def fake(_engine, audio, gen_config):
+        calls.append((len(audio), gen_config.hotwords))
+        return SimpleNamespace(chunks=replies[len(calls) - 1], words=None, language="en")
+
+    monkeypatch.setattr(intel_beam, "generate", fake)
+    result = SimpleNamespace(chunks=chunks, words=None, language="en")
+    out = loop.redecoded(None, np.zeros(16000 * 30, dtype=np.float32), _config(), result)
+    assert [c.text for c in out.chunks] == [
+        "Hello there.",
+        "I'm sorry.",
+        "I was just trying to get a hold of you.",
+        "Where were you?",
+        "Only dead men keep secrets.",
+        "You taught me that, son.",
+        "Fury, why?",
+        "Bye.",
+    ]
+    assert [length for length, _ in calls] == [16000 * 8, 16000 * 11]
+    assert all(hotwords == flat.STYLE_TEXT for _, hotwords in calls)
+
+
+def test_redecoded_leaves_a_result_with_nothing_to_repair(monkeypatch):
+    """No loop and no lowercase stream: no decode, the same result back."""
     calls = _engine(monkeypatch, FIXED)
     plain = SimpleNamespace(chunks=[_chunk(0.0, 2.0, "Hello there.")], words=None, language="en")
     assert loop.redecoded(None, np.zeros(10), _config(), plain) is plain
