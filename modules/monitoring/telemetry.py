@@ -176,6 +176,7 @@ def get_service_stats() -> dict[str, Any]:
         "version": config.VERSION,
         "edition": config.IMAGE_EDITION,
         "version_display": config.VERSION_DISPLAY,
+        "build": config.IMAGE_BUILD,
         "uptime_sec": time.time() - SERVICE_START_TIME,
         "scheduler": {"active": actual_active, "queued": actual_queued},
         "active_sessions": actual_active,
