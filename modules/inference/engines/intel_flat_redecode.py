@@ -8,9 +8,9 @@ After each chunk's ``generate()``, three or more such segments in a row (``INTEL
 on by default) are decoded again as their own clip, starting one segment earlier so the clip begins
 on a sentence, with a short punctuated style text added to ``hotwords`` (after any hotwords already
 set). GenAI passes hotwords to every window. The re-decode replaces the stream only when it has
-capitals and sentence punctuation,
-keeps at least 80% of the stream's words, repeats no line three times, and repeats no three words
-in a row of the style text that the original didn't have (Whisper can echo its prompt).
+capitals and sentence punctuation, keeps at least 80% of the stream's words, repeats no line three
+times, and repeats no three words in a row of the style text that the original didn't have
+(Whisper can echo its prompt).
 Otherwise the original stays. Measured in docs/TUNING.md ("Lowercase streams").
 """
 
