@@ -27,7 +27,6 @@ from modules.inference.engines import intel_flat_redecode as flat
 
 logger = logging.getLogger(__name__)
 
-SAMPLE_RATE = 16000
 MAX_ADDED = 0.20
 _WORD = re.compile(r"[^\W_]+(?:'[^\W_]+)*")
 
