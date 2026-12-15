@@ -230,6 +230,37 @@ The looping clip's runaway tokens never reached its text, so the cap only cut th
 
 These are CPU figures with one looping clip; the Arc A380 hasn't been measured yet. Both settings are read at startup, so other values can be tried with a restart.
 
+### Lowercase streams (`INTEL_FLAT_REDECODE`)
+
+OpenVINO GenAI decodes every 30 s window from a fresh decoder state. A window that starts in the middle of a sentence often comes out as one lowercase stream with no punctuation, the lines of several speakers run together: "only dead men keep secrets you taught me that son fury why haven't you called".
+
+With `INTEL_FLAT_REDECODE` on (the default), three or more such segments in a row are decoded again as their own clip:
+- starting one segment earlier, so the clip begins on a sentence;
+- with a short punctuated style text as `hotwords`, which GenAI passes to every window.
+
+The re-decode replaces the stream only when all of these hold:
+- it has capitals and sentence punctuation;
+- it keeps at least 80% of the stream's words;
+- it repeats no line three times;
+- it repeats no three words in a row of the style text that the original didn't have, since Whisper can echo its prompt.
+
+Otherwise the original stays.
+
+**Measured on the A380** (window 6, the defaults with and without the switch, S01E05, Chernobyl and Cars):
+
+| title | lowercase streams (cues) | WER | spoken lines kept | prompt echoes |
+| --- | --- | --- | --- | --- |
+| S01E05 | 0 → 0 | 0.161 → 0.155 | 325 → 327 of 371 | 0 → 0 |
+| Chernobyl | 2 (6) → 0 | 0.237 → 0.242 | 392 → 393 of 521 | 1 → 1 |
+| Cars | 1 (4) → 0 | 0.316 → 0.314 | 1117 → 1121 of 1509 | 1 → 1 |
+
+- **Under `INTEL_VAD_MODE=compact` with `VAD_THRESHOLD=0.3`** (more streams): S01E05 lost 2 streams of 16 cues, Cars 1 of 5, at the same WER.
+- **Cost:** on dev01's CPU, with nothing else running, wall time rose by 0.9% on S01E05 and 1.7% on Cars.
+- **Caveat:** the A380 "on" runs also had two other re-decodes on (loops and skipped windows). Streams are only touched by this one, but the WER and lines-kept changes are the three together.
+- **Not on by default:**
+  - The loop re-decode left a 20-segment loop on Cars at the defaults, and its S01E05 run collapsed a new 13-segment one.
+  - The skipped-window re-decode also wrote songs the decoder had skipped, and one repeated line, and still lacks a check that skips sung spans.
+
 ### Sung lines (`SUNG_LINES`)
 
 A character singing in the scene belongs in the subtitle; a song on the soundtrack doesn't. With vocal isolation on, the decoder hears both, and background lyrics turn up as lines (48 extra cues in silence on Cars). `SUNG_LINES=auto` (the default) finds the sung segments on requests that isolate vocals and flags them (`sung`, written `♪ … ♪`). With `SUNG_LINES_DROP_BACKGROUND=true` it also matches each sung run's voice to the people who speak in the file, keeps the runs that match and drops the ones that don't. It does nothing, and costs nothing, on a request that doesn't isolate.
@@ -374,6 +405,24 @@ Only where the engine's speech VAD masks the audio (`vad_filter` on, the default
   - More background-song cues are kept (Reacher 1 to 7, Cars 41 to 46), since unmasked songs reach the decoder and the rule drops only some of them.
   - The tagger now runs before the decode, 20–100 s per title (356 s over the eight titles, about 7% of their 79 min), and its tags are reused by the rule, so it moves work the rule did anyway. The total time didn't rise in these runs: they were faster than the baseline's on every title (60.6 against 67.8 min for the seven titles). One run each, in different windows, so that comparison doesn't measure the setting's own cost.
   - Encanto (102 min), measured afterwards on b8dc3b8 as its baseline: 311 → 383 of 421 scene-sung cues, 725 → 772 of 957 spoken ones, background-song cues 20 → 13 of 198, and 6 → 3 cues where the human subtitle has nothing. The requests took 1135 s and 1129 s, but the baseline started cold, with an 8 s engine load inside it. One run each, so the times don't measure the setting's cost. Over all eight titles: 396 → 504 of 582 scene-sung and 4889 → 4952 of 5683 spoken cues.
+
+#### Short sung runs (`SUNG_LINES_MARK_SHORT_RUN_SEC`, `SUNG_LINES_MARK_SHORT_RATIO`)
+
+The tagger hears a shout over music as singing often enough that spoken lines got music notes ("♪ Yo, Chuck! ♪", Cars 9:57). Shouts come alone or in short bursts, and scene songs come in long runs. So in a run of marked lines with under `SUNG_LINES_MARK_SHORT_RUN_SEC` (10) seconds of sung time, a line keeps its notes only when its Singing/Speech ratio (log10) is at least `SUNG_LINES_MARK_SHORT_RATIO` (0): it hears at least as much Singing as Speech. Otherwise it's an ordinary line. Only notes change; what is dropped as background is unchanged. `SUNG_LINES_MARK_SHORT_RUN_SEC=0` turns it off.
+
+**Measured offline** (the rule replayed over each title's human subtitle, dev01's tags):
+
+| titles | notes on spoken lines | notes right | sung lines with notes |
+| --- | --- | --- | --- |
+| the 8 tuning titles | 99 → 45 | 84% → 92% | 538 → 525 of 712 |
+| 3 held out (Descendants, Hercules, Charlie's Angels) | 124 → 35 | 81% → 93% | 515 → 493 of 646 |
+
+**Measured on the A380** (isolated requests, the setting at 10 s, both sides from the same run):
+
+| titles | notes on spoken lines | human ♪ lines with a note |
+| --- | --- | --- |
+| Bubble, WL, Derry, Reacher, Encanto, Cars | 114 → 37 | 537 → 525 |
+| Descendants, Hercules, Charlie's Angels | 85 → 19 | 117 → 107 |
 
 ### Speech in a language Whisper doesn't know (known limit)
 

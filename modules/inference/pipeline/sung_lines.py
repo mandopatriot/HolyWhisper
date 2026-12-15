@@ -249,6 +249,8 @@ def _limits() -> sung_rule.Thresholds:
         match=config_sung.SUNG_LINES_MATCH,
         keep_speech=config_sung.SUNG_LINES_KEEP_SPEECH,
         min_run_sec=config_sung.SUNG_LINES_MIN_RUN_SEC,
+        mark_short_run_sec=config_sung.SUNG_LINES_MARK_SHORT_RUN_SEC,
+        mark_short_ratio=config_sung.SUNG_LINES_MARK_SHORT_RATIO,
     )
 
 

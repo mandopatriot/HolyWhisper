@@ -69,6 +69,12 @@ SUNG_LINES_KEEP_SPEECH = config_paths.float_env("SUNG_LINES_KEEP_SPEECH", 0.15, 
 #: ones: a spoken "Aww." or "Mm-hmm." over music that the tagger heard as singing. A
 #: soundtrack song is a long run. 0 turns this off. Measured in docs/TUNING.md.
 SUNG_LINES_MIN_RUN_SEC = config_paths.float_env("SUNG_LINES_MIN_RUN_SEC", 6.0, minimum=0.0, maximum=600.0)
+#: In a run of sung-marked lines with less sung time than this, a line keeps its music notes only
+#: when its Singing/Speech ratio is at least SUNG_LINES_MARK_SHORT_RATIO; otherwise it stays an
+#: ordinary line. Shouts over music were the wrong notes (Cars "Yo, Chuck!"). 0 turns it off.
+#: Measured in docs/TUNING.md (sung lines, short runs).
+SUNG_LINES_MARK_SHORT_RUN_SEC = config_paths.float_env("SUNG_LINES_MARK_SHORT_RUN_SEC", 10.0, minimum=0.0, maximum=600.0)
+SUNG_LINES_MARK_SHORT_RATIO = config_paths.float_env("SUNG_LINES_MARK_SHORT_RATIO", 0.0, minimum=-3.0, maximum=3.0)
 #: Recover sung lines the speech mask hides: on a request ``auto`` acts on, the sound tagger
 #: runs before the decode, and every second where it hears singing (Singing at or above
 #: ``SUNG_LINES_RATIO`` against Speech, and Singing at least this) is decoded although the
