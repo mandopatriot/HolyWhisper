@@ -194,7 +194,8 @@ services:
       # Most tokens decoded per 30 s window (1-448; 448 = no cap): English requests, then all others.
       - INTEL_MAX_NEW_TOKENS_EN=${INTEL_MAX_NEW_TOKENS_EN:-224}
       - INTEL_MAX_NEW_TOKENS=${INTEL_MAX_NEW_TOKENS:-448}
-      # Decode lowercase streams (3+ segments with no capitals or punctuation) again as their own clip.
+      # Decode lowercase streams again as their own clip: 3+ segments in a row, each with 3+ words,
+      # lowercase letters and no capitals or sentence punctuation.
       - INTEL_FLAT_REDECODE=${INTEL_FLAT_REDECODE:-true}
       # Beam search (ASR_BEAM_SIZE) on an Intel GPU instead of greedy; measure before enabling.
       - INTEL_GPU_BEAM_SEARCH=${INTEL_GPU_BEAM_SEARCH:-false}
