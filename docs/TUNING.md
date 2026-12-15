@@ -94,6 +94,7 @@ The service provides two strategies for managing model memory when the system is
 ```yaml
 environment:
   - AGGRESSIVE_OFFLOAD=true
+
 ```
 
 Models are immediately unloaded from memory when all active sessions complete and no tasks remain waiting in the queue. This is ideal for shared-resource environments where RAM must be reclaimed as fast as possible without interrupting work that is already queued.
@@ -104,6 +105,7 @@ Reclaim logs report process RSS explicitly (`RAM(RSS)`) and, on NVIDIA hosts wit
 ```yaml
 environment:
   - MODEL_IDLE_TIMEOUT=300
+
 ```
 
 When set to a positive value (in seconds), models remain warm in memory after the last session completes. A deferred `threading.Timer` is started after the last task finishes and only purges models after the timeout elapses. If new tasks arrive during the waiting period, the timer is automatically cancelled and rescheduled, keeping models warm for bursty workloads.
@@ -142,6 +144,7 @@ this before assuming the model is at fault:
 ```yaml
 environment:
   - WHISPERX_WORKER_CALL_TIMEOUT_SEC=7200
+
 ```
 
 ## ⚙️ ASR Backend Engines (ASR_ENGINE)
@@ -174,6 +177,7 @@ Use `INITIAL_PROMPT` to provide context that guides the transcription model:
 ```yaml
 environment:
   - INITIAL_PROMPT=This video contains speech in English with technical terminology.
+
 ```
 
 This can also be overridden per-request using the `initial_prompt` query parameter.
@@ -229,6 +233,39 @@ Measured on CPU with a test script that drives the engine directly, since a serv
 The looping clip's runaway tokens never reached its text, so the cap only cut the time and memory they cost. Dense speech does need more than 256: Russian, with more tokens per word in Whisper's vocabulary, filled 336 in a window, and the truncated windows lost words (256) or repeated garbled text (224). Fast speech in other token-heavy scripts would hit the same limit, so the cap applies to English only by default.
 
 These are CPU figures with one looping clip; the Arc A380 hasn't been measured yet. Both settings are read at startup, so other values can be tried with a restart.
+
+### Lowercase streams (`INTEL_FLAT_REDECODE`)
+
+OpenVINO GenAI decodes every 30 s window from a fresh decoder state. A window that starts in the middle of a sentence often comes out as one lowercase stream with no punctuation, the lines of several speakers run together: "only dead men keep secrets you taught me that son fury why haven't you called".
+
+With `INTEL_FLAT_REDECODE` on (the default), three or more such segments in a row are decoded again as their own clip:
+
+- starting one segment earlier, so the clip begins on a sentence;
+- with a short punctuated style text added to `hotwords`, which GenAI passes to every window. Hotwords already set (by a request, say) are kept, with the style text after them.
+
+The re-decode replaces the stream only when all of these hold:
+
+- it has capitals and sentence punctuation;
+- it keeps at least 80% of the stream's words;
+- it repeats no line three times;
+- it repeats no three words in a row of the style text that the original didn't have, since Whisper can echo its prompt.
+
+Otherwise the original stays. It also stays when the re-decode fails, when the stream's last segment has no end time (the clip would stop short), and on a request whose language is still being detected (its first chunk), since a short clip could detect another language. Words are matched with Unicode case and counted per occurrence.
+
+**Measured on the A380** (window 6, the defaults with and without the switch, S01E05, Chernobyl and Cars):
+
+| title | lowercase streams (cues) | WER | spoken lines kept | prompt echoes |
+| --- | --- | --- | --- | --- |
+| S01E05 | 0 → 0 | 0.161 → 0.155 | 325 → 327 of 371 | 0 → 0 |
+| Chernobyl | 2 (6) → 0 | 0.237 → 0.242 | 392 → 393 of 521 | 1 → 1 |
+| Cars | 1 (4) → 0 | 0.316 → 0.314 | 1117 → 1121 of 1509 | 1 → 1 |
+
+- **Under `INTEL_VAD_MODE=compact` with `VAD_THRESHOLD=0.3`** (more streams): S01E05 lost 2 streams of 16 cues, Cars 1 of 5, at the same WER.
+- **Cost:** on dev01's CPU, with nothing else running, wall time rose by 0.9% on S01E05 and 1.7% on Cars.
+- **Caveat:** the A380 "on" runs also had two other re-decodes on (loops and skipped windows). Streams are only touched by this one, but the WER and lines-kept changes are the three together.
+- **Not on by default:**
+  - The loop re-decode left a 20-segment loop on Cars at the defaults, and its S01E05 run collapsed a new 13-segment one.
+  - The skipped-window re-decode also wrote songs the decoder had skipped, and one repeated line, and still lacks a check that skips sung spans.
 
 ### Sung lines (`SUNG_LINES`)
 
@@ -375,6 +412,24 @@ Only where the engine's speech VAD masks the audio (`vad_filter` on, the default
   - The tagger now runs before the decode, 20–100 s per title (356 s over the eight titles, about 7% of their 79 min), and its tags are reused by the rule, so it moves work the rule did anyway. The total time didn't rise in these runs: they were faster than the baseline's on every title (60.6 against 67.8 min for the seven titles). One run each, in different windows, so that comparison doesn't measure the setting's own cost.
   - Encanto (102 min), measured afterwards on b8dc3b8 as its baseline: 311 → 383 of 421 scene-sung cues, 725 → 772 of 957 spoken ones, background-song cues 20 → 13 of 198, and 6 → 3 cues where the human subtitle has nothing. The requests took 1135 s and 1129 s, but the baseline started cold, with an 8 s engine load inside it. One run each, so the times don't measure the setting's cost. Over all eight titles: 396 → 504 of 582 scene-sung and 4889 → 4952 of 5683 spoken cues.
 
+#### Short sung runs (`SUNG_LINES_MARK_SHORT_RUN_SEC`, `SUNG_LINES_MARK_SHORT_RATIO`)
+
+The tagger hears a shout over music as singing often enough that spoken lines got music notes ("♪ Yo, Chuck! ♪", Cars 9:57). Shouts come alone or in short bursts, and scene songs come in long runs. So in a run of marked lines with under `SUNG_LINES_MARK_SHORT_RUN_SEC` (10) seconds of sung time, a line keeps its notes only when its Singing/Speech ratio (log10) is at least `SUNG_LINES_MARK_SHORT_RATIO` (0): it hears at least as much Singing as Speech. Otherwise it's an ordinary line: no notes in subtitles, and no `sung` (or `scene`) flag in JSON. Only the marking changes; what is dropped as background is unchanged. `SUNG_LINES_MARK_SHORT_RUN_SEC=0` turns it off.
+
+**Measured offline** (the rule replayed over each title's human subtitle, dev01's tags):
+
+| titles | notes on spoken lines | notes right | sung lines with notes |
+| --- | --- | --- | --- |
+| the 8 tuning titles | 99 → 45 | 84% → 92% | 538 → 525 of 712 |
+| 3 held out (Descendants, Hercules, Charlie's Angels) | 124 → 35 | 81% → 93% | 515 → 493 of 646 |
+
+**Measured on the A380** (isolated requests, the setting at 10 s, both sides from the same run):
+
+| titles | notes on spoken lines | human ♪ lines with a note |
+| --- | --- | --- |
+| Bubble, WL, Derry, Reacher, Encanto, Cars | 114 → 37 | 537 → 525 |
+| Descendants, Hercules, Charlie's Angels | 85 → 19 | 117 → 107 |
+
 ### Speech in a language Whisper doesn't know (known limit)
 
 A transcription request that names its language (Bazarr sends `language=en`) decodes every passage as that language, unless `ASR_FORCE_TRANSCRIPTION` (or the request's `force_transcription`) is on. Translation requests, and transcriptions with forced transcription on, follow the language of each passage instead (see `ASR_FORCE_TRANSCRIPTION` in the README), and this paragraph doesn't apply to them. For a language Whisper knows, that mostly works out: Spanish dialogue comes out as an English translation, close to what forced subtitles give, and some lines stay in their own language. For a language it barely knows or an invented one (Arapaho, Scottish Gaelic, a film's alien language), it writes invented words or plausible English that was never said, such as "He na know a man." or "DINGRAR!". There is no setting for this. A check was measured on 2026-12-13 and not built: Whisper's language identification can't tell an unknown language from accented or noisy English on short lines (at any model size, it tagged about half of such passages while also tagging up to 1.5% of ordinary English lines), and the one combination that looked safe needs the decoder's word confidence, which OpenVINO GenAI does not report. In ten ordinary English titles (6.85 hours) there was one such passage.
@@ -443,6 +498,7 @@ environment:
   - WHISPER_TEMP_DIR=/tmp/whisper
 tmpfs:
   - /tmp/whisper:size=2G,mode=1777
+
 ```
 
 `mode=1777` is required for restart-safe uploads: `docker compose restart`

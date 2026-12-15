@@ -194,6 +194,9 @@ services:
       # Most tokens decoded per 30 s window (1-448; 448 = no cap): English requests, then all others.
       - INTEL_MAX_NEW_TOKENS_EN=${INTEL_MAX_NEW_TOKENS_EN:-224}
       - INTEL_MAX_NEW_TOKENS=${INTEL_MAX_NEW_TOKENS:-448}
+      # Decode lowercase streams again as their own clip: 3+ segments in a row, each with 3+ words,
+      # lowercase letters and no capitals or sentence punctuation.
+      - INTEL_FLAT_REDECODE=${INTEL_FLAT_REDECODE:-true}
       # Beam search (ASR_BEAM_SIZE) on an Intel GPU instead of greedy; measure before enabling.
       - INTEL_GPU_BEAM_SEARCH=${INTEL_GPU_BEAM_SEARCH:-false}
       # Beam search's loop guard: no_repeat_ngram_size (0 = unset); greedy uses the penalty.
@@ -242,6 +245,10 @@ services:
       # Tagger step: 1.0 (about 2 min per hour of audio on two cores) or 0.5 (about 4 min; keeps
       # a few more sung lines).
       - SUNG_LINES_TAGGER_STEP_SEC=${SUNG_LINES_TAGGER_STEP_SEC:-1.0}
+      # In a marked run with less sung time than this (s), a line keeps its notes only at or above
+      # the ratio (log10 Singing/Speech; 0 = at least as much Singing as Speech). 0 s = off.
+      - SUNG_LINES_MARK_SHORT_RUN_SEC=${SUNG_LINES_MARK_SHORT_RUN_SEC:-10}
+      - SUNG_LINES_MARK_SHORT_RATIO=${SUNG_LINES_MARK_SHORT_RATIO:-0}
 
       # --- [HALLUCINATION FILTERS] ---
       # Collapse this many identical segments in a row to one (min 2).
