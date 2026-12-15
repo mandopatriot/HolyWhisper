@@ -8,7 +8,7 @@ import pytest
 import yaml
 
 from modules.core import config_intel
-from modules.inference.engines import intel_beam
+from modules.inference.engines import intel_beam, intel_engine
 from modules.inference.engines import intel_flat_redecode as flat
 
 
@@ -186,3 +186,15 @@ def test_compose_forwards_the_switch_with_the_codes_default():
     """docker-compose.yml passes INTEL_FLAT_REDECODE through, on by default like the code."""
     compose = yaml.safe_load((Path(__file__).resolve().parents[3] / "docker-compose.yml").read_text(encoding="utf-8"))
     assert "INTEL_FLAT_REDECODE=${INTEL_FLAT_REDECODE:-true}" in compose["services"]["whisper-pro-asr"]["environment"]
+
+
+def test_an_auto_language_request_is_repaired_from_its_second_chunk_on():
+    """No language on the first chunk: skipped. The engine then locks the detected language into gen_config,
+    so every later chunk of the same request is repaired."""
+    gen_config = SimpleNamespace(hotwords=None, language=None, lang_to_id={"<|en|>": 50259, "<|ko|>": 50264})
+    assert flat._to_repair(list(STREAM), gen_config) == []
+    engine = intel_engine.IntelWhisperEngine.__new__(intel_engine.IntelWhisperEngine)
+    engine.requested_tokens = None
+    engine._lock_first_chunk_language("en", gen_config, SimpleNamespace(language=None))
+    assert gen_config.language == "<|en|>"
+    assert flat._to_repair(list(STREAM), gen_config) == [(0, 4)]
