@@ -6,8 +6,9 @@ several speakers run together ("only dead men keep secrets you taught me that so
 
 After each chunk's ``generate()``, three or more such segments in a row (``INTEL_FLAT_REDECODE``,
 on by default) are decoded again as their own clip, starting one segment earlier so the clip begins
-on a sentence, with a short punctuated style text as ``hotwords``. GenAI passes hotwords to every
-window. The re-decode replaces the stream only when it has capitals and sentence punctuation,
+on a sentence, with a short punctuated style text added to ``hotwords`` (after any hotwords already
+set). GenAI passes hotwords to every window. The re-decode replaces the stream only when it has
+capitals and sentence punctuation,
 keeps at least 80% of the stream's words, repeats no line three times, and repeats no three words
 in a row of the style text that the original didn't have (Whisper can echo its prompt).
 Otherwise the original stays. Measured in docs/TUNING.md ("Lowercase streams").
@@ -116,11 +117,17 @@ def _shifted(items: Optional[List[Any]], offset: float) -> List[Any]:
     return [_shift(item, offset) for item in items or []]
 
 
+def with_style(hotwords: Optional[str]) -> str:
+    """The style text after any hotwords already set (a request's names, say), so both reach the re-decode."""
+    existing = str(hotwords or "").strip()
+    return f"{existing} {STYLE_TEXT}" if existing else STYLE_TEXT
+
+
 def _decode(engine: Any, audio: Any, gen_config: Any, start: float, end: float) -> Any:
     first, stop = int(start * SAMPLE_RATE), int(end * SAMPLE_RATE)
     previous = getattr(gen_config, "hotwords", None)
     try:
-        gen_config.hotwords = STYLE_TEXT
+        gen_config.hotwords = with_style(previous)
         return intel_beam.generate(engine, audio[first:stop], gen_config)
     finally:
         gen_config.hotwords = previous

@@ -241,7 +241,7 @@ OpenVINO GenAI decodes every 30 s window from a fresh decoder state. A window th
 With `INTEL_FLAT_REDECODE` on (the default), three or more such segments in a row are decoded again as their own clip:
 
 - starting one segment earlier, so the clip begins on a sentence;
-- with a short punctuated style text as `hotwords`, which GenAI passes to every window.
+- with a short punctuated style text added to `hotwords`, which GenAI passes to every window. Hotwords already set (by a request, say) are kept, with the style text after them.
 
 The re-decode replaces the stream only when all of these hold:
 
