@@ -28,7 +28,7 @@ DEFAULT_REPO = "Systran/faster-whisper-large-v3"
 OPENAI_WHISPER_DEFAULT_MODEL = "large-v3"
 
 
-def asr_model_set(environ) -> bool:
+def model_is_set(environ) -> bool:
     """Whether ASR_MODEL names a model: compose forwards an empty value when it isn't set, and that counts as unset."""
     return bool(str(environ.get("ASR_MODEL", "")).strip())
 

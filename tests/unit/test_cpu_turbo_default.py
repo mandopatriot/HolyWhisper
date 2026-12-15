@@ -81,4 +81,4 @@ def test_provisioning_downloads_the_repo_for_the_default_directory():
 )
 def test_an_empty_asr_model_from_compose_counts_as_unset(environ, is_set):
     """Compose forwards ${ASR_MODEL:-}: empty must still let a CPU host get turbo; any value is a choice."""
-    assert config_model_paths.asr_model_set(environ) is is_set
+    assert config_model_paths.model_is_set(environ) is is_set
