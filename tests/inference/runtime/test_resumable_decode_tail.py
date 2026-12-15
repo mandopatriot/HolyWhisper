@@ -288,12 +288,13 @@ class TestTheRealIntelEngine:
 
     def test_a_paused_decode_returns_each_line_once_in_order(self, engine, slices):
         call = {"language": "en", "vad_filter": True}
-        results, _ = resumable_decode.decode(engine, "/f.wav", call, None, consume=_consume([False, True]))
+        with mock.patch("modules.core.config_intel.INTEL_WINDOW_PAD_SEC", 1.0):
+            results, _ = resumable_decode.decode(engine, "/f.wav", call, None, consume=_consume([False, True]))
         expected = [(1.0, 2.0, "one"), (4.0, 5.5, "two"), (7.0, 9.25, "three")]
         assert [(seg["start"], seg["end"], seg["text"]) for seg in results] == expected
         assert [s["start"] for s in slices] == [5.5], "cut at the end of the last kept segment"
         resumed_audio = engine.pipeline.generate.call_args_list[-1][0][0]
-        # The 4.5 s left of the file, then zeros up to one whole 30 s window (intel_window_pad).
+        # The 4.5 s left of the file, then INTEL_WINDOW_PAD_SEC (1 s) of zeros (intel_window_pad).
         rest = int(4.5 * SR)
-        assert len(resumed_audio) == 30 * SR, "the resume heard only the rest of the file, padded to a window"
+        assert len(resumed_audio) == rest + SR, "the resume heard only the rest of the file, then the pad"
         assert not resumed_audio[rest:].any(), "everything after the rest of the file is padding"

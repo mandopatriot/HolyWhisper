@@ -214,14 +214,15 @@ def test_engine_decodes_the_joined_regions_and_returns_original_times(engine):
         mock.patch("modules.core.config_intel.INTEL_VAD_MODE", "compact"),
         mock.patch("modules.core.config_intel_timing.INTEL_SEGMENT_TIMING", True),
         mock.patch("modules.inference.pipeline.vad.get_speech_timestamps", detector),
+        mock.patch("modules.core.config_intel.INTEL_WINDOW_PAD_SEC", 1.0),
     ):
         audio = np.ones(16000 * 14, dtype=np.float32)
         segments, _ = engine.transcribe(audio, language="en", vad_filter=True, speech_pad_ms=500)
         (segment,) = list(segments)
     heard = engine.pipeline.generate.call_args[0][0]
-    # The 4.5 s of joined speech and gap, then zeros up to one whole 30 s window (intel_window_pad).
+    # The 4.5 s of joined speech and gap, then INTEL_WINDOW_PAD_SEC (1 s) of zeros (intel_window_pad).
     joined = 16000 * 4 + 8000
-    assert len(heard) == 16000 * 30
+    assert len(heard) == joined + 16000
     assert not heard[joined:].any()
     assert segment.start == pytest.approx(10.2)
     assert segment.end == pytest.approx(11.0)
