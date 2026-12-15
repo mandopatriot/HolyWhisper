@@ -115,3 +115,24 @@ def test_prompt_echoes_match_whole_words_only():
     """A prompt run inside longer words ("ha car is" against "a car is") is not an echo."""
     assert not checks.prompt_echoes([_cue(0, 1, "Ha car is here.")], "A car is red.")
     assert checks.prompt_echoes([_cue(0, 1, "A car is here.")], "A car is red.")
+
+
+def test_capitals_and_words_in_any_script_count():
+    """An accented capital is a capital, and accented words are words."""
+    assert not checks.is_lowercase_line(_cue(0, 1, "Éste es mi coche"))
+    assert checks.is_lowercase_line(_cue(0, 1, "éste es mi coche"))
+    assert checks.prompt_echoes([_cue(0, 1, "Él está aquí ahora")], "él está aquí")
+
+
+def test_cues_past_the_reference_do_not_count_in_the_last_window():
+    """A run or baseline cue after the reference ends is ignored, not added to the final window."""
+    reference = [_cue(t, t + 1, "x") for t in (1, 5, 10, 15)]
+    late = [_cue(500, 501, "y")] * 8
+    assert checks.dropouts([], reference + late, reference) == [0.0]
+    assert checks.dropouts(late, reference, reference) == [0.0]
+
+
+def test_clock_rounds_before_splitting():
+    """59.97 s is 0:01:00.0, not 0:00:60.0."""
+    assert checks.describe(_cue(59.97, 61, "x")).startswith("0:01:00.0 ")
+    assert checks.describe(3599.96).startswith("1:00:00.0 ")

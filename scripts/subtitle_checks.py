@@ -5,7 +5,7 @@ Usage:
                                        [--prompt "TEXT"] [--json]
 
 Checks (each lists the cues it flags):
-  lowercase_streams  3 or more cues in a row with letters but no capital and none of . , ! ? ; :
+  lowercase_streams  3 or more cues in a row, each of 3+ words with letters but no capital and none of . , ! ? ; :
                      (a decode window that started mid-sentence and ran on as one stream)
   run_ons            cues covering 3 or more reference cues, or 2 more than 2 s apart (speakers or
                      lines run together); needs --reference
@@ -30,7 +30,7 @@ from typing import Iterable, Optional
 
 _TIME = re.compile(r"(\d+):(\d+):(\d+)[,.](\d+)\s*-->\s*(\d+):(\d+):(\d+)[,.](\d+)")
 _TAG = re.compile(r"<[^>]+>|\{\\[^}]*\}")
-_WORD = re.compile(r"[A-Za-z0-9']+")
+_WORD = re.compile(r"[^\W_]+(?:'[^\W_]+)*")  # Unicode letters and digits, with inner apostrophes
 _SENTENCE = re.compile(r"[.,!?;:]")
 _NOTES = ("♪", "♫")
 WINDOW_SEC = 30
@@ -61,15 +61,14 @@ def _words(text: str) -> list[str]:
     return [w.lower() for w in _WORD.findall(text)]
 
 
+def _letters_without_capitals(text: str) -> bool:
+    return any(ch.isalpha() for ch in text) and not any(ch.isupper() for ch in text)
+
+
 def is_lowercase_line(cue: dict) -> bool:
-    """Three or more words, letters but no capital, and no sentence punctuation."""
+    """Three or more words, letters but no capital (in any script), and no sentence punctuation."""
     text = cue["text"]
-    return (
-        bool(re.search(r"[A-Za-z]", text))
-        and not re.search(r"[A-Z]", text)
-        and not _SENTENCE.search(text)
-        and len(_WORD.findall(text)) >= 3
-    )
+    return _letters_without_capitals(text) and not _SENTENCE.search(text) and len(_WORD.findall(text)) >= 3
 
 
 def lowercase_streams(cues: list[dict], minimum: int = 3) -> list[list[dict]]:
@@ -101,9 +100,11 @@ def run_ons(cues: list[dict], reference: list[dict]) -> list[dict]:
 
 
 def _per_window(cues: list[dict], windows: int) -> list[int]:
+    """Cues starting in each 30 s window; cues past the last window are left out, not piled into it."""
     counts = [0] * windows
-    for cue in cues:
-        counts[min(int(cue["start"] // WINDOW_SEC), windows - 1)] += 1
+    for index in (int(cue["start"] // WINDOW_SEC) for cue in cues):
+        if 0 <= index < windows:
+            counts[index] += 1
     return counts
 
 
@@ -157,7 +158,10 @@ def prompt_echoes(cues: list[dict], prompt: str, reference: Optional[list[dict]]
 
 
 def _clock(seconds: float) -> str:
-    return f"{int(seconds // 3600)}:{int(seconds % 3600 // 60):02d}:{seconds % 60:04.1f}"
+    tenths = round(seconds * 10)
+    hours, rest = divmod(tenths, 36000)
+    minutes, rest = divmod(rest, 600)
+    return f"{hours}:{minutes:02d}:{rest // 10:02d}.{rest % 10}"
 
 
 def report(cues: list[dict], reference: Optional[list[dict]] = None, baseline: Optional[list[dict]] = None, prompt: str = "") -> dict:
