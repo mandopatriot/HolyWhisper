@@ -143,7 +143,7 @@ services:
       - ASR_COMPUTE_TYPE=${ASR_COMPUTE_TYPE:-AUTO}
       # Model Weight Source (Faster-Whisper ID or local path). With PARAKEET or CANARY this
       # is the Whisper *companion* that answers language detection and other languages.
-      - ASR_MODEL=${ASR_MODEL:-Systran/faster-whisper-large-v3}
+      - ASR_MODEL=${ASR_MODEL:-}
       # ASR engine backend: AUTO, FASTER-WHISPER, INTEL-WHISPER, OPENAI-WHISPER, WHISPERX,
       # PARAKEET, CANARY.
       # AUTO resolves to FASTER-WHISPER on every host, whatever accelerators are present.
