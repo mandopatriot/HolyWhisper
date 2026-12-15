@@ -137,7 +137,6 @@ class IntelWhisperEngine:
         self.greedy_penalty = config_intel.INTEL_REPETITION_PENALTY  # the request's, set per decode
         self.requested_tokens: Optional[int] = None  # the request's own max_new_tokens, set per decode
         self.beam_disabled = False  # set by intel_beam when a GPU beam decode fails
-        intel_tokens.announce()
 
         logger.info("[Intel] Initializing OpenVINO GenAI pipeline on %s...", device)
         try:
@@ -308,7 +307,7 @@ class IntelWhisperEngine:
         token = self.resolve_language(detected_lang, gen_config)
         if token:
             gen_config.language = token
-        intel_tokens.follow(gen_config, detected_lang, self.requested_tokens)
+        intel_tokens.follow(gen_config, detected_lang, self.requested_tokens, self.device)
 
     def _build_segment_generator(self, audio_data, split_points, total_chunks, *, gen_config, info, language, plan=(None, False), **kwargs):
         vad_filter = kwargs.get("vad_filter", False)
@@ -391,7 +390,7 @@ class IntelWhisperEngine:
         self._resolve_generation_language(gen_config, language)
         self._apply_generation_quality_params(gen_config, **kwargs)
         self.requested_tokens = kwargs.get("max_new_tokens")
-        intel_tokens.apply(gen_config, language, self.requested_tokens)
+        intel_tokens.apply(gen_config, language, self.requested_tokens, self.device)
         intel_words.apply_word_timestamps(gen_config, kwargs.get("word_timestamps", False))
         self._apply_initial_prompt(gen_config, kwargs.get("initial_prompt", config.INITIAL_PROMPT))
         return gen_config
