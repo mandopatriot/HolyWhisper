@@ -94,6 +94,7 @@ The service provides two strategies for managing model memory when the system is
 ```yaml
 environment:
   - AGGRESSIVE_OFFLOAD=true
+
 ```
 
 Models are immediately unloaded from memory when all active sessions complete and no tasks remain waiting in the queue. This is ideal for shared-resource environments where RAM must be reclaimed as fast as possible without interrupting work that is already queued.
@@ -104,6 +105,7 @@ Reclaim logs report process RSS explicitly (`RAM(RSS)`) and, on NVIDIA hosts wit
 ```yaml
 environment:
   - MODEL_IDLE_TIMEOUT=300
+
 ```
 
 When set to a positive value (in seconds), models remain warm in memory after the last session completes. A deferred `threading.Timer` is started after the last task finishes and only purges models after the timeout elapses. If new tasks arrive during the waiting period, the timer is automatically cancelled and rescheduled, keeping models warm for bursty workloads.
@@ -142,6 +144,7 @@ this before assuming the model is at fault:
 ```yaml
 environment:
   - WHISPERX_WORKER_CALL_TIMEOUT_SEC=7200
+
 ```
 
 ## ⚙️ ASR Backend Engines (ASR_ENGINE)
@@ -174,6 +177,7 @@ Use `INITIAL_PROMPT` to provide context that guides the transcription model:
 ```yaml
 environment:
   - INITIAL_PROMPT=This video contains speech in English with technical terminology.
+
 ```
 
 This can also be overridden per-request using the `initial_prompt` query parameter.
@@ -235,10 +239,12 @@ These are CPU figures with one looping clip; the Arc A380 hasn't been measured y
 OpenVINO GenAI decodes every 30 s window from a fresh decoder state. A window that starts in the middle of a sentence often comes out as one lowercase stream with no punctuation, the lines of several speakers run together: "only dead men keep secrets you taught me that son fury why haven't you called".
 
 With `INTEL_FLAT_REDECODE` on (the default), three or more such segments in a row are decoded again as their own clip:
+
 - starting one segment earlier, so the clip begins on a sentence;
 - with a short punctuated style text as `hotwords`, which GenAI passes to every window.
 
 The re-decode replaces the stream only when all of these hold:
+
 - it has capitals and sentence punctuation;
 - it keeps at least 80% of the stream's words;
 - it repeats no line three times;
@@ -492,6 +498,7 @@ environment:
   - WHISPER_TEMP_DIR=/tmp/whisper
 tmpfs:
   - /tmp/whisper:size=2G,mode=1777
+
 ```
 
 `mode=1777` is required for restart-safe uploads: `docker compose restart`
