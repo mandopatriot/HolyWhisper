@@ -74,7 +74,7 @@ Every environment variable the service reads, one row each. A setting already de
 | `INTEL_REPETITION_PENALTY` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `INTEL_SEGMENT_TIMING` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `INTEL_VAD_MODE` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
-| `INTEL_WINDOW_PAD_SEC` | `1.0` | Seconds of zeros added after an INTEL chunk that ends past a 30 s window boundary, never past the next boundary, so OpenVINO GenAI never decodes a last window of a few samples (that crashed the word-timestamp pass). `30` pads to whole windows, the earlier behaviour, which made GenAI decode one more window of zeros on plugin windows; `0` turns padding off. |
+| `INTEL_WINDOW_PAD_SEC` | — | Described in [TUNING.md, Intel window padding (`INTEL_WINDOW_PAD_SEC`)](TUNING.md#intel-window-padding-intel_window_pad_sec). |
 | `INTEL_WORD_LEAD_SEC` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `INTEL_WORD_TIMESTAMPS` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `INTEL_WORKER_GPU_MEM_HEADROOM_MB` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |

@@ -288,7 +288,8 @@ class TestTheRealIntelEngine:
 
     def test_a_paused_decode_returns_each_line_once_in_order(self, engine, slices):
         call = {"language": "en", "vad_filter": True}
-        results, _ = resumable_decode.decode(engine, "/f.wav", call, None, consume=_consume([False, True]))
+        with mock.patch("modules.core.config_intel.INTEL_WINDOW_PAD_SEC", 1.0):
+            results, _ = resumable_decode.decode(engine, "/f.wav", call, None, consume=_consume([False, True]))
         expected = [(1.0, 2.0, "one"), (4.0, 5.5, "two"), (7.0, 9.25, "three")]
         assert [(seg["start"], seg["end"], seg["text"]) for seg in results] == expected
         assert [s["start"] for s in slices] == [5.5], "cut at the end of the last kept segment"
