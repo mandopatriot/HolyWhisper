@@ -40,6 +40,9 @@ IMAGE_EDITION = os.environ.get("WHISPER_IMAGE_EDITION", "").strip()
 #: VERSION plus the edition, for display only. VERSION itself stays a bare semver
 #: because API clients (Bazarr among them) parse it.
 VERSION_DISPLAY = f"{VERSION} {IMAGE_EDITION}" if IMAGE_EDITION else VERSION
+#: The commit the image was built from (WHISPER_BUILD build arg), so an HTTP check can tell
+#: two builds of the same version and edition apart. Empty when not set.
+IMAGE_BUILD = os.environ.get("WHISPER_BUILD", "").strip()
 HARDWARE_UNITS: list[dict[str, str]] = []  # Global registry for accelerator orchestration
 DIARIZATION_HF_TOKEN = os.environ.get("DIARIZATION_HF_TOKEN", "").strip()
 

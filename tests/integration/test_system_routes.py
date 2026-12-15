@@ -40,6 +40,13 @@ def test_root_json(client):
     assert data["status"] == "healthy"
 
 
+def test_root_reports_the_build(client):
+    """/ carries the image's build commit (config.IMAGE_BUILD); /status is covered in test_status_display_regression."""
+    with mock.patch("modules.core.config.IMAGE_BUILD", "77203ff"):
+        root = json.loads(client.get("/").data)
+    assert root["build"] == "77203ff"
+
+
 def test_root_html(client):
     """Test dashboard HTML response."""
     with mock.patch("modules.monitoring.dashboard.get_dashboard_html", return_value="<html></html>"):

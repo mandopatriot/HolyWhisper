@@ -113,6 +113,7 @@ jobs:
           push: true
           build-args: |
             RUNTIME_BASE=${{ env.RUNTIME_BASE }}
+            WHISPER_BUILD=${{ steps.tags.outputs.revision }}
           tags: ${{ steps.tags.outputs.list }}
           cache-from: |
             type=gha,scope=all-fixes-intel

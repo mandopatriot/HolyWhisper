@@ -30,6 +30,10 @@ combines the two (`"1.4.0 nvidia-intel"`). **Prefer `version_display` when showi
 to a person** -- two hosts on the same release can be running different images, and only that
 field distinguishes them.
 
+`build` is the git commit the image was built from, when the image was built with the
+`WHISPER_BUILD` build arg (the fork's image workflow sets it), else `""`. It's also in the JSON
+answer of `GET /`. Use it to confirm which build a server runs.
+
 Each entry in `hardware_units` carries `asr_execution` and `uvr_execution`, describing where
 that stage actually runs on that unit — `device`, `accelerated`, `fallback` (an accelerator
 unit whose work landed on the CPU), and `measured` (read from a loaded engine, rather than
