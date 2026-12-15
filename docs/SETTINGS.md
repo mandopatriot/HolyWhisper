@@ -2,7 +2,7 @@
 
 Every environment variable the service reads, one row each. A setting already described elsewhere links to that description instead of repeating it. The settings described nowhere else are described here, so this is their only copy.
 
-`tests/unit/test_settings_reference.py` keeps the list complete. It reads the code for every literal variable name passed to `os.environ`, `os.getenv` or a `*_env()` helper. It fails when one has no row here, or when a row names a variable the code no longer reads. Variables the service only sets for its own processes (thread counts, library paths) are writes, not reads, and aren't listed.
+`tests/unit/test_settings_reference.py` keeps the list complete for the service code (`modules/` and `whisper_pro_asr.py`; tooling under `scripts/` isn't a service setting). It reads the code with `ast`. It counts direct reads (`os.environ`, `os.getenv`), and reads through helper functions that pass a parameter on to a read, to any depth, including names built with f-strings. It also counts names taken from a literal list or dict, including one imported from another module. It fails when a variable read has no row here, when a row names a variable the code no longer reads, when a variable has two rows, or when a read's name can't be worked out at all. Variables the service only sets for its own processes are writes, not reads, and aren't listed.
 
 ## Engine, devices and performance
 
@@ -15,7 +15,6 @@ Every environment variable the service reads, one row each. A setting already de
 | `ASR_ENGINE` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `ASR_ISOLATE_ENGINES` | on | Run each ASR engine in its own worker process. `0`, `false` or `no` runs engines inside the API process. |
 | `ASR_ISOLATE_PREPROCESSING` | same as `ASR_ISOLATE_ENGINES` | Run vocal separation in its own worker process. It's a separate switch because UVR is where ONNX Runtime's CUDA provider holds device memory an in-process purge can't free, and where contexts from different vendors collide. |
-| `ASR_MODEL` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `ASR_MULTILINGUAL_SEGMENTATION` | `true` | When the quick language vote suspects more than one language, scan the file per 30 s chunk and transcribe each language run on its own, instead of forcing one language across the file. Single-language files never pay for the scan. |
 | `ASR_PREPROCESS_THREADS` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `ASR_THREADS` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
@@ -36,6 +35,11 @@ Every environment variable the service reads, one row each. A setting already de
 | `INTEL_ASR_CHUNK_DURATION` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `LD_MIN_CONFIDENCE` | `0.5` | A language-detection vote counts only at this confidence or above. The same bar applies when a run of another language is split out. |
 | `LD_VAD_THRESHOLD` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
+| `MAX_AMD_UNITS` | `1` | Max AMD GPUs to use (`ALL` or `AUTO` for every one found), like `MAX_CUDA_UNITS` and `MAX_GPU_UNITS` in the README table. |
+| `MAX_CPU_UNITS` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
+| `MAX_CUDA_UNITS` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
+| `MAX_GPU_UNITS` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
+| `MAX_NPU_UNITS` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `MODEL_IDLE_TIMEOUT` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `SMART_SAMPLING_SEARCH` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `SUBTITLE_PROMO_DURATION` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
@@ -56,11 +60,19 @@ Every environment variable the service reads, one row each. A setting already de
 
 | Variable | Default | Description |
 | --- | --- | --- |
+| `INTEL_BEAM_NO_REPEAT_NGRAM_SIZE` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `INTEL_COMPACT_GAP_SEC` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
+| `INTEL_GPU_BEAM_SEARCH` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
+| `INTEL_KEEP_DRIFTED_GRID_WORDS` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
+| `INTEL_MAX_NEW_TOKENS` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
+| `INTEL_MAX_NEW_TOKENS_EN` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `INTEL_REPETITION_PENALTY` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
+| `INTEL_SEGMENT_TIMING` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `INTEL_VAD_MODE` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `INTEL_WORD_LEAD_SEC` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
+| `INTEL_WORD_TIMESTAMPS` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `INTEL_WORKER_GPU_MEM_HEADROOM_MB` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
+| `INTEL_WORKER_GPU_MEM_LIMIT_MB` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `INTEL_WORKER_RECYCLE_REQUESTS` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 
 ## NeMo engines
@@ -68,14 +80,19 @@ Every environment variable the service reads, one row each. A setting already de
 | Variable | Default | Description |
 | --- | --- | --- |
 | `NEMO_BATCH_SIZE` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
+| `NEMO_COMPANION_DEVICE` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `NEMO_GPU_MEM_LIMIT_MB` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `NEMO_MAX_CHUNK_SEC` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `NEMO_MODEL` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
+| `NEMO_QUANTIZATION` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 
 ## Language detection and segments
 
 | Variable | Default | Description |
 | --- | --- | --- |
+| `ASR_FORCE_TRANSCRIPTION` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
+| `ASR_SEGMENT_FIRST` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
+| `ASR_SEGMENT_LANGUAGES` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `SEGMENT_CLIP_MERGE_GAP_SEC` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `SEGMENT_FIRST_MIN_REGIONS` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `SEGMENT_RUN_MIN_SWITCH_SEC` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
@@ -101,6 +118,7 @@ Every environment variable the service reads, one row each. A setting already de
 
 | Variable | Default | Description |
 | --- | --- | --- |
+| `SUBTITLE_DEFAULT_LAYOUT` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `SUBTITLE_HIGHLIGHT_WORDS` | `false` | Default for the `subtitle_highlight_words` request parameter (cues that highlight word by word). A request's own value wins. While it's on, the server's default line layout isn't applied. |
 | `SUBTITLE_LAYOUT_WORDS` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `SUBTITLE_MAX_CPS` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
@@ -122,12 +140,14 @@ Every environment variable the service reads, one row each. A setting already de
 | `SUNG_LINES_MIN_RUN_SEC` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `SUNG_LINES_RATIO` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `SUNG_LINES_RECOVER` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
+| `SUNG_LINES_TAGGER_STEP_SEC` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 
 ## Vocal separation (UVR)
 
 | Variable | Default | Description |
 | --- | --- | --- |
 | `UVR_FULL_BAND` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
+| `UVR_MDX_BATCH_SIZE` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `UVR_MDX_OVERLAP` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `UVR_OPENVINO_OPTIONS` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `UVR_OPENVINO_PRECISION` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
@@ -151,14 +171,19 @@ Every environment variable the service reads, one row each. A setting already de
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `ASR_DEVICE` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `ASR_PREPROCESS_DEVICE` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
+| `CUDA_VISIBLE_DEVICES` | *(unset)* | Standard CUDA setting. The service sets it to empty, with `HIP_VISIBLE_DEVICES`, in its GPU and NPU vocal-separation workers. There an empty value means CUDA can't start, so an OpenVINO separation session runs without a CUDA context beside it. |
 | `DEVICE` | `cpu` | Older name for `ASR_DEVICE`, read only at startup to choose library paths, and only when `ASR_DEVICE` is unset. |
+| `HIP_VISIBLE_DEVICES` | *(unset)* | ROCm's counterpart of `CUDA_VISIBLE_DEVICES`. Set to empty with it in the separation workers, and read the same way. |
 | `INTEL_DEEP_OV_PROBE` | `false` | At startup, also ask OpenVINO for each GPU/NPU's full device name and log it. Off by default because the probe opens each device. |
 | `INTEL_OPENVINO_DIR` | `/opt/intel/openvino` (set by the Intel images) | Where the OpenVINO runtime lives. The images set it, together with `LD_LIBRARY_PATH`; see [SETUP.md](SETUP.md#setup-on-linux-bare-metal-docker-containers), OpenVINO runtime env note. |
 | `LD_LIBRARY_PATH` | set by the images | Library search path; the Intel images extend it with OpenVINO's runtime libraries. See `INTEL_OPENVINO_DIR`. |
+| `LIBVA_DRIVER_NAME` | *(unset)* | Logged at startup with the other Intel runtime variables, for support. The service doesn't otherwise read it. |
+| `OCL_ICD_VENDORS` | *(unset)* | Logged at startup with the other Intel runtime variables, for support. The service doesn't otherwise read it. |
+| `ONEAPI_DEVICE_SELECTOR` | *(unset)* | Logged at startup with the other Intel runtime variables, for support. The service doesn't otherwise read it. |
 | `ROCM_PATH` | *(unset)* | Set by ROCm installs. Its presence, or `/opt/rocm`, tells hardware detection that the image can drive an AMD GPU. |
 | `WHISPER_WORKER_CONTEXT` | *(unset)* | Set by the service itself on the processes it starts for engines and separation. `1` makes a process skip hardware probing, because the parent assigns its unit. Not a user setting. |
+| `ZE_AFFINITY_MASK` | *(unset)* | Logged at startup with the other Intel runtime variables, for support. The service doesn't otherwise read it. |
 
 ## API access and security
 
@@ -167,6 +192,8 @@ Every environment variable the service reads, one row each. A setting already de
 | `ADMIN_API_KEY` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `ALLOWED_MODELS` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `API_KEY` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
+| `ASR_DEVICE` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
+| `ASR_MODEL` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `CORS_ALLOWED_ORIGINS` | *(empty)* | Older name for `CORS_ORIGINS`, read only when `CORS_ORIGINS` is unset. |
 | `CORS_ALLOW_ALL` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `CORS_ORIGINS` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
@@ -201,3 +228,5 @@ Every environment variable the service reads, one row each. A setting already de
 | `SENTRY_DSN` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `SENTRY_ENABLED` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `SENTRY_ENVIRONMENT` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
+| `SENTRY_PROFILES_SAMPLE_RATE` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
+| `SENTRY_TRACES_SAMPLE_RATE` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
