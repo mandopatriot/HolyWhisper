@@ -362,7 +362,8 @@ def _sung_assets(config) -> list:
     """The SUNG_LINES downloads startup makes: only the models every request would use.
 
     ``always`` tags every request and never matches voices, so it needs the tagger alone.
-    ``auto`` on a server that isolates by default needs both. Elsewhere (``auto`` with
+    ``auto`` on a server that isolates by default needs the tagger, and the voice model too
+    when it drops background songs (``SUNG_LINES_DROP_BACKGROUND``). Elsewhere (``auto`` with
     isolation only on request) each model is fetched by the first request that needs it,
     as the UVR model is.
     """
@@ -370,7 +371,7 @@ def _sung_assets(config) -> list:
     isolates = bool(getattr(config, "ENABLE_VOCAL_SEPARATION", False))
     if mode == config_sung.NEVER or (mode == config_sung.AUTO and not isolates):
         return []
-    with_voice = mode == config_sung.AUTO
+    with_voice = mode == config_sung.AUTO and config_sung.SUNG_LINES_DROP_BACKGROUND
     return [("Sung lines", lambda: ensure_sung_models(sung_model_dir(config), with_voice))]
 
 

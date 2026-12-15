@@ -42,13 +42,21 @@ class TestSungLinesModels:
     """The two SUNG_LINES models: when they are fetched at startup, and that each is one pinned file."""
 
     @pytest.mark.parametrize(
-        ("mode", "isolates", "with_voice"),
-        [("auto", True, True), ("auto", False, None), ("always", False, False), ("always", True, False), ("never", True, None)],
+        ("mode", "isolates", "drops", "with_voice"),
+        [
+            ("auto", True, True, True),
+            ("auto", True, False, False),
+            ("auto", False, True, None),
+            ("always", False, True, False),
+            ("always", True, True, False),
+            ("never", True, True, None),
+        ],
     )
-    def test_startup_fetches_only_the_models_every_request_would_use(self, mode, isolates, with_voice):
-        """``always`` needs the tagger alone; ``auto`` on a server that isolates by default needs both; otherwise none."""
+    def test_startup_fetches_only_the_models_every_request_would_use(self, mode, isolates, drops, with_voice):
+        """``always``: the tagger alone. ``auto`` isolating by default: the tagger, plus the voice model only to drop. Else none."""
         with (
             mock.patch.object(model_provisioning.config_sung, "SUNG_LINES", mode),
+            mock.patch.object(model_provisioning.config_sung, "SUNG_LINES_DROP_BACKGROUND", drops),
             mock.patch.object(model_provisioning, "ensure_ct2_whisper", return_value=True),
             mock.patch.object(model_provisioning, "ensure_uvr_model", return_value=True),
             mock.patch.object(model_provisioning, "ensure_sung_models", return_value=True) as ensure,
