@@ -67,7 +67,9 @@ RUN ./configure --prefix=/usr/local --disable-debug --disable-doc --disable-stat
 ARG RUNTIME_BASE
 FROM ${RUNTIME_BASE} AS runtime-base
 USER root
-RUN rm -rf /opt/intel/openvino/samples /opt/intel/openvino/docs
+RUN rm -rf /opt/intel/openvino/samples /opt/intel/openvino/docs \
+  && mkdir /merged-usr-links \
+  && for d in bin lib lib64 sbin; do if [ -L "/$d" ]; then cp -P "/$d" /merged-usr-links/; fi; done
 USER nobody
 
 FROM scratch AS base
@@ -77,11 +79,9 @@ COPY --from=runtime-base /opt /opt
 COPY --from=runtime-base /var /var
 COPY --from=runtime-base /home /home
 COPY --from=runtime-base /root /root
-# Ubuntu 24.04's merged /usr: the top-level bin, lib, lib64 and sbin are links into it. No program
-# runs until /lib64 (the loader's path) exists, so the links are made by running ln through the
-# loader directly.
-RUN ["/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2", "--library-path", "/usr/lib/x86_64-linux-gnu", \
-  "/usr/bin/ln", "-s", "-t", "/", "usr/bin", "usr/lib", "usr/lib64", "usr/sbin"]
+# Ubuntu 24.04's merged /usr: the top-level bin, lib, sbin (and lib64 on amd64) are links into it,
+# collected in runtime-base and copied as links, so it works on every architecture the base has.
+COPY --from=runtime-base /merged-usr-links/ /
 SHELL ["/usr/bin/bash", "-o", "pipefail", "-c"]
 RUN mkdir -p /tmp /run /srv /mnt /media /boot && chmod 1777 /tmp
 ENV PATH=/opt/venv/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
