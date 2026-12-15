@@ -58,6 +58,25 @@ INTEL_KEEP_DRIFTED_GRID_WORDS = _flag("INTEL_KEEP_DRIFTED_GRID_WORDS", "false")
 INTEL_REPETITION_PENALTY = config_paths.float_env("INTEL_REPETITION_PENALTY", 1.15, minimum=1.0, maximum=2.0)
 
 
+def _english_token_cap() -> Optional[int]:
+    """INTEL_MAX_NEW_TOKENS_EN as a whole number from 1 to 448, or None (the engine device's default)."""
+    raw = os.environ.get("INTEL_MAX_NEW_TOKENS_EN", "").strip()
+    if not raw:
+        return None
+    try:
+        value = float(raw)
+    except ValueError:
+        value = 0.0
+    if 1 <= value <= 448 and value == int(value):
+        return int(value)
+    logger.warning(
+        "[Config] INTEL_MAX_NEW_TOKENS_EN=%s is not a whole number of tokens from 1 to 448; using the device's default "
+        "(448 on a GPU or NPU, 224 on the CPU).",
+        raw,
+    )
+    return None
+
+
 def _token_cap(name: str, default: int) -> int:
     """A whole number of tokens from 1 to 448 (Whisper's own limit); anything else is ``default``, with a warning."""
     value = config_paths.float_env(name, default, minimum=1, maximum=448)
@@ -79,10 +98,11 @@ def _token_cap(name: str, default: int) -> int:
 #: Dense speech needs more: Russian at twice normal speed used up to 336 text tokens per
 #: window, and at 256 lost about 40% of its words, so other languages keep 448.
 #: On the Arc A380 (2026-12-15), though, 224 made each of the 14 non-empty English windows
-#: tested 3-19% slower than 448, with the same text on 19 of 20, so English defaults to 448
-#: too (no cap) and 224 is opt-in.
-#: Values outside 1-448, or not whole, fall back to the default.
-INTEL_MAX_NEW_TOKENS_EN = _token_cap("INTEL_MAX_NEW_TOKENS_EN", 448)
+#: tested 3-19% slower than 448, with the same text on 19 of 20. So English has no fixed
+#: default: unset, it is 448 (no cap) when the engine runs on a GPU or NPU and 224 on the CPU
+#: (intel_tokens.english_cap). A value set here wins on any device; values outside 1-448, or
+#: not whole, are ignored with a warning.
+INTEL_MAX_NEW_TOKENS_EN = _english_token_cap()
 INTEL_MAX_NEW_TOKENS = _token_cap("INTEL_MAX_NEW_TOKENS", 448)
 
 #: Seconds of zeros added after an INTEL chunk that ends past a 30 s window boundary, never

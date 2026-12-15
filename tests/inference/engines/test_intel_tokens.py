@@ -74,11 +74,38 @@ def test_follow_does_nothing_when_both_caps_are_the_same(monkeypatch):
     assert cfg.max_new_tokens == 448
 
 
-def test_the_caps_are_announced_at_info_once_per_process(caplog):
+def test_the_caps_are_announced_at_info_once_per_device(caplog):
+    """The first request on each device logs its caps; later ones don't."""
     with caplog.at_level(logging.INFO, logger=intel_tokens.__name__):
-        intel_tokens.announce()
-        intel_tokens.announce()
+        for _ in range(2):
+            intel_tokens.apply(Namespace(max_new_tokens=448), "en", device="GPU")
+        intel_tokens.apply(Namespace(max_new_tokens=448), "en", device="CPU")
     lines = [r.getMessage() for r in caplog.records if "max_new_tokens per 30 s window" in r.getMessage()]
     assert lines == [
-        "[Intel] max_new_tokens per 30 s window: 224 for English (INTEL_MAX_NEW_TOKENS_EN), 448 otherwise (INTEL_MAX_NEW_TOKENS)."
+        "[Intel] max_new_tokens per 30 s window on GPU: 224 for English (INTEL_MAX_NEW_TOKENS_EN), 448 otherwise (INTEL_MAX_NEW_TOKENS).",
+        "[Intel] max_new_tokens per 30 s window on CPU: 224 for English (INTEL_MAX_NEW_TOKENS_EN), 448 otherwise (INTEL_MAX_NEW_TOKENS).",
     ]
+
+
+@pytest.mark.parametrize(("device", "cap"), [("CPU", 224), ("cpu", 224), ("GPU", 448), ("GPU.0", 448), ("NPU", 448), (None, 448)])
+def test_unset_the_english_cap_follows_the_device(monkeypatch, device, cap):
+    """No INTEL_MAX_NEW_TOKENS_EN: 224 on the CPU, where it was the measured win; 448 (no cap) on a GPU or NPU."""
+    monkeypatch.setattr(config_intel, "INTEL_MAX_NEW_TOKENS_EN", None)
+    assert intel_tokens.cap_for("en", device) == cap
+    assert intel_tokens.cap_for("fr", device) == 448
+
+
+@pytest.mark.parametrize("device", ["CPU", "GPU", "NPU"])
+def test_a_set_english_cap_wins_on_any_device(monkeypatch, device):
+    """INTEL_MAX_NEW_TOKENS_EN=300 is 300 whatever the device."""
+    monkeypatch.setattr(config_intel, "INTEL_MAX_NEW_TOKENS_EN", 300)
+    cfg = Namespace(max_new_tokens=448)
+    assert intel_tokens.apply(cfg, "en", device=device) == 300 and cfg.max_new_tokens == 300
+
+
+def test_unset_the_announcement_says_the_device_decides(monkeypatch, caplog):
+    """The INFO line names the device's default when nothing is set."""
+    monkeypatch.setattr(config_intel, "INTEL_MAX_NEW_TOKENS_EN", None)
+    with caplog.at_level(logging.INFO, logger=intel_tokens.__name__):
+        intel_tokens.apply(Namespace(max_new_tokens=448), "en", device="CPU")
+    assert "on CPU: 224 for English (INTEL_MAX_NEW_TOKENS_EN, unset: the device's default)" in caplog.text

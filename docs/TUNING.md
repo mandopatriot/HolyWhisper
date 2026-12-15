@@ -265,7 +265,7 @@ Beam search helps dialogue, but on the children's show it lost lines, its line s
 
 ### Intel window token cap (`INTEL_MAX_NEW_TOKENS_EN`)
 
-OpenVINO GenAI decodes long audio one 30 s window at a time, each its own generation, so `max_new_tokens` caps each window. Whisper's own limit is 448. A window that loops (the same phrase over and over, or an unclosed run of timestamp tokens) goes on to the cap, and with word timestamps the worker keeps the GPU memory that run needed ([openvino.genai#5263](https://github.com/openvinotoolkit/openvino.genai/issues/5263)). `INTEL_MAX_NEW_TOKENS_EN` (default 448, no cap, since 2026-12-15; it was 224) caps English requests; `INTEL_MAX_NEW_TOKENS` (default 448, no cap) caps every other language and requests whose language isn't known before decoding.
+OpenVINO GenAI decodes long audio one 30 s window at a time, each its own generation, so `max_new_tokens` caps each window. Whisper's own limit is 448. A window that loops (the same phrase over and over, or an unclosed run of timestamp tokens) goes on to the cap, and with word timestamps the worker keeps the GPU memory that run needed ([openvino.genai#5263](https://github.com/openvinotoolkit/openvino.genai/issues/5263)). `INTEL_MAX_NEW_TOKENS_EN` caps English requests (since 2026-12-15 its default follows the engine's device: 448, no cap, on a GPU or NPU and 224 on the CPU; it was 224 everywhere); `INTEL_MAX_NEW_TOKENS` (default 448, no cap) caps every other language and requests whose language isn't known before decoding.
 
 Measured on CPU with a test script that drives the engine directly, since a server cannot be configured to run this engine on a CPU (dev01, 3 cores, whisper-large-v3 fp16, greedy with word timestamps and `INTEL_REPETITION_PENALTY` 1.15, image all-fixes-0cda60b), each cap in a fresh process, on 17 English film clips, a synthetic English clip, and synthetic Russian at twice normal speed (60 s of speech per window, a stress case):
 
@@ -289,7 +289,7 @@ These are CPU figures with one looping clip.
 | all-fixes-5bd2aab | 448 | 417.6 s |
 | all-fixes-5bd2aab | 224 | 453.1 s |
 
-At 224 every one of the 14 non-empty windows was 3–19% slower than at 448, in both passes, and the text was identical on 19 of the 20 windows. The 20th, Chernobyl 1100, is a window that crashed on the old build. Why a cap the windows never reach costs time isn't known. So since 2026-12-15 the English default is 448, and 224 is opt-in.
+At 224 every one of the 14 non-empty windows was 3–19% slower than at 448, in both passes, and the text was identical on 19 of the 20 windows. The 20th, Chernobyl 1100, is a window that crashed on the old build. Why a cap the windows never reach costs time isn't known. So since 2026-12-15 the English default is 448 on a GPU or NPU. On the CPU, including the fallback when an NPU can't run the model, it stays 224, the measured win there. A value set in `INTEL_MAX_NEW_TOKENS_EN` wins on any device.
 
 **What covers the loop memory now:**
 
