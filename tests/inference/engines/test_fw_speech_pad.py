@@ -8,7 +8,9 @@ from modules.core import config, config_fw_vad
 from modules.inference.engines import engine_factory, faster_whisper_engine
 
 
-@pytest.mark.parametrize(("raw", "expected"), [(None, None), ("", None), ("800", 800), (" 1200 ", 1200), ("0", 0), ("-1", None), ("lots", None)])
+@pytest.mark.parametrize(
+    ("raw", "expected"), [(None, None), ("", None), ("800", 800), (" 1200 ", 1200), ("0", 0), ("-1", None), ("lots", None)]
+)
 def test_only_a_whole_number_of_zero_or_more_counts(monkeypatch, raw, expected):
     """Unset, empty, negative or not a number: None, so faster-whisper keeps its own default."""
     if raw is None:
