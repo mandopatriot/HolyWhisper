@@ -184,9 +184,14 @@ services:
       - INTEL_WORKER_RECYCLE_REQUESTS=${INTEL_WORKER_RECYCLE_REQUESTS:-50}
       # Correct INTEL-WHISPER segment times after decoding (transcripts unchanged; false = raw decoder times)
       - INTEL_SEGMENT_TIMING=${INTEL_SEGMENT_TIMING:-true}
-      # mask = zero non-speech and decode the full timeline; compact = decode the joined speech
-      # regions and map times back (faster-whisper's vad_filter approach).
-      - INTEL_VAD_MODE=${INTEL_VAD_MODE:-mask}
+      # compact (default) = decode the joined speech regions and map times back (faster-whisper's
+      # vad_filter approach); mask = zero non-speech and decode the full timeline.
+      - INTEL_VAD_MODE=${INTEL_VAD_MODE:-compact}
+      # INTEL-WHISPER's Silero threshold (default 0.3). Empty = 0.3, or VAD_THRESHOLD if that is set,
+      # so a deployment's explicit VAD_THRESHOLD still wins; other engines use VAD_THRESHOLD (0.5).
+      - INTEL_VAD_THRESHOLD=${INTEL_VAD_THRESHOLD:-}
+      # Silero threshold for the other engines (default 0.5; empty = 0.5).
+      - VAD_THRESHOLD=${VAD_THRESHOLD:-}
       # Silence (s) between joined speech regions in compact mode (0-3).
       - INTEL_COMPACT_GAP_SEC=${INTEL_COMPACT_GAP_SEC:-0.5}
       # Greedy-decoding repetition penalty (1.0 = off, 1.0-2.0); never used under beam search.
@@ -200,6 +205,8 @@ services:
       # Zeros (s) added after a chunk that doesn't end on a 30 s multiple, never past the next one, so
       # the word-timestamp pass never decodes a last window of a few samples (30 = whole windows).
       - INTEL_WINDOW_PAD_SEC=${INTEL_WINDOW_PAD_SEC:-1.0}
+      # Decode a decoder loop (6+ identical segments of 2 s or less in a row) again as its own clip.
+      - INTEL_LOOP_REDECODE=${INTEL_LOOP_REDECODE:-true}
       # Beam search (ASR_BEAM_SIZE) on an Intel GPU instead of greedy; measure before enabling.
       - INTEL_GPU_BEAM_SEARCH=${INTEL_GPU_BEAM_SEARCH:-false}
       # Beam search's loop guard: no_repeat_ngram_size (0 = unset); greedy uses the penalty.

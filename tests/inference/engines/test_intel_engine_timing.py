@@ -17,8 +17,12 @@ SPEECH = [{"start": 1.0, "end": 2.0}]
 
 @pytest.fixture(name="engine")
 def fixture_engine(monkeypatch):
-    """An engine on mocked OpenVINO whose pipeline returns one segment starting in silence (0.3 s)."""
+    """An engine on mocked OpenVINO whose pipeline returns one segment starting in silence (0.3 s).
+
+    Mask mode: these tests check how the zero-filled mask's times are corrected.
+    """
     monkeypatch.setitem(sys.modules, "openvino_genai", mock.MagicMock())
+    monkeypatch.setattr("modules.core.config_intel.INTEL_VAD_MODE", "mask")
     module = importlib.reload(importlib.import_module("modules.inference.engines.intel_engine"))
     engine = module.IntelWhisperEngine("/path/to/model", "CPU")
     chunk = SimpleNamespace(start_ts=0.3, end_ts=1.9, text=" Hello there")

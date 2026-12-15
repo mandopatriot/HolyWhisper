@@ -25,6 +25,7 @@ import os
 
 from modules.core import config
 from modules.inference.pipeline import language_detection_core, vad
+from modules.inference.runtime import vad_threshold
 from modules.inference.runtime.model_segment_processing import consume_transcription_segments
 
 logger = logging.getLogger(__name__)
@@ -231,7 +232,7 @@ def _fill_one_gap(
             word_timestamps=options["word_timestamps"],
             vad_parameters={
                 "min_silence_duration_ms": config.VAD_MIN_SILENCE_DURATION_MS,
-                "threshold": config.VAD_THRESHOLD,
+                "threshold": vad_threshold.current(),
             },
         )
     except (RuntimeError, ValueError, ImportError, OSError, EOFError) as e:
