@@ -7,9 +7,9 @@ applies per window. A window that loops can run to it and keep the memory it nee
 and 224 left every English transcript identical while cutting a looping clip's tokens,
 time and memory. On the Arc A380, 224 slowed each of the 14 non-empty English windows
 tested by 3-19%, with the same text on 19 of 20. So English's default depends on the
-engine's device: 448 (no cap) on a GPU or NPU, 224 on the CPU, where it was the measured
-win; INTEL_MAX_NEW_TOKENS_EN, when set, wins on any device. Dense speech in other scripts
-used up to 336, so other languages keep 448.
+engine's device: 448 (no cap) on a GPU, an NPU or an unknown device, 224 on the CPU, where
+it was the measured win; INTEL_MAX_NEW_TOKENS_EN, when set, wins on any device. Dense speech
+in other scripts used up to 336, so other languages get INTEL_MAX_NEW_TOKENS (448 by default).
 
 The language is the request's, or the one detected before decoding. Auto-detection on
 the engine's first chunk is decoded with INTEL_MAX_NEW_TOKENS, and the cap follows the
