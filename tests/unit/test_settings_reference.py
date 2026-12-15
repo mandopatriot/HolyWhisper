@@ -79,11 +79,11 @@ def _direct_name_node(node: ast.AST) -> ast.AST | None:
 
 def _strings(node: ast.AST) -> list[str] | None:
     """The strings of a literal tuple, list or set, or the values of a literal dict; else None."""
-    items = (
-        node.values
-        if isinstance(node, ast.Dict)
-        else getattr(node, "elts", None) if isinstance(node, (ast.Tuple, ast.List, ast.Set)) else None
-    )
+    items = None
+    if isinstance(node, ast.Dict):
+        items = node.values
+    elif isinstance(node, (ast.Tuple, ast.List, ast.Set)):
+        items = node.elts
     if items is None or not all(isinstance(i, ast.Constant) and isinstance(i.value, str) for i in items):
         return None
     return [i.value for i in items]
@@ -126,11 +126,11 @@ def _choices(node: ast.AST, constants: dict, loops: dict) -> list[str] | None:
     """The names an expression can be: a loop variable over literals, or a lookup in a literal dict."""
     if isinstance(node, ast.Name):
         return loops.get(node.id)
-    lookup = (
-        node.func.value
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "get"
-        else node.value if isinstance(node, ast.Subscript) else None
-    )
+    lookup = None
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "get":
+        lookup = node.func.value
+    elif isinstance(node, ast.Subscript):
+        lookup = node.value
     return constants.get(lookup.id) if isinstance(lookup, ast.Name) else None
 
 
