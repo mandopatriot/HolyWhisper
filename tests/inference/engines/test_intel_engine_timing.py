@@ -99,7 +99,7 @@ def test_extra_speech_regions_are_unmasked_too(engine):
             audio, language="en", vad_filter=True, speech_pad_ms=200, extra_speech_regions=[{"start": 3.0, "end": 3.5}]
         )
         list(segments)
-    heard = engine.pipeline.generate.call_args[0][0]  # padded to a whole 30 s window
+    heard = engine.pipeline.generate.call_args[0][0]  # with INTEL_WINDOW_PAD_SEC of zeros after it
     expected = np.zeros(len(heard), dtype=np.float32)
     speech, sung = slice(12800, 35200), slice(44800, 59200)  # 0.8-2.2 s and 2.8-3.7 s: each padded by 200 ms
     expected[speech] = 1.0
