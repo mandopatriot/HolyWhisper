@@ -6,11 +6,10 @@ import asyncio
 import contextlib
 import logging
 import os
-
-import anyio
 import traceback
 from typing import Optional
 
+import anyio
 from fastapi import Request
 
 from modules.api.support.audio_standardization import get_clean_wav_or_error

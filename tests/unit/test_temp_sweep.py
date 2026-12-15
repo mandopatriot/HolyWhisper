@@ -112,6 +112,7 @@ def test_a_cancelled_request_still_loses_every_file_it_tracked(tmp_path):
 
 def test_reset_outside_a_request_still_starts_a_list():
     """Without the middleware (tests, workers) reset() starts a fresh plain list, as before."""
+
     def outside():
         """Reset with no request list in the context."""
         utils.REQUEST_TRACKED_FILES_VAR.set(None)
