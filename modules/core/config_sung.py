@@ -27,9 +27,11 @@ def mode_from(value, default: str = AUTO) -> str:
 #: What happens to sung lines.
 #:
 #: - ``auto``: on a request that isolates vocals (``clean_audio=true`` or
-#:   ``ENABLE_VOCAL_SEPARATION``), every sung line is kept and flagged. With
+#:   ``ENABLE_VOCAL_SEPARATION``) and is at least ``SUNG_LINES_MIN_AUDIO_SEC`` long, every sung
+#:   line is kept and flagged. With
 #:   ``SUNG_LINES_DROP_BACKGROUND``, a sung run in a voice that also speaks in the file is kept
-#:   as scene singing and a run in a voice that never speaks is dropped as a background song.
+#:   as scene singing and a run in a voice that never speaks is dropped as a background song
+#:   (the speech and short-run guards keep some of its lines, unflagged).
 #:   A request that does not isolate is left as it is, at no cost.
 #: - ``always``: every sung line is kept and flagged, on any request. Only the sound tagger
 #:   runs.

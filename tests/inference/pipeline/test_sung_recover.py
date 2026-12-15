@@ -155,7 +155,10 @@ def test_apply_reuses_the_steps_from_prepare(tagger):
 def test_without_the_drop_apply_decodes_nothing_after_prepare(tagger):
     """SUNG_LINES_DROP_BACKGROUND off (the default): the steps from prepare are all it needs, no stem decode."""
     segments = [{"start": 1.0, "end": 3.0, "text": "La la"}]
-    with mock.patch.object(sung_lines.sound_tagger, "segment_tags", return_value=np.array([[0.01, 0.4]])):
+    with (
+        mock.patch.object(config_sung, "SUNG_LINES_DROP_BACKGROUND", False),
+        mock.patch.object(sung_lines.sound_tagger, "segment_tags", return_value=np.array([[0.01, 0.4]])),
+    ):
         out = sung_lines.apply(segments, MIX, STEM, None, sung_lines.Prepared(steps=_STEPS))
     assert out == [{**segments[0], "sung": True}]
     tagger.tags.assert_not_called()
