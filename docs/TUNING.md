@@ -227,7 +227,7 @@ Since 2026-12-14 INTEL-WHISPER uses `compact` together with `INTEL_VAD_THRESHOLD
 
 - **Also better:** lowercase streams 7 → 0 and run-on cues 80 → 42 over the ten titles.
 - **Two misses, measured and accepted:**
-  - **Cars 47:00:** one 30 s window is a dropout against the defaults. It's speech over music the detector misses depending on where a clip starts.
+  - **Cars 47:00:** one 30 s window is a dropout against the defaults. It's a known speech-detector miss over music, which compact + 0.3 moves rather than causes; the run without re-decodes had two there.
   - **Reacher 14:10:** one line matches three words of the style text ("that I don't"). It's in the run without any re-decode too, so it's ordinary speech, not an echo.
 
 - **To keep the old behaviour:** `INTEL_VAD_MODE=mask` and `INTEL_VAD_THRESHOLD=0.5`.
@@ -327,7 +327,7 @@ Otherwise the loop stays, and the repeat filter collapses it as before.
 
 **The guard on repeats.** Halving the loop's repeat count wasn't enough. On dev01's CPU, at the defaults, a 28-segment "I'm sorry." loop on S01E05 was replaced by "I'm sorry. I was just trying to get a hold of you." repeated 7 times, which then collapsed anyway. With the guard, that re-decode is refused. The same run found every loop the detector should: Cars' 20-segment run is a song (Sh-Boom), and a 5-segment run is below the 6-segment minimum.
 
-**Measured** on the Arc A380 (window 7, 2026-12-15) under compact + 0.3, ten titles: the loop re-decode, with the flat one on, against neither (the table under "The default" above). They differ on two titles only:
+**Measured** on the Arc A380 (window 7, 2026-12-15) under compact + 0.3, ten titles: both re-decodes (loops and lowercase streams) against neither. They differ on two titles only, the two that had a lowercase stream or a loop left:
 
 | title | spoken lines kept, neither → both | WER |
 | --- | --- | --- |
