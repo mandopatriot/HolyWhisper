@@ -41,18 +41,22 @@ _SENTENCE = re.compile(r"[.,!?;:]")
 
 
 def words(text: Any) -> List[str]:
+    """The lower-case words of ``text`` (letters, digits and apostrophes)."""
     return _WORD.findall(str(text or "").lower())
 
 
 def joined_text(items: List[Any]) -> str:
+    """The segments' text joined with spaces."""
     return " ".join(str(item.text) for item in items)
 
 
 def start_of(item: Any) -> float:
+    """A segment's start in seconds."""
     return float(item.start_ts)
 
 
 def end_of(item: Any) -> float:
+    """A segment's end in seconds; an open end (-1) counts as its start."""
     end = float(item.end_ts)
     return end if end >= 0 else start_of(item)
 
@@ -103,6 +107,7 @@ def _overlap(new_text: str, old_text: str) -> float:
 
 
 def most_repeats(items: List[Any]) -> int:
+    """How often the most frequent line occurs among ``items`` (case and punctuation ignored)."""
     counts: dict = {}
     for item in items:
         key = " ".join(words(item.text))
