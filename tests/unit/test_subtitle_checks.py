@@ -1,0 +1,111 @@
+"""scripts/subtitle_checks.py: each readability check on small, hand-made subtitles."""
+
+import json
+
+from scripts import subtitle_checks as checks
+
+SRT = """1
+00:00:01,000 --> 00:00:03,000
+<i>Hello there.</i>
+
+2
+00:01:01,500 --> 00:01:02,250
+second line
+
+no timing here
+"""
+
+
+def _cue(start, end, text):
+    return {"start": float(start), "end": float(end), "text": text}
+
+
+def test_parse_srt_reads_times_and_strips_tags():
+    """Times become seconds, tags go, and blocks without a timing line are skipped."""
+    assert checks.parse_srt(SRT) == [_cue(1, 3, "Hello there."), _cue(61.5, 62.25, "second line")]
+
+
+def test_lowercase_streams_need_three_lowercase_lines_in_a_row():
+    """A lone continuation line isn't a stream; three unpunctuated lowercase lines are."""
+    lines = ["only dead men keep secrets", "you taught me that son", "why haven't you called"]
+    stream = [_cue(i, i + 1, text) for i, text in enumerate(lines)]
+    assert checks.lowercase_streams(stream) == [stream]
+    assert not checks.lowercase_streams(stream[:2] + [_cue(5, 6, "This is personal.")] + stream[2:])
+
+
+def test_a_line_with_a_capital_punctuation_or_few_words_is_not_lowercase():
+    """Capitals, sentence punctuation or under three words each rule a line out."""
+    assert not checks.is_lowercase_line(_cue(0, 1, "only Dead men keep"))
+    assert not checks.is_lowercase_line(_cue(0, 1, "only dead men, keep"))
+    assert not checks.is_lowercase_line(_cue(0, 1, "oh no"))
+
+
+def test_run_ons_cover_three_reference_lines_or_two_far_apart():
+    """One cue spanning several reference lines is a run-on; one matching a line is not."""
+    reference = [_cue(0, 2, "A."), _cue(2.5, 4, "B."), _cue(4.5, 6, "C."), _cue(20, 21, "D."), _cue(24, 25, "E.")]
+    flagged = checks.run_ons([_cue(0, 6, "a b c"), _cue(20, 25, "d e"), _cue(0, 2, "a")], reference)
+    assert [c["text"] for c in flagged] == ["a b c", "d e"]
+
+
+def test_dropouts_are_windows_the_baseline_kept_and_the_run_lost():
+    """A window with 4 reference cues and 4 baseline cues but none in the run is a dropout."""
+    reference = [_cue(t, t + 1, "x") for t in (31, 35, 40, 45)]
+    baseline = list(reference)
+    assert checks.dropouts([], baseline, reference) == [30.0]
+    assert not checks.dropouts(baseline, baseline, reference)
+    assert not checks.dropouts([], [], [])
+
+
+def test_notes_on_spoken_need_a_reference_without_notes():
+    """A ♪ cue over a spoken reference line is flagged; over a sung one, or nothing, it isn't."""
+    reference = [_cue(0, 2, "Yo, Chuck!"), _cue(5, 7, "♪ Life is a highway ♪")]
+    cues = [_cue(0, 2, "♪ Yo, Chuck! ♪"), _cue(5, 7, "♪ Life is a highway ♪"), _cue(9, 10, "♪ la ♪"), _cue(0, 2, "Yo")]
+    assert checks.notes_on_spoken(cues, reference) == [cues[0]]
+
+
+def test_prompt_echoes_are_excused_when_the_reference_says_it_too():
+    """Three prompt words in a row count as an echo unless a nearby reference cue has them."""
+    prompt = "Yes. What's that? I don't know, sir!"
+    cues = [_cue(10, 12, "I don't know, sir."), _cue(40, 41, "I don't care.")]
+    assert checks.prompt_echoes(cues, prompt) == [cues[0]]
+    assert not checks.prompt_echoes(cues, prompt, [_cue(11, 12, "I don't know, sir!")])
+
+
+def test_report_runs_only_the_checks_its_inputs_allow():
+    """Without a reference or prompt only the lowercase check runs; with all inputs, every check does."""
+    cues = [_cue(0, 1, "Hello.")]
+    assert set(checks.report(cues)) == {"cues", "lowercase_streams"}
+    full = checks.report(cues, reference=cues, baseline=cues, prompt="one two three")
+    assert set(full) == {"cues", "lowercase_streams", "run_ons", "notes_on_spoken", "dropouts", "prompt_echoes"}
+
+
+def test_main_prints_counts_and_examples(tmp_path, capsys):
+    """The text report names each check with its count and the first flagged cues."""
+    run = tmp_path / "run.srt"
+    blocks = [
+        "1\n00:00:00,000 --> 00:00:01,000\nonly dead men keep",
+        "2\n00:00:01,000 --> 00:00:02,000\nyou taught me that",
+        "3\n00:00:02,000 --> 00:00:03,000\nwhy have you called",
+    ]
+    run.write_text("\n\n".join(blocks) + "\n")
+    ref = tmp_path / "ref.srt"
+    ref.write_text(SRT)
+    assert checks.main([str(run), "--reference", str(ref), "--baseline", str(ref), "--prompt", "you taught me"]) == 0
+    out = capsys.readouterr().out
+    assert "cues: 3" in out and "lowercase_streams: 1" in out and "0:00:00.0 3 cues: only dead men keep" in out
+    assert "prompt_echoes: 1" in out and "dropouts: 0" in out
+
+
+def test_main_json(tmp_path, capsys):
+    """--json prints the whole report as JSON."""
+    run = tmp_path / "run.srt"
+    run.write_text(SRT)
+    assert checks.main([str(run), "--json"]) == 0
+    assert json.loads(capsys.readouterr().out) == {"cues": 2, "lowercase_streams": []}
+
+
+def test_describe_formats_windows_runs_and_cues():
+    """A window start, a run of cues and a single cue each read as a time and a short text."""
+    assert checks._describe(90.0) == "0:01:30.0 window"  # pylint: disable=protected-access
+    assert checks._describe([_cue(3661, 3662, "abc")]) == "1:01:01.0 1 cues: abc"  # pylint: disable=protected-access
+    assert checks._describe(_cue(5, 6, "xyz")) == "0:00:05.0 xyz"  # pylint: disable=protected-access
