@@ -57,6 +57,7 @@ Every environment variable the service reads, one row each. A setting already de
 | `VERIFY_RUNTIME` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `VOCAL_SEPARATION_MODEL` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `WHISPERX_LIB_PATH` | — | Described in [ARCHITECTURE.md, Speaker Diarization Pipeline](ARCHITECTURE.md#speaker-diarization-pipeline). |
+| `WHISPER_BUILD` | set by the image | The git commit the image was built from, stamped at build time from the `WHISPER_BUILD` build arg (the fork's image workflow passes it); not a setting to change. Shown as `build` in `/` and `/status`, so an HTTP check can confirm which build a server runs; empty when the image was built without it. |
 | `WHISPER_IMAGE_EDITION` | set by each published image | The image's edition (its build target, such as `intel`). Shown next to the version on the dashboard and in `/status`; empty when running outside a published image. |
 
 ## INTEL-WHISPER

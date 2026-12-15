@@ -358,6 +358,10 @@ USER root
 RUN /usr/local/build/strip_build_artifacts.sh
 USER nobody
 EXPOSE 9000
+# The commit this image was built from (shown as "build" in / and /status). Last, so a new
+# commit rebuilds only this layer.
+ARG WHISPER_BUILD=""
+ENV WHISPER_BUILD=${WHISPER_BUILD}
 CMD ["python3", "whisper_pro_asr.py"]
 
 FROM sys-intel AS intel
@@ -368,6 +372,10 @@ USER root
 RUN /usr/local/build/strip_build_artifacts.sh
 USER nobody
 EXPOSE 9000
+# The commit this image was built from (shown as "build" in / and /status). Last, so a new
+# commit rebuilds only this layer.
+ARG WHISPER_BUILD=""
+ENV WHISPER_BUILD=${WHISPER_BUILD}
 CMD ["python3", "whisper_pro_asr.py"]
 
 FROM sys-cuda AS nvidia
@@ -378,6 +386,10 @@ USER root
 RUN /usr/local/build/strip_build_artifacts.sh
 USER nobody
 EXPOSE 9000
+# The commit this image was built from (shown as "build" in / and /status). Last, so a new
+# commit rebuilds only this layer.
+ARG WHISPER_BUILD=""
+ENV WHISPER_BUILD=${WHISPER_BUILD}
 CMD ["python3", "whisper_pro_asr.py"]
 
 FROM sys-amd AS amd
@@ -389,6 +401,10 @@ RUN /usr/local/build/verify_ort_provider_links.sh
 RUN /usr/local/build/strip_build_artifacts.sh
 USER nobody
 EXPOSE 9000
+# The commit this image was built from (shown as "build" in / and /status). Last, so a new
+# commit rebuilds only this layer.
+ARG WHISPER_BUILD=""
+ENV WHISPER_BUILD=${WHISPER_BUILD}
 CMD ["python3", "whisper_pro_asr.py"]
 
 FROM sys-nvidia-intel AS nvidia-intel
@@ -400,6 +416,10 @@ USER root
 RUN /usr/local/build/strip_build_artifacts.sh
 USER nobody
 EXPOSE 9000
+# The commit this image was built from (shown as "build" in / and /status). Last, so a new
+# commit rebuilds only this layer.
+ARG WHISPER_BUILD=""
+ENV WHISPER_BUILD=${WHISPER_BUILD}
 CMD ["python3", "whisper_pro_asr.py"]
 
 # Stage 7: NVIDIA + WhisperX -- CUDA acceleration with speaker diarization. This is the
@@ -418,6 +438,10 @@ RUN /usr/local/build/strip_build_artifacts.sh
 RUN /usr/local/build/clear_execstack.sh
 USER nobody
 EXPOSE 9000
+# The commit this image was built from (shown as "build" in / and /status). Last, so a new
+# commit rebuilds only this layer.
+ARG WHISPER_BUILD=""
+ENV WHISPER_BUILD=${WHISPER_BUILD}
 CMD ["python3", "whisper_pro_asr.py"]
 
 # Stage 8: AMD with ROCm PyTorch -- opt-in, because the ROCm torch wheel adds ~7.7GB even
@@ -430,6 +454,10 @@ USER root
 RUN --mount=type=cache,target=/root/.cache /usr/local/build/install_rocm_torch.sh
 USER nobody
 EXPOSE 9000
+# The commit this image was built from (shown as "build" in / and /status). Last, so a new
+# commit rebuilds only this layer.
+ARG WHISPER_BUILD=""
+ENV WHISPER_BUILD=${WHISPER_BUILD}
 CMD ["python3", "whisper_pro_asr.py"]
 
 # Stage 9: Intel with XPU PyTorch -- opt-in, because the XPU torch build plus Intel's
@@ -444,6 +472,10 @@ USER root
 RUN --mount=type=cache,target=/root/.cache /usr/local/build/install_xpu_torch.sh
 USER nobody
 EXPOSE 9000
+# The commit this image was built from (shown as "build" in / and /status). Last, so a new
+# commit rebuilds only this layer.
+ARG WHISPER_BUILD=""
+ENV WHISPER_BUILD=${WHISPER_BUILD}
 CMD ["python3", "whisper_pro_asr.py"]
 
 # Stage 10: Every vendor in one image, plus WhisperX. Supported, but the wrong default for a
@@ -466,4 +498,8 @@ RUN /usr/local/build/strip_build_artifacts.sh
 RUN /usr/local/build/clear_execstack.sh
 USER nobody
 EXPOSE 9000
+# The commit this image was built from (shown as "build" in / and /status). Last, so a new
+# commit rebuilds only this layer.
+ARG WHISPER_BUILD=""
+ENV WHISPER_BUILD=${WHISPER_BUILD}
 CMD ["python3", "whisper_pro_asr.py"]

@@ -5,6 +5,7 @@ VERSION stays a bare semver because API clients parse it; the edition rides alon
 
 import importlib
 import os
+from pathlib import Path
 from unittest import mock
 
 import pytest
@@ -51,3 +52,28 @@ def test_whitespace_is_trimmed():
     """A padded value in the environment must not reach the dashboard."""
     _version, edition, _display = _reload({"WHISPER_IMAGE_EDITION": "  amd  "})
     assert edition == "amd"
+
+
+def _build(env):
+    with mock.patch.dict(os.environ, env, clear=False):
+        if "WHISPER_BUILD" not in env:
+            os.environ.pop("WHISPER_BUILD", None)
+        importlib.reload(config_module)
+        return config_module.IMAGE_BUILD
+
+
+def test_the_build_commit_is_read_and_trimmed():
+    """WHISPER_BUILD, stamped by the image workflow, tells two builds of the same version apart."""
+    assert _build({"WHISPER_BUILD": " 77203ff0123456789abcdef0123456789abcdef0 "}) == "77203ff0123456789abcdef0123456789abcdef0"
+
+
+def test_no_build_commit_is_an_empty_string():
+    """A checkout or an image built without the arg reports "" rather than a stray value."""
+    assert _build({}) == ""
+
+
+def test_every_image_target_takes_the_build_arg():
+    """Each final Dockerfile target sets WHISPER_BUILD from its build arg, last, right before its CMD."""
+    text = (Path(__file__).resolve().parents[2] / "Dockerfile").read_text(encoding="utf-8")
+    stamped = 'ARG WHISPER_BUILD=""\nENV WHISPER_BUILD=${WHISPER_BUILD}\nCMD ["python3", "whisper_pro_asr.py"]'
+    assert text.count('CMD ["python3", "whisper_pro_asr.py"]') == text.count(stamped) > 0
