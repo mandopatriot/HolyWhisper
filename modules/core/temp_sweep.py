@@ -14,7 +14,7 @@ import glob
 import logging
 import os
 import time
-from typing import Iterable
+from typing import Iterable, Iterator
 
 logger = logging.getLogger(__name__)
 
@@ -41,15 +41,24 @@ def _remove(path: str) -> bool:
     return True
 
 
+def _candidates(directories: Iterable[str]) -> Iterator[str]:
+    """Every ``tmp*.wav`` and ``upload_*`` path directly in each directory, each directory once."""
+    for directory in {os.path.abspath(d) for d in directories if d}:
+        for pattern in PATTERNS:
+            yield from glob.glob(os.path.join(directory, pattern))
+
+
+def _removed_size(path: str, cutoff: float) -> int:
+    """The size freed by removing ``path`` when it is an old enough regular file, else -1."""
+    size = _stale(path, cutoff)
+    return size if size >= 0 and _remove(path) else -1
+
+
 def sweep(directories: Iterable[str], max_age_sec: float = MAX_AGE_SEC, now: float | None = None) -> tuple:
     """Remove ``tmp*.wav`` and ``upload_*`` files directly in ``directories`` older than ``max_age_sec``; ``(count, bytes)`` freed."""
     cutoff = (time.time() if now is None else now) - max_age_sec
-    count = freed = 0
-    for directory in {os.path.abspath(d) for d in directories if d}:
-        for path in (p for pattern in PATTERNS for p in glob.glob(os.path.join(directory, pattern))):
-            size = _stale(path, cutoff)
-            if size >= 0 and _remove(path):
-                count, freed = count + 1, freed + size
+    sizes = [size for size in (_removed_size(path, cutoff) for path in _candidates(directories)) if size >= 0]
+    count, freed = len(sizes), sum(sizes)
     if count:
         logger.info("[System] Removed %d leftover temp file(s), %.1f MB, older than %.0f h.", count, freed / 1e6, max_age_sec / 3600)
     return count, freed

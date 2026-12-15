@@ -1,19 +1,23 @@
 """temp_sweep: leftover tmp*.wav files are removed at startup, recent ones and other files kept."""
 
+import asyncio
 import contextvars
 import logging
 import os
+from types import SimpleNamespace
 
 from modules.core import temp_sweep, utils
 
 
 def _file(path, size, age_sec, now):
+    """Write ``size`` bytes to ``path`` and date it ``age_sec`` before ``now``."""
     path.write_bytes(b"\0" * size)
     os.utime(path, (now - age_sec, now - age_sec))
     return path
 
 
 def test_old_temp_wavs_go_and_recent_or_other_files_stay(tmp_path, caplog):
+    """Only tmp*.wav and upload_* older than 6 h go; other names and recent files stay."""
     now = 1_800_000_000.0
     old = _file(tmp_path / "tmpabc123.wav", 1000, 7 * 3600, now)
     recent = _file(tmp_path / "tmpdef456.wav", 1000, 3600, now)
@@ -26,6 +30,7 @@ def test_old_temp_wavs_go_and_recent_or_other_files_stay(tmp_path, caplog):
 
 
 def test_subdirectories_are_left_alone(tmp_path):
+    """Only files directly in the temp directories; preprocessing/ and the like are not walked."""
     now = 1_800_000_000.0
     sub = tmp_path / "preprocessing"
     sub.mkdir()
@@ -35,18 +40,21 @@ def test_subdirectories_are_left_alone(tmp_path):
 
 
 def test_the_same_directory_twice_or_missing_directories_are_fine(tmp_path):
+    """TEMP_DIR and PERSISTENT_TEMP_DIR can be the same, or absent."""
     now = 1_800_000_000.0
     _file(tmp_path / "tmp1.wav", 5, 9 * 3600, now)
     assert temp_sweep.sweep([str(tmp_path), str(tmp_path) + "/", "", str(tmp_path / "missing")], now=now) == (1, 5)
 
 
 def test_nothing_to_remove_logs_nothing(tmp_path, caplog):
+    """No log line when nothing was removed."""
     with caplog.at_level(logging.INFO, logger=temp_sweep.__name__):
         assert temp_sweep.sweep([str(tmp_path)]) == (0, 0)
     assert "leftover" not in caplog.text
 
 
 def test_leftover_upload_copies_go_too(tmp_path):
+    """An upload copied to disk (upload_<hex>.<ext>) that a cancelled request left."""
     now = 1_800_000_000.0
     upload = _file(tmp_path / "upload_037ff44ccd2344748c5a23be997334cb.mka", 100, 7 * 3600, now)
     assert temp_sweep.sweep([str(tmp_path)], now=now) == (1, 100)
@@ -59,6 +67,7 @@ def test_reset_inside_a_request_keeps_the_middlewares_list_and_its_entries(tmp_p
     earlier.write_bytes(b"u")
 
     def inside_request():
+        """The middleware sets its list, a file is tracked, then the route resets."""
         middleware_list = utils.RequestFileList()
         utils.REQUEST_TRACKED_FILES_VAR.set(middleware_list)
         utils.track_file(str(earlier))
@@ -72,21 +81,20 @@ def test_reset_inside_a_request_keeps_the_middlewares_list_and_its_entries(tmp_p
 def test_a_cancelled_request_still_loses_every_file_it_tracked(tmp_path):
     """Tracked before the reset (the upload) and after it (a prep file); the route is cancelled; the
     middleware's synchronous cleanup removes both."""
-    import asyncio
-    from types import SimpleNamespace
-
     before, after = tmp_path / "upload_x.mka", tmp_path / "tmpprep.wav"
     before.write_bytes(b"u")
     after.write_bytes(b"p")
     middleware_list = utils.RequestFileList()
 
     async def route():
+        """Tracks before and after the reset, then waits until it is cancelled."""
         utils.track_file(str(before))
         utils.THREAD_CONTEXT.reset()
         utils.track_file(str(after))
         await asyncio.sleep(3600)
 
     async def middleware():
+        """Sets the list, cancels the route, and cleans up synchronously, as the real middleware does."""
         utils.REQUEST_TRACKED_FILES_VAR.set(middleware_list)
         task = asyncio.create_task(route())
         await asyncio.sleep(0.05)
@@ -103,7 +111,9 @@ def test_a_cancelled_request_still_loses_every_file_it_tracked(tmp_path):
 
 
 def test_reset_outside_a_request_still_starts_a_list():
+    """Without the middleware (tests, workers) reset() starts a fresh plain list, as before."""
     def outside():
+        """Reset with no request list in the context."""
         utils.REQUEST_TRACKED_FILES_VAR.set(None)
         utils.THREAD_CONTEXT.reset()
         return utils.REQUEST_TRACKED_FILES_VAR.get()

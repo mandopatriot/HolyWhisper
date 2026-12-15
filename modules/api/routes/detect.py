@@ -172,10 +172,7 @@ async def _run_detection_internal(
         msg, code = routes_utils.handle_error(e, "LD")
         return JSONResponse(content={"error": msg}, status_code=code), (None, (msg, code))
     finally:
-        # Shielded: a cancelled request (the client went away) must still remove its files. Capped at
-        # 30 s so a cancel can't hang on it; the middleware's own cleanup runs after it either way.
-        with anyio.move_on_after(30, shield=True):
-            await anyio.to_thread.run_sync(routes_utils.cleanup_files)
+        await routes_utils.cleanup_files_shielded()
         model_manager.decrement_active_session()
 
 
