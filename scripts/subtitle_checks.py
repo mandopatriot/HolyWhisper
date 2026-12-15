@@ -9,8 +9,8 @@ Checks (each lists the cues it flags):
                      (a decode window that started mid-sentence and ran on as one stream)
   run_ons            cues covering 3 or more reference cues, or 2 more than 2 s apart (speakers or
                      lines run together); needs --reference
-  dropouts           30 s windows where the reference has 4 or more cues and the run at most a
-                     quarter of what --baseline has there (dialogue the baseline kept and this run
+  dropouts           30 s windows where the reference and --baseline each have 4 or more cues and
+                     the run at most a quarter of what --baseline has there (dialogue the baseline kept and this run
                      lost); needs --reference and --baseline
   notes_on_spoken    cues marked with music notes where every overlapping reference cue has none;
                      needs a --reference that marks its songs
@@ -144,9 +144,10 @@ def _three_word_runs(text: str) -> set[str]:
 
 
 def _echoes(cue: dict, runs: set[str], reference: list[dict]) -> bool:
-    text = " ".join(_words(cue["text"]))
-    near = " ".join(" ".join(_words(ref["text"])) for ref in _touching(cue, reference, margin=3.0))
-    return any(run in text and run not in near for run in runs)
+    # Padded with spaces, so a run matches whole words only ("a car is" isn't inside "ha car is").
+    text = f" {' '.join(_words(cue['text']))} "
+    near = f" {' '.join(' '.join(_words(ref['text'])) for ref in _touching(cue, reference, margin=3.0))} "
+    return any(f" {run} " in text and f" {run} " not in near for run in runs)
 
 
 def prompt_echoes(cues: list[dict], prompt: str, reference: Optional[list[dict]] = None) -> list[dict]:

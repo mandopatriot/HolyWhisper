@@ -109,3 +109,9 @@ def test_describe_formats_windows_runs_and_cues():
     assert checks.describe(90.0) == "0:01:30.0 window"
     assert checks.describe([_cue(3661, 3662, "abc")]) == "1:01:01.0 1 cues: abc"
     assert checks.describe(_cue(5, 6, "xyz")) == "0:00:05.0 xyz"
+
+
+def test_prompt_echoes_match_whole_words_only():
+    """A prompt run inside longer words ("ha car is" against "a car is") is not an echo."""
+    assert not checks.prompt_echoes([_cue(0, 1, "Ha car is here.")], "A car is red.")
+    assert checks.prompt_echoes([_cue(0, 1, "A car is here.")], "A car is red.")
