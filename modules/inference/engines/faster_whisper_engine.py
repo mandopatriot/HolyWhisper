@@ -16,10 +16,7 @@ logger = logging.getLogger(__name__)
 def vad_parameters() -> dict:
     """faster-whisper's VAD options: threshold and minimum silence, plus speech padding when
     ``VAD_SPEECH_PAD_MS`` is set (unset leaves faster-whisper's own 400 ms)."""
-    params = {"min_silence_duration_ms": config.VAD_MIN_SILENCE_DURATION_MS, "threshold": config.VAD_THRESHOLD}
-    if config_fw_vad.FW_SPEECH_PAD_MS is not None:
-        params["speech_pad_ms"] = config_fw_vad.FW_SPEECH_PAD_MS
-    return params
+    return config_fw_vad.with_speech_pad({"min_silence_duration_ms": config.VAD_MIN_SILENCE_DURATION_MS, "threshold": config.VAD_THRESHOLD})
 
 
 @dataclass(frozen=True)

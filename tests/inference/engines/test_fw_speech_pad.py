@@ -6,6 +6,7 @@ import pytest
 
 from modules.core import config, config_fw_vad
 from modules.inference.engines import engine_factory, faster_whisper_engine
+from modules.inference.runtime import decode_options
 
 
 @pytest.mark.parametrize(
@@ -41,3 +42,14 @@ def test_a_set_value_reaches_the_model(monkeypatch):
         )
         engine.transcribe("dummy.wav", language="en")
     assert model.transcribe.call_args.kwargs["vad_parameters"]["speech_pad_ms"] == 800
+
+
+def test_the_requests_decode_options_and_each_gap_carry_the_pad(monkeypatch):
+    """The request path replaces the engine's vad_parameters, so it must carry the pad too (a CPU run showed it didn't)."""
+    monkeypatch.setattr(config_fw_vad, "FW_SPEECH_PAD_MS", 1200)
+    assert config_fw_vad.with_speech_pad({"threshold": 0.3})["speech_pad_ms"] == 1200
+    options = decode_options.for_decode({"language": "en", "task": "transcribe", "vad_filter": True}, False)
+    assert options["vad_parameters"]["speech_pad_ms"] == 1200
+    monkeypatch.setattr(config_fw_vad, "FW_SPEECH_PAD_MS", None)
+    options = decode_options.for_decode({"language": "en", "task": "transcribe", "vad_filter": True}, False)
+    assert "speech_pad_ms" not in options["vad_parameters"]

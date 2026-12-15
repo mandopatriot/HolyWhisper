@@ -15,6 +15,7 @@ from unittest import mock
 
 import pytest
 
+from modules.core import config_fw_vad
 from modules.inference.runtime import gap_filling
 
 
@@ -126,6 +127,19 @@ class TestNothingToDo:
 
         model.detect_language.assert_not_called()
         model.transcribe.assert_not_called()
+
+
+class TestTheSpeechPad:
+    """A gap's decode carries VAD_SPEECH_PAD_MS when it is set, as the request's own decode does."""
+
+    def test_a_set_pad_reaches_the_gaps_decode_and_unset_leaves_it_out(self, monkeypatch):
+        """1200 ms set: speech_pad_ms 1200; unset: faster-whisper's own default (no key)."""
+        runs = [{"start": 0.0, "end": 5.0, "language": "en", "confidence": 0.9}]
+        for pad, expected in ((1200, 1200), (None, None)):
+            monkeypatch.setattr(config_fw_vad, "FW_SPEECH_PAD_MS", pad)
+            model = _model(segments=[])
+            _fill(model, [], [], TestThePrompt.PROMPTED, gaps=[{"start": 1.0, "end": 2.0}], runs=runs)
+            assert model.transcribe.call_args.kwargs["vad_parameters"].get("speech_pad_ms") == expected
 
 
 class TestFillingOneGap:
