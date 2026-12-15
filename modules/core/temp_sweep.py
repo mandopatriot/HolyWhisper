@@ -44,7 +44,7 @@ def _remove(path: str) -> bool:
 
 #: Shared system temp roots: other programs' tmp*.wav may be there, so they are never swept.
 #: TEMP_DIR is one of them only when WHISPER_TEMP_DIR is unset outside the image.
-SHARED_ROOTS = ("/tmp", "/var/tmp")
+SHARED_ROOTS = tuple(os.path.join(os.sep, *parts) for parts in (("tmp",), ("var", "tmp")))
 
 
 def _own(directory: str) -> bool:
@@ -58,9 +58,14 @@ def _candidates(directories: Iterable[str]) -> Iterator[str]:
 
     The directory is escaped, so a name with glob characters (``/data/whisper[1]``) matches only itself.
     """
-    for directory in {os.path.abspath(d) for d in directories if d and _own(d)}:
+    for directory in _own_directories(directories):
         for pattern in PATTERNS:
             yield from glob.glob(os.path.join(glob.escape(directory), pattern))
+
+
+def _own_directories(directories: Iterable[str]) -> set:
+    """Each of ``directories`` once, absolute, leaving out empty entries and shared system temp roots."""
+    return {os.path.abspath(d) for d in directories if d and _own(d)}
 
 
 def _removed_size(path: str, cutoff: float) -> int:
