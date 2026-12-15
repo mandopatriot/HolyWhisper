@@ -444,3 +444,19 @@ remounts tmpfs, so permissions from the image layer are not retained.
 - **Ends are left alone.** They run early rather than late (about -0.3 s before a pause), so moving them by the same rule made them worse.
 
 The model hears exactly the same audio either way: VAD runs once unpadded and the engine applies the pad with Silero's own rule, which gives identical regions. Transcripts are therefore unchanged; only times move. Fading the mask edges, attenuating instead of zeroing, and a 200 ms pad were each measured and rejected: each changed 17 to 24% of the transcript, and lost speech or added hallucinations, for a smaller timing gain. Set `INTEL_SEGMENT_TIMING=false` to get the decoder's raw times.
+
+## Checking a subtitle's readability (`scripts/subtitle_checks.py`)
+
+WER ignores case and punctuation, so it can't see several faults a viewer notices at once. The script reads one SRT the service wrote and lists them:
+
+```bash
+python3 scripts/subtitle_checks.py run.srt --reference human.srt --baseline other_run.srt --prompt "the hotwords or initial prompt"
+```
+
+- **Lowercase streams:** 3 or more cues in a row, each of three or more words with letters, no capital and no sentence punctuation. That's a decode window that started mid-sentence and ran on.
+- **Run-ons:** a cue covering 3 or more reference cues, or 2 more than 2 s apart, where speakers or lines ran together. Needs `--reference`.
+- **Dropouts:** 30 s windows where the reference and `--baseline` each have 4 or more cues, and the run has at most a quarter of what `--baseline` has there. Needs `--reference` and `--baseline`.
+- **Notes on spoken lines:** ♪ cues where every overlapping reference cue has none. Needs a reference that marks its songs.
+- **Prompt echoes:** three whole words in a row of `--prompt` repeated where no reference cue within 3 s has them. Without `--reference` every repeat is flagged, real speech included, so pass one to excuse lines that were really said.
+
+`--json` prints the flagged cues for scripting. The report is for reading, not a pass/fail gate.
