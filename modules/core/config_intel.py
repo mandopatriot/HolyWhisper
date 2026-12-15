@@ -82,6 +82,15 @@ def _token_cap(name: str, default: int) -> int:
 INTEL_MAX_NEW_TOKENS_EN = _token_cap("INTEL_MAX_NEW_TOKENS_EN", 224)
 INTEL_MAX_NEW_TOKENS = _token_cap("INTEL_MAX_NEW_TOKENS", 448)
 
+#: Seconds of zeros added after an INTEL chunk that ends past a 30 s window boundary, never
+#: past the next boundary (intel_window_pad). Any padding keeps OpenVINO GenAI from decoding
+#: a last window of a few samples, which crashed the word-timestamp pass (openvino.genai#5262).
+#: Padding up to the next boundary (30, all-fixes' behaviour) also made GenAI decode one more
+#: window of zeros on every measured plugin window, writing "Thank you." that is then dropped.
+#: A short pad ends the audio before that window starts. 30 restores whole windows; 0 turns
+#: padding off, and the crash can come back.
+INTEL_WINDOW_PAD_SEC = config_paths.float_env("INTEL_WINDOW_PAD_SEC", 1.0, minimum=0.0, maximum=30.0)
+
 #: Let beam search run on an Intel GPU instead of being clamped to greedy decoding.
 #:
 #: Opt-in. On the Arc A380 with openvino-genai 2026.3.1 every GPU beam request failed

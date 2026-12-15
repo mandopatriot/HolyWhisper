@@ -520,6 +520,41 @@ remounts tmpfs, so permissions from the image layer are not retained.
 
 The model hears exactly the same audio either way: VAD runs once unpadded and the engine applies the pad with Silero's own rule, which gives identical regions. Transcripts are therefore unchanged; only times move. Fading the mask edges, attenuating instead of zeroing, and a 200 ms pad were each measured and rejected: each changed 17 to 24% of the transcript, and lost speech or added hallucinations, for a smaller timing gain. Set `INTEL_SEGMENT_TIMING=false` to get the decoder's raw times.
 
+## Intel window padding (`INTEL_WINDOW_PAD_SEC`)
+
+OpenVINO GenAI crashed (SIGSEGV) in the word-timestamp pass when a chunk ended a few samples past a 30 s window boundary (openvinotoolkit/openvino.genai#5262), so INTEL chunks are padded with zeros, and whatever starts in the padding is dropped again.
+
+**Padding to the next boundary costs a window.** GenAI starts each window where the last segment ended, not on 30 s steps. So with the padding running to the next boundary, the window that reaches the real end usually leaves most of the padding for one more window, where Whisper writes "Thank you." over the zeros.
+
+Measured on dev01's CPU (all-fixes code, `vad_filter` and word timestamps on, greedy), on six plugin-style windows (90 s or 120 s plus 171 samples, from Chernobyl, The Office and Reacher):
+
+| padding | windows decoded past the real end | generated tokens, per clip |
+| --- | --- | --- |
+| to the next 30 s boundary (`30`) | 6 of 6 clips ("Thank you." in the padding) | +41 to +76 against no padding on five clips (one: −5) |
+| 1 s (`1.0`, the default here) | 0 of 6 | within ±10 of no padding |
+| none (`0`) | 0 of 6 | — |
+
+- Timing isn't quoted from the CPU run: the machine wasn't quiet. The crash didn't reproduce on the CPU.
+
+**Measured on the Arc A380** (one image, `INTEL_WINDOW_PAD_SEC` 0, 1 and 30; word timestamps on; nothing else on the card):
+
+| clip | `0`: no padding | `1` (the default) |
+| --- | --- | --- |
+| a 120 s + 171-sample plugin window that crashed in production | worker SIGSEGV, answered without words | no crash |
+| near-silent audio, 120 s + 171 samples | worker SIGSEGV, answered without words | no crash, word times returned |
+| near-silent audio, 120 s + 800 or + 8000 samples | no crash | no crash |
+
+On 20 plugin-style windows (120 s + 171 samples from three titles, `vad_filter` on):
+
+| | `1` | `30` (whole windows, the previous behaviour) |
+| --- | --- | --- |
+| server time, 20 calls | 318.9 s | 331.3 s (+3.9%) |
+| text identical | 12 of 20 windows | |
+| WER against the human subtitles, the 8 windows that differ | 0.172 (last 30 s: 0.285) | 0.172 (last 30 s: 0.285) |
+
+- Every difference is in a window's last 30 s, where the two settings decode a different last window.
+- The differences go both ways: 1 s is better on 3 windows, worse on 2 and the same on 3.
+
 ## Checking a subtitle's readability (`scripts/subtitle_checks.py`)
 
 WER ignores case and punctuation, so it can't see several faults a viewer notices at once. The script reads one SRT the service wrote and lists them:
