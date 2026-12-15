@@ -579,3 +579,9 @@ def test_stage_based_active_tasks_remain_active(clean_scheduler, clean_telemetry
     tasks_by_id = {t.get("task_id"): t for t in stats["tasks"]}
     assert len(stats["tasks"]) == 5
     assert all(task["status"] == "active" and task["stage"] == "Inference" for task in tasks_by_id.values())
+
+
+def test_status_reports_the_build_commit():
+    """get_service_stats carries config.IMAGE_BUILD as "build", next to the version fields."""
+    with mock.patch("modules.core.config.IMAGE_BUILD", "77203ff"):
+        assert _get_status_stats()["build"] == "77203ff"

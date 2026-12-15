@@ -60,6 +60,7 @@ def root(request: Request):
         "status": "healthy",
         "app": config.APP_NAME,
         "version": config.VERSION,
+        "build": config.IMAGE_BUILD,
         "dashboard": f"{request.base_url}dashboard",
     }
 
