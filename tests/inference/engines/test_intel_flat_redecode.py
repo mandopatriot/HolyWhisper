@@ -150,7 +150,7 @@ def test_a_stream_ending_on_an_open_segment_is_left_alone(monkeypatch):
 
 
 def test_capitals_outside_ascii_count():
-    """"Éste es mi hermano Ángel" is capitalised; only text without any capital is lowercase."""
+    """Text like "Éste es mi hermano" is capitalised; only text without any capital is lowercase."""
     assert not flat.is_flat(_chunk(0, 1, "Éste es mi hermano"))
     assert flat.is_flat(_chunk(0, 1, "éste es mi hermano"))
 
