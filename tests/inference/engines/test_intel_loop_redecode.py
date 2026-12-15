@@ -68,7 +68,13 @@ def test_an_accepted_redecode_replaces_the_loop(monkeypatch):
     calls = _engine(monkeypatch, FIXED)
     result = SimpleNamespace(chunks=list(LOOPED), words=None, language="en")
     out = loop.repair(None, np.zeros(16000 * 20, dtype=np.float32), _config(), result)
-    assert [c.text for c in out.chunks] == ["Hello there.", "I'm sorry.", "I was just trying to get a hold of you.", "Where were you?", "Bye."]
+    assert [c.text for c in out.chunks] == [
+        "Hello there.",
+        "I'm sorry.",
+        "I was just trying to get a hold of you.",
+        "Where were you?",
+        "Bye.",
+    ]
     assert calls == [(16000 * 8, flat.STYLE_TEXT)]
 
 
