@@ -132,9 +132,9 @@ def beam_search_runs_on(device: str) -> bool:
 #: dialogue that compact mode does not.
 INTEL_VAD_MODE = "mask" if os.environ.get("INTEL_VAD_MODE", "compact").strip().lower() == "mask" else "compact"
 
-#: Silero threshold for every speech-detection step of an INTEL-WHISPER request (the decode
-#: mask, region splitting, gap filling, resume, the after-decode speech check; see
-#: ``runtime.vad_threshold``). 0.3 lets through quiet, narrated and music-backed speech that
+#: Silero threshold for the speech detection of an INTEL-WHISPER request: the decode mask,
+#: region splitting, the decode of each gap clip, resume, and the after-decode speech check
+#: (``runtime.vad_threshold``). Finding the gaps uses LD_VAD_THRESHOLD, as before. 0.3 lets through quiet, narrated and music-backed speech that
 #: 0.5 left out; with compact mode it kept 209 more spoken lines on ten titles for 10 more
 #: lines in silence. A deployment that set VAD_THRESHOLD keeps that value here unless it also
 #: sets INTEL_VAD_THRESHOLD. Other engines keep VAD_THRESHOLD.
