@@ -50,14 +50,12 @@ Every environment variable the service reads, one row each. A setting already de
 | `SUBTITLE_PROMO_ENABLED` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `SUBTITLE_PROMO_TEXT` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `TELEMETRY_RETENTION_HOURS` | `24` | Hours of dashboard telemetry kept. Also shown and changeable on the dashboard (`/system/settings`, 1–720). |
-| `TEXT_LOGS` | `false` | Read, but has no effect at present: nothing uses it. |
 | `UVR_CHUNK_DURATION` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `VAD_MIN_SILENCE_DURATION_MS` | `500` | Silence the speech VAD needs before it ends a speech region, for every engine and the gap filler, unless a request sets `min_silence_duration_ms`. |
 | `VAD_SPEECH_PAD_MS` | — | Described in [TUNING.md, Intel segment timing](TUNING.md#intel-segment-timing). |
 | `VAD_THRESHOLD` | `0.5` | Speech probability (0–1) at which the speech VAD marks audio as speech for transcription. Language detection uses its own, looser `LD_VAD_THRESHOLD`. |
 | `VERIFY_RUNTIME` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `VOCAL_SEPARATION_MODEL` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
-| `VOCAL_SEPARATION_SEGMENT_DURATION` | `600` | Read, but has no effect at present: nothing uses it. |
 | `WHISPERX_LIB_PATH` | — | Described in [ARCHITECTURE.md, Speaker Diarization Pipeline](ARCHITECTURE.md#speaker-diarization-pipeline). |
 | `WHISPER_IMAGE_EDITION` | set by each published image | The image's edition (its build target, such as `intel`). Shown next to the version on the dashboard and in `/status`; empty when running outside a published image. |
 
