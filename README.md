@@ -396,6 +396,8 @@ The service utilizes a **Heterogeneous Model Pool** to orchestrate tasks across 
 
 The service is highly tunable via environment variables in `docker-compose.yml`.
 
+[docs/SETTINGS.md](docs/SETTINGS.md) lists every variable the service reads, including the many not in this table, with a link to where each is described.
+
 | Variable | Default | Purpose |
 | :--- | :--- | :--- |
 | **Runtime Control** | | |
