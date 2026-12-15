@@ -169,3 +169,8 @@ INTEL_WORKER_GPU_MEM_HEADROOM_MB = int(config_paths.float_env("INTEL_WORKER_GPU_
 #: Where the worker's GPU memory cannot be read (no DRM fdinfo), recycle it after this many
 #: requests that asked for word timestamps instead. 0 turns it off.
 INTEL_WORKER_RECYCLE_REQUESTS = int(config_paths.float_env("INTEL_WORKER_RECYCLE_REQUESTS", 50, minimum=0, maximum=100000))
+
+#: Decode a lowercase stream again: three or more segments in a row with no capital and no
+#: sentence punctuation, a window that started mid-sentence. On by default; ``false`` turns it
+#: off. ``intel_flat_redecode``; measured in docs/TUNING.md ("Lowercase streams").
+INTEL_FLAT_REDECODE = os.environ.get("INTEL_FLAT_REDECODE", "true").strip().lower() not in ("0", "false", "no", "off")
