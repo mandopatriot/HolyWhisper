@@ -40,19 +40,38 @@ def installed_wheel_version(dist_name: str) -> str:
     return found.version if found else ""
 
 
-_PIN = re.compile(r"^\s*([A-Za-z0-9_.-]+)\s*(?:~=|==)\s*([0-9]+(?:\.[0-9]+)*)")
+_NAME = re.compile(r"^\s*([A-Za-z0-9_.-]+)")
+_PIN = re.compile(r"^\s*(?:~=|==)\s*([0-9]+(?:\.[0-9]+)*)")
+_BOUND = re.compile(r"(>=|<)\s*([0-9]+(?:\.[0-9]+)*)")
 
 
 def _normal(name: str) -> str:
     return re.sub(r"[-_.]+", "-", name).lower()
 
 
+def _release(version: str) -> tuple:
+    return tuple(int(part) for part in version.split("."))
+
+
+def _bounded_release(spec: str) -> str:
+    """The lower bound of ``>=A,<B`` when both are there and B is above A (how some tools write ``~=``), or ""."""
+    bounds = dict(_BOUND.findall(spec))
+    lower, upper = bounds.get(">="), bounds.get("<")
+    return lower if lower and upper and _release(upper) > _release(lower) else ""
+
+
 def _pinned_release(requirement: str, dist_name: str) -> str:
-    """The release ``requirement`` pins ``dist_name`` to (``~=`` or ``==``, no marker), or ""."""
-    found = _PIN.match(requirement)
-    if not found or ";" in requirement or _normal(found.group(1)) != _normal(dist_name):
+    """The release ``requirement`` pins ``dist_name`` to, or "".
+
+    ``~=``/``==`` (``openvino~=2026.5.1.dev``, what openvino-tokenizers ships) or a bounded
+    ``>=A,<B``; never a bare lower bound or a requirement behind a marker.
+    """
+    name = _NAME.match(requirement)
+    if not name or ";" in requirement or _normal(name.group(1)) != _normal(dist_name):
         return ""
-    return found.group(2)
+    spec = requirement[name.end() :]
+    pin = _PIN.match(spec)
+    return pin.group(1) if pin else _bounded_release(spec)
 
 
 def _venv_requirements():
@@ -62,12 +81,9 @@ def _venv_requirements():
 
 
 def pinned_by_dependents(dist_name: str) -> str:
-    """The release another wheel in the venv pins ``dist_name`` to, or ""."""
-    for requirement in _venv_requirements():
-        pin = _pinned_release(requirement, dist_name)
-        if pin:
-            return pin
-    return ""
+    """The one release the venv's other wheels pin ``dist_name`` to, or "" (none, or they disagree: fail closed)."""
+    pins = {pin for pin in (_pinned_release(r, dist_name) for r in _venv_requirements()) if pin}
+    return pins.pop() if len(pins) == 1 else ""
 
 
 def expected_version(dist_name: str) -> str:
