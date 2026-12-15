@@ -104,6 +104,7 @@ def test_thresholds_parse_with_their_defaults(name, raw, expected):
     ("name", "default"),
     [
         ("SUNG_LINES", "auto"),
+        ("SUNG_LINES_DROP_BACKGROUND", "false"),
         ("SUNG_LINES_MARKS", "true"),
         ("SUNG_LINES_RATIO", "-0.75"),
         ("SUNG_LINES_MATCH", "0.35"),
@@ -125,3 +126,12 @@ def test_a_tagger_step_between_the_two_allowed_values_says_so(caplog):
     with caplog.at_level(logging.WARNING):
         assert _reloaded("SUNG_LINES_TAGGER_STEP_SEC", "0.75") == 1.0
     assert "SUNG_LINES_TAGGER_STEP_SEC=0.75 is not 0.5 or 1.0; using 1.0." in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [(None, False), ("", False), ("false", False), ("true", True), (" Yes ", True), ("1", True), ("on", False)],
+)
+def test_dropping_background_songs_is_off_unless_asked_for(raw, expected):
+    """SUNG_LINES_DROP_BACKGROUND: true, 1 or yes turn it on; anything else leaves it off."""
+    assert _reloaded("SUNG_LINES_DROP_BACKGROUND", raw) is expected

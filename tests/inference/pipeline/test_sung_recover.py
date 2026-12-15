@@ -143,9 +143,23 @@ def test_apply_reuses_the_steps_from_prepare(tagger):
         mock.patch.object(sung_lines.voice_embedder, "embed", return_value="voices"),
         mock.patch.object(sung_lines.sung_models, "voice_session", return_value="session"),
         mock.patch.object(sung_lines.sung_rule, "verdicts", return_value=["sung"]),
+        mock.patch.object(config_sung, "SUNG_LINES_DROP_BACKGROUND", True),
     ):
         out = sung_lines.apply(segments, MIX, STEM, None, sung_lines.Prepared(steps=_STEPS))
     assert out == [{**segments[0], "sung": True}]
     assert segment_tags.call_args.args[0] is _STEPS
     tagger.tags.assert_not_called()
     assert tagger.decode.call_args_list == [mock.call(STEM)]  # the stem, for voices; never the mix
+
+
+def test_without_the_drop_apply_decodes_nothing_after_prepare(tagger):
+    """SUNG_LINES_DROP_BACKGROUND off (the default): the steps from prepare are all it needs, no stem decode."""
+    segments = [{"start": 1.0, "end": 3.0, "text": "La la"}]
+    with (
+        mock.patch.object(config_sung, "SUNG_LINES_DROP_BACKGROUND", False),
+        mock.patch.object(sung_lines.sound_tagger, "segment_tags", return_value=np.array([[0.01, 0.4]])),
+    ):
+        out = sung_lines.apply(segments, MIX, STEM, None, sung_lines.Prepared(steps=_STEPS))
+    assert out == [{**segments[0], "sung": True}]
+    tagger.tags.assert_not_called()
+    tagger.decode.assert_not_called()

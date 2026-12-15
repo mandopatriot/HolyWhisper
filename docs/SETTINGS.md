@@ -137,6 +137,7 @@ Every environment variable the service reads, one row each. A setting already de
 | Variable | Default | Description |
 | --- | --- | --- |
 | `SUNG_LINES` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
+| `SUNG_LINES_DROP_BACKGROUND` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `SUNG_LINES_KEEP_SPEECH` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `SUNG_LINES_MARKS` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `SUNG_LINES_MATCH` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
