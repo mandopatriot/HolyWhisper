@@ -139,7 +139,8 @@ class TestTheSpeechPad:
             monkeypatch.setattr(config_fw_vad, "FW_SPEECH_PAD_MS", pad)
             model = _model(segments=[])
             _fill(model, [], [], TestThePrompt.PROMPTED, gaps=[{"start": 1.0, "end": 2.0}], runs=runs)
-            assert model.transcribe.call_args.kwargs["vad_parameters"].get("speech_pad_ms") == expected
+            parameters = model.transcribe.call_args.kwargs["vad_parameters"]
+            assert parameters.get("speech_pad_ms") == expected and (expected is not None or "speech_pad_ms" not in parameters)
 
 
 class TestFillingOneGap:
