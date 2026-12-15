@@ -258,9 +258,10 @@ _MODEL_PATHS = config_model_paths.resolve_model_paths(
     default_model=DEFAULT_MODEL,
     ov_cache_dir=OV_CACHE_DIR,
     ov_model_path=OV_MODEL_PATH,
+    turbo=config_model_paths.cpu_turbo(asr_model_set=bool(os.environ.get("ASR_MODEL")), asr_engine=ASR_ENGINE, device=DEVICE),
 )
 MODEL_ID = _MODEL_PATHS["MODEL_ID"]
-CT2_CACHE_DIR = _MODEL_PATHS["CT2_CACHE_DIR"]
+CT2_CACHE_DIR, CT2_REPO_ID = _MODEL_PATHS["CT2_CACHE_DIR"], _MODEL_PATHS["CT2_REPO_ID"]
 OV_CACHE_MODEL_DIR = _MODEL_PATHS["OV_CACHE_MODEL_DIR"]
 OV_MODEL_PATH = _MODEL_PATHS["OV_MODEL_PATH"]
 OPENAI_WHISPER_CACHE_DIR = _MODEL_PATHS["OPENAI_WHISPER_CACHE_DIR"]
