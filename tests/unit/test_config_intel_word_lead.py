@@ -102,15 +102,15 @@ def test_compose_forwards_the_worker_recycle_settings(name, default):
 @pytest.mark.parametrize(
     ("name", "raw", "expected"),
     [
-        ("INTEL_MAX_NEW_TOKENS_EN", None, 224),
-        ("INTEL_MAX_NEW_TOKENS_EN", "", 224),
+        ("INTEL_MAX_NEW_TOKENS_EN", None, 448),
+        ("INTEL_MAX_NEW_TOKENS_EN", "", 448),
+        ("INTEL_MAX_NEW_TOKENS_EN", "224", 224),
         ("INTEL_MAX_NEW_TOKENS_EN", "256", 256),
-        ("INTEL_MAX_NEW_TOKENS_EN", "448", 448),
         ("INTEL_MAX_NEW_TOKENS_EN", "1", 1),
-        ("INTEL_MAX_NEW_TOKENS_EN", "0", 224),
-        ("INTEL_MAX_NEW_TOKENS_EN", "449", 224),
-        ("INTEL_MAX_NEW_TOKENS_EN", "200.5", 224),
-        ("INTEL_MAX_NEW_TOKENS_EN", "lots", 224),
+        ("INTEL_MAX_NEW_TOKENS_EN", "0", 448),
+        ("INTEL_MAX_NEW_TOKENS_EN", "449", 448),
+        ("INTEL_MAX_NEW_TOKENS_EN", "200.5", 448),
+        ("INTEL_MAX_NEW_TOKENS_EN", "lots", 448),
         ("INTEL_MAX_NEW_TOKENS", None, 448),
         ("INTEL_MAX_NEW_TOKENS", "300", 300),
         ("INTEL_MAX_NEW_TOKENS", "-5", 448),
@@ -132,10 +132,10 @@ def test_a_fractional_token_cap_says_why_it_was_refused(caplog):
     with mock.patch.dict(os.environ, {"INTEL_MAX_NEW_TOKENS_EN": "200.5"}):
         with caplog.at_level("WARNING"):
             importlib.reload(config_intel)
-    assert "INTEL_MAX_NEW_TOKENS_EN=200.5 is not a whole number of tokens; using the default 224." in caplog.text
+    assert "INTEL_MAX_NEW_TOKENS_EN=200.5 is not a whole number of tokens; using the default 448." in caplog.text
 
 
-@pytest.mark.parametrize(("name", "default"), [("INTEL_MAX_NEW_TOKENS_EN", "224"), ("INTEL_MAX_NEW_TOKENS", "448")])
+@pytest.mark.parametrize(("name", "default"), [("INTEL_MAX_NEW_TOKENS_EN", "448"), ("INTEL_MAX_NEW_TOKENS", "448")])
 def test_compose_forwards_the_token_caps(name, default):
     """docker-compose.yml forwards both caps with the code's defaults."""
     text = (Path(__file__).resolve().parents[2] / "docker-compose.yml").read_text(encoding="utf-8")

@@ -265,7 +265,7 @@ Beam search helps dialogue, but on the children's show it lost lines, its line s
 
 ### Intel window token cap (`INTEL_MAX_NEW_TOKENS_EN`)
 
-OpenVINO GenAI decodes long audio one 30 s window at a time, each its own generation, so `max_new_tokens` caps each window. Whisper's own limit is 448. A window that loops (the same phrase over and over, or an unclosed run of timestamp tokens) goes on to the cap, and with word timestamps the worker keeps the GPU memory that run needed ([openvino.genai#5263](https://github.com/openvinotoolkit/openvino.genai/issues/5263)). `INTEL_MAX_NEW_TOKENS_EN` (default 224) caps English requests; `INTEL_MAX_NEW_TOKENS` (default 448, no cap) caps every other language and requests whose language isn't known before decoding.
+OpenVINO GenAI decodes long audio one 30 s window at a time, each its own generation, so `max_new_tokens` caps each window. Whisper's own limit is 448. A window that loops (the same phrase over and over, or an unclosed run of timestamp tokens) goes on to the cap, and with word timestamps the worker keeps the GPU memory that run needed ([openvino.genai#5263](https://github.com/openvinotoolkit/openvino.genai/issues/5263)). `INTEL_MAX_NEW_TOKENS_EN` (default 448, no cap, since 2026-12-15; it was 224) caps English requests; `INTEL_MAX_NEW_TOKENS` (default 448, no cap) caps every other language and requests whose language isn't known before decoding.
 
 Measured on CPU with a test script that drives the engine directly, since a server cannot be configured to run this engine on a CPU (dev01, 3 cores, whisper-large-v3 fp16, greedy with word timestamps and `INTEL_REPETITION_PENALTY` 1.15, image all-fixes-0cda60b), each cap in a fresh process, on 17 English film clips, a synthetic English clip, and synthetic Russian at twice normal speed (60 s of speech per window, a stress case):
 
@@ -279,7 +279,27 @@ Measured on CPU with a test script that drives the engine directly, since a serv
 
 The looping clip's runaway tokens never reached its text, so the cap only cut the time and memory they cost. Dense speech does need more than 256: Russian, with more tokens per word in Whisper's vocabulary, filled 336 in a window, and the truncated windows lost words (256) or repeated garbled text (224). Fast speech in other token-heavy scripts would hit the same limit, so the cap applies to English only by default.
 
-These are CPU figures with one looping clip; the Arc A380 hasn't been measured yet. Both settings are read at startup, so other values can be tried with a restart.
+These are CPU figures with one looping clip.
+
+**On the Arc A380 (window 7, 2026-12-15) 224 cost time on every English window**, not just looping ones. Item 7's 20 plugin-style windows (120 s, JSON, word timestamps), twice each, server active time on the 12 windows that neither crashed nor followed a worker restart on the old build:
+
+| image | English cap | active time |
+| --- | --- | --- |
+| all-fixes-0f56c18 (before the cap) | none | 402.9 s |
+| all-fixes-5bd2aab | 448 | 417.6 s |
+| all-fixes-5bd2aab | 224 | 453.1 s |
+
+At 224 every one of the 14 non-empty windows was 3–19% slower than at 448, in both passes, and the text was identical on 19 of the 20 windows. The 20th, Chernobyl 1100, is a window that crashed on the old build. Why a cap the windows never reach costs time isn't known. So since 2026-12-15 the English default is 448, and 224 is opt-in.
+
+**What covers the loop memory now:**
+- **Fewer loops:** compact mode ends the decoder loops mask mode fell into over dialogue (see "Intel VAD mode" above).
+- **Memory released after the request:** the worker's GPU memory recycle (`INTEL_WORKER_GPU_MEM_LIMIT_MB`, 5500 MiB on the A380) rebuilds the pipeline after a request that left it above the limit.
+- **The text:** the loop re-decode (`INTEL_LOOP_REDECODE`) and the repeat filter handle what a loop writes.
+- **Not covered:** none of these limits the memory a loop takes while its own request is still running. That's what 224 did.
+
+**The rule for the first GPU run at 448:** watch worker GPU memory and recycles on S01E05, Chernobyl and Cars. If memory misbehaves (a reading above the limit during a request, a worker death, or more recycles than at 224), the English default goes back to 224.
+
+Both settings are read at startup, so other values can be tried with a restart.
 
 ### Lowercase streams (`INTEL_FLAT_REDECODE`)
 

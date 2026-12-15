@@ -77,9 +77,11 @@ def _token_cap(name: str, default: int) -> int:
 #: English transcript came out identical while a looping clip generated 555 tokens instead
 #: of 779, in 62 s instead of 97 s, and grew the process by 240 MiB instead of 1166 MiB.
 #: Dense speech needs more: Russian at twice normal speed used up to 336 text tokens per
-#: window, and at 256 lost about 40% of its words, so other languages keep 448. Not yet
-#: measured on an Arc GPU. Values outside 1-448, or not whole, fall back to the default.
-INTEL_MAX_NEW_TOKENS_EN = _token_cap("INTEL_MAX_NEW_TOKENS_EN", 224)
+#: window, and at 256 lost about 40% of its words, so other languages keep 448.
+#: On the Arc A380 (2026-12-15), though, 224 made every English plugin window 3-19% slower
+#: than 448 with the same text, so English defaults to 448 too (no cap) and 224 is opt-in.
+#: Values outside 1-448, or not whole, fall back to the default.
+INTEL_MAX_NEW_TOKENS_EN = _token_cap("INTEL_MAX_NEW_TOKENS_EN", 448)
 INTEL_MAX_NEW_TOKENS = _token_cap("INTEL_MAX_NEW_TOKENS", 448)
 
 #: Seconds of zeros added after an INTEL chunk that ends past a 30 s window boundary, never
