@@ -335,7 +335,8 @@ def _ct2_provisioner(config, engine: str):
     # A resolved cache directory is a destination, not a repository id; only a genuine
     # repo id (or local path) may be forwarded as the thing to download.
     if repo_id == target_dir:
-        return lambda: ensure_ct2_whisper(target_dir)
+        # The default weights: large-v3, or large-v3-turbo on a CPU host (config_model_paths).
+        return lambda: ensure_ct2_whisper(target_dir, getattr(config, "CT2_REPO_ID", WHISPER_ID))
     return lambda: ensure_ct2_whisper(target_dir, repo_id)
 
 

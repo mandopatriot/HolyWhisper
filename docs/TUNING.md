@@ -168,6 +168,29 @@ The service supports multiple ASR backend engines to run inference. You can conf
 
 Invalid explicit `ASR_ENGINE` values fail startup with a validation error listing supported values.
 
+### large-v3-turbo on the CPU
+
+With `ASR_MODEL` unset, a host whose ASR runs with `FASTER-WHISPER` on the CPU uses `large-v3-turbo` (CTranslate2 int8) instead of `large-v3`. That covers a CPU-only host, and the Intel image on a host without an Intel GPU. Its weights go into their own cache directory (`whisper-turbo`), downloaded at startup like the default. CUDA hosts, INTEL-WHISPER and any explicit `ASR_MODEL` are unchanged.
+
+**Measured on dev01's CPU** (4 cores, SRT requests at the defaults, human subtitles as the reference; `all-fixes-12c78a6`, Derry Girls on `all-fixes-b8dc3b8`):
+
+| title | WER, large-v3 → turbo | spoken lines kept | time (quiet machine) |
+| --- | --- | --- | --- |
+| Derry Girls | 0.177 → 0.173 | 413 → 410 of 455 (−0.7%) | 553 s → 166 s |
+| Secret Invasion S01E05 | 0.112 → 0.113 | 312 → 307 of 371 (−1.3%) | about 3x faster |
+| The Office | 0.164 → 0.155 | 456 → 451 of 518 (−1.0%) | about 3x faster |
+| Kim's Convenience | 0.151 → 0.158 | 455 → 448 of 474 (−1.5%) | about 3x faster |
+| Ted Lasso | 0.135 → 0.142 | 517 → 509 of 582 (−1.4%) | about 3x faster |
+
+- **Speed:** large-v3 spends most of its CPU time in the decoder (about 80%, estimated from the two runs). turbo's decoder has 4 layers instead of 32, and its encoder is the same.
+- **WER** stays within +0.007 on every title.
+- **The cost:**
+  - turbo keeps 1.0–1.5% fewer spoken lines on four of the five titles;
+  - it wrote one more lowercase stream on S01E05 and two on Kim's Convenience;
+  - it wrote one more line where the human subtitle has nothing, on Kim's Convenience.
+- **Why it's the default anyway:** the user chose it for the speed, with work on the CPU VAD (most of the lines all-fixes deletes against subgen) to follow.
+- **Opting out:** set `ASR_MODEL=Systran/faster-whisper-large-v3` to keep large-v3.
+
 ## 🗣 Transcription Tuning
 
 ### Initial Prompt
