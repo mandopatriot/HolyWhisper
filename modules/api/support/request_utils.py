@@ -362,7 +362,7 @@ async def cleanup_files_shielded() -> None:
     still removes its files, and capped at 30 s so a cancel can't hang on it. The middleware's own
     cleanup runs after it either way."""
     with anyio.move_on_after(30, shield=True):
-        await anyio.to_thread.run_sync(cleanup_files)
+        await anyio.to_thread.run_sync(cleanup_files, abandon_on_cancel=True)
 
 
 def cleanup_files(*args):

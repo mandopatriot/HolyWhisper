@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+import time
 
 import pytest
 
@@ -191,3 +192,23 @@ def test_remove_intermediates_keeps_what_it_is_told_and_tolerates_missing_files(
     gone.write_bytes(b"g")
     preprocessing_worker.remove_intermediates([str(keep), str(gone), str(tmp_path / "missing.wav"), None], keep=(str(keep), None))
     assert keep.exists() and not gone.exists()
+
+
+def test_a_stem_the_parent_never_received_is_removed(writing_manager, tmp_path, monkeypatch):
+    """The stream closed (a cancel) before the result went out: nobody else knows the stem, so it goes."""
+    monkeypatch.setattr(preprocessing_worker, "_HEARTBEAT_SEC", 0.01)
+    real = writing_manager.preprocess_audio
+
+    def slow(*args, **kwargs):
+        """Separate after a pause, so the stream yields a heartbeat first."""
+        time.sleep(0.2)
+        return real(*args, **kwargs)
+
+    writing_manager.preprocess_audio = slow
+    source = tmp_path / "audio.wav"
+    source.write_bytes(b"source")
+    stream = preprocessing_worker._separate("test:0", str(source))
+    assert next(stream) == {"event": "tick"}
+    stream.close()
+    assert not (tmp_path / "tmpprep_(Vocals).wav").exists() and not (tmp_path / "tmpprep.wav").exists()
+    assert source.exists()

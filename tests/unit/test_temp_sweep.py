@@ -143,3 +143,24 @@ def test_a_file_that_vanishes_or_cannot_be_removed_is_skipped(tmp_path, monkeypa
     monkeypatch.setattr(temp_sweep.os, "remove", remove)
     assert temp_sweep.sweep([str(tmp_path)], now=now) == (0, 0)
     assert (tmp_path / "tmpkept.wav").exists()
+
+
+def test_a_shared_system_temp_root_is_never_swept(tmp_path, monkeypatch):
+    """TEMP_DIR can be /tmp itself outside the image; other programs' tmp*.wav there stay."""
+    now = 1_000_000.0
+    other = _file(tmp_path / "tmpother.wav", 1000, 7 * 3600, now)
+    monkeypatch.setattr(temp_sweep.tempfile, "tempdir", str(tmp_path))
+    assert temp_sweep.sweep([str(tmp_path), "/tmp", "/var/tmp"], now=now) == (0, 0)
+    assert other.exists()
+
+
+def test_glob_characters_in_a_directory_name_match_only_that_directory(tmp_path):
+    """/data/whisper[1] is one directory, not a pattern that also reaches /data/whisper1."""
+    now = 1_000_000.0
+    odd, lookalike = tmp_path / "whisper[1]", tmp_path / "whisper1"
+    odd.mkdir()
+    lookalike.mkdir()
+    gone = _file(odd / "tmpa.wav", 100, 7 * 3600, now)
+    kept = _file(lookalike / "tmpb.wav", 100, 7 * 3600, now)
+    assert temp_sweep.sweep([str(odd)], now=now) == (1, 100)
+    assert not gone.exists() and kept.exists()
