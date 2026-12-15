@@ -1,9 +1,10 @@
-"""Remove leftover temporary WAV files at startup.
+"""Remove leftover temporary audio files at startup.
 
 Requests write intermediate WAVs (``tmp*.wav``) into ``TEMP_DIR``, or ``PERSISTENT_TEMP_DIR``
 (``model_cache/temp``) when the RAM disk is too small for them. ``PERSISTENT_TEMP_DIR`` survives
 restarts, so a file a crash or a bug left there stays until someone deletes it: 343 files and
-47 GB on one server over five days, from the UVR worker's prep copies. At startup, files older
+47 GB on one server over five days, from the UVR worker's prep copies, and request uploads copied
+to disk (``upload_*``) that a cancelled request left. At startup, files older
 than :data:`MAX_AGE_SEC` are removed, and the count and size freed are logged.
 """
 
@@ -19,7 +20,8 @@ logger = logging.getLogger(__name__)
 
 #: Older than this, a temp WAV belongs to no running request (the longest film decodes well under it).
 MAX_AGE_SEC = 6 * 3600
-PATTERN = "tmp*.wav"
+#: Intermediate WAVs, and request uploads copied to disk (``upload_<hex>.<ext>``).
+PATTERNS = ("tmp*.wav", "upload_*")
 
 
 def _stale(path: str, cutoff: float) -> int:
@@ -40,14 +42,14 @@ def _remove(path: str) -> bool:
 
 
 def sweep(directories: Iterable[str], max_age_sec: float = MAX_AGE_SEC, now: float | None = None) -> tuple:
-    """Remove ``tmp*.wav`` files directly in ``directories`` older than ``max_age_sec``; ``(count, bytes)`` freed."""
+    """Remove ``tmp*.wav`` and ``upload_*`` files directly in ``directories`` older than ``max_age_sec``; ``(count, bytes)`` freed."""
     cutoff = (time.time() if now is None else now) - max_age_sec
     count = freed = 0
     for directory in {os.path.abspath(d) for d in directories if d}:
-        for path in glob.glob(os.path.join(directory, PATTERN)):
+        for path in (p for pattern in PATTERNS for p in glob.glob(os.path.join(directory, pattern))):
             size = _stale(path, cutoff)
             if size >= 0 and _remove(path):
                 count, freed = count + 1, freed + size
     if count:
-        logger.info("[System] Removed %d leftover temp WAV file(s), %.1f MB, older than %.0f h.", count, freed / 1e6, max_age_sec / 3600)
+        logger.info("[System] Removed %d leftover temp file(s), %.1f MB, older than %.0f h.", count, freed / 1e6, max_age_sec / 3600)
     return count, freed

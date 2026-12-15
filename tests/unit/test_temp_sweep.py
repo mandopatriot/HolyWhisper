@@ -1,9 +1,10 @@
 """temp_sweep: leftover tmp*.wav files are removed at startup, recent ones and other files kept."""
 
+import contextvars
 import logging
 import os
 
-from modules.core import temp_sweep
+from modules.core import temp_sweep, utils
 
 
 def _file(path, size, age_sec, now):
@@ -21,7 +22,7 @@ def test_old_temp_wavs_go_and_recent_or_other_files_stay(tmp_path, caplog):
     with caplog.at_level(logging.INFO, logger=temp_sweep.__name__):
         assert temp_sweep.sweep([str(tmp_path)], now=now) == (1, 1000)
     assert not old.exists() and recent.exists() and other.exists() and stem.exists()
-    assert "Removed 1 leftover temp WAV file(s), 0.0 MB, older than 6 h." in caplog.text
+    assert "Removed 1 leftover temp file(s), 0.0 MB, older than 6 h." in caplog.text
 
 
 def test_subdirectories_are_left_alone(tmp_path):
@@ -43,3 +44,68 @@ def test_nothing_to_remove_logs_nothing(tmp_path, caplog):
     with caplog.at_level(logging.INFO, logger=temp_sweep.__name__):
         assert temp_sweep.sweep([str(tmp_path)]) == (0, 0)
     assert "leftover" not in caplog.text
+
+
+def test_leftover_upload_copies_go_too(tmp_path):
+    now = 1_800_000_000.0
+    upload = _file(tmp_path / "upload_037ff44ccd2344748c5a23be997334cb.mka", 100, 7 * 3600, now)
+    assert temp_sweep.sweep([str(tmp_path)], now=now) == (1, 100)
+    assert not upload.exists()
+
+
+def test_reset_inside_a_request_keeps_the_middlewares_list_and_its_entries(tmp_path):
+    """The route's reset keeps the middleware's list as it is: files tracked before it stay on it."""
+    earlier = tmp_path / "upload_early.mka"
+    earlier.write_bytes(b"u")
+
+    def inside_request():
+        middleware_list = utils.RequestFileList()
+        utils.REQUEST_TRACKED_FILES_VAR.set(middleware_list)
+        utils.track_file(str(earlier))
+        utils.THREAD_CONTEXT.reset()
+        return middleware_list, utils.get_tracked_files()
+
+    middleware_list, tracked = contextvars.copy_context().run(inside_request)
+    assert tracked is middleware_list and middleware_list == [str(earlier)]
+
+
+def test_a_cancelled_request_still_loses_every_file_it_tracked(tmp_path):
+    """Tracked before the reset (the upload) and after it (a prep file); the route is cancelled; the
+    middleware's synchronous cleanup removes both."""
+    import asyncio
+    from types import SimpleNamespace
+
+    before, after = tmp_path / "upload_x.mka", tmp_path / "tmpprep.wav"
+    before.write_bytes(b"u")
+    after.write_bytes(b"p")
+    middleware_list = utils.RequestFileList()
+
+    async def route():
+        utils.track_file(str(before))
+        utils.THREAD_CONTEXT.reset()
+        utils.track_file(str(after))
+        await asyncio.sleep(3600)
+
+    async def middleware():
+        utils.REQUEST_TRACKED_FILES_VAR.set(middleware_list)
+        task = asyncio.create_task(route())
+        await asyncio.sleep(0.05)
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+        finally:
+            utils.cleanup_tracked_files(SimpleNamespace(state=SimpleNamespace(tracked_files=middleware_list)))
+
+    contextvars.copy_context().run(asyncio.run, middleware())
+    assert not before.exists() and not after.exists()
+
+
+def test_reset_outside_a_request_still_starts_a_list():
+    def outside():
+        utils.REQUEST_TRACKED_FILES_VAR.set(None)
+        utils.THREAD_CONTEXT.reset()
+        return utils.REQUEST_TRACKED_FILES_VAR.get()
+
+    assert contextvars.copy_context().run(outside) == []
