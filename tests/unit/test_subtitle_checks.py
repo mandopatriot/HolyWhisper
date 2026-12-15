@@ -106,6 +106,6 @@ def test_main_json(tmp_path, capsys):
 
 def test_describe_formats_windows_runs_and_cues():
     """A window start, a run of cues and a single cue each read as a time and a short text."""
-    assert checks._describe(90.0) == "0:01:30.0 window"  # pylint: disable=protected-access
-    assert checks._describe([_cue(3661, 3662, "abc")]) == "1:01:01.0 1 cues: abc"  # pylint: disable=protected-access
-    assert checks._describe(_cue(5, 6, "xyz")) == "0:00:05.0 xyz"  # pylint: disable=protected-access
+    assert checks.describe(90.0) == "0:01:30.0 window"
+    assert checks.describe([_cue(3661, 3662, "abc")]) == "1:01:01.0 1 cues: abc"
+    assert checks.describe(_cue(5, 6, "xyz")) == "0:00:05.0 xyz"
