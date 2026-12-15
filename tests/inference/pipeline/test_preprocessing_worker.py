@@ -6,6 +6,7 @@ import threading
 
 import pytest
 
+from modules.core import utils as core_utils
 from modules.inference.pipeline import preprocessing_worker
 
 
@@ -132,3 +133,61 @@ def test_closing_separation_stream_aborts_the_manager_yield_callback(fake_manage
 
     assert not closer.is_alive(), "stream closure must not strand the worker thread"
     assert fake_manager.cancelled.is_set()
+
+
+class _WritingManager:
+    """Writes a prep copy and a stem the way the real manager does: both tracked in this process."""
+
+    def __init__(self, tmp_path, fail: bool = False) -> None:
+        self.tmp_path, self.fail = tmp_path, fail
+
+    def preprocess_audio(self, audio_path, force=False, yield_cb=None, stage="Vocal Separation"):
+        prep = self.tmp_path / "tmpprep.wav"
+        prep.write_bytes(b"prep")
+        core_utils.track_file(str(prep))
+        if self.fail:
+            raise ValueError("separation failed")
+        stem = self.tmp_path / "tmpprep_(Vocals).wav"
+        stem.write_bytes(b"stem")
+        core_utils.track_file(str(stem))
+        return str(stem)
+
+
+@pytest.fixture(name="writing_manager")
+def _writing_manager(monkeypatch, tmp_path):
+    original = dict(preprocessing_worker._MANAGERS)
+    manager = _WritingManager(tmp_path)
+    preprocessing_worker._MANAGERS.clear()
+    monkeypatch.setitem(preprocessing_worker._MANAGERS, "test:0", manager)
+    try:
+        yield manager
+    finally:
+        preprocessing_worker._MANAGERS.clear()
+        preprocessing_worker._MANAGERS.update(original)
+
+
+def test_the_prep_copy_is_removed_and_the_returned_stem_kept(writing_manager, tmp_path):
+    """The 44.1 kHz copy leaked once per isolated request: nothing in the worker removed it."""
+    source = tmp_path / "audio.wav"
+    source.write_bytes(b"source")
+    events = list(preprocessing_worker._separate("test:0", str(source)))
+    assert events == [{"event": "result", "path": str(tmp_path / "tmpprep_(Vocals).wav")}]
+    assert not (tmp_path / "tmpprep.wav").exists()
+    assert (tmp_path / "tmpprep_(Vocals).wav").exists() and source.exists()
+
+
+def test_a_failed_separation_removes_everything_it_wrote(writing_manager, tmp_path):
+    writing_manager.fail = True
+    source = tmp_path / "audio.wav"
+    source.write_bytes(b"source")
+    with pytest.raises(RuntimeError, match="separation failed"):
+        list(preprocessing_worker._separate("test:0", str(source)))
+    assert not (tmp_path / "tmpprep.wav").exists() and source.exists()
+
+
+def test_remove_intermediates_keeps_what_it_is_told_and_tolerates_missing_files(tmp_path):
+    keep, gone = tmp_path / "keep.wav", tmp_path / "gone.wav"
+    keep.write_bytes(b"k")
+    gone.write_bytes(b"g")
+    preprocessing_worker.remove_intermediates([str(keep), str(gone), str(tmp_path / "missing.wav"), None], keep=(str(keep), None))
+    assert keep.exists() and not gone.exists()

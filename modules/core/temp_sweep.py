@@ -1,0 +1,53 @@
+"""Remove leftover temporary WAV files at startup.
+
+Requests write intermediate WAVs (``tmp*.wav``) into ``TEMP_DIR``, or ``PERSISTENT_TEMP_DIR``
+(``model_cache/temp``) when the RAM disk is too small for them. ``PERSISTENT_TEMP_DIR`` survives
+restarts, so a file a crash or a bug left there stays until someone deletes it: 343 files and
+47 GB on one server over five days, from the UVR worker's prep copies. At startup, files older
+than :data:`MAX_AGE_SEC` are removed, and the count and size freed are logged.
+"""
+
+from __future__ import annotations
+
+import glob
+import logging
+import os
+import time
+from typing import Iterable
+
+logger = logging.getLogger(__name__)
+
+#: Older than this, a temp WAV belongs to no running request (the longest film decodes well under it).
+MAX_AGE_SEC = 6 * 3600
+PATTERN = "tmp*.wav"
+
+
+def _stale(path: str, cutoff: float) -> int:
+    """The file's size when it is an old enough regular file, else -1."""
+    try:
+        info = os.stat(path)
+    except OSError:
+        return -1
+    return info.st_size if os.path.isfile(path) and info.st_mtime < cutoff else -1
+
+
+def _remove(path: str) -> bool:
+    try:
+        os.remove(path)
+    except OSError:
+        return False
+    return True
+
+
+def sweep(directories: Iterable[str], max_age_sec: float = MAX_AGE_SEC, now: float | None = None) -> tuple:
+    """Remove ``tmp*.wav`` files directly in ``directories`` older than ``max_age_sec``; ``(count, bytes)`` freed."""
+    cutoff = (time.time() if now is None else now) - max_age_sec
+    count = freed = 0
+    for directory in {os.path.abspath(d) for d in directories if d}:
+        for path in glob.glob(os.path.join(directory, PATTERN)):
+            size = _stale(path, cutoff)
+            if size >= 0 and _remove(path):
+                count, freed = count + 1, freed + size
+    if count:
+        logger.info("[System] Removed %d leftover temp WAV file(s), %.1f MB, older than %.0f h.", count, freed / 1e6, max_age_sec / 3600)
+    return count, freed
