@@ -1,4 +1,4 @@
-"""faster-whisper's speech padding (``VAD_SPEECH_PAD_MS``), for ``faster_whisper_engine``.
+"""faster-whisper's speech padding (``VAD_SPEECH_PAD_MS``), for every ``vad_parameters`` dict a decode gets.
 
 Kept out of config.py, which is at its module-length limit.
 """
@@ -24,3 +24,15 @@ def speech_pad_ms() -> Optional[int]:
 
 #: Speech padding passed to faster-whisper's VAD, or None for faster-whisper's own 400 ms.
 FW_SPEECH_PAD_MS = speech_pad_ms()
+
+
+def with_speech_pad(vad_parameters: dict) -> dict:
+    """``vad_parameters`` plus ``speech_pad_ms`` when VAD_SPEECH_PAD_MS is set; unchanged otherwise.
+
+    Every caller that builds faster-whisper's ``vad_parameters`` goes through this: the engine's
+    default, the request's decode options (which replace the engine's) and each gap's decode.
+    INTEL-WHISPER reads the same nested value, which equals VAD_SPEECH_PAD_MS when it is set.
+    """
+    if FW_SPEECH_PAD_MS is None:
+        return vad_parameters
+    return {**vad_parameters, "speech_pad_ms": FW_SPEECH_PAD_MS}

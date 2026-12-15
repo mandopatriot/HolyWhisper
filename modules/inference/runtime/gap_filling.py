@@ -23,7 +23,7 @@ from __future__ import annotations
 import logging
 import os
 
-from modules.core import config
+from modules.core import config, config_fw_vad
 from modules.inference.pipeline import language_detection_core, vad
 from modules.inference.runtime import vad_threshold
 from modules.inference.runtime.model_segment_processing import consume_transcription_segments
@@ -230,10 +230,9 @@ def _fill_one_gap(
             initial_prompt=_prompt_for(gap_lang, options),
             vad_filter=options["vad_filter"],
             word_timestamps=options["word_timestamps"],
-            vad_parameters={
-                "min_silence_duration_ms": config.VAD_MIN_SILENCE_DURATION_MS,
-                "threshold": vad_threshold.current(),
-            },
+            vad_parameters=config_fw_vad.with_speech_pad(
+                {"min_silence_duration_ms": config.VAD_MIN_SILENCE_DURATION_MS, "threshold": vad_threshold.current()}
+            ),
         )
     except (RuntimeError, ValueError, ImportError, OSError, EOFError) as e:
         logger.warning("[ASR] Gap re-transcription failed for %.1f-%.1fs: %s", gap["start"], gap["end"], e)
