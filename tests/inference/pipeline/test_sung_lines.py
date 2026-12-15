@@ -39,6 +39,7 @@ def _defaults():
         SUNG_LINES_MIN_RUN_SEC=6.0,
         SUNG_LINES_MIN_AUDIO_SEC=600.0,
         SUNG_LINES_TAGGER_STEP_SEC=1.0,
+        SUNG_LINES_DROP_BACKGROUND=True,
     ):
         yield
     utils.THREAD_CONTEXT.request_json = {}
@@ -243,3 +244,27 @@ def test_the_preemption_check_reaches_the_voice_embedder_too(models):
     pause = mock.Mock()
     sung_lines.apply(_segments(), MIX, STEM, pause)
     assert models.embed.call_args.args[3] is pause
+
+
+def test_by_default_auto_marks_every_sung_line_and_drops_none(models):
+    """SUNG_LINES_DROP_BACKGROUND off: an isolated request gets every sung line flagged, no voice model, nothing dropped."""
+    models.verdicts.return_value = [None, sung_rule.SUNG, sung_rule.SUNG, sung_rule.SUNG]
+    segments = _segments()
+    with mock.patch.object(config_sung, "SUNG_LINES_DROP_BACKGROUND", False):
+        out = sung_lines.apply(segments, MIX, STEM)
+    assert [seg.get("sung") for seg in out] == [None, True, True, True]
+    assert all("scene" not in seg for seg in out)
+    assert models.verdicts.call_args.args[2] is None
+    assert [call.args[0] for call in models.decode.call_args_list] == [MIX]
+    models.session.assert_not_called()
+    models.embed.assert_not_called()
+
+
+def test_by_default_auto_still_leaves_requests_that_did_not_isolate_and_short_audio_alone(models):
+    """Only the drop changes: which requests auto acts on stays the same."""
+    segments = _segments()
+    with mock.patch.object(config_sung, "SUNG_LINES_DROP_BACKGROUND", False):
+        assert sung_lines.apply(segments, MIX, MIX) is segments
+        models.probe.return_value = 120.0
+        assert sung_lines.apply(segments, MIX, STEM) is segments
+    models.weights.assert_not_called()

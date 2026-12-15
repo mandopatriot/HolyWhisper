@@ -216,9 +216,13 @@ services:
       # but WhisperX; false = never (cues timed by character share).
       - SUBTITLE_LAYOUT_WORDS=${SUBTITLE_LAYOUT_WORDS:-auto}
       # --- [SUNG LINES] ---
-      # auto: on requests that isolate vocals, keep what characters sing and drop soundtrack songs.
-      # always: flag every sung line on any request. never: off. (docs/TUNING.md, "Sung lines")
+      # auto: on requests that isolate vocals, flag every sung line (dropping soundtrack songs only
+      # with SUNG_LINES_DROP_BACKGROUND). always: flag every sung line on any request. never: off.
+      # (docs/TUNING.md, "Sung lines")
       - SUNG_LINES=${SUNG_LINES:-auto}
+      # auto also drops sung runs whose voice matches no dialogue speaker, as background songs. Off:
+      # on musicals the singers' voices often don't match their speech, and their songs were dropped.
+      - SUNG_LINES_DROP_BACKGROUND=${SUNG_LINES_DROP_BACKGROUND:-false}
       # Write segments flagged as sung between music notes (SRT/VTT/TXT/TSV); JSON keeps the flag.
       - SUNG_LINES_MARKS=${SUNG_LINES_MARKS:-true}
       # Sung at or above this Singing/Speech ratio (log10); a run is scene singing at or above this
