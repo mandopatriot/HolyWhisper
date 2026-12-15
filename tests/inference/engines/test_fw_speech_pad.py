@@ -55,9 +55,11 @@ def test_the_requests_decode_options_and_each_gap_carry_the_pad(monkeypatch):
     assert "speech_pad_ms" not in options["vad_parameters"]
 
 
-def test_a_bad_value_warns_and_config_keeps_its_500_default(monkeypatch, caplog):
-    """VAD_SPEECH_PAD_MS=lots used to stop startup (int() in config); now it warns, and None keeps 500 and 400."""
+def test_a_bad_value_warns_and_is_ignored(monkeypatch, caplog):
+    """VAD_SPEECH_PAD_MS=lots used to stop startup (int() in config); now it warns and is treated as unset."""
     monkeypatch.setenv("VAD_SPEECH_PAD_MS", "lots")
     with caplog.at_level("WARNING"):
         assert config_fw_vad.speech_pad_ms() is None
     assert "VAD_SPEECH_PAD_MS=lots is not a whole number of 0 or more; ignoring it." in caplog.text
+    monkeypatch.setattr(config_fw_vad, "FW_SPEECH_PAD_MS", None)
+    assert config_fw_vad.with_speech_pad({"threshold": 0.3}) == {"threshold": 0.3}

@@ -9,13 +9,13 @@ import importlib
 import logging
 import os
 
+from modules.core import config_fw_vad
 from modules.core.config_helpers import (
     calculate_cpu_parallel_limit,
     detect_hardware,
     get_unit_limit,
     resolve_thread_limits,
 )
-from modules.core import config_fw_vad
 from modules.core.constants import HALLUCINATION_PHRASES
 from modules.core.mount_helpers import get_custom_mount_points, resolve_temp_dir
 
