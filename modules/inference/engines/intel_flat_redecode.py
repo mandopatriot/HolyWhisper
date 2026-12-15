@@ -62,10 +62,19 @@ def _open_ended(item: Any) -> bool:
     return float(item.end_ts) < 0
 
 
+def _has_upper(text: str) -> bool:
+    """Any capital, Unicode included ("Éste")."""
+    return any(ch.isupper() for ch in text)
+
+
+def _has_lower(text: str) -> bool:
+    return any(ch.islower() for ch in text)
+
+
 def is_flat(item: Any) -> bool:
     """Lower-case letters, no capital, no sentence punctuation, and at least MIN_WORDS words."""
     text = str(item.text or "")
-    has_case = any(ch.islower() for ch in text) and not any(ch.isupper() for ch in text)  # Unicode: "Éste" is capitalised
+    has_case = _has_lower(text) and not _has_upper(text)
     return has_case and not _SENTENCE.search(text) and len(_words(text)) >= MIN_WORDS
 
 
@@ -112,7 +121,7 @@ def echoes_style(new_text: str, old_text: str) -> bool:
 def accepted(new: List[Any], old: List[Any]) -> bool:
     """Capitals and punctuation back, nearly the same words, no loop, and no echo of the style text."""
     text, old_text = _text(new), _text(old)
-    punctuated = any(ch.isupper() for ch in text) and bool(_SENTENCE.search(text))
+    punctuated = _has_upper(text) and bool(_SENTENCE.search(text))
     faithful = _overlap(text, old_text) >= MIN_OVERLAP and _most_repeats(new) <= MAX_REPEATS
     return punctuated and faithful and not echoes_style(text, old_text)
 
