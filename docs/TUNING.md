@@ -189,7 +189,21 @@ With `ASR_MODEL` unset, a host whose ASR runs with `FASTER-WHISPER` on the CPU u
   - it wrote one more lowercase stream on S01E05 and two on Kim's Convenience;
   - it wrote one more line where the human subtitle has nothing, on Kim's Convenience.
 - **Why it's the default anyway:** the user chose it for the speed, with work on the CPU VAD (most of the lines all-fixes deletes against subgen) to follow.
-- **Opting out:** set `ASR_MODEL=Systran/faster-whisper-large-v3` to keep large-v3.
+
+**With a 0.3 speech threshold (the default with turbo since 2026-12-15).** Where turbo is the default and `VAD_THRESHOLD` isn't set, FASTER-WHISPER's Silero threshold is 0.3 instead of 0.5 (`runtime.vad_threshold`). The CPU VAD study (turbo, the same five titles, one image, `all-fixes-12c78a6`; turbo runs repeat byte for byte there) tried 0.35, 0.3, 0.3 with 1000 ms silence, and no VAD; 0.3 was the best with the VAD on. Against today's large-v3 at 0.5:
+
+| title | WER, large-v3 + 0.5 → turbo + 0.3 | spoken lines kept |
+| --- | --- | --- |
+| Secret Invasion S01E05 | 0.112 → 0.106 | 312 → 325 of 371 |
+| The Office | 0.164 → 0.160 | 456 → 460 of 518 |
+| Derry Girls | 0.177 → 0.148 | 413 → 426 of 455 |
+| Kim's Convenience | 0.151 → 0.153 | 455 → 452 of 474 |
+| Ted Lasso | 0.135 → 0.143 | 517 → 526 of 582 |
+| total / mean | 0.148 → 0.142 | 2153 → 2189 of 2400 |
+
+Lines in silence stay at 6 and orphan text falls from 20 to 13. Deletions fall by 12% against turbo at 0.5, short of the third the study looked for; the rest of the gap to subgen is the subject of the gap re-check work.
+
+- **Opting out:** set `ASR_MODEL=Systran/faster-whisper-large-v3` to keep large-v3 (and with it the 0.5 threshold), or `VAD_THRESHOLD` to choose the threshold.
 
 ## 🗣 Transcription Tuning
 
