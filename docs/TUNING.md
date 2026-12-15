@@ -250,7 +250,7 @@ The re-decode replaces the stream only when all of these hold:
 - it repeats no line three times;
 - it repeats no three words in a row of the style text that the original didn't have, since Whisper can echo its prompt.
 
-Otherwise the original stays.
+Otherwise the original stays. It also stays when the re-decode fails, when the stream's last segment has no end time (the clip would stop short), and on a request whose language is still being detected (its first chunk), since a short clip could detect another language. Words are matched with Unicode case and counted per occurrence.
 
 **Measured on the A380** (window 6, the defaults with and without the switch, S01E05, Chernobyl and Cars):
 
@@ -414,7 +414,7 @@ Only where the engine's speech VAD masks the audio (`vad_filter` on, the default
 
 #### Short sung runs (`SUNG_LINES_MARK_SHORT_RUN_SEC`, `SUNG_LINES_MARK_SHORT_RATIO`)
 
-The tagger hears a shout over music as singing often enough that spoken lines got music notes ("♪ Yo, Chuck! ♪", Cars 9:57). Shouts come alone or in short bursts, and scene songs come in long runs. So in a run of marked lines with under `SUNG_LINES_MARK_SHORT_RUN_SEC` (10) seconds of sung time, a line keeps its notes only when its Singing/Speech ratio (log10) is at least `SUNG_LINES_MARK_SHORT_RATIO` (0): it hears at least as much Singing as Speech. Otherwise it's an ordinary line. Only notes change; what is dropped as background is unchanged. `SUNG_LINES_MARK_SHORT_RUN_SEC=0` turns it off.
+The tagger hears a shout over music as singing often enough that spoken lines got music notes ("♪ Yo, Chuck! ♪", Cars 9:57). Shouts come alone or in short bursts, and scene songs come in long runs. So in a run of marked lines with under `SUNG_LINES_MARK_SHORT_RUN_SEC` (10) seconds of sung time, a line keeps its notes only when its Singing/Speech ratio (log10) is at least `SUNG_LINES_MARK_SHORT_RATIO` (0): it hears at least as much Singing as Speech. Otherwise it's an ordinary line: no notes in subtitles, and no `sung` (or `scene`) flag in JSON. Only the marking changes; what is dropped as background is unchanged. `SUNG_LINES_MARK_SHORT_RUN_SEC=0` turns it off.
 
 **Measured offline** (the rule replayed over each title's human subtitle, dev01's tags):
 

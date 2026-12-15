@@ -113,6 +113,8 @@ def test_thresholds_parse_with_their_defaults(name, raw, expected):
         ("SUNG_LINES_RECOVER", "0.1"),
         ("SUNG_LINES_MIN_AUDIO_SEC", "600"),
         ("SUNG_LINES_TAGGER_STEP_SEC", "1.0"),
+        ("SUNG_LINES_MARK_SHORT_RUN_SEC", "10"),
+        ("SUNG_LINES_MARK_SHORT_RATIO", "0"),
     ],
 )
 def test_compose_forwards_every_setting_with_the_codes_default(name, default):
