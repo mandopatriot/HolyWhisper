@@ -50,6 +50,8 @@ class Thresholds:
     run_gap_sec: float = 5.0  # sung segments closer than this are one run
     link: float = 0.7  # cosine distance at which voices stop being the same speaker
     min_run_sec: float = 6.0  # a run with less sung time than this is never called a background song
+    mark_short_run_sec: float = 10.0  # in a marked run with less sung time than this ...
+    mark_short_ratio: float = 0.0  # ... a line keeps its note only at or above this ratio (a shout is not a song)
 
 
 def sung_ratio(tags: np.ndarray) -> np.ndarray:
@@ -69,7 +71,32 @@ def verdicts(segments: Sequence[Any], tags: np.ndarray, voices: Optional[np.ndar
     out: list = [SUNG if value >= limits.ratio else None for value in ratio]
     if voices is not None and any(out):
         _judge_runs(out, segments, (tags, ratio), np.asarray(voices, dtype=np.float64), limits)
+    _unmark_short_runs(out, segments, ratio, limits)
     return out
+
+
+def _unmark_short_runs(out: list, segments: Sequence[Any], ratio: np.ndarray, limits: Thresholds) -> None:
+    """In a short run of marked lines, keep as ordinary the lines that hear more Speech than Singing.
+
+    Shouted dialogue over music comes alone or in short bursts; scene songs come in long runs.
+    """
+    if limits.mark_short_run_sec <= 0:
+        return
+    marked = _marked(out, segments)
+    for run in _runs(segments, marked, limits.run_gap_sec):
+        if _sung_seconds(segments, run) < limits.mark_short_run_sec:
+            _unmark_speech(out, run, ratio, limits.mark_short_ratio)
+
+
+def _marked(out: list, segments: Sequence[Any]) -> list:
+    """Indexes of the lines that would carry music notes, in time order."""
+    return _in_time_order(segments, [k for k, verdict in enumerate(out) if verdict in (SCENE, SUNG)])
+
+
+def _unmark_speech(out: list, run: list, ratio: np.ndarray, minimum: float) -> None:
+    for k in run:
+        if ratio[k] < minimum:
+            out[k] = None
 
 
 def _judge_runs(out: list, segments: Sequence[Any], measured: tuple, voices: np.ndarray, limits: Thresholds) -> None:
