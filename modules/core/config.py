@@ -430,7 +430,6 @@ ASR_FORCE_TRANSCRIPTION = config_segmentation.ASR_FORCE_TRANSCRIPTION
 
 # Debug and Logging
 DEBUG_MODE = os.environ.get("DEBUG", "false").lower() == "true"
-AGGRESSIVE_OFFLOAD = os.environ.get("AGGRESSIVE_OFFLOAD", "false").lower() == "true"
 VERIFY_RUNTIME = os.environ.get("VERIFY_RUNTIME", "true").lower() == "true"
 
 TELEMETRY_RETENTION_HOURS = int(os.environ.get("TELEMETRY_RETENTION_HOURS", 24))
