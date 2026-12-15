@@ -17,7 +17,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 SETTINGS = ROOT / "docs" / "SETTINGS.md"
 _ENV_METHODS = {"get", "pop", "setdefault"}
-_ROW = re.compile(r"^\|\s*`([A-Z][A-Z0-9_]*)`\s*\|")
+_ROW = re.compile(r"^\|\s*`([A-Za-z_][A-Za-z0-9_]*)`\s*\|")
 _LINK = re.compile(r"\]\(([^)#\s]+)(?:#([^)\s]+))?\)")
 
 # A name template is a tuple of parts: a str, or ("param", name, upper) for a parameter's value.
@@ -251,8 +251,8 @@ def _all_reads(scan: _Scan):
 
 
 def env_reads() -> set[str]:
-    """Every literal, upper-case environment variable name the service code reads."""
-    return {kind for _, _, kind in _all_reads(_scan()) if kind and kind != "param" and kind.isupper()}
+    """Every literal environment variable name the service code reads, whatever its case."""
+    return {kind for _, _, kind in _all_reads(_scan()) if kind and kind != "param"}
 
 
 def unresolved_reads() -> list[str]:
