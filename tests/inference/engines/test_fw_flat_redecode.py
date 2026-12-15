@@ -132,8 +132,16 @@ def test_the_redecode_is_told_the_detected_language(monkeypatch):
             seen.update(params)
             return iter(GOOD), None
 
-    monkeypatch.setattr(fw, "_decode_audio", lambda _path: np.zeros(16000 * 20, dtype=np.float32))
+    reads = []
+
+    def decode(path, start, duration):
+        """Record each read: only the re-decoded span, never the whole file."""
+        reads.append((path, start, duration))
+        return np.zeros(int(16000 * duration), dtype=np.float32)
+
+    monkeypatch.setattr(fw, "_decode_audio", decode)
     info = SimpleNamespace(language="en", language_probability=0.95)
     segments, _ = fw.wrap(Model(), "/a.wav", (iter(STREAM), info), {"language": None, "multilingual": True})
     assert [s.text for s in segments][-1] == "Why?"
     assert seen["language"] == "en" and seen["multilingual"] is False and seen["initial_prompt"] == fw.flat.STYLE_TEXT
+    assert len(reads) == 1 and reads[0][0] == "/a.wav" and reads[0][2] > 0
