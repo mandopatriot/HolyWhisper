@@ -210,6 +210,26 @@ Since 2026-12-14 INTEL-WHISPER uses `compact` together with `INTEL_VAD_THRESHOLD
 
 - **What it gains.** The looser detector lets quiet, narrated and music-backed speech reach the decoder, and compact's joining keeps most of the background noise it also lets in out of the transcript: 0.3 alone added 37 lines in silence (27 of them in Cars), with compact 10. Compact also ends the decoder loops mask mode fell into over real dialogue (Secret Invasion S01E05: three "I'm sorry." loops of 20–60 s, each hiding the lines under it).
 - **What it costs: line starts.** Starts within 0.2 s fall from 54.6% to 50.8% (weighted by cues: 53.1% → 50.9%), and starts more than 1 s off rise from 5.9% to 7.0%. It hurts most on dialogue-heavy TV: S01E05 62% → 52% within 0.2 s, Bubble Guppies 52% → 39%, The Office 56% → 48%, Reacher 50% → 46%. It is even or better on Cars (47% → 50%), Derry Girls, Ted Lasso, Chernobyl and Kim's Convenience. Both stay ahead of subgen's starts (45% and 41% within 0.2 s).
+**Confirmed in window 7** (2026-12-15, the A380, ten titles, SRT): compact + 0.3 with the lowercase-stream and loop re-decodes against the defaults before them (mask, 0.5):
+
+| title | WER | spoken lines kept |
+| --- | --- | --- |
+| S01E05 | 0.162 → 0.095 | 323 → 344 of 371 |
+| The Office | 0.145 → 0.135 | 458 → 477 of 518 |
+| Derry Girls | 0.170 → 0.146 | 422 → 434 of 455 |
+| Kim's Convenience | 0.132 → 0.129 | 454 → 460 of 474 |
+| Whose Line | 0.190 → 0.174 | 293 → 297 of 332 |
+| Bubble Guppies | 0.375 → 0.301 | 357 → 409 of 504 |
+| Ted Lasso | 0.160 → 0.158 | 525 → 538 of 582 |
+| Reacher | 0.149 → 0.146 | 825 → 829 of 870 |
+| Chernobyl | 0.237 → 0.196 | 391 → 421 of 521 |
+| Cars | 0.316 → 0.271 | 1113 → 1207 of 1509 |
+
+- **Also better:** lowercase streams 7 → 0 and run-on cues 80 → 42 over the ten titles.
+- **Two misses, measured and accepted:**
+  - **Cars 47:00:** one 30 s window is a dropout against the defaults. It's speech over music the detector misses depending on where a clip starts.
+  - **Reacher 14:10:** one line matches three words of the style text ("that I don't"). It's in the run without any re-decode too, so it's ordinary speech, not an echo.
+
 - **To keep the old behaviour:** `INTEL_VAD_MODE=mask` and `INTEL_VAD_THRESHOLD=0.5`.
 
 #### Compact alone, first measurement
@@ -292,6 +312,29 @@ Otherwise the original stays. It also stays when the re-decode fails, when the s
 - **Not on by default:**
   - The loop re-decode left a 20-segment loop on Cars at the defaults, and its S01E05 run collapsed a new 13-segment one.
   - The skipped-window re-decode also wrote songs the decoder had skipped, and one repeated line, and still lacks a check that skips sung spans.
+
+### Decoder loops (`INTEL_LOOP_REDECODE`)
+
+OpenVINO GenAI sometimes loops inside a window: one short line written six or more times in a row ("I'm sorry." on S01E05, "Shaboom and on me doll" over Cars' Sh-Boom). The repeat filter keeps one copy, so whatever was said under the loop is lost.
+
+With `INTEL_LOOP_REDECODE` on (the default), six or more identical segments of 2 s or less in a row are decoded again as their own clip, with the lowercase-stream re-decode's style text in `hotwords`. The re-decode replaces the loop only when all of these hold:
+
+- it has more distinct words than the loop;
+- it isn't a loop itself: no line more than 3 times, fewer for short loops;
+- it doesn't echo the style text.
+
+Otherwise the loop stays, and the repeat filter collapses it as before.
+
+**The guard on repeats.** Halving the loop's repeat count wasn't enough. On dev01's CPU, at the defaults, a 28-segment "I'm sorry." loop on S01E05 was replaced by "I'm sorry. I was just trying to get a hold of you." repeated 7 times, which then collapsed anyway. With the guard, that re-decode is refused. The same run found every loop the detector should: Cars' 20-segment run is a song (Sh-Boom), and a 5-segment run is below the 6-segment minimum.
+
+**Measured** on the Arc A380 (window 7, 2026-12-15) under compact + 0.3, ten titles: the loop re-decode, with the flat one on, against neither (the table under "The default" above). They differ on two titles only:
+
+| title | spoken lines kept, neither → both | WER |
+| --- | --- | --- |
+| S01E05 | 341 → 344 of 371 | 0.095 → 0.095 |
+| Cars | 1201 → 1207 of 1509 | 0.274 → 0.271 |
+
+Under compact + 0.3 there are few loops left to repair; it costs nothing where there are none.
 
 ### Sung lines (`SUNG_LINES`)
 
