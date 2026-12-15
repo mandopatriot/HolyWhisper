@@ -9,7 +9,9 @@ least 80% of the words kept, no line three times, no echo of the style text) and
 than 20% words. Otherwise the original stays.
 
 Segments stream through one at a time: one segment is held back while it could start a stream,
-so a caller that stops reading early still gets every segment it was handed.
+so a caller that stops reading early still gets every segment it was handed. An auto-language
+request uses the language faster-whisper detected (known before the segments are read) when its
+probability is at least 0.5; below that the streams are left alone.
 """
 
 from __future__ import annotations
@@ -108,9 +110,25 @@ def repaired(segments: Iterable[Any], redecode: Callable[[float, float], List[An
     yield from _flush(held, redecode)
 
 
+#: An auto-detected language below this probability is too unsure to decode a clip in.
+MIN_LANGUAGE_PROBABILITY = 0.5
+
+
+def _language(params: dict, info: Any) -> Optional[str]:
+    """The request's language, else the one faster-whisper detected (known before the segments are read), if sure enough."""
+    if params.get("language"):
+        return params["language"]
+    if float(getattr(info, "language_probability", 0.0) or 0.0) >= MIN_LANGUAGE_PROBABILITY:
+        return getattr(info, "language", None)
+    return None
+
+
 def wrap(model: Any, audio_path: Any, result: tuple, params: dict) -> tuple:
-    """The engine's ``(segments, info)``, with the segments repaired when FW_FLAT_REDECODE is on and the language is set."""
-    if not config_intel.FW_FLAT_REDECODE or not params.get("language") or not isinstance(audio_path, str):
+    """The engine's ``(segments, info)``, with the segments repaired when FW_FLAT_REDECODE is on and a language is known."""
+    if not config_intel.FW_FLAT_REDECODE or not isinstance(audio_path, str):
         return result
     segments, info = result
-    return repaired(segments, _Redecoder(model, audio_path, params)), info
+    language = _language(params, info)
+    if not language:
+        return result
+    return repaired(segments, _Redecoder(model, audio_path, {**params, "language": language, "multilingual": False})), info

@@ -4,6 +4,7 @@ from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import List, Optional
 
+import numpy as np
 import pytest
 
 from modules.core import config_intel
@@ -102,11 +103,37 @@ def test_times_and_words_are_moved_by_the_clip_start():
     assert (moved.start, moved.end, moved.words[0].start, moved.words[0].end) == (21.0, 22.0, 21.0, 21.5)
 
 
-def test_wrap_needs_the_switch_a_language_and_a_path(monkeypatch):
-    result = (iter(STREAM), SimpleNamespace(language="en"))
+def test_wrap_needs_the_switch_and_a_path(monkeypatch):
+    result = (iter(STREAM), SimpleNamespace(language="en", language_probability=0.99))
     monkeypatch.setattr(config_intel, "FW_FLAT_REDECODE", False)
     assert fw.wrap(None, "/a.wav", result, {"language": "en"}) is result
     monkeypatch.setattr(config_intel, "FW_FLAT_REDECODE", True)
-    assert fw.wrap(None, "/a.wav", result, {"language": None}) is result
     assert fw.wrap(None, object(), result, {"language": "en"}) is result
     assert fw.wrap(None, "/a.wav", result, {"language": "en"}) is not result
+
+
+@pytest.mark.parametrize(
+    ("requested", "detected", "probability", "language"),
+    [("fr", "en", 0.99, "fr"), (None, "en", 0.9, "en"), (None, "en", 0.5, "en"), (None, "en", 0.49, None), (None, None, 0.0, None)],
+)
+def test_an_auto_language_request_uses_the_detected_language_when_sure(requested, detected, probability, language):
+    """faster-whisper reports its detection before the segments are read; below 0.5 the stream is left alone."""
+    info = SimpleNamespace(language=detected, language_probability=probability)
+    assert fw._language({"language": requested}, info) == language
+
+
+def test_the_redecode_is_told_the_detected_language(monkeypatch):
+    """An auto request's re-decode runs in the detected language, single-language."""
+    monkeypatch.setattr(config_intel, "FW_FLAT_REDECODE", True)
+    seen = {}
+
+    class Model:
+        def transcribe(self, clip, **params):
+            seen.update(params)
+            return iter(GOOD), None
+
+    monkeypatch.setattr(fw, "_decode_audio", lambda _path: np.zeros(16000 * 20, dtype=np.float32))
+    info = SimpleNamespace(language="en", language_probability=0.95)
+    segments, _ = fw.wrap(Model(), "/a.wav", (iter(STREAM), info), {"language": None, "multilingual": True})
+    assert [s.text for s in segments][-1] == "Why?"
+    assert seen["language"] == "en" and seen["multilingual"] is False and seen["initial_prompt"] == fw.flat.STYLE_TEXT
