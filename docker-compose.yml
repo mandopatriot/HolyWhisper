@@ -216,8 +216,8 @@ services:
       # but WhisperX; false = never (cues timed by character share).
       - SUBTITLE_LAYOUT_WORDS=${SUBTITLE_LAYOUT_WORDS:-auto}
       # --- [SUNG LINES] ---
-      # auto: on requests that isolate vocals, flag every sung line (dropping soundtrack songs only
-      # with SUNG_LINES_DROP_BACKGROUND). always: flag every sung line on any request. never: off.
+      # auto: on isolated requests of at least SUNG_LINES_MIN_AUDIO_SEC, flag every sung line (with
+      # SUNG_LINES_DROP_BACKGROUND: drop soundtrack songs; some unmatched lines stay unflagged). always: flag every sung line on any request. never: off.
       # (docs/TUNING.md, "Sung lines")
       - SUNG_LINES=${SUNG_LINES:-auto}
       # auto also drops sung runs whose voice matches no dialogue speaker, as background songs. Off:

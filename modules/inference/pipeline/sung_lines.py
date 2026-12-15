@@ -2,10 +2,11 @@
 
 Runs on the decoded segments, before post-processing. The sound tagger reads the original
 audio and says which segments are sung. Sung segments get ``sung: true``, which the subtitle
-writers turn into music notes. With ``SUNG_LINES_DROP_BACKGROUND`` on a request that isolated
-vocals, the voice embedder also reads the stem and ``sung_rule`` decides, run by run, whether
-a singer is one of the file's dialogue speakers: a matched run gets ``scene: true`` and an
-unmatched one is dropped as a background song.
+writers turn into music notes. For an ``auto`` request that isolated vocals, with
+``SUNG_LINES_DROP_BACKGROUND`` on, the voice embedder also reads the stem and ``sung_rule``
+decides, run by run, whether a singer is one of the file's dialogue speakers: a matched run
+gets ``scene: true``, and an unmatched one is dropped as a background song, except the lines
+its speech and short-run guards keep as ordinary ones. ``always`` uses the tagger only.
 
 ``auto`` acts only where it can know the speakers: the request isolated vocals, and the
 audio is at least ``SUNG_LINES_MIN_AUDIO_SEC`` long. Anything else -- a plain request, a
