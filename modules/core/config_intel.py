@@ -196,3 +196,7 @@ INTEL_WORKER_RECYCLE_REQUESTS = int(config_paths.float_env("INTEL_WORKER_RECYCLE
 #: sentence punctuation, a window that started mid-sentence. On by default; ``false`` turns it
 #: off. ``intel_flat_redecode``; measured in docs/TUNING.md ("Lowercase streams").
 INTEL_FLAT_REDECODE = os.environ.get("INTEL_FLAT_REDECODE", "true").strip().lower() not in ("0", "false", "no", "off")
+
+#: Decode a decoder loop (6+ identical segments of 2 s or less in a row) again as its own clip
+#: (intel_loop_redecode). On by default; measured in docs/TUNING.md ("Decoder loops").
+INTEL_LOOP_REDECODE = os.environ.get("INTEL_LOOP_REDECODE", "true").strip().lower() not in ("0", "false", "no", "off")
