@@ -29,8 +29,9 @@ is skipped when no segment is a stock phrase.
 import logging
 import re
 
-from modules.core import config, config_speech_check
+from modules.core import config_speech_check
 from modules.inference.pipeline import vad
+from modules.inference.runtime import vad_threshold
 
 logger = logging.getLogger(__name__)
 
@@ -69,7 +70,7 @@ def drop_unspoken_stock_phrases(segments: list, audio_path: str) -> list:
     """``segments`` without the stock-phrase ones that have no speech under them."""
     if not config_speech_check.SPEECH_CHECK or not any(is_stock_phrase(seg) for seg in segments):
         return segments
-    regions = vad.get_speech_timestamps_from_path(audio_path, config.VAD_THRESHOLD, min_silence_duration_ms=500, speech_pad_ms=0)
+    regions = vad.get_speech_timestamps_from_path(audio_path, vad_threshold.current(), min_silence_duration_ms=500, speech_pad_ms=0)
     if not regions:
         # No speech at all is indistinguishable from a VAD failure here; keep the transcript.
         return segments

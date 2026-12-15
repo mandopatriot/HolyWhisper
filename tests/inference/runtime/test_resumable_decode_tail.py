@@ -217,6 +217,7 @@ class TestTheRealIntelEngine:
     @pytest.fixture(name="engine")
     def fixture_engine(self, monkeypatch, slices):
         monkeypatch.setitem(sys.modules, "openvino_genai", mock.MagicMock())
+        monkeypatch.setattr("modules.core.config_intel.INTEL_VAD_MODE", "mask")  # the mask's first pass
         module = importlib.reload(importlib.import_module("modules.inference.engines.intel_engine"))
         engine = module.IntelWhisperEngine("/path/to/model", "CPU")
         audio = np.zeros(SR * 10, dtype=np.float32)

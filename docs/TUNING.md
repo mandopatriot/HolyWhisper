@@ -188,7 +188,54 @@ The `vad_filter` parameter (default: `true`) enables Voice Activity Detection to
 
 ### Intel VAD mode: mask or compact (`INTEL_VAD_MODE`)
 
-On `INTEL-WHISPER`, with `vad_filter` on, `mask` (the default) zeroes everything outside the speech regions and decodes the full timeline. `compact` joins the speech regions with `INTEL_COMPACT_GAP_SEC` of silence between them, decodes that, and maps the times back. Measured on an Arc A380 (large-v3 fp16, greedy; image all-fixes-4c261f0, compact with a 1.0 s gap), each file run once per mode:
+On `INTEL-WHISPER`, with `vad_filter` on, `compact` (the default) joins the speech regions with `INTEL_COMPACT_GAP_SEC` of silence between them, decodes that, and maps the times back. `mask` zeroes everything outside the speech regions and decodes the full timeline.
+
+#### The default: compact with a looser speech detector (`INTEL_VAD_THRESHOLD=0.3`)
+
+Since 2026-12-14 INTEL-WHISPER uses `compact` together with `INTEL_VAD_THRESHOLD=0.3`, its own Silero threshold for a request's speech detection: the mask, region splitting, the decode of each gap clip, resume and the speech check. Finding the gaps uses `LD_VAD_THRESHOLD`, as before. Other engines keep `VAD_THRESHOLD` (0.5), and a deployment that set `VAD_THRESHOLD` keeps that value on INTEL-WHISPER too unless it also sets `INTEL_VAD_THRESHOLD`.
+
+**Measured** on an Arc A380 (large-v3 fp16, greedy), ten titles (6.85 h), Bazarr's request (`language=en`, SRT), one run each. The combination was run twice, on all-fixes-b8dc3b8 and on all-fixes-d2a48c6 (v1.6.0 merged), with byte-identical output:
+
+| | mask, 0.5 (before) | compact, 0.5 | mask, 0.3 | compact, 0.3 (default) | subgen large-v3 |
+| --- | --- | --- | --- | --- | --- |
+| WER vs human subtitles | 0.219 | 0.210 | 0.213 | **0.191** | 0.167 |
+| deletions | 0.121 | 0.119 | 0.104 | **0.096** | 0.046 |
+| WER vs Parakeet (8 titles) | 0.146 | **0.134** | 0.167 | 0.146 | 0.199 |
+| spoken lines kept, of 6136 | 5161 | 5209 | 5283 | **5370** | 5640 |
+| sung lines kept, of 254 | 43 | 53 | 55 | **63** | 172 |
+| lines in silence (no human cue, no Parakeet word) | 5 | **1** | 42 | 15 | 169 |
+| × real time | 0.101–0.112 | 0.092 | 0.102 | 0.093–0.094 | 0.282 |
+| line starts within 0.2 s of the human cue (mean per title, Whose Line left out) | **54.6%** | – | – | 50.8% | 45.3% (turbo 40.9%) |
+| line starts more than 1 s off (same) | **5.9%** | – | – | 7.0% | 10.6% (turbo 10.8%) |
+
+- **What it gains.** The looser detector lets quiet, narrated and music-backed speech reach the decoder, and compact's joining keeps most of the background noise it also lets in out of the transcript: 0.3 alone added 37 lines in silence (27 of them in Cars), with compact 10. Compact also ends the decoder loops mask mode fell into over real dialogue (Secret Invasion S01E05: three "I'm sorry." loops of 20–60 s, each hiding the lines under it).
+- **What it costs: line starts.** Starts within 0.2 s fall from 54.6% to 50.8%, and starts more than 1 s off rise from 5.9% to 7.0% (mean per title; weighted by cues, 53.1% → 50.9% and 6.1% → 6.9%). It hurts most on dialogue-heavy TV: S01E05 62% → 52% within 0.2 s, Bubble Guppies 52% → 39%, The Office 56% → 48%, Reacher 50% → 46%. It is even or better on Cars (47% → 50%), Derry Girls, Ted Lasso, Chernobyl and Kim's Convenience. Both stay ahead of subgen's starts (45% and 41% within 0.2 s).
+
+**Confirmed in window 7** (2026-12-15, the A380, ten titles, SRT): compact + 0.3 with the lowercase-stream and loop re-decodes against the defaults before them (mask, 0.5):
+
+| title | WER | spoken lines kept |
+| --- | --- | --- |
+| S01E05 | 0.162 → 0.095 | 323 → 344 of 371 |
+| The Office | 0.145 → 0.135 | 458 → 477 of 518 |
+| Derry Girls | 0.170 → 0.146 | 422 → 434 of 455 |
+| Kim's Convenience | 0.132 → 0.129 | 454 → 460 of 474 |
+| Whose Line | 0.190 → 0.174 | 293 → 297 of 332 |
+| Bubble Guppies | 0.375 → 0.301 | 357 → 409 of 504 |
+| Ted Lasso | 0.160 → 0.158 | 525 → 538 of 582 |
+| Reacher | 0.149 → 0.146 | 825 → 829 of 870 |
+| Chernobyl | 0.237 → 0.196 | 391 → 421 of 521 |
+| Cars | 0.316 → 0.271 | 1113 → 1207 of 1509 |
+
+- **Also better:** lowercase streams 7 → 0 and run-on cues 80 → 42 over the ten titles.
+- **Two misses, measured and accepted:**
+  - **Cars 47:00:** one 30 s window is a dropout against the defaults. It's a known speech-detector miss over music, which compact + 0.3 moves rather than causes; the run without re-decodes had two there.
+  - **Reacher 14:10:** one line matches three words of the style text ("that I don't"). It's in the run without any re-decode too, so it's ordinary speech, not an echo.
+
+- **To keep the old behaviour:** `INTEL_VAD_MODE=mask`, `INTEL_VAD_THRESHOLD=0.5` and `INTEL_LOOP_REDECODE=false`.
+
+#### Compact alone, first measurement
+
+Measured on an Arc A380 (large-v3 fp16, greedy; image all-fixes-4c261f0, compact with a 1.0 s gap), each file run once per mode:
 
 | file | reference | WER, mask → compact | sung lines kept, mask → compact | starts, mask → compact |
 | --- | --- | --- | --- | --- |
@@ -198,7 +245,7 @@ On `INTEL-WHISPER`, with `vad_filter` on, `mask` (the default) zeroes everything
 | Derry Girls S01E01 | SDH | 0.170 → 0.169 | 0 → 2 of 12 | within 0.2 s: **60% → 51%** |
 | Bubble Guppies S01E01 | roll-up captions | 0.375 → 0.368 | 17 → 22 of 107 | within 0.2 s: **52% → 38%** |
 
-In these samples compact transcribed as well or better and kept more sung lines than mask (both modes still miss most sung lines), and its gap and tail rules hold Secret Invasion's starts. On other material its line starts are less exact: Cars has more lines starting far too early, where a line opens inside a noise-only region joined in front of the speech, and Derry Girls and Bubble Guppies have fewer starts within 0.2 s. That is why `mask` stays the default. Choose `compact` when the words matter more than the start times, for example for search or for subtitles a person will re-time.
+In these samples compact transcribed as well or better and kept more sung lines than mask (both modes still miss most sung lines), and its gap and tail rules hold Secret Invasion's starts. On other material its line starts are less exact: Cars has more lines starting far too early, where a line opens inside a noise-only region joined in front of the speech, and Derry Girls and Bubble Guppies have fewer starts within 0.2 s. That is why `mask` stayed the default until the measurement above, which ran compact with the 0.5 s gap and the looser detector.
 
 ### Intel beam search (`INTEL_GPU_BEAM_SEARCH`)
 
@@ -263,9 +310,32 @@ Otherwise the original stays. It also stays when the re-decode fails, when the s
 - **Under `INTEL_VAD_MODE=compact` with `VAD_THRESHOLD=0.3`** (more streams): S01E05 lost 2 streams of 16 cues, Cars 1 of 5, at the same WER.
 - **Cost:** on dev01's CPU, with nothing else running, wall time rose by 0.9% on S01E05 and 1.7% on Cars.
 - **Caveat:** the A380 "on" runs also had two other re-decodes on (loops and skipped windows). Streams are only touched by this one, but the WER and lines-kept changes are the three together.
-- **Not on by default:**
-  - The loop re-decode left a 20-segment loop on Cars at the defaults, and its S01E05 run collapsed a new 13-segment one.
-  - The skipped-window re-decode also wrote songs the decoder had skipped, and one repeated line, and still lacks a check that skips sung spans.
+- **The other two at the time:**
+  - The loop re-decode then left a 20-segment loop on Cars at the defaults, and its S01E05 run collapsed a new 13-segment one. Its guard against a re-decode that loops itself came after; it's on by default since window 7 (see "Decoder loops" below).
+  - The skipped-window re-decode also wrote songs the decoder had skipped, and one repeated line, and still lacks a check that skips sung spans. It isn't on by default.
+
+### Decoder loops (`INTEL_LOOP_REDECODE`)
+
+OpenVINO GenAI sometimes loops inside a window: one short line written six or more times in a row ("I'm sorry." on S01E05, "Shaboom and on me doll" over Cars' Sh-Boom). The repeat filter keeps one copy, so whatever was said under the loop is lost.
+
+With `INTEL_LOOP_REDECODE` on (the default), six or more identical segments in a row, each closed (not the window's open-ended last segment) and 2 s or less, are decoded again as their own clip, with the lowercase-stream re-decode's style text in `hotwords`. The re-decode replaces the loop only when all of these hold:
+
+- it has more distinct words than the loop;
+- it isn't a loop itself: no line more than 3 times, fewer for short loops;
+- it doesn't echo the style text.
+
+Otherwise the loop stays, and the repeat filter collapses it as before.
+
+**The guard on repeats.** Halving the loop's repeat count wasn't enough. On dev01's CPU, at the defaults, a 28-segment "I'm sorry." loop on S01E05 was replaced by "I'm sorry. I was just trying to get a hold of you." repeated 7 times, which then collapsed anyway. With the guard, that re-decode is refused. The same run found every loop the detector should: Cars' 20-segment run is a song (Sh-Boom), and a 5-segment run is below the 6-segment minimum.
+
+**Measured** on the Arc A380 (window 7, 2026-12-15) under compact + 0.3, ten titles: both re-decodes (loops and lowercase streams) against neither. They differ on two titles only, the two that had a lowercase stream or a loop left:
+
+| title | spoken lines kept, neither → both | WER |
+| --- | --- | --- |
+| S01E05 | 341 → 344 of 371 | 0.095 → 0.095 |
+| Cars | 1201 → 1207 of 1509 | 0.274 → 0.271 |
+
+Under compact + 0.3 there are few loops left to repair; it costs nothing where there are none.
 
 ### Sung lines (`SUNG_LINES`)
 

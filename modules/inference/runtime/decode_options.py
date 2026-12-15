@@ -6,6 +6,7 @@ configuration, which is what makes them cheap to pin in tests.
 """
 
 from modules.core import config
+from modules.inference.runtime import vad_threshold
 
 
 def for_decode(params: dict, was_auto_detect: bool) -> dict:
@@ -27,7 +28,7 @@ def _for_decode(params: dict, was_auto_detect: bool) -> dict:
         "beam_size": config.DEFAULT_BEAM_SIZE,
         "initial_prompt": params.get("initial_prompt"),
         "word_timestamps": params.get("word_timestamps"),
-        "vad_parameters": {"min_silence_duration_ms": config.VAD_MIN_SILENCE_DURATION_MS, "threshold": config.VAD_THRESHOLD},
+        "vad_parameters": {"min_silence_duration_ms": config.VAD_MIN_SILENCE_DURATION_MS, "threshold": vad_threshold.current()},
         # `language` is always resolved by now, so only this says whether it was auto-detected:
         # such a language may be revised per window; a demanded one is honoured as given.
         "multilingual": was_auto_detect,

@@ -11,6 +11,7 @@ from typing import Optional
 from modules.core import config, model_provisioning, utils
 from modules.inference import scheduler
 from modules.inference.pipeline import preprocessing
+from modules.inference.runtime import vad_threshold
 from modules.inference.scheduler import state_helpers as scheduler_state_helpers
 from modules.inference.scheduler import unit_choice
 from modules.monitoring import task_analytics
@@ -343,13 +344,9 @@ def _handle_priority_unit_setup(unit: dict):
 def _initialize_unit_model_and_preprocessor(unit: dict):
     scheduler.update_task_metadata(status="active", start_active=time.time(), unit_id=unit["id"])
     model_manager = sys.modules["modules.inference.runtime.model_manager"]
-
-    model_pool = model_manager.MODEL_POOL
-    preprocessor_pool = model_manager.PREPROCESSOR_POOL
-    init_unit = model_manager.init_unit
-
+    model_pool, preprocessor_pool = model_manager.MODEL_POOL, model_manager.PREPROCESSOR_POOL
     if unit["id"] not in model_pool:
-        init_unit(unit)
+        model_manager.init_unit(unit)
 
     if unit["id"] not in preprocessor_pool:
         preprocessor_pool[unit["id"]] = preprocessing.create_manager(unit)
@@ -359,6 +356,7 @@ def _initialize_unit_model_and_preprocessor(unit: dict):
         # Prefer the real load failure; the empty pool is only its symptom.
         reason = getattr(model_manager, "LAST_INIT_ERROR", {}).get(unit["id"])
         raise RuntimeError(reason or f"Engine pool for {unit['id']} is empty after initialization.")
+    vad_threshold.use_for(model)  # INTEL_VAD_THRESHOLD on INTEL-WHISPER, VAD_THRESHOLD otherwise
 
     scheduler.update_task_metadata(
         unit_id=unit["id"],

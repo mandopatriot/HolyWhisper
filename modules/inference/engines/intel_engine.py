@@ -10,7 +10,7 @@ from typing import Any, List, Optional, Tuple
 import numpy as np
 
 from modules.core import config, config_intel, model_integrity, model_provisioning, utils
-from modules.inference.engines import extra_speech, intel_beam, intel_compact, intel_flat_redecode, intel_timing, intel_tokens, intel_words
+from modules.inference.engines import extra_speech, intel_beam, intel_compact, intel_loop_redecode, intel_timing, intel_tokens, intel_words
 from modules.inference.pipeline import vad
 
 logger = logging.getLogger(__name__)
@@ -118,7 +118,7 @@ def _vad_tuning(kwargs: dict) -> tuple[float, int, int]:
     since a caller naming this engine's own parameter is being specific.
     """
     nested = kwargs.get("vad_parameters") or {}
-    threshold = kwargs.get("vad_threshold", nested.get("threshold", config.VAD_THRESHOLD))
+    threshold = kwargs.get("vad_threshold", nested.get("threshold", config_intel.INTEL_VAD_THRESHOLD))
     min_silence = kwargs.get("min_silence_duration_ms", nested.get("min_silence_duration_ms", config.VAD_MIN_SILENCE_DURATION_MS))
     pad = kwargs.get("speech_pad_ms", nested.get("speech_pad_ms", config.VAD_SPEECH_PAD_MS))
     return threshold, min_silence, pad
@@ -345,7 +345,7 @@ class IntelWhisperEngine:
 
         try:
             logger.info("[Intel] Detecting: Beam: %d, Timestamps: True", gen_config.num_beams)
-            result = intel_flat_redecode.repair(self, chunk_audio, gen_config, intel_beam.generate(self, chunk_audio, gen_config))
+            result = intel_loop_redecode.redecoded(self, chunk_audio, gen_config, intel_beam.generate(self, chunk_audio, gen_config))
             res_segments, res_info = self._parse_response(result, info.language)
 
             if lock_language:

@@ -66,6 +66,7 @@ Every environment variable the service reads, one row each. A setting already de
 | --- | --- | --- |
 | `INTEL_BEAM_NO_REPEAT_NGRAM_SIZE` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `INTEL_COMPACT_GAP_SEC` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
+| `INTEL_LOOP_REDECODE` | — | Described in [TUNING.md, Decoder loops (`INTEL_LOOP_REDECODE`)](TUNING.md#decoder-loops-intel_loop_redecode). |
 | `INTEL_FLAT_REDECODE` | — | Described in [TUNING.md, Lowercase streams (`INTEL_FLAT_REDECODE`)](TUNING.md#lowercase-streams-intel_flat_redecode). |
 | `INTEL_GPU_BEAM_SEARCH` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `INTEL_KEEP_DRIFTED_GRID_WORDS` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
@@ -73,6 +74,7 @@ Every environment variable the service reads, one row each. A setting already de
 | `INTEL_MAX_NEW_TOKENS_EN` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `INTEL_REPETITION_PENALTY` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `INTEL_SEGMENT_TIMING` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
+| `INTEL_VAD_THRESHOLD` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `INTEL_VAD_MODE` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `INTEL_WINDOW_PAD_SEC` | — | Described in [TUNING.md, Intel window padding (`INTEL_WINDOW_PAD_SEC`)](TUNING.md#intel-window-padding-intel_window_pad_sec). |
 | `INTEL_WORD_LEAD_SEC` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
