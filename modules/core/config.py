@@ -91,7 +91,7 @@ OV_MODEL_LEGACY = "/models/whisper-openvino"
 OV_MODEL_PATH = OV_MODEL_BAKED if os.path.exists(OV_MODEL_BAKED) else OV_MODEL_LEGACY
 
 # Resolution: Prefer baked-in system models if the default model is selected
-ASR_ENV = os.environ.get("ASR_MODEL", DEFAULT_MODEL)
+ASR_ENV = os.environ.get("ASR_MODEL", "").strip() or DEFAULT_MODEL  # compose forwards an empty value
 SYS_WHISPER_PATH = "/app/system_models/whisper"
 
 if ASR_ENV == DEFAULT_MODEL and os.path.exists(SYS_WHISPER_PATH) and os.listdir(SYS_WHISPER_PATH):
@@ -258,7 +258,7 @@ _MODEL_PATHS = config_model_paths.resolve_model_paths(
     default_model=DEFAULT_MODEL,
     ov_cache_dir=OV_CACHE_DIR,
     ov_model_path=OV_MODEL_PATH,
-    turbo=config_model_paths.cpu_turbo(asr_model_set=bool(os.environ.get("ASR_MODEL")), asr_engine=ASR_ENGINE, device=DEVICE),
+    turbo=config_model_paths.cpu_turbo(asr_model_set=config_model_paths.asr_model_set(os.environ), asr_engine=ASR_ENGINE, device=DEVICE),
 )
 MODEL_ID = _MODEL_PATHS["MODEL_ID"]
 CT2_CACHE_DIR, CT2_REPO_ID = _MODEL_PATHS["CT2_CACHE_DIR"], _MODEL_PATHS["CT2_REPO_ID"]

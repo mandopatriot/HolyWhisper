@@ -74,3 +74,11 @@ def test_provisioning_downloads_the_repo_for_the_default_directory():
     ):
         assert model_provisioning.provision_models(config) is True
     ensure.assert_called_once_with("/app/model_cache/whisper-turbo", "large-v3-turbo")
+
+
+@pytest.mark.parametrize(
+    ("environ", "is_set"), [({}, False), ({"ASR_MODEL": ""}, False), ({"ASR_MODEL": "  "}, False), ({"ASR_MODEL": DEFAULT}, True)]
+)
+def test_an_empty_asr_model_from_compose_counts_as_unset(environ, is_set):
+    """Compose forwards ${ASR_MODEL:-}: empty must still let a CPU host get turbo; any value is a choice."""
+    assert config_model_paths.asr_model_set(environ) is is_set

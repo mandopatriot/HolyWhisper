@@ -403,7 +403,7 @@ The service is highly tunable via environment variables in `docker-compose.yml`.
 | **Runtime Control** | | |
 | `ASR_DEVICE` | `AUTO` | Inference target: `AUTO`, `CUDA`, or `CPU`. |
 | `ASR_PREPROCESS_DEVICE` | `AUTO` | Inference target: `AUTO`, `NPU`, `GPU`, or `CPU`. AUTO uses the next available Intel accelerator reported by OpenVINO and falls back to CPU when needed. |
-| `ASR_MODEL` | `Systran/faster-whisper-large-v3`; `large-v3-turbo` when ASR runs on the CPU | Model ID (HuggingFace) or local path. Left unset on a host whose ASR runs with `FASTER-WHISPER` on the CPU, the default is large-v3-turbo, kept in its own cache directory (`whisper-turbo`): about 3x faster there at the same WER, with up to 1.5% fewer spoken lines ([docs/TUNING.md](docs/TUNING.md#large-v3-turbo-on-the-cpu)). Set `ASR_MODEL` to any value, `Systran/faster-whisper-large-v3` included, to choose the weights yourself. With `PARAKEET`/`CANARY` this is the **Whisper companion** that answers language detection and every language the NeMo model does not cover. |
+| `ASR_MODEL` | `Systran/faster-whisper-large-v3`; `large-v3-turbo` when it's unset (or empty) and `FASTER-WHISPER` runs on the CPU | Model ID (HuggingFace) or local path. Left unset or empty on a host whose ASR runs with `FASTER-WHISPER` on the CPU (an `INTEL-WHISPER` request falling back to it included; `INTEL-WHISPER` on the CPU and the `PARAKEET`/`CANARY` Whisper companion keep large-v3), the default is large-v3-turbo, kept in its own cache directory (`whisper-turbo`): about 3x faster there, with WER within 0.007 of large-v3 and up to 1.5% fewer spoken lines ([docs/TUNING.md](docs/TUNING.md#large-v3-turbo-on-the-cpu)). Set `ASR_MODEL` to any value, `Systran/faster-whisper-large-v3` included, to choose the weights yourself. With `PARAKEET`/`CANARY` this is the **Whisper companion** that answers language detection and every language the NeMo model does not cover. |
 | `ASR_ENGINE` | `AUTO` | Selects ASR backend engine. Options: `AUTO`, `FASTER-WHISPER`, `INTEL-WHISPER`, `OPENAI-WHISPER`, `WHISPERX`, `PARAKEET`, `CANARY`. `AUTO` resolves to `FASTER-WHISPER` on every host. Invalid values fail startup. |
 | **NVIDIA NeMo engines** (`PARAKEET` / `CANARY` only) | | |
 | `NEMO_MODEL` | *(family default)* | `nemo-parakeet-tdt-0.6b-v3` (PARAKEET default, 25 languages), `nemo-parakeet-tdt-0.6b-v2` (English only), `nemo-canary-1b-v2` (CANARY default). Anything outside this pinned catalog, or from the other family, is refused and the default loads. |
@@ -650,8 +650,9 @@ services:
       - ASR_DEVICE=AUTO
       # Computation Precision: AUTO, int8, float16 (default: AUTO)
       - ASR_COMPUTE_TYPE=AUTO
-      # Model Weight Source (Faster-Whisper ID or local path)
-      - ASR_MODEL=Systran/faster-whisper-large-v3
+      # Model Weight Source (Faster-Whisper ID or local path). Empty: large-v3, or
+      # large-v3-turbo when FASTER-WHISPER runs on the CPU.
+      - ASR_MODEL=
  
       # AUTO always resolves to FASTER-WHISPER, on every host. Hardware detection is a
       # separate decision: it selects the execution UNIT (CUDA > AMD > Intel GPU > NPU >
