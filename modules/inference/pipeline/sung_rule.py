@@ -39,7 +39,7 @@ _EPS = 1e-3
 
 @dataclass(frozen=True)
 class Thresholds:
-    """The rule's numbers. The first three and ``min_run_sec`` are settings (config_sung); the rest are fixed."""
+    """The rule's numbers. The first three, ``min_run_sec`` and the two ``mark_short_*`` are settings (config_sung); the rest are fixed."""
 
     ratio: float = -0.75  # sung at or above this log10 Singing/Speech ratio
     match: float = 0.35  # a run is scene singing at or above this cosine to a dialogue speaker

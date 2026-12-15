@@ -11,12 +11,15 @@ set). GenAI passes hotwords to every window. The re-decode replaces the stream o
 capitals and sentence punctuation, keeps at least 80% of the stream's words, repeats no line three
 times, and repeats no three words in a row of the style text that the original didn't have
 (Whisper can echo its prompt).
-Otherwise the original stays. Measured in docs/TUNING.md ("Lowercase streams").
+Otherwise the original stays, as it does when the re-decode fails, when the stream ends on a
+segment with no end time, or before an auto-detected language is fixed. Measured in
+docs/TUNING.md ("Lowercase streams").
 """
 
 import itertools
 import logging
 import re
+from collections import Counter
 from types import SimpleNamespace
 from typing import Any, List, Optional
 
@@ -33,7 +36,7 @@ MIN_WORDS = 3
 MAX_SPAN_SEC = 45.0
 MIN_OVERLAP = 0.8
 MAX_REPEATS = 2
-_WORD = re.compile(r"[a-z0-9']+")
+_WORD = re.compile(r"[^\W_]+(?:'[^\W_]+)*")
 _SENTENCE = re.compile(r"[.,!?;:]")
 
 
@@ -54,16 +57,22 @@ def _end(item: Any) -> float:
     return end if end >= 0 else _start(item)
 
 
+def _open_ended(item: Any) -> bool:
+    """GenAI's last segment can come back with no end (-1): the clip would stop where it starts."""
+    return float(item.end_ts) < 0
+
+
 def is_flat(item: Any) -> bool:
     """Lower-case letters, no capital, no sentence punctuation, and at least MIN_WORDS words."""
     text = str(item.text or "")
-    has_case = bool(re.search(r"[a-z]", text)) and not re.search(r"[A-Z]", text)
+    has_case = any(ch.islower() for ch in text) and not any(ch.isupper() for ch in text)  # Unicode: "Éste" is capitalised
     return has_case and not _SENTENCE.search(text) and len(_words(text)) >= MIN_WORDS
 
 
 def _closes(chunks: List[Any], first: int, stop: int) -> bool:
     """Whether segments ``first`` to ``stop`` - 1 make a stream worth decoding again."""
-    return stop - first >= MIN_SEGMENTS and _end(chunks[stop - 1]) - _start(chunks[first]) <= MAX_SPAN_SEC
+    span_ok = _end(chunks[stop - 1]) - _start(chunks[first]) <= MAX_SPAN_SEC and not _open_ended(chunks[stop - 1])
+    return stop - first >= MIN_SEGMENTS and span_ok
 
 
 def streams(chunks: List[Any]) -> List[tuple]:
@@ -78,8 +87,10 @@ def streams(chunks: List[Any]) -> List[tuple]:
 
 
 def _overlap(new_text: str, old_text: str) -> float:
-    old, new = _words(old_text), set(_words(new_text))
-    return sum(1 for word in old if word in new) / len(old) if old else 0.0
+    """Share of the old words the new text keeps, each occurrence counted once (a multiset)."""
+    old, new = Counter(_words(old_text)), Counter(_words(new_text))
+    total = sum(old.values())
+    return sum((old & new).values()) / total if total else 0.0
 
 
 def _most_repeats(items: List[Any]) -> int:
@@ -101,7 +112,7 @@ def echoes_style(new_text: str, old_text: str) -> bool:
 def accepted(new: List[Any], old: List[Any]) -> bool:
     """Capitals and punctuation back, nearly the same words, no loop, and no echo of the style text."""
     text, old_text = _text(new), _text(old)
-    punctuated = bool(re.search(r"[A-Z]", text)) and bool(_SENTENCE.search(text))
+    punctuated = any(ch.isupper() for ch in text) and bool(_SENTENCE.search(text))
     faithful = _overlap(text, old_text) >= MIN_OVERLAP and _most_repeats(new) <= MAX_REPEATS
     return punctuated and faithful and not echoes_style(text, old_text)
 
@@ -154,8 +165,19 @@ def _repair_one(context: tuple, state: dict, span: tuple) -> None:
     _replace(state, span, new_result, start, end)
 
 
-def _to_repair(chunks: List[Any]) -> List[tuple]:
-    return streams(chunks) if config_intel.INTEL_FLAT_REDECODE else []
+def _repair_safely(context: tuple, state: dict, span: tuple) -> None:
+    """:func:`_repair_one`, keeping the original stream when the extra decode fails: it's a quality pass only."""
+    try:
+        _repair_one(context, state, span)
+    except (RuntimeError, ValueError) as exc:
+        logger.warning("[Intel] Kept a lowercase stream (the re-decode failed: %s).", exc)
+
+
+def _to_repair(chunks: List[Any], gen_config: Any) -> List[tuple]:
+    """The streams to decode again; none before the request's language is fixed (an auto-detected first chunk)."""
+    if not config_intel.INTEL_FLAT_REDECODE or not getattr(gen_config, "language", None):
+        return []
+    return streams(chunks)
 
 
 def _repaired(result: Any, state: dict) -> Any:
@@ -167,10 +189,10 @@ def _repaired(result: Any, state: dict) -> Any:
 def repair(engine: Any, audio: Any, gen_config: Any, result: Any) -> Any:
     """``result`` with each lowercase stream decoded again where the re-decode is accepted."""
     chunks = list(getattr(result, "chunks", None) or [])
-    spans = _to_repair(chunks)
+    spans = _to_repair(chunks, gen_config)
     if not spans:
         return result
     state = {"chunks": chunks, "words": list(getattr(result, "words", None) or [])}
     for span in reversed(spans):
-        _repair_one((engine, audio, gen_config), state, span)
+        _repair_safely((engine, audio, gen_config), state, span)
     return _repaired(result, state)

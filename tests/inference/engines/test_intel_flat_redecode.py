@@ -1,9 +1,11 @@
 """intel_flat_redecode: lowercase streams decoded again, kept only when the re-decode is better."""
 
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
+import yaml
 
 from modules.core import config_intel
 from modules.inference.engines import intel_beam
@@ -38,12 +40,16 @@ def _on(monkeypatch):
     monkeypatch.setattr(config_intel, "INTEL_FLAT_REDECODE", True)
 
 
+def _config(hotwords=None, language="<|en|>"):
+    return SimpleNamespace(hotwords=hotwords, language=language)
+
+
 def _engine(monkeypatch, chunks, words=None):
     """intel_beam.generate replaced: returns ``chunks`` and records the clip and hotwords it was given."""
     calls = []
 
     def fake(_engine, audio, gen_config):
-        calls.append((len(audio), gen_config.hotwords))
+        calls.append((len(audio), gen_config.hotwords, float(audio[0]) if len(audio) else None))
         return SimpleNamespace(chunks=chunks, words=words, language="en")
 
     monkeypatch.setattr(intel_beam, "generate", fake)
@@ -66,12 +72,12 @@ def test_a_short_or_punctuated_line_is_not_lowercase():
 def test_a_better_redecode_replaces_the_stream_and_its_words(monkeypatch):
     """Accepted: the stream's segments and words are swapped for the re-decode's, moved onto the chunk."""
     calls = _engine(monkeypatch, REDECODED, [_word(2.0, 2.4, " Only")])
-    gen_config = SimpleNamespace(hotwords="caller's")
+    gen_config = _config("caller's")
     result = SimpleNamespace(chunks=list(STREAM), words=[_word(3.0, 3.2, " only"), _word(11.2, 11.5, " Why?")], language="en")
     out = flat.repair(None, np.zeros(16000 * 20, dtype=np.float32), gen_config, result)
     assert [c.text for c in out.chunks] == [c.text for c in REDECODED] + ["Why?"]
     assert [w.word for w in out.words] == [" Only", " Why?"]
-    assert calls == [(16000 * 11, "caller's " + flat.STYLE_TEXT)] and gen_config.hotwords == "caller's"
+    assert calls == [(16000 * 11, "caller's " + flat.STYLE_TEXT, 0.0)] and gen_config.hotwords == "caller's"
 
 
 @pytest.mark.parametrize(
@@ -88,7 +94,7 @@ def test_a_worse_redecode_keeps_the_original(monkeypatch, new):
     """No capitals, other words, a repeated line, or an echo of the style text: the stream stays."""
     _engine(monkeypatch, new)
     result = SimpleNamespace(chunks=list(STREAM), words=None, language="en")
-    out = flat.repair(None, np.zeros(16000 * 20, dtype=np.float32), SimpleNamespace(hotwords=None), result)
+    out = flat.repair(None, np.zeros(16000 * 20, dtype=np.float32), _config(), result)
     assert [c.text for c in out.chunks] == [c.text for c in STREAM]
     assert out.words is None
 
@@ -98,10 +104,10 @@ def test_switched_off_or_nothing_to_do_returns_the_result_as_it_was(monkeypatch)
     calls = _engine(monkeypatch, REDECODED)
     result = SimpleNamespace(chunks=list(STREAM), words=None, language="en")
     monkeypatch.setattr(config_intel, "INTEL_FLAT_REDECODE", False)
-    assert flat.repair(None, np.zeros(10), SimpleNamespace(hotwords=None), result) is result
+    assert flat.repair(None, np.zeros(10), _config(), result) is result
     monkeypatch.setattr(config_intel, "INTEL_FLAT_REDECODE", True)
     plain = SimpleNamespace(chunks=REDECODED, words=None, language="en")
-    assert flat.repair(None, np.zeros(10), SimpleNamespace(hotwords=None), plain) is plain
+    assert flat.repair(None, np.zeros(10), _config(), plain) is plain
     assert not calls
 
 
@@ -109,7 +115,7 @@ def test_an_open_end_stays_open(monkeypatch):
     """A re-decoded chunk whose end is -1 (unclosed) keeps -1 after the move onto the chunk."""
     _engine(monkeypatch, REDECODED[:-1] + [_chunk(6.0, -1, "Fury, why have you called?")])
     result = SimpleNamespace(chunks=list(STREAM), words=None, language="en")
-    out = flat.repair(None, np.zeros(16000 * 20, dtype=np.float32), SimpleNamespace(hotwords=None), result)
+    out = flat.repair(None, np.zeros(16000 * 20, dtype=np.float32), _config(), result)
     assert (out.chunks[3].start_ts, out.chunks[3].end_ts) == (6.0, -1)
 
 
@@ -118,3 +124,65 @@ def test_the_style_text_goes_after_hotwords_already_set():
     assert flat.with_style(None) == flat.STYLE_TEXT
     assert flat.with_style("  ") == flat.STYLE_TEXT
     assert flat.with_style("Mater, Sally") == "Mater, Sally " + flat.STYLE_TEXT
+
+
+def test_a_stream_later_in_the_chunk_is_cut_and_moved_from_its_own_offset(monkeypatch):
+    """A stream 20 s into the chunk: the clip starts at 20 s of the chunk's audio, and its times come back shifted by 20 s."""
+    lead = [_chunk(0.0, 20.0, "Earlier, an ordinary line.")]
+    later = lead + [_chunk(c.start_ts + 20.0, c.end_ts + 20.0, c.text) for c in STREAM]
+    audio = np.zeros(16000 * 40, dtype=np.float32)
+    audio[16000 * 20] = 0.5  # the first sample of the stream's clip
+    calls = _engine(monkeypatch, REDECODED, [_word(2.0, 2.4, " Only")])
+    result = SimpleNamespace(chunks=later, words=[_word(23.0, 23.2, " only"), _word(31.2, 31.5, " Why?")], language="en")
+    out = flat.repair(None, audio, _config(), result)
+    assert calls[0][0] == 16000 * 11 and calls[0][2] == 0.5
+    assert [(c.start_ts, c.end_ts) for c in out.chunks[1:5]] == [(20.0, 22.0), (22.0, 24.0), (24.0, 26.0), (26.0, 29.0)]
+    assert [(w.start_ts, w.word) for w in out.words] == [(22.0, " Only"), (31.2, " Why?")]
+
+
+def test_a_stream_ending_on_an_open_segment_is_left_alone(monkeypatch):
+    """A last segment with no end (-1) would make the clip stop where that segment starts: no re-decode."""
+    calls = _engine(monkeypatch, REDECODED)
+    open_tail = STREAM[:3] + [_chunk(8.0, -1, "fury why have you called")]
+    result = SimpleNamespace(chunks=open_tail, words=None, language="en")
+    assert flat.repair(None, np.zeros(16000 * 20, dtype=np.float32), _config(), result) is result
+    assert not calls
+
+
+def test_capitals_outside_ascii_count():
+    """"Éste es mi hermano Ángel" is capitalised; only text without any capital is lowercase."""
+    assert not flat.is_flat(_chunk(0, 1, "Éste es mi hermano"))
+    assert flat.is_flat(_chunk(0, 1, "éste es mi hermano"))
+
+
+def test_repeated_words_are_counted_once_each():
+    """A re-decode that keeps one "the" of four keeps a quarter of those words, not all of them."""
+    assert flat._overlap("the cat", "the the the the") == pytest.approx(0.25)
+    assert flat._overlap("the the cat", "the the cat") == pytest.approx(1.0)
+
+
+def test_no_redecode_before_the_language_is_fixed(monkeypatch):
+    """An auto-detected request's first chunk: the clip could detect another language, so the stream stays."""
+    calls = _engine(monkeypatch, REDECODED)
+    result = SimpleNamespace(chunks=list(STREAM), words=None, language="en")
+    assert flat.repair(None, np.zeros(16000 * 20, dtype=np.float32), _config(language=None), result) is result
+    assert not calls
+
+
+def test_a_failed_redecode_keeps_the_original(monkeypatch, caplog):
+    """The re-decode is a quality pass: if its generate() raises, the chunk keeps its first decode."""
+
+    def broken(_engine, _audio, _gen_config):
+        raise RuntimeError("device lost")
+
+    monkeypatch.setattr(intel_beam, "generate", broken)
+    result = SimpleNamespace(chunks=list(STREAM), words=None, language="en")
+    out = flat.repair(None, np.zeros(16000 * 20, dtype=np.float32), _config(), result)
+    assert [c.text for c in out.chunks] == [c.text for c in STREAM]
+    assert "the re-decode failed: device lost" in caplog.text
+
+
+def test_compose_forwards_the_switch_with_the_codes_default():
+    """docker-compose.yml passes INTEL_FLAT_REDECODE through, on by default like the code."""
+    compose = yaml.safe_load((Path(__file__).resolve().parents[3] / "docker-compose.yml").read_text(encoding="utf-8"))
+    assert "INTEL_FLAT_REDECODE=${INTEL_FLAT_REDECODE:-true}" in compose["services"]["whisper-pro-asr"]["environment"]
