@@ -56,8 +56,45 @@ RUN ./configure --prefix=/usr/local --disable-debug --disable-doc --disable-stat
 #     Intel driver stack. Python and the venv are reconstructed explicitly below.
 # Non-Intel targets must pass:
 #   --build-arg RUNTIME_BASE=ubuntu:24.04@sha256:33ceb71981b602c1a7443a53469e4dba065f7503eab3078a2d7a57a2ab987517
+#
+# The base is flattened (runtime-base, then its top-level directories copied into scratch). The
+# OpenVINO runtime image copies its installer tarball into a layer of its own and deletes it in a
+# later one, so ~143MB of it shipped in every Intel image; its samples and docs (~16MB) aren't used.
+# Flattening keeps the base's files -- users, apt packages, /opt/venv, drivers -- but not its image
+# config, so its environment is restated below (it matters only for the OpenVINO base; on plain
+# ubuntu these point at nothing). OV_TOKENIZER_PREBUILD_EXTENSION_PATH is left out: without it the
+# openvino_tokenizers wheel loads its own extension library, the same release.
 ARG RUNTIME_BASE
-FROM ${RUNTIME_BASE} AS base
+FROM ${RUNTIME_BASE} AS runtime-base
+USER root
+RUN rm -rf /opt/intel/openvino/samples /opt/intel/openvino/docs
+USER nobody
+
+FROM scratch AS base
+COPY --from=runtime-base /usr /usr
+COPY --from=runtime-base /etc /etc
+COPY --from=runtime-base /opt /opt
+COPY --from=runtime-base /var /var
+COPY --from=runtime-base /home /home
+COPY --from=runtime-base /root /root
+# Ubuntu 24.04's merged /usr: the top-level bin, lib, lib64 and sbin are links into it. No program
+# runs until /lib64 (the loader's path) exists, so the links are made by running ln through the
+# loader directly.
+RUN ["/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2", "--library-path", "/usr/lib/x86_64-linux-gnu", \
+  "/usr/bin/ln", "-s", "-t", "/", "usr/bin", "usr/lib", "usr/lib64", "usr/sbin"]
+SHELL ["/usr/bin/bash", "-o", "pipefail", "-c"]
+RUN mkdir -p /tmp /run /srv /mnt /media /boot && chmod 1777 /tmp
+ENV PATH=/opt/venv/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+ENV INTEL_OPENVINO_DIR=/opt/intel/openvino \
+  InferenceEngine_DIR=/opt/intel/openvino/runtime/cmake \
+  ngraph_DIR=/opt/intel/openvino/runtime/cmake \
+  OpenVINO_DIR=/opt/intel/openvino/runtime/cmake \
+  TBB_DIR=/opt/intel/openvino/runtime/3rdparty/tbb/cmake \
+  PYTHONPATH=/opt/intel/openvino/python:/opt/intel/openvino/python/python3 \
+  PKG_CONFIG_PATH=/opt/intel/openvino/runtime/lib/intel64/pkgconfig \
+  LIBVA_DRIVER_NAME=iHD \
+  GST_VAAPI_ALL_DRIVERS=1 \
+  LIBVA_DRIVERS_PATH=/usr/lib/x86_64-linux-gnu/dri
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
@@ -209,6 +246,13 @@ RUN --mount=type=cache,target=/root/.cache \
   poetry config installer.max-workers 2 && \
   PYTHONDONTWRITEBYTECODE=1 poetry install --without dev --with ml && \
   (python3 -m pip uninstall -y onnxruntime onnxruntime-openvino onnxruntime-gpu || true) && \
+  # Required by no installed package and never imported unguarded (transformers only sets its
+  # log level in logging_setup); Cython is diffq's build-time tool. ~93MB, in this same layer.
+  python3 -m pip uninstall -y transformers cuda-bindings cython && \
+  # pip's openvino wheel (~183MB) is shadowed: the OpenVINO base puts its own copy first on
+  # PYTHONPATH. Dropped only there; verify_openvino_versions.py then checks the base's release
+  # against the one openvino-tokenizers pins.
+  if [ -d /opt/intel/openvino/python/openvino ]; then python3 -m pip uninstall -y openvino; fi && \
   # Swap the CUDA-bundling torch for the CPU build, in this same layer.
   # Versions come from the installed distributions, not from parsing pyproject.toml. That
   # grep returned the raw declaration, so it only ever worked because these three happen to
