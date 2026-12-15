@@ -217,8 +217,8 @@ services:
       - SUBTITLE_LAYOUT_WORDS=${SUBTITLE_LAYOUT_WORDS:-auto}
       # --- [SUNG LINES] ---
       # auto: on isolated requests of at least SUNG_LINES_MIN_AUDIO_SEC, flag every sung line (with
-      # SUNG_LINES_DROP_BACKGROUND: drop soundtrack songs; some unmatched lines stay unflagged). always: flag every sung line on any request. never: off.
-      # (docs/TUNING.md, "Sung lines")
+      # SUNG_LINES_DROP_BACKGROUND: drop soundtrack songs; some unmatched lines stay unflagged).
+      # always: flag every sung line on any request. never: off. (docs/TUNING.md, "Sung lines")
       - SUNG_LINES=${SUNG_LINES:-auto}
       # auto also drops sung runs whose voice matches no dialogue speaker, as background songs. Off:
       # on musicals the singers' voices often don't match their speech, and their songs were dropped.
