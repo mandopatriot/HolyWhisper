@@ -120,3 +120,26 @@ def test_reset_outside_a_request_still_starts_a_list():
         return utils.REQUEST_TRACKED_FILES_VAR.get()
 
     assert contextvars.copy_context().run(outside) == []
+
+
+def test_a_file_that_vanishes_or_cannot_be_removed_is_skipped(tmp_path, monkeypatch):
+    """A file gone before its stat, or one os.remove refuses, isn't counted, and the sweep goes on."""
+    now = 1_000_000.0
+    _file(tmp_path / "tmpgone.wav", 1000, 7 * 3600, now)
+    _file(tmp_path / "tmpkept.wav", 2000, 7 * 3600, now)
+    real_stat = os.stat
+
+    def stat(path, *args, **kwargs):
+        """Report tmpgone.wav as already removed by someone else."""
+        if str(path).endswith("tmpgone.wav"):
+            raise FileNotFoundError(path)
+        return real_stat(path, *args, **kwargs)
+
+    def remove(path):
+        """Refuse to remove anything."""
+        raise PermissionError(path)
+
+    monkeypatch.setattr(temp_sweep.os, "stat", stat)
+    monkeypatch.setattr(temp_sweep.os, "remove", remove)
+    assert temp_sweep.sweep([str(tmp_path)], now=now) == (0, 0)
+    assert (tmp_path / "tmpkept.wav").exists()
