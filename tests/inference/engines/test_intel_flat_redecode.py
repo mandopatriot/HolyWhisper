@@ -71,7 +71,7 @@ def test_a_better_redecode_replaces_the_stream_and_its_words(monkeypatch):
     out = flat.repair(None, np.zeros(16000 * 20, dtype=np.float32), gen_config, result)
     assert [c.text for c in out.chunks] == [c.text for c in REDECODED] + ["Why?"]
     assert [w.word for w in out.words] == [" Only", " Why?"]
-    assert calls == [(16000 * 11, flat.STYLE_TEXT)] and gen_config.hotwords == "caller's"
+    assert calls == [(16000 * 11, "caller's " + flat.STYLE_TEXT)] and gen_config.hotwords == "caller's"
 
 
 @pytest.mark.parametrize(
@@ -111,3 +111,10 @@ def test_an_open_end_stays_open(monkeypatch):
     result = SimpleNamespace(chunks=list(STREAM), words=None, language="en")
     out = flat.repair(None, np.zeros(16000 * 20, dtype=np.float32), SimpleNamespace(hotwords=None), result)
     assert (out.chunks[3].start_ts, out.chunks[3].end_ts) == (6.0, -1)
+
+
+def test_the_style_text_goes_after_hotwords_already_set():
+    """A request's own hotwords (names, say) are kept, with the style text after them."""
+    assert flat.with_style(None) == flat.STYLE_TEXT
+    assert flat.with_style("  ") == flat.STYLE_TEXT
+    assert flat.with_style("Mater, Sally") == "Mater, Sally " + flat.STYLE_TEXT
