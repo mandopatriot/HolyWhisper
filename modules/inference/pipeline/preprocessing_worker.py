@@ -166,10 +166,20 @@ def _separate(handle: str, audio_path: str, force: bool = False, stage: str = "V
                 yield {"event": "tick"}
         if "error" in outcome:
             raise RuntimeError(outcome["error"])
+        outcome["handed_over"] = True  # from here the parent owns the result and removes it
         yield {"event": "result", "path": outcome.get("path", audio_path)}
     finally:
         abort.set()
         thread.join(timeout=30)
+        _remove_unclaimed(outcome, audio_path)
+
+
+def _remove_unclaimed(outcome: dict[str, Any], audio_path: str) -> None:
+    """Remove a separated stem the parent never received (the stream closed before the result)."""
+    path = outcome.get("path")
+    if path and path != audio_path and not outcome.get("handed_over"):
+        with contextlib.suppress(OSError):
+            os.remove(path)
 
 
 def worker_main(conn: Connection) -> None:

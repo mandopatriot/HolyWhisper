@@ -13,6 +13,7 @@ from __future__ import annotations
 import glob
 import logging
 import os
+import tempfile
 import time
 from typing import Iterable, Iterator
 
@@ -41,11 +42,25 @@ def _remove(path: str) -> bool:
     return True
 
 
+#: Shared system temp roots: other programs' tmp*.wav may be there, so they are never swept.
+#: TEMP_DIR is one of them only when WHISPER_TEMP_DIR is unset outside the image.
+SHARED_ROOTS = ("/tmp", "/var/tmp")
+
+
+def _own(directory: str) -> bool:
+    """Whether ``directory`` is the service's own, not a shared system temp root."""
+    shared = {os.path.realpath(path) for path in (*SHARED_ROOTS, tempfile.gettempdir())}
+    return os.path.realpath(directory) not in shared
+
+
 def _candidates(directories: Iterable[str]) -> Iterator[str]:
-    """Every ``tmp*.wav`` and ``upload_*`` path directly in each directory, each directory once."""
-    for directory in {os.path.abspath(d) for d in directories if d}:
+    """Every ``tmp*.wav`` and ``upload_*`` path directly in each of the service's own directories, each once.
+
+    The directory is escaped, so a name with glob characters (``/data/whisper[1]``) matches only itself.
+    """
+    for directory in {os.path.abspath(d) for d in directories if d and _own(d)}:
         for pattern in PATTERNS:
-            yield from glob.glob(os.path.join(directory, pattern))
+            yield from glob.glob(os.path.join(glob.escape(directory), pattern))
 
 
 def _removed_size(path: str, cutoff: float) -> int:
