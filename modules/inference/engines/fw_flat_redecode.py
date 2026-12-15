@@ -1,0 +1,116 @@
+"""Decode a lowercase stream again on FASTER-WHISPER: three or more segments with no capitals or punctuation.
+
+faster-whisper on the CPU writes the same failure INTEL-WHISPER does (intel_flat_redecode): a run of
+segments in one lowercase stream, several speakers' lines run together. With
+``FW_FLAT_REDECODE`` on, such a run is decoded again as its own clip, starting one segment
+earlier, with a short punctuated style text as ``initial_prompt``, and replaces the run only
+when the re-decode passes the same tests as INTEL-WHISPER's (capitals and punctuation back, at
+least 80% of the words kept, no line three times, no echo of the style text) and adds no more
+than 20% words. Otherwise the original stays.
+
+Segments stream through one at a time: one segment is held back while it could start a stream,
+so a caller that stops reading early still gets every segment it was handed.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+import importlib
+import logging
+from typing import Any, Callable, Iterable, Iterator, List, Optional
+
+from modules.core import config_intel
+from modules.inference.engines import intel_flat_redecode as flat
+
+logger = logging.getLogger(__name__)
+
+SAMPLE_RATE = 16000
+MAX_ADDED = 0.20
+
+
+def _added_share(new: List[Any], old: List[Any]) -> float:
+    """How many more words the re-decode has than the original, as a share of the original's."""
+    before = len(flat._words(flat._text(old)))
+    after = len(flat._words(flat._text(new)))
+    return (after - before) / before if before else 0.0
+
+
+def accepted(new: List[Any], old: List[Any]) -> bool:
+    """INTEL-WHISPER's tests, plus at most 20% more words than the stream had."""
+    return bool(new) and flat.accepted(new, old) and _added_share(new, old) <= MAX_ADDED
+
+
+def _shifted(segment: Any, offset: float) -> Any:
+    words = [dataclasses.replace(w, start=w.start + offset, end=w.end + offset) for w in segment.words or []]
+    return dataclasses.replace(segment, start=segment.start + offset, end=segment.end + offset, words=words or segment.words)
+
+
+def _flat_count(held: List[Any]) -> int:
+    """Flat segments in ``held``; the first may be the non-flat segment before the stream."""
+    return len(held) - (0 if not held or flat.is_flat(held[0]) else 1)
+
+
+def _worth(held: List[Any]) -> bool:
+    return _flat_count(held) >= flat.MIN_SEGMENTS and held[-1].end - held[0].start <= flat.MAX_SPAN_SEC
+
+
+class _Redecoder:
+    """Decodes a span of the request's audio again, the audio read once, on first use."""
+
+    def __init__(self, model: Any, audio_path: str, params: dict):
+        self.model, self.audio_path, self.params = model, audio_path, params
+        self._audio: Optional[Any] = None
+
+    def _samples(self) -> Any:
+        if self._audio is None:
+            self._audio = _decode_audio(self.audio_path)
+        return self._audio
+
+    def __call__(self, start: float, end: float) -> List[Any]:
+        clip = self._samples()[int(start * SAMPLE_RATE) : int(end * SAMPLE_RATE)]
+        params = {**self.params, "initial_prompt": flat.STYLE_TEXT, "vad_filter": False}
+        params.pop("clip_timestamps", None)
+        segments, _ = self.model.transcribe(clip, **params)
+        return [_shifted(segment, start) for segment in segments]
+
+
+def _decode_audio(audio_path: str) -> Any:
+    """The request's audio as 16 kHz samples, with faster-whisper's own decoder (imported when first needed)."""
+    return importlib.import_module("faster_whisper").decode_audio(audio_path, sampling_rate=SAMPLE_RATE)
+
+
+def _flush(held: List[Any], redecode: Callable[[float, float], List[Any]]) -> List[Any]:
+    """``held`` as it is, or its re-decode when it holds a stream worth one and the re-decode passes."""
+    if not _worth(held):
+        return held
+    start, end = held[0].start, held[-1].end
+    try:
+        new = redecode(start, end)
+    except (RuntimeError, ValueError) as exc:
+        logger.warning("[FW] Kept a lowercase stream (the re-decode failed: %s).", exc)
+        return held
+    if not accepted(new, held):
+        logger.info("[FW] Kept a lowercase stream at %.1f-%.1f s (the re-decode didn't pass).", start, end)
+        return held
+    logger.info("[FW] Re-decoded a lowercase stream at %.1f-%.1f s: %d segments -> %d.", start, end, len(held), len(new))
+    return new
+
+
+def repaired(segments: Iterable[Any], redecode: Callable[[float, float], List[Any]]) -> Iterator[Any]:
+    """``segments`` with each lowercase stream decoded again where the re-decode is accepted."""
+    held: List[Any] = []
+    for segment in segments:
+        if flat.is_flat(segment):
+            held.append(segment)
+            continue
+        yield from _flush(held, redecode)
+        held = [segment]
+    yield from _flush(held, redecode)
+
+
+def wrap(model: Any, audio_path: Any, result: tuple, params: dict) -> tuple:
+    """The engine's ``(segments, info)``, with the segments repaired when FW_FLAT_REDECODE is on and the language is set."""
+    if not config_intel.FW_FLAT_REDECODE or not params.get("language") or not isinstance(audio_path, str):
+        return result
+    segments, info = result
+    return repaired(segments, _Redecoder(model, audio_path, params)), info
