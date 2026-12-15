@@ -170,7 +170,7 @@ if __name__ != "__mp_main__":
             log_func = _log_request_start(request)
 
             # Scope tracked files per request using a contextvar and request.state
-            tracked_list = []
+            tracked_list = utils.RequestFileList()
             token = utils.REQUEST_TRACKED_FILES_VAR.set(tracked_list)
             request.state.tracked_files = tracked_list
 
