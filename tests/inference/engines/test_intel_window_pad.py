@@ -1,9 +1,11 @@
 """intel_window_pad: whole 30 s windows for OpenVINO GenAI, nothing from the padding returned."""
 
+from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
 import numpy as np
+import yaml
 
 from modules.inference.engines import intel_beam, intel_window_pad
 
@@ -84,3 +86,9 @@ def test_generate_decodes_padded_audio_and_returns_the_trimmed_result():
     out = intel_beam.generate(engine, np.ones(5 * 16000, dtype=np.float32), SimpleNamespace(num_beams=1))
     assert len(engine.pipeline.generate.call_args[0][0]) == 6 * 16000  # 5 s plus INTEL_WINDOW_PAD_SEC
     assert [c.start_ts for c in out.chunks] == [0.0]
+
+
+def test_compose_forwards_the_pad_with_the_codes_default():
+    """docker-compose.yml passes INTEL_WINDOW_PAD_SEC through, at the code's 1.0 default."""
+    compose = yaml.safe_load((Path(__file__).resolve().parents[3] / "docker-compose.yml").read_text(encoding="utf-8"))
+    assert "INTEL_WINDOW_PAD_SEC=${INTEL_WINDOW_PAD_SEC:-1.0}" in compose["services"]["whisper-pro-asr"]["environment"]

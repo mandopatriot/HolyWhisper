@@ -522,7 +522,7 @@ The model hears exactly the same audio either way: VAD runs once unpadded and th
 
 ## Intel window padding (`INTEL_WINDOW_PAD_SEC`)
 
-OpenVINO GenAI crashed (SIGSEGV) in the word-timestamp pass when a chunk ended a few samples past a 30 s window boundary (openvinotoolkit/openvino.genai#5262), so INTEL chunks are padded with zeros, and whatever starts in the padding is dropped again.
+OpenVINO GenAI crashed (SIGSEGV) in the word-timestamp pass when a chunk ended a few samples past a 30 s window boundary (openvinotoolkit/openvino.genai#5262), so every INTEL chunk that doesn't end on a 30 s multiple gets `INTEL_WINDOW_PAD_SEC` (1 s) of zeros, never past the next multiple, and whatever starts in the padding is dropped again. `30` pads to the next multiple, the earlier behaviour; `0` turns padding off.
 
 **Padding to the next boundary costs a window.** GenAI starts each window where the last segment ended, not on 30 s steps. So with the padding running to the next boundary, the window that reaches the real end usually leaves most of the padding for one more window, where Whisper writes "Thank you." over the zeros.
 

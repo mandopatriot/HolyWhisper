@@ -214,6 +214,7 @@ def test_engine_decodes_the_joined_regions_and_returns_original_times(engine):
         mock.patch("modules.core.config_intel.INTEL_VAD_MODE", "compact"),
         mock.patch("modules.core.config_intel_timing.INTEL_SEGMENT_TIMING", True),
         mock.patch("modules.inference.pipeline.vad.get_speech_timestamps", detector),
+        mock.patch("modules.core.config_intel.INTEL_WINDOW_PAD_SEC", 1.0),
     ):
         audio = np.ones(16000 * 14, dtype=np.float32)
         segments, _ = engine.transcribe(audio, language="en", vad_filter=True, speech_pad_ms=500)
