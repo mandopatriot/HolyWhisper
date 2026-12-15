@@ -41,19 +41,20 @@ def _seconds(parts: Iterable[str]) -> float:
     return hours * 3600 + minutes * 60 + secs + millis / 1000
 
 
+def _cue(block: str) -> Optional[dict]:
+    """One SRT block as a cue, or None when it has no timing line."""
+    lines = block.strip().split("\n")
+    at = next((i for i, line in enumerate(lines) if _TIME.search(line)), None)
+    if at is None:
+        return None
+    times = _TIME.search(lines[at]).groups()
+    body = _TAG.sub("", " ".join(line.strip() for line in lines[at:][1:])).strip()
+    return {"start": _seconds(times[:4]), "end": _seconds(times[4:]), "text": body}
+
+
 def parse_srt(text: str) -> list[dict]:
     """Cues as ``{"start", "end", "text"}``, formatting tags removed, lines joined with spaces."""
-    cues = []
-    for block in re.split(r"\n\s*\n", text.strip()):
-        lines = block.strip().split("\n")
-        at = next((i for i, line in enumerate(lines) if _TIME.search(line)), None)
-        if at is None:
-            continue
-        times = _TIME.search(lines[at]).groups()
-        body_lines = lines[at:][1:]
-        body = _TAG.sub("", " ".join(line.strip() for line in body_lines)).strip()
-        cues.append({"start": _seconds(times[:4]), "end": _seconds(times[4:]), "text": body})
-    return cues
+    return [cue for cue in map(_cue, re.split(r"\n\s*\n", text.strip())) if cue is not None]
 
 
 def _words(text: str) -> list[str]:
@@ -89,14 +90,14 @@ def _overlaps(cue: dict, ref: dict) -> bool:
     return shared > 0 and shared >= 0.3 * max(ref["end"] - ref["start"], 0.01)
 
 
+def _is_run_on(cue: dict, reference: list[dict]) -> bool:
+    inside = [ref for ref in reference if _overlaps(cue, ref)]
+    return len(inside) >= 3 or (len(inside) == 2 and inside[1]["start"] - inside[0]["end"] > 2.0)
+
+
 def run_ons(cues: list[dict], reference: list[dict]) -> list[dict]:
     """Cues that cover 3 or more reference cues, or 2 reference cues more than 2 s apart."""
-    out = []
-    for cue in cues:
-        inside = [ref for ref in reference if _overlaps(cue, ref)]
-        if len(inside) >= 3 or (len(inside) == 2 and inside[1]["start"] - inside[0]["end"] > 2.0):
-            out.append(cue)
-    return out
+    return [cue for cue in cues if _is_run_on(cue, reference)]
 
 
 def _per_window(cues: list[dict], windows: int) -> list[int]:
@@ -106,13 +107,17 @@ def _per_window(cues: list[dict], windows: int) -> list[int]:
     return counts
 
 
+def _lost(reference: int, run: int, baseline: int) -> bool:
+    return reference >= 4 and baseline >= 4 and run <= baseline / 4
+
+
 def dropouts(cues: list[dict], baseline: list[dict], reference: list[dict]) -> list[float]:
     """Start times of windows where the reference has 4+ cues, the baseline 4+, and the run at most a quarter of the baseline."""
     if not reference:
         return []
     windows = int(max(c["end"] for c in reference) // WINDOW_SEC) + 1
-    ref, run, base = _per_window(reference, windows), _per_window(cues, windows), _per_window(baseline, windows)
-    return [float(i * WINDOW_SEC) for i in range(windows) if ref[i] >= 4 and base[i] >= 4 and run[i] <= base[i] / 4]
+    counts = zip(_per_window(reference, windows), _per_window(cues, windows), _per_window(baseline, windows))
+    return [float(i * WINDOW_SEC) for i, (ref, run, base) in enumerate(counts) if _lost(ref, run, base)]
 
 
 def _has_notes(text: str) -> bool:
@@ -138,16 +143,16 @@ def _three_word_runs(text: str) -> set[str]:
     return {" ".join(trio) for trio in zip(words, words[1:], words[2:])}
 
 
+def _echoes(cue: dict, runs: set[str], reference: list[dict]) -> bool:
+    text = " ".join(_words(cue["text"]))
+    near = " ".join(" ".join(_words(ref["text"])) for ref in _touching(cue, reference, margin=3.0))
+    return any(run in text and run not in near for run in runs)
+
+
 def prompt_echoes(cues: list[dict], prompt: str, reference: Optional[list[dict]] = None) -> list[dict]:
     """Cues repeating three words in a row of ``prompt`` where no reference cue within 3 s has them."""
     runs = _three_word_runs(prompt)
-    out = []
-    for cue in cues:
-        text = " ".join(_words(cue["text"]))
-        near = " ".join(" ".join(_words(ref["text"])) for ref in _touching(cue, reference or [], margin=3.0))
-        if any(run in text and run not in near for run in runs):
-            out.append(cue)
-    return out
+    return [cue for cue in cues if _echoes(cue, runs, reference or [])]
 
 
 def _clock(seconds: float) -> str:
@@ -167,7 +172,8 @@ def report(cues: list[dict], reference: Optional[list[dict]] = None, baseline: O
     return result
 
 
-def _describe(item) -> str:
+def describe(item) -> str:
+    """One flagged item as a short line: a window start, a run of cues, or one cue."""
     if isinstance(item, float):
         return f"{_clock(item)} window"
     if isinstance(item, list):
@@ -196,7 +202,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     for check, items in result.items():
         print(f"{check}: {len(items)}")
         for item in items[:10]:
-            print(f"  {_describe(item)}")
+            print(f"  {describe(item)}")
     return 0
 
 
