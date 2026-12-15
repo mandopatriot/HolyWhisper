@@ -136,8 +136,9 @@ INTEL_VAD_MODE = "mask" if os.environ.get("INTEL_VAD_MODE", "compact").strip().l
 #: region splitting, the decode of each gap clip, resume, and the after-decode speech check
 #: (``runtime.vad_threshold``). Finding the gaps uses LD_VAD_THRESHOLD, as before. 0.3 lets
 #: through quiet, narrated and music-backed speech that 0.5 left out; with compact mode it kept
-#: 209 more spoken lines on ten titles for 10 more lines in silence. A deployment that set VAD_THRESHOLD keeps that value here unless it also
-#: sets INTEL_VAD_THRESHOLD. Other engines keep VAD_THRESHOLD.
+#: 209 more spoken lines on ten titles for 10 more lines in silence. A deployment that set
+#: VAD_THRESHOLD keeps that value here unless it also sets INTEL_VAD_THRESHOLD. Other engines
+#: keep VAD_THRESHOLD.
 INTEL_VAD_THRESHOLD = config_paths.float_env(
     "INTEL_VAD_THRESHOLD", config_paths.float_env("VAD_THRESHOLD", 0.3, minimum=0.0, maximum=1.0), minimum=0.0, maximum=1.0
 )
