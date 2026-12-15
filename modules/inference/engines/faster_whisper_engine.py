@@ -6,11 +6,20 @@ import os
 from dataclasses import dataclass
 from typing import Any, Optional
 
-from modules.core import config, config_sung, engine_registry, model_integrity
+from modules.core import config, config_fw_vad, config_sung, engine_registry, model_integrity
 from modules.inference.engines import extra_speech
 from modules.inference.engines.base import BaseASREngine
 
 logger = logging.getLogger(__name__)
+
+
+def vad_parameters() -> dict:
+    """faster-whisper's VAD options: threshold and minimum silence, plus speech padding when
+    ``VAD_SPEECH_PAD_MS`` is set (unset leaves faster-whisper's own 400 ms)."""
+    params = {"min_silence_duration_ms": config.VAD_MIN_SILENCE_DURATION_MS, "threshold": config.VAD_THRESHOLD}
+    if config_fw_vad.FW_SPEECH_PAD_MS is not None:
+        params["speech_pad_ms"] = config_fw_vad.FW_SPEECH_PAD_MS
+    return params
 
 
 @dataclass(frozen=True)
@@ -180,10 +189,7 @@ class FasterWhisperEngine(BaseASREngine):
             "beam_size": config.DEFAULT_BEAM_SIZE,
             "initial_prompt": initial_prompt,
             "vad_filter": vad_filter,
-            "vad_parameters": {
-                "min_silence_duration_ms": config.VAD_MIN_SILENCE_DURATION_MS,
-                "threshold": config.VAD_THRESHOLD,
-            },
+            "vad_parameters": vad_parameters(),
             "word_timestamps": word_timestamps,
             # Defends against the recorded long-form decoder-loop defect ("el veloz zorro
             # marron salta sobre el perro perezoso" x18; verified 2026-09-01 on RTX 3080).

@@ -52,7 +52,7 @@ Every environment variable the service reads, one row each. A setting already de
 | `TELEMETRY_RETENTION_HOURS` | `24` | Hours of dashboard telemetry kept. Also shown and changeable on the dashboard (`/system/settings`, 1–720). |
 | `UVR_CHUNK_DURATION` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `VAD_MIN_SILENCE_DURATION_MS` | `500` | Silence the speech VAD needs before it ends a speech region, for every engine and the gap filler, unless a request sets `min_silence_duration_ms`. |
-| `VAD_SPEECH_PAD_MS` | — | Described in [TUNING.md, Intel segment timing](TUNING.md#intel-segment-timing). |
+| `VAD_SPEECH_PAD_MS` | `500` (INTEL-WHISPER); unset for faster-whisper | Speech padding around VAD regions. INTEL-WHISPER: see [TUNING.md, Intel segment timing](TUNING.md#intel-segment-timing). faster-whisper gets it only when it's set (a whole number, 0 or more); unset, it keeps its own 400 ms. See [TUNING.md, VAD Filter](TUNING.md#vad-filter). |
 | `VAD_THRESHOLD` | `0.5` | Speech probability (0–1) at which the speech VAD marks audio as speech for transcription. Language detection uses its own, looser `LD_VAD_THRESHOLD`. |
 | `VERIFY_RUNTIME` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `VOCAL_SEPARATION_MODEL` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
