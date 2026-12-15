@@ -62,14 +62,14 @@ def _worth(held: List[Any]) -> bool:
 
 
 def _redecoder(model: Any, audio_path: str, params: dict) -> Callable[[float, float], List[Any]]:
-    """A function that decodes a span of the request's audio again; the audio is read once, on first use."""
-    cache: dict = {}
+    """A function that decodes a span of the request's audio again, reading only that span.
+
+    Reading the whole file on the first re-decode (a 37-minute episode: ~141 MB of samples, and
+    the full ffmpeg decode) cost more than the re-decode itself on CPU.
+    """
 
     def redecode(start: float, end: float) -> List[Any]:
-        if "audio" not in cache:
-            cache["audio"] = _decode_audio(audio_path)
-        first, stop = int(start * SAMPLE_RATE), int(end * SAMPLE_RATE)
-        clip = cache["audio"][first:stop]
+        clip = _decode_audio(audio_path, start, end - start)
         call = {**params, "initial_prompt": flat.STYLE_TEXT, "vad_filter": False}
         call.pop("clip_timestamps", None)
         segments, _ = model.transcribe(clip, **call)
@@ -78,9 +78,9 @@ def _redecoder(model: Any, audio_path: str, params: dict) -> Callable[[float, fl
     return redecode
 
 
-def _decode_audio(audio_path: str) -> Any:
-    """The request's audio as 16 kHz samples, with faster-whisper's own decoder (imported when first needed)."""
-    return importlib.import_module("faster_whisper").decode_audio(audio_path, sampling_rate=SAMPLE_RATE)
+def _decode_audio(audio_path: str, start: float, duration: float) -> Any:
+    """``duration`` seconds of the request's audio from ``start``, as 16 kHz samples (ffmpeg seeks; imported when first needed)."""
+    return importlib.import_module("modules.inference.pipeline.vad").decode_audio(audio_path, start_offset=start, duration=duration)
 
 
 def _flush(held: List[Any], redecode: Callable[[float, float], List[Any]]) -> List[Any]:
