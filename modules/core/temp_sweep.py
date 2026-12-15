@@ -54,10 +54,16 @@ def _removed_size(path: str, cutoff: float) -> int:
     return size if size >= 0 and _remove(path) else -1
 
 
+def _removed_sizes(directories: Iterable[str], cutoff: float) -> list:
+    """The size of every file removed: each candidate older than ``cutoff``."""
+    sizes = (_removed_size(path, cutoff) for path in _candidates(directories))
+    return [size for size in sizes if size >= 0]
+
+
 def sweep(directories: Iterable[str], max_age_sec: float = MAX_AGE_SEC, now: float | None = None) -> tuple:
     """Remove ``tmp*.wav`` and ``upload_*`` files directly in ``directories`` older than ``max_age_sec``; ``(count, bytes)`` freed."""
     cutoff = (time.time() if now is None else now) - max_age_sec
-    sizes = [size for size in (_removed_size(path, cutoff) for path in _candidates(directories)) if size >= 0]
+    sizes = _removed_sizes(directories, cutoff)
     count, freed = len(sizes), sum(sizes)
     if count:
         logger.info("[System] Removed %d leftover temp file(s), %.1f MB, older than %.0f h.", count, freed / 1e6, max_age_sec / 3600)
