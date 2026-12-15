@@ -455,7 +455,7 @@ python3 scripts/subtitle_checks.py run.srt --reference human.srt --baseline othe
 
 - **Lowercase streams:** 3 or more cues in a row with no capital and no sentence punctuation. That's a decode window that started mid-sentence and ran on.
 - **Run-ons:** a cue covering 3 or more reference cues, or 2 more than 2 s apart, where speakers or lines ran together. Needs `--reference`.
-- **Dropouts:** 30 s windows where the reference has 4 or more cues and the run has at most a quarter of what `--baseline` has there. Needs `--reference` and `--baseline`.
+- **Dropouts:** 30 s windows where the reference and `--baseline` each have 4 or more cues, and the run has at most a quarter of what `--baseline` has there. Needs `--reference` and `--baseline`.
 - **Notes on spoken lines:** ♪ cues where every overlapping reference cue has none. Needs a reference that marks its songs.
 - **Prompt echoes:** three words in a row of `--prompt` repeated where no reference cue within 3 s has them.
 
