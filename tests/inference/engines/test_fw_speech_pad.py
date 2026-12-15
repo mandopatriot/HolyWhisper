@@ -53,3 +53,11 @@ def test_the_requests_decode_options_and_each_gap_carry_the_pad(monkeypatch):
     monkeypatch.setattr(config_fw_vad, "FW_SPEECH_PAD_MS", None)
     options = decode_options.for_decode({"language": "en", "task": "transcribe", "vad_filter": True}, False)
     assert "speech_pad_ms" not in options["vad_parameters"]
+
+
+def test_a_bad_value_warns_and_config_keeps_its_500_default(monkeypatch, caplog):
+    """VAD_SPEECH_PAD_MS=lots used to stop startup (int() in config); now it warns, and None keeps 500 and 400."""
+    monkeypatch.setenv("VAD_SPEECH_PAD_MS", "lots")
+    with caplog.at_level("WARNING"):
+        assert config_fw_vad.speech_pad_ms() is None
+    assert "VAD_SPEECH_PAD_MS=lots is not a whole number of 0 or more; ignoring it." in caplog.text

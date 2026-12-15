@@ -15,6 +15,7 @@ from modules.core.config_helpers import (
     get_unit_limit,
     resolve_thread_limits,
 )
+from modules.core import config_fw_vad
 from modules.core.constants import HALLUCINATION_PHRASES
 from modules.core.mount_helpers import get_custom_mount_points, resolve_temp_dir
 
@@ -477,7 +478,7 @@ INTEL_ASR_CHUNK_DURATION = int(os.environ.get("INTEL_ASR_CHUNK_DURATION", 300))
 
 # --- [LANGUAGE PROCESSING & VAD] ---
 VAD_MIN_SILENCE_DURATION_MS = int(os.environ.get("VAD_MIN_SILENCE_DURATION_MS", 500))
-VAD_SPEECH_PAD_MS = int(os.environ.get("VAD_SPEECH_PAD_MS", 500))
+VAD_SPEECH_PAD_MS = 500 if config_fw_vad.FW_SPEECH_PAD_MS is None else config_fw_vad.FW_SPEECH_PAD_MS
 # How sure Silero must be that a window contains speech before it is decoded.
 #
 # Transcription used to pass no threshold at all, so Silero ran at its library default and
