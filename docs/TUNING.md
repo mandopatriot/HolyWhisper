@@ -585,11 +585,11 @@ With `GAP_RECHECK=true` (off by default) the gaps are checked with guards of the
    - 0.5 to 6 words per second.
 
    Neither engine gives these segments a per-segment confidence (`avg_logprob` doesn't reach them on faster-whisper, and OpenVINO GenAI has none per segment), so the tests are the same on both.
-5. **Merge:** kept segments, clipped to their gap, join the transcript before the gap filler, post-processing, the speech check and sung lines, which treat them like any other.
+5. **Merge:** kept segments, clipped to their gap, join the transcript before the gap filler, the speech check, sung lines and post-processing, which treat them like any other. The clips' own decode reports no live text or progress, so the request's status isn't overwritten.
 
 Diarized requests are skipped, as the gap filler skips them, and so is a file decoded per language (several language runs), whose gaps would each need their run's language and task. The log gets counts and each gap's verdict (at DEBUG), never its text. For the threshold sweep, `GAP_RECHECK_DUMP` writes every decoded gap's features, verdict and text to a local file.
 
-Not measured yet. The plan: one loose run per title (Silero 0.15, tagger floor 0, pad 0.5) with the dump on, every threshold swept offline over the dump, then the best settings end to end on the five CPU titles, against today's default and subgen turbo; then an A380 block. It becomes a proposed default only if spoken lines kept rise by at least half the gap to subgen with WER no worse on any title by more than 0.005, lines in silence and orphan text rise by no more than 10 on the five titles, the kept gap text scores right against the human subtitles, and the extra time stays under 25% of the decode.
+Not measured yet. The plan: one loose run per title with the dump on (Silero 0.15, pad 0.5, and a tagger floor just above 0 so the tagger runs and its values are recorded). The acceptance tests and the tagger floor are then swept offline over the dump. Silero's threshold and the pad change what gets decoded, so each needs a run of its own. Then come the best settings end to end on the five CPU titles, against today's default and subgen turbo; then an A380 block. It becomes a proposed default only if spoken lines kept rise by at least half the gap to subgen with WER no worse on any title by more than 0.005, lines in silence and orphan text rise by no more than 10 on the five titles, the kept gap text scores right against the human subtitles, and the extra time stays under 25% of the decode.
 
 ### Speech in a language Whisper doesn't know (known limit)
 

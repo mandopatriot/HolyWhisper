@@ -40,8 +40,7 @@ import numpy as np
 
 from modules.core import config, config_gap_recheck, config_sung
 from modules.inference.pipeline import sound_tagger, sung_models, sung_rule, vad
-from modules.inference.runtime import gap_recheck_accept, gap_recheck_pack
-from modules.inference.runtime.model_segment_processing import consume_transcription_segments
+from modules.inference.runtime import gap_recheck_accept, gap_recheck_pack, model_segment_processing
 
 logger = logging.getLogger(__name__)
 
@@ -196,7 +195,7 @@ def _decode_clip(model, clip: list, audio: np.ndarray, request: dict) -> list:
 
 def _transcribe(model, path: str, request: dict) -> list:
     """Decode one clip file in the request's language with no VAD, as segment dicts."""
-    segments, info = model.transcribe(
+    segments, _ = model.transcribe(
         path,
         language=request["language"],
         task=request["task"],
@@ -205,18 +204,9 @@ def _transcribe(model, path: str, request: dict) -> list:
         vad_filter=False,
         word_timestamps=request["word_timestamps"],
     )
-    return consume_transcription_segments(
-        segments,
-        info,
-        request["task"],
-        diarize=False,
-        min_speakers=None,
-        max_speakers=None,
-        hf_token=None,
-        unit_id=request["consume"].get("unit_id"),
-        processed_path=path,
-        preemption_check=_never_pauses,
-    )
+    # Not consume_transcription_segments: it reports live text and progress, and these clip-relative
+    # segments would overwrite the request's own.
+    return model_segment_processing.segment_dicts(segments)
 
 
 def _in_file_time(decoded: list, clip: list) -> list:
