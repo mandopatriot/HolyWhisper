@@ -15,8 +15,8 @@ from fastapi.responses import JSONResponse
 
 from modules.api.support import layout_words
 from modules.api.support import request_utils as routes_utils
-from modules.api.support import translation_guard
 from modules.api.support.local_path import normalize_bazarr_request_params
+from modules.api.support.translation_guard import checked_for_translation
 from modules.core import config, languages, utils
 from modules.inference.pipeline import language_detection
 from modules.inference.runtime import model_manager
@@ -323,7 +323,7 @@ def _build_base_request_params(
     }
     if "/translations" in request.url.path:
         params["task"] = "translate"
-    return translation_guard.checked(params)
+    return checked_for_translation(params)
 
 
 def _normalize_language(language: Optional[str]) -> Optional[str]:
