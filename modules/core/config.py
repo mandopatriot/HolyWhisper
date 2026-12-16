@@ -9,7 +9,6 @@ import importlib
 import logging
 import os
 
-from modules.core import config_fw_vad
 from modules.core.config_helpers import (
     calculate_cpu_parallel_limit,
     detect_hardware,
@@ -19,7 +18,7 @@ from modules.core.config_helpers import (
 from modules.core.constants import HALLUCINATION_PHRASES
 from modules.core.mount_helpers import get_custom_mount_points, resolve_temp_dir
 
-from . import config_model_paths, config_paths, config_resolution, config_segmentation, device_probe, engine_registry
+from . import config_fw_vad, config_model_paths, config_paths, config_resolution, config_segmentation, device_probe, engine_registry
 
 # Explicitly referenced to satisfy the unused-import check; both are part of this
 # module's public surface and are read through it by callers and tests.
