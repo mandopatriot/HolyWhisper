@@ -18,6 +18,15 @@ call for what is left -- the remaining clips from the end of the last consumed s
 for a whole-file decode, the speech the VAD finds after that point. Segments already in hand
 are kept; nothing is decoded twice.
 
+A worker that dies natively in the middle of a word-timestamp decode is resumed the same way.
+OpenVINO GenAI's word-timestamp pass can crash the INTEL-WHISPER worker (openvino.genai#5262: a
+window one mel frame long), and on an Arc A380 (2026-12-16) it did so 13 minutes into a
+54-minute episode, every time, which returned HTTP 500 for the whole request. The isolated
+engine already retries a crash before the first segment without word timestamps; a crash
+after segments were returned is resumed here, from the last kept segment's end, with word
+timestamps off for PHRASES_AFTER_CRASH_SEC and back on after it, so one bad window costs a
+film its word timings only around that window.
+
 Clips are only for engines that decode them (engine_registry.CLIP_TIMESTAMP_ENGINES). A
 whole-file decode on any other engine resumes on a slice of the file from the same point,
 with its original call (resume_tail): handed clips, INTEL-WHISPER and OPENAI-WHISPER decoded
@@ -28,14 +37,20 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import math
 
 from modules.core import config
-from modules.inference.engines import extra_speech
+from modules.inference.engines import extra_speech, worker_channel
 from modules.inference.pipeline import vad
 from modules.inference.runtime import model_segment_processing, resume_tail, speech_clips, vad_threshold
 from modules.inference.runtime.concurrency import _determine_preemption_needed, _get_current_task_info
 
 logger = logging.getLogger(__name__)
+
+#: After a worker crash on a word-timestamp decode, how far past the crash point word timestamps
+#: stay off: one INTEL-WHISPER chunk (intel_engine.find_split_points' target), which bounds what
+#: is left of the chunk that crashed. Past it they come back on.
+PHRASES_AFTER_CRASH_SEC = 300.0
 
 
 def preemption_pending() -> bool:
@@ -86,33 +101,156 @@ def decode(model, processed_path: str, call: dict, clips: list | None, *, consum
 
     ``call`` is the transcribe kwargs for the whole span; ``clips`` the padded regions it
     covers (None for a whole-file call). Returns ``(segments, info)`` with ``info`` from the
-    first call, which is the one that detected the language.
+    first call, which is the one that detected the language. A worker crash in the middle of
+    a word-timestamp pass is resumed like a pause, with word timestamps off for a while.
     """
     results: list = []
     info = None
     remaining = None
+    phrases_until = None
     tail = resume_tail.applies(clips, model)
     while True:
-        with _transcribed(model, processed_path, call, remaining, info=info, tail=tail) as (segments, call_info):
+        now, later, words = _next_pass(remaining, phrases_until)
+        with _transcribed(model, processed_path, _with_words(call, words), now, info=info, tail=tail, bounded=bool(later)) as (
+            segments,
+            call_info,
+        ):
             info = info or call_info
-            part, paused = _consume(segments, info, consume, progress_window)
+            watched = _CrashWatch(segments, watch=words and bool(call.get("word_timestamps")))
+            part, paused = _consume(watched, info, consume, progress_window)
         results.extend(part)
-        spans = _decoded_so_far(clips, remaining)
-        context = {"spans": spans, "results": results, "info": info, "call": call, "path": processed_path, "tail": tail}
-        remaining = _pause(segments, consume, **context) if paused else []
+        context = {
+            "spans": _decoded_so_far(clips, remaining),
+            "results": results,
+            "info": info,
+            "call": call,
+            "path": processed_path,
+            "tail": tail,
+        }
+        remaining, phrases_until = _after_pass(segments, watched.crash, paused, (later, phrases_until), consume=consume, context=context)
         if not remaining:
             return results, info
 
 
+def _with_words(call: dict, words: bool) -> dict:
+    """The call as it is, or with word timestamps off for a pass after a crash."""
+    return call if words else {**call, "word_timestamps": False}
+
+
+def _after_pass(segments, crash, paused: bool, carry: tuple, *, consume: dict, context: dict) -> tuple:
+    """``(what is left, until when words stay off)`` once a pass's stream has ended.
+
+    ``carry`` is ``(the spans after this pass, the current words-off bound)``.
+    """
+    later, phrases_until = carry
+    if crash is not None:
+        until = _after_crash(crash, context["results"], segments)
+        left = _left(context["spans"], context["results"], context["info"], context["path"], call=context["call"], tail=context["tail"])
+        return left, until
+    if paused:
+        return _pause(segments, consume, **context), phrases_until
+    return later, phrases_until
+
+
+class _CrashWatch:
+    """A segment stream that ends, rather than raises, when its worker dies natively.
+
+    Only on a word-timestamp pass (``watch``): that is the crash resumable here. A timeout or an
+    error the worker reported is raised as before, and so is any crash on a pass without words.
+    """
+
+    def __init__(self, segments, *, watch: bool):
+        self._segments = iter(segments)
+        self._watch = watch
+        self.crash: Exception | None = None
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        try:
+            return next(self._segments)
+        except worker_channel.WorkerError as exc:
+            if not (self._watch and _crashed(exc)):
+                raise
+            self.crash = exc
+            raise StopIteration from exc
+
+
+def _crashed(exc: Exception) -> bool:
+    """Whether a worker error means the worker died: not a reported failure, not a timeout."""
+    return not isinstance(exc, (worker_channel.WorkerReportedError, worker_channel.WorkerTimeoutError))
+
+
+def _after_crash(exc: Exception, results: list, segments) -> float:
+    """Log the crash and say until when word timestamps stay off."""
+    _close(segments)
+    resume_at = _last_end(results)
+    until = resume_at + PHRASES_AFTER_CRASH_SEC
+    logger.warning(
+        "[ASR] The worker died during a word-timestamp decode after %d segment(s) (%s); resuming from %.2fs "
+        "with word timestamps off until %.2fs.",
+        len(results),
+        exc,
+        resume_at,
+        until,
+    )
+    return until
+
+
+def _next_pass(remaining: list | None, phrases_until: float | None) -> tuple:
+    """``(spans for this pass, spans after it, word timestamps on)``.
+
+    Before any crash every pass decodes all that remains, words as the call asked. After one,
+    what lies before ``phrases_until`` is decoded first with words off, the rest after it.
+    """
+    if remaining is None or phrases_until is None:
+        return remaining, [], True
+    before = _clipped(remaining, None, phrases_until)
+    if before:
+        return before, _clipped(remaining, phrases_until, None), False
+    return remaining, [], True
+
+
+def _clipped(spans: list, start: float | None, end: float | None) -> list:
+    """The parts of ``spans`` inside ``[start, end)``, either bound open when None.
+
+    A span whose end is not past its start runs to the end of the file (an unknown duration,
+    resume_tail.remaining); cut at ``end`` it ends there, and left open it stays open.
+    """
+    low, high = _or(start, -math.inf), _or(end, math.inf)
+    parts = (_clip_one(span, low, high) for span in spans)
+    return [part for part in parts if part]
+
+
+def _or(value: float | None, default: float) -> float:
+    return default if value is None else value
+
+
+def _clip_one(span: dict, low: float, high: float) -> dict | None:
+    lo = max(float(span["start"]), low)
+    hi = min(_span_end(span), high)
+    if hi <= lo:
+        return None
+    return {"start": lo, "end": span["end"] if math.isinf(hi) else hi}
+
+
+def _span_end(span: dict) -> float:
+    end = float(span["end"])
+    return end if end > float(span["start"]) else math.inf
+
+
 @contextlib.contextmanager
-def _transcribed(model, processed_path: str, call: dict, remaining: list | None, *, info, tail: bool):
+def _transcribed(model, processed_path: str, call: dict, remaining: list | None, *, info, tail: bool, bounded: bool = False):
     """``(segments, info)`` for the next pass: the call itself, the call narrowed to the
     remaining clips, or -- on an engine that ignores clips -- the call on a slice of the file
-    from where the last pass stopped, removed again once the stream is consumed or abandoned."""
+    from where the last pass stopped (to the pass's last end when ``bounded``), removed again
+    once the stream is consumed or abandoned."""
     if remaining is None or not tail:
         yield model.transcribe(processed_path, **_options(call, remaining))
         return
-    with resume_tail.decoding(model, processed_path, resume_tail.resumed_call(call, info), start=remaining[0]["start"]) as opened:
+    end = remaining[-1]["end"] if bounded else None
+    with resume_tail.decoding(model, processed_path, resume_tail.resumed_call(call, info), start=remaining[0]["start"], end=end) as opened:
         yield opened
 
 
