@@ -202,6 +202,11 @@ services:
       - INTEL_MAX_NEW_TOKENS=${INTEL_MAX_NEW_TOKENS:-448}
       # Decode lowercase streams again as their own clip: 3+ segments in a row, each with 3+ words,
       # lowercase letters and no capitals or sentence punctuation.
+      # In-request GPU memory guard for English word-timestamp requests: off, speed or bounded
+      # (docs/TUNING.md, "In-request memory guard"); bounded's room (MiB) and fallback cap.
+      - INTEL_TOKEN_GUARD=${INTEL_TOKEN_GUARD:-off}
+      - INTEL_TOKEN_GUARD_LOOP_MB=${INTEL_TOKEN_GUARD_LOOP_MB:-1600}
+      - INTEL_TOKEN_GUARD_SAFE_CAP=${INTEL_TOKEN_GUARD_SAFE_CAP:-224}
       - INTEL_FLAT_REDECODE=${INTEL_FLAT_REDECODE:-true}
       # Zeros (s) added after a chunk that doesn't end on a 30 s multiple, never past the next one, so
       # the word-timestamp pass never decodes a last window of a few samples (30 = whole windows).
