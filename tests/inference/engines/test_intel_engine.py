@@ -155,8 +155,9 @@ class TestIntelWhisperEngine:
 
     @pytest.mark.parametrize(("device", "cap"), [("CPU", 224), ("GPU", 448), ("NPU", 448)])
     def test_unset_the_english_cap_follows_the_engines_device(self, monkeypatch, device, cap):
-        """No INTEL_MAX_NEW_TOKENS_EN: the engine's own device picks 224 (CPU) or 448 (GPU, NPU)."""
+        """No INTEL_MAX_NEW_TOKENS_EN: the engine's own device picks its default (a GPU value of 448 here, to see the routing)."""
         monkeypatch.setattr(intel_engine.config_intel, "INTEL_MAX_NEW_TOKENS_EN", None)
+        monkeypatch.setattr(intel_engine.intel_tokens, "ENGLISH_CAP_GPU", 448)
         engine = intel_engine.IntelWhisperEngine("/path/to/model", device=device)
         engine.pipeline.get_generation_config.return_value = mock.MagicMock(lang_to_id={"<|en|>": 1})
         assert engine.prepare_gen_config("en", "transcribe").max_new_tokens == cap

@@ -87,9 +87,9 @@ def test_the_caps_are_announced_at_info_once_per_device(caplog):
     ]
 
 
-@pytest.mark.parametrize(("device", "cap"), [("CPU", 224), ("cpu", 224), ("GPU", 448), ("GPU.0", 448), ("NPU", 448), (None, 448)])
+@pytest.mark.parametrize(("device", "cap"), [("CPU", 224), ("cpu", 224), ("GPU", 224), ("GPU.0", 224), ("NPU", 224), (None, 224)])
 def test_unset_the_english_cap_follows_the_device(monkeypatch, device, cap):
-    """No INTEL_MAX_NEW_TOKENS_EN: 224 on the CPU, where it was the measured win; 448 (no cap) on a GPU or NPU."""
+    """No INTEL_MAX_NEW_TOKENS_EN: 224 on every device (window 8 took the GPU back from 448)."""
     monkeypatch.setattr(config_intel, "INTEL_MAX_NEW_TOKENS_EN", None)
     assert intel_tokens.cap_for("en", device) == cap
     assert intel_tokens.cap_for("fr", device) == 448
@@ -109,3 +109,11 @@ def test_unset_the_announcement_says_the_device_decides(monkeypatch, caplog):
     with caplog.at_level(logging.INFO, logger=intel_tokens.__name__):
         intel_tokens.apply(Namespace(max_new_tokens=448), "en", device="CPU")
     assert "on CPU: 224 for English (INTEL_MAX_NEW_TOKENS_EN, unset: the device's default)" in caplog.text
+
+
+@pytest.mark.parametrize(("device", "cap"), [("CPU", 224), ("GPU", 448), ("NPU", 448), (None, 448)])
+def test_the_gpu_default_is_one_constant(monkeypatch, device, cap):
+    """The per-device path stays: setting ENGLISH_CAP_GPU moves every non-CPU device, and only those."""
+    monkeypatch.setattr(config_intel, "INTEL_MAX_NEW_TOKENS_EN", None)
+    monkeypatch.setattr(intel_tokens, "ENGLISH_CAP_GPU", 448)
+    assert intel_tokens.cap_for("en", device) == cap
