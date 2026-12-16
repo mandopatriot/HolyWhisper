@@ -228,6 +228,18 @@ OpenAI-compatible transcription endpoint. Behaves identically to `/asr` with `ta
 
 ---
 
+## Error responses
+
+Errors come back as JSON, `{"error": "<message>"}`, with the HTTP status:
+
+| status | when | message |
+| --- | --- | --- |
+| `400` | a parameter the caller can fix (`ValueError`) | its own text, e.g. what was wrong with `task` |
+| `404` | a file the request named isn't there | `Not found (error id 1a2b3c4d)` |
+| `500` | anything else | `Service error (error id 1a2b3c4d)` |
+
+Since 2026-12-15, `404` and `500` bodies carry no exception text: it could name internal paths. The 8-character error id appears in the service log's ERROR line, which has the full exception and traceback. Quote it when reporting a problem. Before that change, those bodies were `Service Error: <exception>` and the bare exception text.
+
 ## System Management Endpoints
 
 ### `GET /analytics`

@@ -183,7 +183,7 @@ def test_system_routes_download_logs_error(client):
         response = client.get("/logs/download", headers=_admin_headers())
         assert response.status_code == 500
         data = json.loads(response.data)
-        assert "Disk Error" in data["error"]
+        assert data["error"].startswith("Service error (error id ") and "Disk Error" not in data["error"]
 
 
 def test_system_routes_update_settings_missing_data(client):
