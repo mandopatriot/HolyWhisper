@@ -77,11 +77,16 @@ def test_the_message_names_no_path():
         assert "/srv/secret" not in translation_guard.refusal({"task": "translate"})
 
 
-def test_the_route_params_builder_refuses(monkeypatch):
-    """The /asr parameter builder runs the guard: a translate request on turbo raises before any decode."""
+@pytest.mark.parametrize(
+    ("path", "query"),
+    [("/asr", {"task": "translate", "language": "de"}), ("/v1/audio/translations", {"language": "de"})],
+    ids=["asr-task-translate", "translations-endpoint"],
+)
+def test_the_route_params_builder_refuses(path, query):
+    """The parameter builder runs the guard on /asr with task=translate and on the translations endpoint without a task."""
     request = mock.MagicMock()
-    request.url.path = "/asr"
-    request.query_params = {"task": "translate", "language": "de"}
+    request.url.path = path
+    request.query_params = query
     with _deployment({"INTEL-WHISPER": TURBO}), pytest.raises(ValueError, match="can only transcribe") as raised:
         routes_asr.get_request_params(request, {})
     message, status = request_utils.handle_error(raised.value)

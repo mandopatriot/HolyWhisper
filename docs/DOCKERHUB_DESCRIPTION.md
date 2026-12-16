@@ -221,7 +221,7 @@ for testing was an integrated `gfx1036`, which upstream rocBLAS does not support
 
 | Variable | Default | Description |
 | :--- | :--- | :--- |
-| **ASR_MODEL** | `Systran/faster-whisper-large-v3`; large-v3-turbo when unset with `FASTER-WHISPER` on the CPU; `OpenVINO/whisper-large-v3-turbo-fp16-ov` for `INTEL-WHISPER` when unset | Model ID (HuggingFace) or local path; the Whisper companion under `PARAKEET`/`CANARY`. Turbo can't translate: while it's in use, `task=translate` gets HTTP 400; `ASR_MODEL=Systran/faster-whisper-large-v3` keeps large-v3, which translates |
+| **ASR_MODEL** | `Systran/faster-whisper-large-v3`; large-v3-turbo when unset with `FASTER-WHISPER` on the CPU; `OpenVINO/whisper-large-v3-turbo-fp16-ov` for `INTEL-WHISPER` when unset | Model ID (HuggingFace) or local path; the Whisper companion under `PARAKEET`/`CANARY`. Turbo can't translate: while it's in use, `task=translate` gets HTTP 400; `ASR_MODEL=Systran/faster-whisper-large-v3` keeps large-v3, the earlier default, which translated before this change (not re-measured since) |
 | **ASR_ENGINE** | `AUTO` | Selects ASR backend engine: `AUTO`, `FASTER-WHISPER`, `INTEL-WHISPER`, `OPENAI-WHISPER`, `WHISPERX`, `PARAKEET`, `CANARY`. `AUTO` resolves to `FASTER-WHISPER` on every host. `PARAKEET`/`CANARY` are opt-in NVIDIA NeMo models for 25 European languages (the optional Parakeet v2: English only), with a Whisper companion for language detection and everything else |
 | **NEMO_MODEL** / **NEMO_QUANTIZATION** / **NEMO_COMPANION_DEVICE** | *(default)* / `AUTO` / `AUTO` | NeMo engine tuning; see the README Configuration Reference |
 | **ASR_DEVICE** | `AUTO` | Device: `AUTO`, `CUDA`, or `CPU` |

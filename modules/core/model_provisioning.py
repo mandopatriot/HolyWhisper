@@ -14,6 +14,7 @@ import importlib
 import logging
 import os
 import shutil
+import sys
 import tempfile
 import threading
 
@@ -41,18 +42,34 @@ OV_SOURCE_REVISION = "41f01f3fe87f28c78e2fbf8b568835947dd65ed9"
 #: The earlier default, still what an explicit large-v3 ASR_MODEL gets on INTEL-WHISPER.
 OV_LARGE_V3_ID = "OpenVINO/whisper-large-v3-fp16-ov"
 OV_LARGE_V3_REVISION = "220761e60602a5ca694c409d5f424563b75d6820"
-#: Which export belongs in which OpenVINO directory, by the directory's own name: (hub id, revision).
-#: A provisioning or recovery download fetches the one its directory holds, so a purged large-v3
-#: directory is never refilled with turbo. Any other name is the operator's own: never downloaded into.
-OV_EXPORTS = {
-    config_model_paths.OV_CACHE_SUBDIR: (OV_MODEL_ID, OV_MODEL_REVISION),
-    config_model_paths.OV_LARGE_V3_SUBDIR: (OV_LARGE_V3_ID, OV_LARGE_V3_REVISION),
-}
+#: (hub id, revision) of the two built-in exports.
+_TURBO_EXPORT = (OV_MODEL_ID, OV_MODEL_REVISION)
+_LARGE_V3_EXPORT = (OV_LARGE_V3_ID, OV_LARGE_V3_REVISION)
 
 
-def ov_export_for(model_dir) -> tuple | None:
-    """``(hub id, revision)`` of the export ``model_dir`` holds, or None for a directory of the operator's own."""
-    return OV_EXPORTS.get(os.path.basename(os.path.normpath(str(model_dir or ""))))
+def ov_export_for(model_dir, config=None) -> tuple | None:
+    """``(hub id, revision)`` of the built-in export ``model_dir`` is, or None for a directory of the operator's own.
+
+    By full path, never by name alone: only the cache's two directories, the baked one and the
+    legacy mount are built-in. A purged large-v3 directory is refilled with large-v3, never turbo, and
+    an operator's own directory (even one called "whisper-openvino") is never downloaded into.
+    """
+    if not model_dir:
+        return None
+    config = config or sys.modules.get("modules.core.config") or importlib.import_module("modules.core.config")
+    return _built_in_exports(config).get(os.path.normpath(str(model_dir)))
+
+
+def _built_in_exports(config) -> dict:
+    """Normalised path -> (hub id, revision) for every built-in OpenVINO directory."""
+    cache = str(getattr(config, "OV_CACHE_DIR", "") or "")
+    known = {
+        os.path.join(cache, config_model_paths.OV_CACHE_SUBDIR): _TURBO_EXPORT,
+        os.path.join(cache, config_model_paths.OV_LARGE_V3_SUBDIR): _LARGE_V3_EXPORT,
+        str(getattr(config, "OV_MODEL_BAKED", "")): _TURBO_EXPORT,
+        str(getattr(config, "OV_MODEL_LEGACY", "")): _LARGE_V3_EXPORT,
+    }
+    return {os.path.normpath(path): export for path, export in known.items() if path}
 
 
 UVR_MODEL = "UVR-MDX-NET-Inst_HQ_3.onnx"
@@ -347,8 +364,19 @@ def _whisper_asset_for_engine(config, engine: str):
     if engine == "OPENAI-WHISPER":
         return None
     if engine == "INTEL-WHISPER":
+        # Only a built-in export is provisioned: a custom ASR_MODEL is the operator's, already in place.
+        if ov_export_for(config.OV_MODEL_PATH, config) is None or not _intel_uses_default_dir(config):
+            return None
         return ("OpenVINO Whisper", lambda: ensure_openvino_whisper(config.OV_MODEL_PATH))
     return ("Whisper", _ct2_provisioner(config, engine))
+
+
+def _intel_uses_default_dir(config) -> bool:
+    """Whether INTEL-WHISPER loads the provisioned directory, not a custom ASR_MODEL path."""
+    resolve = getattr(config, "model_id_for_engine", None)
+    if not callable(resolve):
+        return True
+    return os.path.normpath(str(resolve("INTEL-WHISPER") or "")) == os.path.normpath(str(config.OV_MODEL_PATH))
 
 
 def _ct2_provisioner(config, engine: str):
