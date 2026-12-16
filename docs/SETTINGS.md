@@ -75,6 +75,9 @@ Every environment variable the service reads, one row each. A setting already de
 | `INTEL_REPETITION_PENALTY` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `INTEL_SEGMENT_TIMING` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `INTEL_VAD_THRESHOLD` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
+| `INTEL_TOKEN_GUARD` | `off` | `off`, `speed` or `bounded`: the in-request GPU memory guard for English word-timestamp requests. See [TUNING.md, In-request memory guard](TUNING.md#in-request-memory-guard-intel_token_guard). |
+| `INTEL_TOKEN_GUARD_LOOP_MB` | `1600` | MiB a looping window at 448 tokens adds; in `bounded` mode, 448 only while the card has this free. See [TUNING.md](TUNING.md#in-request-memory-guard-intel_token_guard). |
+| `INTEL_TOKEN_GUARD_SAFE_CAP` | `224` | The tokens per window `bounded` mode falls back to when the card lacks that room. See [TUNING.md](TUNING.md#in-request-memory-guard-intel_token_guard). |
 | `INTEL_VAD_MODE` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `INTEL_WINDOW_PAD_SEC` | — | Described in [TUNING.md, Intel window padding (`INTEL_WINDOW_PAD_SEC`)](TUNING.md#intel-window-padding-intel_window_pad_sec). |
 | `INTEL_WORD_LEAD_SEC` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |

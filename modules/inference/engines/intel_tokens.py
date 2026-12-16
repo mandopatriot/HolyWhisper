@@ -20,6 +20,7 @@ locked language from the next chunk on.
 from __future__ import annotations
 
 import functools
+import importlib
 import logging
 from typing import Any, Optional
 
@@ -82,3 +83,12 @@ def announce(device: str) -> None:
         "" if config_intel.INTEL_MAX_NEW_TOKENS_EN is not None else ", unset: the device's default",
         config_intel.INTEL_MAX_NEW_TOKENS,
     )
+
+
+def guard_for(engine: Any, gen_config: Any, word_timestamps: bool) -> Any:
+    """The request's in-request memory guard (``intel_token_guard.for_request``).
+
+    Imported on use: the guard module imports this one, and intel_engine reaches it from here so
+    its own import line, and so its length, stay as they are.
+    """
+    return importlib.import_module("modules.inference.engines.intel_token_guard").for_request(engine, gen_config, word_timestamps)
