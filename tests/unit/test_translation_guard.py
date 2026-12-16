@@ -6,6 +6,7 @@ import pytest
 
 from modules.api.routes import asr as routes_asr
 from modules.api.support import request_utils, translation_guard
+from modules.api.support.translation_guard import checked_for_translation
 from modules.core import whisper_family
 
 TURBO = "/app/model_cache/whisper-openvino-turbo"
@@ -32,14 +33,14 @@ def _deployment(models):
 def test_translate_on_turbo_is_refused_with_a_400_message(task):
     """The message names the model and says what to do instead, however the task is spelled."""
     with _deployment({"INTEL-WHISPER": TURBO}), pytest.raises(ValueError, match="large-v3-turbo.*can only transcribe"):
-        translation_guard.checked({"task": task, "language": "de"})
+        checked_for_translation({"task": task, "language": "de"})
 
 
 def test_transcribe_on_turbo_passes():
     """Only translation is refused."""
     params = {"task": "transcribe", "language": "de"}
     with _deployment({"INTEL-WHISPER": TURBO}):
-        assert translation_guard.checked(params) is params
+        assert checked_for_translation(params) is params
 
 
 def test_translate_on_large_v3_passes():

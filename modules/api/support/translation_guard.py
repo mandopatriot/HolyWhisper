@@ -20,7 +20,7 @@ MESSAGE = (
 )
 
 
-def checked(params: dict) -> dict:
+def checked_for_translation(params: dict) -> dict:
     """``params`` as they are, or ValueError (the route's 400, with this message) for a translate request the weights can't serve."""
     message = refusal(params)
     if message:
