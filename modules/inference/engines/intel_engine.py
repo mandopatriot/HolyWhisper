@@ -243,6 +243,10 @@ class IntelWhisperEngine:
         self.pipeline = _init_intel_pipeline(model_path, device)
         logger.info("[Intel] OpenVINO GenAI pipeline loaded successfully.")
 
+    def rebuild_pipeline(self):
+        """Load the pipeline again on the same model and device (the token guard, between chunks)."""
+        self._load_pipeline(self.model_path, self.device)
+
     def _log_init_error(self, model_path: str, e: Exception):
         if os.path.isdir(model_path):
             logger.error("[Intel] Initialization failed. Path: %s. Content: %s", model_path, os.listdir(model_path))
@@ -311,6 +315,7 @@ class IntelWhisperEngine:
 
     def _build_segment_generator(self, audio_data, split_points, total_chunks, *, gen_config, info, language, plan=(None, False), **kwargs):
         vad_filter = kwargs.get("vad_filter", False)
+        guard = intel_tokens.guard_for(self, gen_config, kwargs.get("word_timestamps", False))
 
         def segment_generator():
             for i in range(total_chunks):
@@ -327,7 +332,9 @@ class IntelWhisperEngine:
                 lock = i == 0 and not language
                 chunk = (i + 1, total_chunks, chunk_start, chunk_end)
                 ctx = intel_compact.chunk_words(plan[0], chunk_start, len(chunk_audio) / 16000.0, plan[1])
+                guard.before_chunk(gen_config, chunk[:2])
                 yield from self._transcribe_chunk(chunk_audio, chunk, gen_config=gen_config, info=info, lock_language=lock, words_ctx=ctx)
+                guard.after_chunk(chunk[:2])
 
         return segment_generator()
 
