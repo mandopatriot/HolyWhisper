@@ -121,8 +121,20 @@ jobs:
         run: |
           rc=0
           /tmp/trivy/trivy image --quiet --image-src remote --scanners vuln --severity HIGH,CRITICAL \
-            --ignorefile .trivyignore.yaml --exit-code 1 --format table --output /tmp/trivy-image.txt "$IMAGE" || rc=$?
+            --ignorefile .trivyignore.yaml --exit-code 1 --format json --output /tmp/trivy-image.json "$IMAGE" || rc=$?
           echo "$rc" > /tmp/trivy-image.rc
+          # One line per finding: the table's summary of every scanned package would push the findings past the
+          # issue's size limit.
+          unreadable="(could not read the image scan's result)"
+          python3 - /tmp/trivy-image.json > /tmp/trivy-image.txt <<'PY' || echo "$unreadable" > /tmp/trivy-image.txt
+          import json, sys
+          for result in json.load(open(sys.argv[1])).get("Results") or []:
+              for v in result.get("Vulnerabilities") or []:
+                  where = v.get("PkgPath") or result.get("Target")
+                  fixed = v.get("FixedVersion") or "no fix yet"
+                  found = f'{v.get("VulnerabilityID")} ({v.get("Severity")}): {v.get("PkgName")} {v.get("InstalledVersion")}'
+                  print(f"{found}, fixed in {fixed} [{where}]")
+          PY
 
       - name: Trivy (secrets in the repository)
         run: |
