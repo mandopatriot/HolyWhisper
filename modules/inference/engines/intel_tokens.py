@@ -5,8 +5,8 @@ applies per window. A window that loops can run to it and keep the memory it nee
 (openvinotoolkit/openvino.genai#5263); one that stops short of it is unchanged. On CPU
 (docs/TUNING.md) English film audio never used more than 150 content tokens in a window,
 and 224 left every English transcript identical while cutting a looping clip's tokens,
-time and memory. On the Arc A380, 224 slowed each of the 14 non-empty English windows
-tested by 3-19%, with the same text on 19 of 20. So English's default depends on the
+time and memory. On the Arc A380, 224 slowed 20 English windows by 7.4% (16 of the 18
+with speech slower), with the same text on 19. So English's default depends on the
 engine's device. At 448 on the A380 a long film (Cars) left the worker at 6670 MiB, past the
 card's 5784, so the GPU default is back at 224 like the CPU's, until something limits a
 loop's memory during the request. INTEL_MAX_NEW_TOKENS_EN, when set, wins on any device. Dense speech

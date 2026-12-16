@@ -97,8 +97,8 @@ def _token_cap(name: str, default: int) -> int:
 #: of 779, in 62 s instead of 97 s, and grew the process by 240 MiB instead of 1166 MiB.
 #: Dense speech needs more: Russian at twice normal speed used up to 336 text tokens per
 #: window, and at 256 lost about 40% of its words, so other languages keep 448.
-#: On the Arc A380 (2026-12-15), though, 224 made each of the 14 non-empty English windows
-#: tested 3-19% slower than 448, with the same text on 19 of 20; but at 448 a long film (Cars)
+#: On the Arc A380 (2026-12-15), though, 224 made 20 English windows 7.4% slower than 448
+#: (16 of the 18 with speech slower), with the same text on 19; but at 448 a long film (Cars)
 #: left the worker at 6670 MiB, past the card's 5784 (window 8). So unset, English gets the
 #: device's default from intel_tokens.english_cap, 224 on every device for now. A value set
 #: here wins on any device; values outside 1-448, or not whole, are ignored with a warning.
