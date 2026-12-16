@@ -1,5 +1,6 @@
 """fw_flat_redecode: FASTER-WHISPER's lowercase streams decoded again, segments streamed one at a time."""
 
+import importlib
 from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import List, Optional
@@ -9,6 +10,7 @@ import pytest
 
 from modules.core import config_intel
 from modules.inference.engines import fw_flat_redecode as fw
+from modules.inference.engines.faster_whisper_engine import FasterWhisperEngine
 
 
 @dataclass
@@ -225,3 +227,30 @@ def test_the_callers_prompt_is_kept_with_the_style_text(monkeypatch):
     segments, _ = fw.wrap(Model(), "/a.wav", (iter(STREAM), info), {"language": "en", "initial_prompt": "Nick Fury."})
     list(segments)
     assert seen["initial_prompt"] == "Nick Fury. " + fw.flat.STYLE_TEXT
+
+
+def test_the_engine_repairs_a_stream_with_the_default_configuration(monkeypatch):
+    """FW_FLAT_REDECODE unset: the default is on, and FasterWhisperEngine.transcribe returns the stream repaired.
+
+    The engine tests that compare raw results turn it off (conftest.py); this one keeps the default
+    configuration covered end to end through the engine's own transcribe path.
+    """
+    monkeypatch.delenv("FW_FLAT_REDECODE", raising=False)
+    importlib.reload(config_intel)
+    assert config_intel.FW_FLAT_REDECODE is True
+    calls = []
+
+    class Model:
+        """The first pass gives the lowercase stream; the re-decode gives it back punctuated."""
+
+        def transcribe(self, audio, **params):
+            """First the file, then the span."""
+            calls.append(audio)
+            return (iter(STREAM) if len(calls) == 1 else iter(GOOD)), SimpleNamespace(language="en", language_probability=0.99)
+
+    monkeypatch.setattr(fw, "_decode_audio", lambda path, start, duration: np.zeros(int(16000 * duration), dtype=np.float32))
+    engine = FasterWhisperEngine.__new__(FasterWhisperEngine)
+    engine.model = Model()
+    segments, _ = engine.transcribe("/a.wav", language="en")
+    assert [s.text for s in segments] == [s.text for s in GOOD] + ["Why?"]
+    assert calls[0] == "/a.wav" and len(calls) == 2
