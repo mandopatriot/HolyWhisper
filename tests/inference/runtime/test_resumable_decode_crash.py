@@ -4,7 +4,7 @@ Found on an Arc A380 (2026-12-16): OpenVINO GenAI's word-timestamp pass crashed 
 INTEL-WHISPER worker (openvino.genai#5262) 13 minutes into a 54-minute episode, every time.
 The isolated engine retries only a crash before the first segment, so this one returned HTTP
 500 for the whole request. The invariants: segments in hand are kept; the rest is decoded once,
-from the last kept end, with word timestamps off for PHRASES_AFTER_CRASH_SEC and back on after
+from the last kept end, with word timestamps off for phrases_span() and back on after
 it; a timeout, an error the worker reported, or a crash without word timestamps still raises.
 """
 
@@ -17,7 +17,7 @@ from modules.core import engine_registry
 from modules.inference.engines import worker_channel
 from modules.inference.runtime import resumable_decode
 
-BOUND = resumable_decode.PHRASES_AFTER_CRASH_SEC
+BOUND = resumable_decode.phrases_span()
 CALL = {"language": "en", "multilingual": False, "vad_filter": True, "word_timestamps": True}
 CRASH = worker_channel.WorkerError("INTEL-WHISPER worker died during 'transcribe' (killed by signal 11)")
 
@@ -213,5 +213,12 @@ def test_a_clip_engine_splits_its_remaining_clips_at_the_bound(monkeypatch):
     words = [call["word_timestamps"] for call in model.calls]
     assert words == [True, False, True]
     off, on = model.calls[1]["clip_timestamps"], model.calls[2]["clip_timestamps"]
-    assert off == [50.0, 200.0, 250.0, 350.0]
-    assert on == [350.0, 400.0, 500.0, 600.0]
+    assert 400.0 < 50.0 + BOUND < 500.0, "the bound falls between the second and third clips"
+    assert off == [50.0, 200.0, 250.0, 400.0]
+    assert on == [500.0, 600.0]
+
+
+def test_the_span_covers_the_longest_chunk(monkeypatch):
+    """The configured chunk length plus the split slack: a crash at a chunk's start still has words off to its end."""
+    monkeypatch.setattr(resumable_decode.config, "INTEL_ASR_CHUNK_DURATION", 180, raising=False)
+    assert resumable_decode.phrases_span() == 240.0

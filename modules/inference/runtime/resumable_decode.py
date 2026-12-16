@@ -24,7 +24,7 @@ window one mel frame long), and on an Arc A380 (2026-12-16) it did so 13 minutes
 54-minute episode, every time, which returned HTTP 500 for the whole request. The isolated
 engine already retries a crash before the first segment without word timestamps; a crash
 after segments were returned is resumed here, from the last kept segment's end, with word
-timestamps off for PHRASES_AFTER_CRASH_SEC and back on after it, so one bad window costs a
+timestamps off for phrases_span() and back on after it, so one bad window costs a
 film its word timings only around that window.
 
 Clips are only for engines that decode them (engine_registry.CLIP_TIMESTAMP_ENGINES). A
@@ -47,11 +47,20 @@ from modules.inference.runtime.concurrency import _determine_preemption_needed, 
 
 logger = logging.getLogger(__name__)
 
-#: After a worker crash on a word-timestamp decode, how far past the last kept segment word timestamps
-#: stay off: INTEL-WHISPER's chunk target (intel_engine.find_split_points), which covers what is left of
-#: the chunk that crashed (and, counted from the last kept end, may reach into the next). Past it they
-#: come back on.
-PHRASES_AFTER_CRASH_SEC = 300.0
+#: How far past its target an INTEL-WHISPER chunk can end: find_split_points looks for a silent gap up to
+#: 60 s either side of the target (intel_engine._resolve_next_split_point).
+CHUNK_SPLIT_SLACK_SEC = 60.0
+
+
+def phrases_span() -> float:
+    """After a worker crash on a word-timestamp decode, how far past the last kept segment words stay off.
+
+    The longest an INTEL-WHISPER chunk can be: its configured length (INTEL_ASR_CHUNK_DURATION, 300 s by
+    default) plus the split slack. A chunk's segments can all arrive only when it completes, so the last
+    kept end may be the crashed chunk's start; this span still covers the rest of it, and past it words
+    come back on.
+    """
+    return float(getattr(config, "INTEL_ASR_CHUNK_DURATION", 300)) + CHUNK_SPLIT_SLACK_SEC
 
 
 def preemption_pending() -> bool:
@@ -187,7 +196,7 @@ def _after_crash(exc: Exception, results: list, segments) -> float:
     """Log the crash and say until when word timestamps stay off."""
     _close(segments)
     resume_at = _last_end(results)
-    until = resume_at + PHRASES_AFTER_CRASH_SEC
+    until = resume_at + phrases_span()
     logger.warning(
         "[ASR] The worker died during a word-timestamp decode after %d segment(s) (%s); resuming from %.2fs "
         "with word timestamps off until %.2fs.",
