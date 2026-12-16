@@ -380,6 +380,25 @@ Otherwise the original stays. It also stays when the re-decode fails, when the s
   - The loop re-decode then left a 20-segment loop on Cars at the defaults, and its S01E05 run collapsed a new 13-segment one. Its guard against a re-decode that loops itself came after; it's on by default since window 7 (see "Decoder loops" below).
   - The skipped-window re-decode also wrote songs the decoder had skipped, and one repeated line, and still lacks a check that skips sung spans. It isn't on by default.
 
+### Lowercase streams on FASTER-WHISPER (`FW_FLAT_REDECODE`)
+
+faster-whisper on the CPU writes the same failure, less often: a run of segments in one lowercase stream. With `FW_FLAT_REDECODE` on (the default), three or more such segments in a row, each with three or more words, are decoded again as their own clip, as above. The re-decode reads only that span of the audio. It replaces the run only when it passes `INTEL_FLAT_REDECODE`'s tests and adds no more than 20% words. An auto-language request uses faster-whisper's detected language when its probability is at least 0.5; below that the streams are left alone.
+
+Five titles on dev01's CPU (large-v3-turbo, SRT), off against on:
+
+| title | WER | spoken lines kept | lowercase streams | run-ons |
+| --- | --- | --- | --- | --- |
+| S01E05 | 0.113 → 0.113 | 307 → 307 | 4 → 4 | 9 → 9 |
+| The Office | 0.155 → 0.153 | 451 → 451 | 1 → 0 | 26 → 26 |
+| Derry Girls | 0.173 → 0.171 | 410 → 413 | 2 → 0 | 7 → 5 |
+| Kim's Convenience | 0.158 → 0.159 | 448 → 448 | 2 → 1 | 12 → 12 |
+| Ted Lasso | 0.142 → 0.142 | 509 → 509 | 1 → 0 | 21 → 19 |
+| total | | 2125 → 2128 | 10 → 5 | 75 → 71 |
+
+- **Re-decodes:** 6, all accepted. Nothing was dropped or added in silence, and there were no prompt echoes.
+- **Not reached:** S01E05's four streams don't meet the trigger, and its output is byte-identical.
+- **Time:** TIMING-PENDING.
+
 ### Decoder loops (`INTEL_LOOP_REDECODE`)
 
 OpenVINO GenAI sometimes loops inside a window: one short line written six or more times in a row ("I'm sorry." on S01E05, "Shaboom and on me doll" over Cars' Sh-Boom). The repeat filter keeps one copy, so whatever was said under the loop is lost.
