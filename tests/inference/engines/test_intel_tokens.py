@@ -127,10 +127,10 @@ def test_the_gpu_default_is_one_constant(monkeypatch, device, cap):
 
 
 def _model_dir(tmp_path, layers):
-    """An OpenVINO export directory whose config.json states ``layers`` decoder layers."""
+    """An OpenVINO export directory whose config.json states large-v3's 32-layer encoder and ``layers`` decoder layers."""
     path = tmp_path / f"ir-{layers}"
     path.mkdir()
-    (path / "config.json").write_text(json.dumps({"decoder_layers": layers}), encoding="utf-8")
+    (path / "config.json").write_text(json.dumps({"encoder_layers": 32, "decoder_layers": layers}), encoding="utf-8")
     return str(path)
 
 
