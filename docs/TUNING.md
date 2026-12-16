@@ -397,7 +397,14 @@ Five titles on dev01's CPU (large-v3-turbo, SRT), off against on:
 
 - **Re-decodes:** 6, all accepted. Nothing was dropped or added in silence, and there were no prompt echoes.
 - **Not reached:** S01E05's four streams don't meet the trigger, and its output is byte-identical.
-- **Time:** TIMING-PENDING.
+- **Time** (dev01, cores 4–7, nothing else running, the CPU defaults; off and on twice each, alternating):
+
+  | title | off | on | re-decodes | cost |
+  | --- | --- | --- | --- | --- |
+  | Secret Invasion S01E05 (36.8 min) | 132.2 / 129.9 s | 137.8 / 137.1 s | 1 (a 44 s stream) | +4.9% |
+  | Derry Girls (23.1 min) | 170.9 / 165.1 s | 177.6 / 178.1 s | 3 | +5.9% |
+
+  That's about 3 s per re-decoded stream. With no stream to re-decode, the check itself cost +1.5% (an earlier run with a trigger that never fires). The re-decodes were the same in both rounds.
 
 ### Decoder loops (`INTEL_LOOP_REDECODE`)
 
