@@ -78,14 +78,14 @@ def resumed_call(call: dict, info) -> dict:
 
 
 @contextlib.contextmanager
-def decoding(model, processed_path: str, call: dict, *, start: float):
-    """Decode ``processed_path`` from ``start`` to its end; yields ``(segments, info)``.
+def decoding(model, processed_path: str, call: dict, *, start: float, end: float | None = None):
+    """Decode ``processed_path`` from ``start`` to ``end`` (its end when None); yields ``(segments, info)``.
 
     ``segments`` is on the file's timeline. The slice is removed on exit, after the stream is
     closed -- whether it ran out, was abandoned for another pause, or raised.
     """
     logger.info("[ASR] Resuming from %.2fs on a slice of the file: this engine does not decode by clip", start)
-    slice_path = vad.extract_slice_to_file(processed_path, start, None)
+    slice_path = vad.extract_slice_to_file(processed_path, start, None if end is None else max(end - start, 0.0))
     stream = None
     try:
         segments, info = model.transcribe(slice_path, **extra_speech.shifted(call, start))
