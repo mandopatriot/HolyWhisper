@@ -16,6 +16,7 @@ from fastapi.responses import JSONResponse
 from modules.api.support import layout_words
 from modules.api.support import request_utils as routes_utils
 from modules.api.support.local_path import normalize_bazarr_request_params
+from modules.api.support.translation_guard import checked_for_translation
 from modules.core import config, languages, utils
 from modules.inference.pipeline import language_detection
 from modules.inference.runtime import model_manager
@@ -322,7 +323,7 @@ def _build_base_request_params(
     }
     if "/translations" in request.url.path:
         params["task"] = "translate"
-    return params
+    return checked_for_translation(params)
 
 
 def _normalize_language(language: Optional[str]) -> Optional[str]:
@@ -331,8 +332,7 @@ def _normalize_language(language: Optional[str]) -> Optional[str]:
     Engines disagree on unknown codes: the Intel engine logs and falls back to
     auto-detection, while CTranslate2 raises ``ValueError: 'xx' is not a valid language
     code`` and turns the request into a 500. On a hybrid host the same request can land
-    on either unit, so the behaviour is settled before dispatch rather than left to
-    whichever engine happens to receive it.
+    on either unit, so the behaviour is settled before dispatch rather than left to whichever engine happens to receive it.
 
     Applies to the ASR path only. Stream alignment keeps the caller's spelling verbatim
     -- Bazarr sends "eng"/"en-US"/"EN" and stream matching does its own truncation

@@ -132,7 +132,8 @@ def test_an_invalid_english_cap_says_why_it_was_ignored(caplog):
     with mock.patch.dict(os.environ, {"INTEL_MAX_NEW_TOKENS_EN": "200.5"}):
         with caplog.at_level("WARNING"):
             importlib.reload(config_intel)
-    assert "INTEL_MAX_NEW_TOKENS_EN=200.5 is not a whole number of tokens from 1 to 448; using the device's default" in caplog.text
+    expected = "INTEL_MAX_NEW_TOKENS_EN=200.5 is not a whole number of tokens from 1 to 448; using the default for the device and model"
+    assert expected in caplog.text
 
 
 @pytest.mark.parametrize(("name", "default"), [("INTEL_MAX_NEW_TOKENS_EN", ""), ("INTEL_MAX_NEW_TOKENS", "448")])

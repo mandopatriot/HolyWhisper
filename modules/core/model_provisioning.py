@@ -14,10 +14,11 @@ import importlib
 import logging
 import os
 import shutil
+import sys
 import tempfile
 import threading
 
-from modules.core import config_nemo, config_sung, engine_registry, model_integrity, nemo_catalog
+from modules.core import config_model_paths, config_nemo, config_sung, engine_registry, model_integrity, nemo_catalog
 
 logger = logging.getLogger(__name__)
 
@@ -29,7 +30,48 @@ _ANY_EXCEPTION: tuple[type[Exception], ...] = (Exception,)
 _DOWNLOAD_ERRORS = (RuntimeError, ValueError, OSError, EOFError, ImportError, TypeError, KeyError)
 
 WHISPER_ID = "Systran/faster-whisper-large-v3"
-OV_MODEL_ID = "OpenVINO/whisper-large-v3-fp16-ov"
+#: The INTEL-WHISPER default: large-v3-turbo's fp16 OpenVINO export, at one revision. On the Arc A380
+#: (window 9, 2026-12-16) it decoded nine titles in 676 s against large-v3's 1989-2414 s, at WER 0.187
+#: against 0.178 and 4543 spoken lines kept against 4587, its worker at about 2 GB against 5-6.7 GB.
+OV_MODEL_ID = "OpenVINO/whisper-large-v3-turbo-fp16-ov"
+OV_MODEL_REVISION = "0250c28d68c7c10d6b5cb39707e876c0c66ab6f8"
+#: The PyTorch checkpoint a build-time optimum export converts into the default's directory, pinned too.
+#: An optimum-cli without --revision fails the export, and preload falls back to the pinned download.
+OV_SOURCE_ID = "openai/whisper-large-v3-turbo"
+OV_SOURCE_REVISION = "41f01f3fe87f28c78e2fbf8b568835947dd65ed9"
+#: The earlier default, still what an explicit large-v3 ASR_MODEL gets on INTEL-WHISPER.
+OV_LARGE_V3_ID = "OpenVINO/whisper-large-v3-fp16-ov"
+OV_LARGE_V3_REVISION = "220761e60602a5ca694c409d5f424563b75d6820"
+#: (hub id, revision) of the two built-in exports.
+_TURBO_EXPORT = (OV_MODEL_ID, OV_MODEL_REVISION)
+_LARGE_V3_EXPORT = (OV_LARGE_V3_ID, OV_LARGE_V3_REVISION)
+
+
+def ov_export_for(model_dir, config=None) -> tuple | None:
+    """``(hub id, revision)`` of the built-in export ``model_dir`` is, or None for a directory of the operator's own.
+
+    By full path, never by name alone: only the cache's two directories, the baked one and the
+    legacy mount are built-in. A purged large-v3 directory is refilled with large-v3, never turbo, and
+    an operator's own directory (even one called "whisper-openvino") is never downloaded into.
+    """
+    if not model_dir:
+        return None
+    config = config or sys.modules.get("modules.core.config") or importlib.import_module("modules.core.config")
+    return _built_in_exports(config).get(os.path.normpath(str(model_dir)))
+
+
+def _built_in_exports(config) -> dict:
+    """Normalised path -> (hub id, revision) for every built-in OpenVINO directory."""
+    cache = str(getattr(config, "OV_CACHE_DIR", "") or "")
+    known = {
+        os.path.join(cache, config_model_paths.OV_CACHE_SUBDIR): _TURBO_EXPORT,
+        os.path.join(cache, config_model_paths.OV_LARGE_V3_SUBDIR): _LARGE_V3_EXPORT,
+        str(getattr(config, "OV_MODEL_BAKED", "")): _TURBO_EXPORT,
+        str(getattr(config, "OV_MODEL_LEGACY", "")): _LARGE_V3_EXPORT,
+    }
+    return {os.path.normpath(path): export for path, export in known.items() if path}
+
+
 UVR_MODEL = "UVR-MDX-NET-Inst_HQ_3.onnx"
 # Re-exported, not restated. The digest lives in model_integrity, which is where every
 # verifier reads it from; keeping a second literal here meant a model update had to be
@@ -147,8 +189,16 @@ def ensure_ct2_whisper(target_dir, model_id=WHISPER_ID):
     )
 
 
-def ensure_openvino_whisper(target_dir, model_id=OV_MODEL_ID):
-    """Ensure the pre-converted OpenVINO Whisper IR exists in ``target_dir``."""
+def ensure_openvino_whisper(target_dir):
+    """Ensure the pre-converted OpenVINO Whisper IR exists in ``target_dir``: the export its name holds (OV_EXPORTS).
+
+    False, with nothing downloaded, for a directory of the operator's own: its weights are theirs.
+    """
+    export = ov_export_for(target_dir)
+    if export is None:
+        logger.warning("[Provisioning] %s is not a known OpenVINO export directory; nothing is downloaded into it.", target_dir)
+        return False
+    model_id, revision = export
 
     def _download():
         hub = importlib.import_module("huggingface_hub")
@@ -158,6 +208,7 @@ def ensure_openvino_whisper(target_dir, model_id=OV_MODEL_ID):
         # writes real files, not symlinks into the hub cache.
         hub.snapshot_download(
             repo_id=model_id,
+            revision=revision,
             local_dir=target_dir,
             max_workers=4,
         )
@@ -313,8 +364,19 @@ def _whisper_asset_for_engine(config, engine: str):
     if engine == "OPENAI-WHISPER":
         return None
     if engine == "INTEL-WHISPER":
+        # Only a built-in export is provisioned: a custom ASR_MODEL is the operator's, already in place.
+        if ov_export_for(config.OV_MODEL_PATH, config) is None or not _intel_uses_default_dir(config):
+            return None
         return ("OpenVINO Whisper", lambda: ensure_openvino_whisper(config.OV_MODEL_PATH))
     return ("Whisper", _ct2_provisioner(config, engine))
+
+
+def _intel_uses_default_dir(config) -> bool:
+    """Whether INTEL-WHISPER loads the provisioned directory, not a custom ASR_MODEL path."""
+    resolve = getattr(config, "model_id_for_engine", None)
+    if not callable(resolve):
+        return True
+    return os.path.normpath(str(resolve("INTEL-WHISPER") or "")) == os.path.normpath(str(config.OV_MODEL_PATH))
 
 
 def _ct2_provisioner(config, engine: str):

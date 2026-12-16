@@ -156,9 +156,11 @@ def test_intel_engine_does_not_retry_a_load_it_cannot_reprovision_for(tmp_path):
     assert mock_genai.WhisperPipeline.call_count == 1, "no second load attempt when there are no weights to load"
 
 
-def test_intel_engine_init_successful_retry_after_recovery(tmp_path):
+def test_intel_engine_init_successful_retry_after_recovery(tmp_path, monkeypatch):
     """Test Intel engine succeeds on single bounded retry if model becomes valid."""
-    model_dir = tmp_path / "ov_model_retry"
+    monkeypatch.setattr("modules.core.config.OV_CACHE_DIR", str(tmp_path))
+    # Named as the default export's directory: recovery refills only directories whose export it knows.
+    model_dir = tmp_path / "whisper-openvino-turbo"
     model_dir.mkdir()
 
     (model_dir / "openvino_encoder_model.xml").write_text("<xml/>")

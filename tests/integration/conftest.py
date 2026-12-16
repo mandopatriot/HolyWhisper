@@ -13,6 +13,7 @@ from fastapi import FastAPI
 from modules.api.routes import asr as routes_asr
 from modules.api.routes import detect as routes_detect
 from modules.api.routes import system as routes_system
+from modules.core import whisper_family
 from tests.conftest import FlaskCompatibleClient
 from whisper_pro_asr import create_app
 
@@ -96,3 +97,14 @@ def bazarr_secured_client():
         _configure_bazarr_mocks(mock_mm_asr, mock_mm_det, mock_ld)
         app = create_app(testing=True)
         yield FlaskCompatibleClient(app)
+
+
+@pytest.fixture(autouse=True)
+def _translating_weights(monkeypatch):
+    """The engines here are mocked, so the weights they stand for are large-v3, which translates.
+
+    Without this, the test host's own default (large-v3-turbo on a CPU host) would make the
+    translation guard refuse every translate request these tests send (and keep forced-transcription
+    clips untranslated). The guard itself is tested in tests/unit/test_translation_guard.py.
+    """
+    monkeypatch.setattr(whisper_family, "turbo_model_in_use", lambda: None)
