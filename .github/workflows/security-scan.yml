@@ -1,0 +1,183 @@
+name: Security scan (fork)
+
+# On every push to all-fixes, weekly, and on demand: pip-audit of poetry.lock, npm audit of package-lock.json, Trivy
+# (HIGH and CRITICAL) of the published all-fixes image, and Trivy's secret scanner over the repository. Findings go to
+# one rolling issue, "Weekly security scan", opened or reopened and updated when something is found, closed when a run
+# is clean. GitHub runs schedules only from the default branch, so the weekly run fires once all-fixes is the fork's
+# default branch; until then the push trigger scans every merge.
+# Every tool is pinned: pip-audit and its dependencies by hash, the Trivy release by sha256 (verified with
+# sigstore when it was pinned), actions by commit SHA.
+
+on:
+  push:
+    branches:
+      - all-fixes
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  # Push scans share a group, and a newer push's scan takes over from an older one (it covers everything the older
+  # one would). Weekly and manual runs have their own group and never cancel a push scan.
+  group: security-scan-${{ github.event_name == 'push' && 'push' || 'other' }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
+
+jobs:
+  scan:
+    name: Scan
+    if: github.repository == 'mandopatriot/Whisper-Pro-ASR'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    outputs:
+      body_b64: ${{ steps.build.outputs.body_b64 }}
+      failed: ${{ steps.build.outputs.failed }}
+    env:
+      IMAGE: ghcr.io/mandopatriot/whisper-pro-asr:all-fixes
+      TRIVY_VERSION: "0.76.2"
+      TRIVY_TARBALL_SHA256: bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf
+      TRIVY_BINARY_SHA256: 6a972c69606c7b3ea4c6bdcc6fc9332ea9ad38381624310c1e85cc77345909f3
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Wait for this push's image
+        # On a push, scan the image all-fixes-image.yml builds from this commit (all-fixes-<sha7>), not the
+        # previous one: wait for its tag. A newer commit on all-fixes means this build was superseded, and that
+        # push's own scan covers it. Weekly and manual runs scan the current all-fixes tag.
+        if: github.event_name == 'push'
+        env:
+          SHA: ${{ github.sha }}
+        run: |
+          repo=mandopatriot/whisper-pro-asr
+          tag="all-fixes-${SHA::7}"
+          accept='application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json'
+          accept="$accept, application/vnd.docker.distribution.manifest.v2+json"
+          read_token='import json, sys; print(json.load(sys.stdin)["token"])'
+          for _ in $(seq 1 60); do
+            token=$(curl -fsS "https://ghcr.io/token?scope=repository:${repo}:pull" | python3 -c "$read_token")
+            code=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $token" -H "Accept: $accept" \
+              "https://ghcr.io/v2/${repo}/manifests/${tag}")
+            if [ "$code" = "200" ]; then echo "IMAGE=ghcr.io/${repo}:${tag}" >> "$GITHUB_ENV"; exit 0; fi
+            head=$(git ls-remote "https://github.com/${GITHUB_REPOSITORY}.git" refs/heads/all-fixes | cut -f1)
+            if [ -n "$head" ] && [ "$head" != "$SHA" ]; then
+              echo "all-fixes moved on to ${head::7}; that push's scan covers this one."
+              exit 0
+            fi
+            sleep 60
+          done
+          echo "No image ${tag} after 60 min: the image build failed or is stuck." >&2
+          exit 1
+
+      - name: Install pip-audit (hash-pinned)
+        run: |
+          python3 -m venv /tmp/pip-audit
+          /tmp/pip-audit/bin/pip install --quiet --disable-pip-version-check --require-hashes --no-deps \
+            -r .github/security/pip-audit-requirements.txt
+
+      - name: pip-audit (poetry.lock)
+        run: |
+          # The lock can name a package twice at different versions (platform-specific CUDA wheels), and
+          # pip-audit refuses duplicate names in one file, so each name's further versions go to a second file.
+          python3 - poetry.lock /tmp/poetry-pins-1.txt /tmp/poetry-pins-2.txt <<'PY'
+          import sys, tomllib
+          seen, files = set(), [open(sys.argv[2], "w"), open(sys.argv[3], "w")]
+          for package in tomllib.load(open(sys.argv[1], "rb")).get("package", []):
+              pin = f'{package["name"]}=={package["version"]}'
+              if pin in seen:
+                  continue
+              files[package["name"] in {p.split("==")[0] for p in seen}].write(pin + "\n")
+              seen.add(pin)
+          PY
+          rc=0
+          for pins in /tmp/poetry-pins-1.txt /tmp/poetry-pins-2.txt; do
+            [ -s "$pins" ] || continue
+            /tmp/pip-audit/bin/pip-audit --no-deps --disable-pip --progress-spinner off -r "$pins" \
+              -f markdown -o "$pins.md" || rc=$?
+            cat "$pins.md" >> /tmp/pip-audit.md 2>/dev/null || true
+          done
+          echo "$rc" > /tmp/pip-audit.rc
+
+      - name: npm audit (package-lock.json)
+        run: |
+          rc=0
+          npm audit --package-lock-only --audit-level=low > /tmp/npm-audit.txt 2>&1 || rc=$?
+          echo "$rc" > /tmp/npm-audit.rc
+
+      - name: Install Trivy (sha256-pinned release)
+        run: |
+          base="https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}"
+          tarball="trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          curl -fsSL --retry 3 -o "/tmp/$tarball" "$base/$tarball"
+          echo "${TRIVY_TARBALL_SHA256}  /tmp/$tarball" | sha256sum -c -
+          mkdir -p /tmp/trivy && tar -xzf "/tmp/$tarball" -C /tmp/trivy trivy
+          echo "${TRIVY_BINARY_SHA256}  /tmp/trivy/trivy" | sha256sum -c -
+
+      - name: Trivy (image, HIGH and CRITICAL)
+        run: |
+          rc=0
+          /tmp/trivy/trivy image --quiet --image-src remote --scanners vuln --severity HIGH,CRITICAL \
+            --ignorefile .trivyignore.yaml --exit-code 1 --format table --output /tmp/trivy-image.txt "$IMAGE" || rc=$?
+          echo "$rc" > /tmp/trivy-image.rc
+
+      - name: Trivy (secrets in the repository)
+        run: |
+          rc=0
+          /tmp/trivy/trivy fs --quiet --scanners secret --exit-code 1 --format json --output /tmp/trivy-secrets.json . || rc=$?
+          echo "$rc" > /tmp/trivy-secrets.rc
+          # The issue gets rule, path and line only: never the matched text or the lines around it.
+          unreadable="(could not read the secret scan's result)"
+          python3 - /tmp/trivy-secrets.json > /tmp/trivy-secrets.txt <<'PY' || echo "$unreadable" > /tmp/trivy-secrets.txt
+          import json, sys
+          for result in json.load(open(sys.argv[1])).get("Results") or []:
+              for found in result.get("Secrets") or []:
+                  print(f'{found.get("RuleID")} ({found.get("Severity")}): {result.get("Target")}:{found.get("StartLine")}')
+          PY
+
+      - name: Build the report
+        # Also when a setup step failed: a scan that couldn't run is reported, not left stale.
+        id: build
+        if: always()
+        env:
+          SHA: ${{ github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          bash .github/security/report.sh build
+          {
+            echo "failed=$(cat /tmp/failed)"
+            echo "body_b64=$(base64 -w0 /tmp/issue.md)"
+          } >> "$GITHUB_OUTPUT"
+
+  report:
+    name: Report to the rolling issue
+    # One report at a time, never cancelled: push, weekly and manual runs all write the same issue, so they take
+    # turns, and a push result that is no longer the head of all-fixes is dropped as stale (report.sh).
+    needs: scan
+    if: >-
+      always() && github.repository == 'mandopatriot/Whisper-Pro-ASR' &&
+      needs.scan.result != 'cancelled' && needs.scan.result != 'skipped'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    concurrency:
+      group: security-scan-report
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Write the rolling issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          SHA: ${{ github.sha }}
+          BODY_B64: ${{ needs.scan.outputs.body_b64 }}
+          FAILED: ${{ needs.scan.outputs.failed }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: bash .github/security/report.sh post

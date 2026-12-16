@@ -11,6 +11,7 @@ on:
   pull_request:
     branches:
       - main
+      - all-fixes
     paths-ignore:
       - 'docs/**'
       - '*.md'
@@ -313,7 +314,10 @@ jobs:
         # Only on pull_request: the action posts a PR comment (pull-requests: write).
         # On push it tries a commit comment, which needs contents: write and is not
         # useful for our PR-centric review flow -- skip it so push CI stays green.
-        if: (success() || failure()) && github.event_name == 'pull_request'
+        # Not for a pull request from another repository: its token is read-only, so the comment would 403.
+        if: >-
+          (success() || failure()) && github.event_name == 'pull_request' &&
+          github.event.pull_request.head.repo.full_name == github.repository
         uses: MishaKav/pytest-coverage-comment@d46d9d594f3e1d11008ed19939deb7a139b18751  # v1.11.1
         with:
           pytest-coverage-path: ./reports/coverage_output.txt
