@@ -26,7 +26,13 @@ def _readings(monkeypatch):
 def _engine():
     rebuilt = []
     engine = SimpleNamespace(device="GPU", model_path="/m", requested_tokens=None, pipeline=object())
-    engine.rebuild_pipeline = lambda: rebuilt.append(True)
+
+    def rebuild():
+        """A rebuild that works: a new pipeline."""
+        rebuilt.append(True)
+        engine.pipeline = object()
+
+    engine.rebuild_pipeline = rebuild
     return engine, rebuilt
 
 
@@ -153,3 +159,38 @@ def test_the_chunk_loop_calls_the_guard_around_each_chunk(monkeypatch):
     assert not list(generator)
     first, second = (1, 2), (2, 2)
     assert calls == [("before", first), ("decode", first), ("after", first), ("before", second), ("decode", second), ("after", second)]
+
+
+def test_a_failed_rebuild_in_the_api_process_raises(readings, monkeypatch):
+    """Isolation off: the error is raised (the engine has no pipeline); nothing exits."""
+    monkeypatch.setattr(guard.config_helpers, "is_worker_context", lambda: False)
+    engine, _ = _engine()
+
+    def fail():
+        """A GPU out of memory while loading."""
+        raise RuntimeError("CL_OUT_OF_RESOURCES")
+
+    engine.rebuild_pipeline = fail
+    readings.extend([6670])
+    with pytest.raises(RuntimeError, match="could not be rebuilt between chunks: RuntimeError: CL_OUT_OF_RESOURCES"):
+        guard.Guard(engine).after_chunk((1, 3))
+
+
+def test_a_load_that_leaves_no_pipeline_in_a_worker_ends_the_worker(readings, monkeypatch, caplog):
+    """In a worker the process exits, so its parent restarts it and the request takes the died-worker path."""
+    monkeypatch.setattr(guard.config_helpers, "is_worker_context", lambda: True)
+    exits = []
+
+    def fake_exit(code):
+        """Stand in for os._exit."""
+        exits.append(code)
+        raise SystemExit(code)
+
+    monkeypatch.setattr(guard.os, "_exit", fake_exit)
+    engine, _ = _engine()
+    engine.rebuild_pipeline = lambda: None  # _init_intel_pipeline logs a failure and leaves no pipeline
+    readings.extend([6670])
+    with caplog.at_level("ERROR"), pytest.raises(SystemExit):
+        guard.Guard(engine).after_chunk((1, 3))
+    assert exits == [guard.REBUILD_FAILED_EXIT]
+    assert "the load left no pipeline" in caplog.text
