@@ -384,8 +384,9 @@ def handle_error(err, context="ASR"):
     """Centralized error handling for routes: ``(message, status)`` for the JSON error body.
 
     A ``ValueError`` is the caller's mistake: 400 with its own message, which says what to fix.
-    Anything else is 404 (``FileNotFoundError``) or 500 with a generic message and an error id;
-    the exception and its traceback are logged at ERROR under that id. Exception text can name
+    Anything else is 404 (``FileNotFoundError``) or 500 with a generic message and an error id,
+    logged under that id (:func:`generic_error`: a 500 at ERROR with its traceback, a 404 at
+    WARNING with the traceback at DEBUG). Exception text can name
     internal paths, so it never goes into the body (CodeQL py/stack-trace-exposure).
     """
     if isinstance(err, ValueError):

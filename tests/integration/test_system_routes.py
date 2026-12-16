@@ -186,6 +186,18 @@ def test_system_routes_download_logs_error(client):
         assert data["error"].startswith("Service error (error id ") and "Disk Error" not in data["error"]
 
 
+def test_a_missing_log_file_is_a_404_without_its_path(client):
+    """The log download keeps its 404 for a missing file, with a generic body (the path stays in the log)."""
+    with (
+        mock.patch("os.path.exists", return_value=True),
+        mock.patch("builtins.open", side_effect=FileNotFoundError("/app/data/logs/whisper.log")),
+    ):
+        response = client.get("/logs/download", headers=_admin_headers())
+    assert response.status_code == 404
+    data = json.loads(response.data)
+    assert data["error"].startswith("Not found (error id ") and "/app/data" not in data["error"]
+
+
 def test_system_routes_update_settings_missing_data(client):
     """Cover missing data in update_settings."""
     response = client.post("/system/settings", data=json.dumps({}), content_type="application/json", headers=_admin_headers())
