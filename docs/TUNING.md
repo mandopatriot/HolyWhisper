@@ -404,7 +404,7 @@ Five titles on dev01's CPU (large-v3-turbo, SRT), off against on:
   | Secret Invasion S01E05 (36.8 min) | 132.2 / 129.9 s | 137.8 / 137.1 s | 1 (a 44 s stream) | +4.9% |
   | Derry Girls (23.1 min) | 170.9 / 165.1 s | 177.6 / 178.1 s | 3 | +5.9% |
 
-  That's about 3 s per re-decoded stream. With no stream to re-decode, the check itself cost +1.5% (an earlier run with a trigger that never fires). The re-decodes were the same in both rounds.
+  The cost is the re-decodes doing their job, about 3 s per stream, and they were the same in both rounds. The check's own overhead with nothing to re-decode is +1.5% (an earlier run with a trigger that never fires), under the 3% bar for a default.
 
 ### Decoder loops (`INTEL_LOOP_REDECODE`)
 
