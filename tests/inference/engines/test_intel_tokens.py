@@ -1,18 +1,25 @@
 """intel_tokens: the per-window max_new_tokens cap, by language."""
 
+import json
 import logging
 from argparse import Namespace
+from unittest import mock
 
 import pytest
 
-from modules.core import config_intel
+from modules.core import config_intel, whisper_family
 from modules.inference.engines import intel_tokens
+
+#: Kept before the autouse fixture replaces it, so one test can call the real lookup.
+real_model_dir = intel_tokens._intel_model_dir
 
 
 @pytest.fixture(autouse=True)
 def _caps(monkeypatch):
     monkeypatch.setattr(config_intel, "INTEL_MAX_NEW_TOKENS_EN", 224)
     monkeypatch.setattr(config_intel, "INTEL_MAX_NEW_TOKENS", 448)
+    # large-v3 unless a test says otherwise: the device rules below are large-v3's.
+    monkeypatch.setattr(intel_tokens, "_intel_model_dir", lambda: "OpenVINO/whisper-large-v3-fp16-ov")
     intel_tokens.announce.cache_clear()
     yield
     intel_tokens.announce.cache_clear()  # leave announce() able to log for other tests
@@ -89,7 +96,7 @@ def test_the_caps_are_announced_at_info_once_per_device(caplog):
 
 @pytest.mark.parametrize(("device", "cap"), [("CPU", 224), ("cpu", 224), ("GPU", 224), ("GPU.0", 224), ("NPU", 224), (None, 224)])
 def test_unset_the_english_cap_follows_the_device(monkeypatch, device, cap):
-    """No INTEL_MAX_NEW_TOKENS_EN: 224 on every device (window 8 took the GPU back from 448)."""
+    """No INTEL_MAX_NEW_TOKENS_EN, large-v3: 224 on every device (window 8 took the GPU back from 448)."""
     monkeypatch.setattr(config_intel, "INTEL_MAX_NEW_TOKENS_EN", None)
     assert intel_tokens.cap_for("en", device) == cap
     assert intel_tokens.cap_for("fr", device) == 448
@@ -108,7 +115,7 @@ def test_unset_the_announcement_says_the_device_decides(monkeypatch, caplog):
     monkeypatch.setattr(config_intel, "INTEL_MAX_NEW_TOKENS_EN", None)
     with caplog.at_level(logging.INFO, logger=intel_tokens.__name__):
         intel_tokens.apply(Namespace(max_new_tokens=448), "en", device="CPU")
-    assert "on CPU: 224 for English (INTEL_MAX_NEW_TOKENS_EN, unset: the device's default)" in caplog.text
+    assert "on CPU: 224 for English (INTEL_MAX_NEW_TOKENS_EN, unset: the default for this device and model)" in caplog.text
 
 
 @pytest.mark.parametrize(("device", "cap"), [("CPU", 224), ("GPU", 448), ("NPU", 448), (None, 448)])
@@ -117,3 +124,40 @@ def test_the_gpu_default_is_one_constant(monkeypatch, device, cap):
     monkeypatch.setattr(config_intel, "INTEL_MAX_NEW_TOKENS_EN", None)
     monkeypatch.setattr(intel_tokens, "ENGLISH_CAP_GPU", 448)
     assert intel_tokens.cap_for("en", device) == cap
+
+
+def _model_dir(tmp_path, layers):
+    """An OpenVINO export directory whose config.json states large-v3's 32-layer encoder and ``layers`` decoder layers."""
+    path = tmp_path / f"ir-{layers}"
+    path.mkdir()
+    (path / "config.json").write_text(json.dumps({"encoder_layers": 32, "decoder_layers": layers}), encoding="utf-8")
+    return str(path)
+
+
+@pytest.mark.parametrize(
+    ("device", "layers", "cap"),
+    [("GPU", 4, 448), ("GPU.0", 4, 448), ("GPU", 32, 224), ("NPU", 4, 448), ("CPU", 4, 224), ("CPU", 32, 224)],
+)
+def test_the_english_default_follows_the_model_on_a_gpu(monkeypatch, tmp_path, device, layers, cap):
+    """Unset: turbo (4 decoder layers) gets 448 off the CPU, large-v3 224; the CPU stays 224 for both."""
+    monkeypatch.setattr(config_intel, "INTEL_MAX_NEW_TOKENS_EN", None)
+    whisper_family.is_turbo.cache_clear()
+    monkeypatch.setattr(intel_tokens, "_intel_model_dir", lambda: _model_dir(tmp_path, layers))
+    assert intel_tokens.english_cap(device) == cap
+    whisper_family.is_turbo.cache_clear()
+
+
+def test_a_set_english_cap_wins_on_turbo(monkeypatch, tmp_path):
+    """INTEL_MAX_NEW_TOKENS_EN set wins on any device and model."""
+    monkeypatch.setattr(config_intel, "INTEL_MAX_NEW_TOKENS_EN", 224)
+    whisper_family.is_turbo.cache_clear()
+    monkeypatch.setattr(intel_tokens, "_intel_model_dir", lambda: _model_dir(tmp_path, 4))
+    assert intel_tokens.english_cap("GPU") == 224
+    whisper_family.is_turbo.cache_clear()
+
+
+def test_the_model_dir_is_the_intel_engines_weights():
+    """The cap reads the weights INTEL-WHISPER loads, as config resolves them."""
+    with mock.patch("modules.core.config.model_id_for_engine", return_value="/m/whisper-openvino-turbo") as resolve:
+        assert real_model_dir() == "/m/whisper-openvino-turbo"
+    resolve.assert_called_once_with("INTEL-WHISPER")

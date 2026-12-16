@@ -8,7 +8,7 @@ import sys
 
 import torch
 
-from modules.core import config, model_integrity, model_provisioning
+from modules.core import config, config_model_paths, model_integrity, model_provisioning
 
 # Set up logging to stdout
 logger = logging.getLogger(__name__)
@@ -38,7 +38,7 @@ OV_MODEL_ID = model_provisioning.OV_MODEL_ID
 
 SYSTEM_DIR = "/app/system_models"
 WHISPER_DIR = os.path.join(SYSTEM_DIR, "whisper")
-OV_WHISPER_DIR = os.path.join(SYSTEM_DIR, "whisper-openvino")
+OV_WHISPER_DIR = os.path.join(SYSTEM_DIR, config_model_paths.OV_CACHE_SUBDIR)
 UVR_DIR = os.path.join(SYSTEM_DIR, "uvr")
 VAD_DIR = os.path.join(SYSTEM_DIR, "vad")
 
@@ -105,6 +105,7 @@ def _download_openvino_genai():
         # no **kwargs, so passing it raises TypeError before anything is fetched.
         snapshot_download(
             repo_id=OV_MODEL_ID,
+            revision=model_provisioning.OV_MODEL_REVISION,
             local_dir=OV_WHISPER_DIR,
             max_workers=4,
         )
@@ -112,7 +113,7 @@ def _download_openvino_genai():
             logger.error("Downloaded OpenVINO model in %s failed validation.", OV_WHISPER_DIR)
             return False
         logger.info("Whisper (OpenVINO) IR ready in %s", OV_WHISPER_DIR)
-        _cache_directory(OV_WHISPER_DIR, "whisper-openvino")
+        _cache_directory(OV_WHISPER_DIR, config_model_paths.OV_CACHE_SUBDIR)
         return True
     except Exception as exc:
         logger.exception("Failed to download pre-converted OpenVINO Whisper model: %s", exc)
@@ -164,7 +165,9 @@ def _export_openvino_whisper():
             "export",
             "openvino",
             "--model",
-            "openai/whisper-large-v3",
+            model_provisioning.OV_SOURCE_ID,
+            "--revision",
+            model_provisioning.OV_SOURCE_REVISION,
             "--task",
             "automatic-speech-recognition",
             "--weight-format",
@@ -174,7 +177,7 @@ def _export_openvino_whisper():
         logger.info("Running: %s", " ".join(cmd))
         if _run_subprocess_command(cmd) and verify_ov_model(OV_WHISPER_DIR):
             logger.info("Whisper (OpenVINO) exported successfully.")
-            _cache_directory(OV_WHISPER_DIR, "whisper-openvino")
+            _cache_directory(OV_WHISPER_DIR, config_model_paths.OV_CACHE_SUBDIR)
             return True
         logger.warning("Optimum export failed or produced invalid model files.")
     except Exception as exc:
@@ -293,7 +296,9 @@ def _openvino_model_already_available():
     if verify_ov_model(OV_WHISPER_DIR):
         logger.info("OpenVINO Whisper model already exists and is valid. Skipping.")
         return True
-    return _restore_directory_from_cache("whisper-openvino", OV_WHISPER_DIR, "Whisper (OpenVINO)", validator=verify_ov_model)
+    return _restore_directory_from_cache(
+        config_model_paths.OV_CACHE_SUBDIR, OV_WHISPER_DIR, "Whisper (OpenVINO)", validator=verify_ov_model
+    )
 
 
 def preload_whisper():

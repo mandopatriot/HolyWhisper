@@ -239,3 +239,12 @@ class TestWithoutRuns:
         assert kwargs["multilingual"] is True
         assert kwargs["clip_timestamps"] == [0.0, 4.2, 4.8, 9.2]
         assert kwargs["initial_prompt"] == "Notes from the meeting."
+
+
+@pytest.mark.parametrize(("turbo", "task"), [(None, "translate"), ("/m/whisper-openvino-turbo", "transcribe")])
+def test_forced_transcription_translates_another_language_only_where_it_can(monkeypatch, turbo, task):
+    """large-v3 translates a clip outside the file's language; turbo can't, so the clip stays transcribed."""
+    monkeypatch.setattr(run_decoding.whisper_family, "turbo_model_in_use", lambda: turbo)
+    call = {"task": "transcribe", "initial_prompt": "x"}
+    run_decoding._for_another_language(call, {"force_transcription": True, "language": "en"}, "de", 2)
+    assert call["task"] == task and call["initial_prompt"] is None

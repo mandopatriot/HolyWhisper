@@ -82,3 +82,35 @@ def test_provisioning_downloads_the_repo_for_the_default_directory():
 def test_an_empty_asr_model_from_compose_counts_as_unset(environ, is_set):
     """Compose forwards ${ASR_MODEL:-}: empty must still let a CPU host get turbo; any value is a choice."""
     assert config_model_paths.model_is_set(environ) is is_set
+
+
+@pytest.mark.parametrize(("ov_turbo", "subdir"), [(True, "whisper-openvino-turbo"), (False, "whisper-openvino")])
+def test_intel_gets_turbo_unless_large_v3_was_asked_for(ov_turbo, subdir):
+    """ASR_MODEL unset: the turbo export's directory. Set (to the large-v3 id): large-v3's own."""
+    paths = config_model_paths.resolve_model_paths(
+        asr_engine="INTEL-WHISPER",
+        asr_env=DEFAULT,
+        model_id="OpenVINO",
+        default_model=DEFAULT,
+        ov_cache_dir="/app/model_cache",
+        ov_model_path="/nonexistent",
+        ov_turbo=ov_turbo,
+    )
+    assert paths["MODEL_ID"] == f"/app/model_cache/{subdir}"
+    assert paths["OV_MODEL_PATH"] == f"/app/model_cache/{subdir}"
+
+
+def test_a_baked_turbo_directory_is_not_used_for_an_explicit_large_v3(tmp_path):
+    """A baked directory serves only the default; an explicit large-v3 keeps its own cache."""
+    baked = tmp_path / "whisper-openvino-turbo"
+    baked.mkdir()
+    paths = config_model_paths.resolve_model_paths(
+        asr_engine="INTEL-WHISPER",
+        asr_env=DEFAULT,
+        model_id="OpenVINO",
+        default_model=DEFAULT,
+        ov_cache_dir="/app/model_cache",
+        ov_model_path=str(baked),
+        ov_turbo=False,
+    )
+    assert paths["OV_MODEL_PATH"] == "/app/model_cache/whisper-openvino"
