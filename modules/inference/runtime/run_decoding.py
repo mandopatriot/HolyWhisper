@@ -46,13 +46,22 @@ def decode(model, processed_path: str, runs: list, *, options: dict, consume: di
     clips = speech_clips.pad([region for run in runs for region in run["regions"]])
     groups = _grouped(runs, clips)
     if len(groups) <= 1:
-        results, info = _single_call(model, processed_path, groups, options=options, consume=consume)
-    else:
-        results, info = _one_call_per_language(model, processed_path, groups, options=options, consume=consume)
-        if consume.get("diarize"):
-            results = model_segment_processing.diarize_segments(results, info=info, **_diarization_kwargs(consume))
-    # GAP_RECHECK (off by default): speech the decoder skipped inside its own spans, before the gap filler.
-    return gap_recheck.apply(model, processed_path, results, info, options=options, consume=consume), info, clips
+        return _single_call_rechecked(model, processed_path, groups, options=options, consume=consume) + (clips,)
+    results, info = _one_call_per_language(model, processed_path, groups, options=options, consume=consume)
+    if consume.get("diarize"):
+        results = model_segment_processing.diarize_segments(results, info=info, **_diarization_kwargs(consume))
+    return results, info, clips
+
+
+def _single_call_rechecked(model, processed_path: str, groups: list, *, options: dict, consume: dict) -> tuple:
+    """The one call, then GAP_RECHECK (off by default) over its result, decoded as that call was.
+
+    Speech the decoder skipped inside its own spans, before the gap filler, in the call's language,
+    task and prompt. Not yet for a file decoded per language, whose gaps would each need their run's.
+    """
+    results, info = _single_call(model, processed_path, groups, options=options, consume=consume)
+    call = _call_options(options, *groups[0]) if groups else _engine_options(options)
+    return gap_recheck.apply(model, processed_path, results, info, options=call, consume=consume), info
 
 
 def _one_call_per_language(model, processed_path: str, groups: list, *, options: dict, consume: dict) -> tuple:

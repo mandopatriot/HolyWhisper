@@ -2,8 +2,9 @@
 
 Each test is about invented text, the reason the gap filler treats decoded spans as covered:
 - the text lies mostly inside the gap, not in the context pad around it;
-- it is not a loop (compression ratio), a stock phrase over silence, or a known hallucination;
-- it does not echo the line before or after it (the decoder repeating its neighbour);
+- it is not a loop (compression ratio) or a known hallucination phrase, and not only stock
+  phrases ("Thank you.") with no Silero speech under them, as speech_check rules;
+- it does not echo the line before or after it, or the prompt (the decoder repeating them);
 - its words per second are plausible for speech.
 
 faster-whisper's per-segment ``avg_logprob`` and ``no_speech_prob`` don't reach these segments,
@@ -29,19 +30,20 @@ MAX_WORDS_PER_SEC = 6.0
 _WORD = re.compile(r"[\w']+")
 
 
-def verdict(segments: list, gap: tuple, neighbours: tuple) -> str:
+def verdict(segments: list, gap: tuple, neighbours: tuple, speech: list = ()) -> str:
     """``kept``, or the name of the first test the candidate's ``segments`` fail.
 
-    ``gap`` is ``(start, end)`` in the file; ``neighbours`` the texts of the lines before and after it.
+    ``gap`` is ``(start, end)`` in the file; ``neighbours`` the texts of the lines before and after
+    it (and the prompt); ``speech`` Silero's ``(start, end)`` speech around the gap.
     """
-    text = _text(segments)
+    text = _joined(segments)
     words = _words(text)
     if not words:
         return "no text"
     checks = (
         ("outside the gap", _in_gap(segments, gap) >= MIN_IN_GAP),
         ("loop", post_processing.compression_ratio(text) <= MAX_COMPRESSION),
-        ("stock phrase", not _is_invented_phrase(text)),
+        ("stock phrase", not _is_invented(segments, text, speech)),
         ("echo", _echo(words, neighbours) < MAX_ECHO),
         ("words per second", MIN_WORDS_PER_SEC <= len(words) / max(_span(segments), 0.1) <= MAX_WORDS_PER_SEC),
     )
@@ -49,8 +51,12 @@ def verdict(segments: list, gap: tuple, neighbours: tuple) -> str:
     return failed[0] if failed else KEPT
 
 
-def _text(segments: list) -> str:
-    return " ".join(str(seg.get("text") or "").strip() for seg in segments).strip()
+def _joined(segments: list) -> str:
+    return " ".join(_text(seg) for seg in segments).strip()
+
+
+def _text(segment: dict) -> str:
+    return str(segment.get("text") or "").strip()
 
 
 def _words(text: str) -> list:
@@ -66,13 +72,30 @@ def _in_gap(segments: list, gap: tuple) -> float:
     return inside / max(_span(segments), 1e-6)
 
 
-def _is_invented_phrase(text: str) -> bool:
+def _is_invented(segments: list, text: str, speech: list) -> bool:
+    """A known hallucination phrase anywhere, or nothing but stock phrases with no speech under any of them."""
+    return _has_hallucination(text) or _only_unheard_stock(segments, speech)
+
+
+def _has_hallucination(text: str) -> bool:
     lowered = text.lower()
-    return speech_check.is_stock_phrase({"text": text}) or any(phrase in lowered for phrase in constants.HALLUCINATION_PHRASES)
+    return any(phrase in lowered for phrase in constants.HALLUCINATION_PHRASES)
+
+
+def _only_unheard_stock(segments: list, speech: list) -> bool:
+    return all(_unheard_stock(seg, speech) for seg in segments if _text(seg))
+
+
+def _unheard_stock(segment: dict, speech: list) -> bool:
+    return speech_check.is_stock_phrase(segment) and not _heard(segment, speech)
+
+
+def _heard(segment: dict, speech: list) -> bool:
+    return any(end > float(segment["start"]) and start < float(segment["end"]) for start, end in speech)
 
 
 def _echo(words: list, neighbours: tuple) -> float:
-    """The largest share of ``words`` found in either neighbouring line."""
+    """The largest share of ``words`` found in any one neighbouring text (the lines either side, the prompt)."""
     return max((_shared(words, set(_words(other or ""))) for other in neighbours), default=0.0)
 
 

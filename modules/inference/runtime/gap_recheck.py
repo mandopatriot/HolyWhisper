@@ -12,12 +12,15 @@ This looks at them, with its own guards against invented text instead of the cov
    GAP_RECHECK_MIN_SPEECH_SEC of it; then the sung-lines sound tagger over the gap: Speech at
    least GAP_RECHECK_MIN_SPEECH_TAG, and not sung (the sung-lines Singing/Speech rule).
 3. **Packed decode:** the gaps that pass, with GAP_RECHECK_PAD_SEC of context each side, joined
-   into clips of up to 30 s (gap_recheck_pack), each decoded once in the request's language
-   with no VAD, the same way on every engine.
-4. **Accept** per gap (gap_recheck_accept): inside the gap, no loop, stock phrase or echo of a
-   neighbouring line, plausible words per second.
-5. **Merge:** kept segments join the transcript, before the gap filler, post-processing, the
-   speech check and sung lines, which treat them like any other segment.
+   into clips of up to 30 s (gap_recheck_pack), each decoded once as the first pass was (its
+   language, task and prompt) with no VAD, the same way on every engine.
+4. **Accept** per gap (gap_recheck_accept): inside the gap, no loop, no stock phrase with no
+   speech under it, no echo of a neighbouring line or the prompt, plausible words per second.
+5. **Merge:** kept segments, clipped to their gap, join the transcript before the gap filler,
+   post-processing, the speech check and sung lines, which treat them like any other segment.
+
+A file decoded per language (several language runs) isn't re-checked yet: each gap would need
+its run's language and task.
 
 The log gets counts and each gap's verdict, never its text. With GAP_RECHECK_DUMP set, every
 decoded gap's features and text go to that local file for the offline threshold sweep.
@@ -35,7 +38,7 @@ import tempfile
 
 import numpy as np
 
-from modules.core import config, config_gap_recheck
+from modules.core import config, config_gap_recheck, config_sung
 from modules.inference.pipeline import sound_tagger, sung_models, sung_rule, vad
 from modules.inference.runtime import gap_recheck_accept, gap_recheck_pack
 from modules.inference.runtime.model_segment_processing import consume_transcription_segments
@@ -43,8 +46,6 @@ from modules.inference.runtime.model_segment_processing import consume_transcrip
 logger = logging.getLogger(__name__)
 
 _ERRORS = (RuntimeError, ValueError, ImportError, OSError, EOFError, KeyError)
-#: The sung-lines rule's line: at or above this Singing/Speech ratio a stretch is sung.
-_SUNG_RATIO = sung_rule.Thresholds().ratio
 
 
 def apply(model, processed_path: str, segments: list, info, *, options: dict, consume: dict) -> list:
@@ -56,7 +57,8 @@ def apply(model, processed_path: str, segments: list, info, *, options: dict, co
         return segments
     gaps = candidates(segments, len(audio) / gap_recheck_pack.RATE)
     screened = _screen(audio, gaps)
-    kept, verdicts = _judge(screened, _decode_all(model, audio, screened, _request(options, info, consume)))
+    request = _request(options, info, consume)
+    kept, verdicts = _judge(screened, _decode_all(model, audio, screened, request), request["prompt"])
     _log_summary(len(gaps), len(screened), verdicts)
     _dump(processed_path, screened, verdicts)
     return sorted(segments + kept, key=lambda seg: (float(seg["start"]), float(seg["end"])))
@@ -76,11 +78,11 @@ def _audio(processed_path: str):
 
 
 def _request(options: dict, info, consume: dict) -> dict:
-    """What every clip's decode is told: the request's language and task, word timestamps, and its context."""
-    language = options.get("language") or getattr(info, "language", None)
+    """What every clip's decode is told: the first pass's language, task and prompt, word timestamps, and its context."""
     return {
-        "language": language,
-        "task": consume.get("task", "transcribe"),
+        "language": options.get("language") or getattr(info, "language", None),
+        "task": options.get("task") or consume.get("task", "transcribe"),
+        "prompt": options.get("initial_prompt"),
         "word_timestamps": bool(options.get("word_timestamps")),
         "consume": consume,
     }
@@ -126,7 +128,14 @@ def _voiced(gaps: list, speech: list) -> list:
     """The gaps with at least GAP_RECHECK_MIN_SPEECH_SEC of Silero speech; each gap notes its seconds."""
     for gap in gaps:
         gap["speech_sec"] = _speech_seconds(gap, speech)
+        gap["speech"] = _speech_near(gap, speech)
     return [gap for gap in gaps if gap["speech_sec"] >= config_gap_recheck.GAP_RECHECK_MIN_SPEECH_SEC]
+
+
+def _speech_near(gap: dict, speech: list) -> list:
+    """Silero's ``(start, end)`` regions reaching into the gap or its context pad."""
+    pad = config_gap_recheck.GAP_RECHECK_PAD_SEC
+    return [(r["start"], r["end"]) for r in speech if r["end"] > gap["start"] - pad and r["start"] < gap["end"] + pad]
 
 
 def _speech_seconds(gap: dict, speech: list) -> float:
@@ -134,17 +143,16 @@ def _speech_seconds(gap: dict, speech: list) -> float:
 
 
 def _tag(audio: np.ndarray, gap: dict) -> bool:
-    """Tag the gap (sound tagger); whether it reads as speech and not as singing. True when the tagger can't run."""
+    """Tag the gap (sound tagger); whether it reads as speech and not as singing. True when the tagger can't load or run."""
+    first, last = int(gap["start"] * gap_recheck_pack.RATE), int(gap["end"] * gap_recheck_pack.RATE)
     try:
-        weights = sung_models.tagger_weights()
+        steps = sound_tagger.tags(audio[first:last], sung_models.tagger_weights())
     except _ERRORS as exc:
         logger.warning("[GapRecheck] Sound tagger unavailable; Silero alone decides: %s", exc)
         return True
-    first, last = int(gap["start"] * gap_recheck_pack.RATE), int(gap["end"] * gap_recheck_pack.RATE)
-    steps = sound_tagger.tags(audio[first:last], weights)
     speech, singing = (float(v) for v in steps.mean(axis=0)) if len(steps) else (0.0, 0.0)
     gap["tag_speech"], gap["tag_ratio"] = round(speech, 3), round(float(sung_rule.sung_ratio(np.array([[speech, singing]]))[0]), 2)
-    return speech >= config_gap_recheck.GAP_RECHECK_MIN_SPEECH_TAG and gap["tag_ratio"] < _SUNG_RATIO
+    return speech >= config_gap_recheck.GAP_RECHECK_MIN_SPEECH_TAG and gap["tag_ratio"] < config_sung.SUNG_LINES_RATIO
 
 
 def _decode_all(model, audio: np.ndarray, gaps: list, request: dict) -> dict:
@@ -158,15 +166,16 @@ def _decode_all(model, audio: np.ndarray, gaps: list, request: dict) -> dict:
     return found
 
 
-def _judge(gaps: list, found: dict) -> tuple:
-    """The kept segments, and each gap's ``(verdict, segments)``."""
+def _judge(gaps: list, found: dict, prompt) -> tuple:
+    """The kept segments (clipped to their gap), and each gap's ``(verdict, segments)``."""
     kept, verdicts = [], []
     for index, gap in enumerate(gaps):
         decoded = found.get(index, [])
-        verdict = gap_recheck_accept.verdict(decoded, (gap["start"], gap["end"]), (gap["before"], gap["after"]))
+        span = (gap["start"], gap["end"])
+        verdict = gap_recheck_accept.verdict(decoded, span, (gap["before"], gap["after"], prompt), gap.get("speech", []))
         verdicts.append((verdict, decoded))
         logger.debug("[GapRecheck] %.1f-%.1fs: %s", gap["start"], gap["end"], verdict)
-        kept.extend(decoded if verdict == gap_recheck_accept.KEPT else [])
+        kept.extend(gap_recheck_pack.clipped(decoded, span) if verdict == gap_recheck_accept.KEPT else [])
     return kept, verdicts
 
 
@@ -192,6 +201,7 @@ def _transcribe(model, path: str, request: dict) -> list:
         language=request["language"],
         task=request["task"],
         beam_size=config.DEFAULT_BEAM_SIZE,
+        initial_prompt=request["prompt"],
         vad_filter=False,
         word_timestamps=request["word_timestamps"],
     )
