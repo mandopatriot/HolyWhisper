@@ -38,7 +38,10 @@ BUILD_ONLY_PACKAGES=(
 # install runtime packages in the same RUN (ROCm) have no list and keep the path below.
 APT_BEFORE=/tmp/apt-before
 if [[ -f $APT_BEFORE ]]; then
-	mapfile -t added_packages < <(comm -13 <(sort "$APT_BEFORE") <(dpkg-query -W -f='${binary:Package}\n' | sort))
+	# Installed packages only, on both sides: a package left as config files ("rc") before the
+	# toolchain install and installed again by it would otherwise be in both lists and kept.
+	mapfile -t added_packages < <(comm -13 <(awk '$1 == "installed" {print $2}' "$APT_BEFORE" | sort) \
+		<(dpkg-query -W -f='${db:Status-Status} ${binary:Package}\n' | awk '$1 == "installed" {print $2}' | sort))
 	if [[ ${#added_packages[@]} -gt 0 ]]; then
 		apt-get purge -y "${added_packages[@]}"
 	fi
