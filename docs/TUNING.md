@@ -644,7 +644,7 @@ With `GAP_RECHECK=true` (off by default) the gaps are checked with guards of the
 
 Diarized requests are skipped, as the gap filler skips them, and so is a file decoded per language (several language runs), whose gaps would each need their run's language and task. The log gets counts and each gap's verdict (at DEBUG), never its text. For the threshold sweep, `GAP_RECHECK_DUMP` writes every decoded gap's features, verdict and text to a local file.
 
-**Measured on CPU (2026-12-16): it stays off.** On the five CPU titles (turbo, VAD 0.3, SRT), the loose run checked 582 gaps and decoded 547, keeping 44. The other 503 came back with no text (254), with text only in the context pad (183), as an echo of a neighbouring line (48), or at an implausible word rate (17). An offline sweep of the Silero and tagger floors over that run found no setting that helps:
+**Measured on CPU (2026-12-16): it stays off.** On the five CPU titles (turbo, VAD 0.3, SRT), the loose run checked 582 gaps and decoded 547, keeping 44. The other 503 came back with no text (254), with text only in the context pad (183), as an echo of a neighbouring line (48), at an implausible word rate (17), or as a stock phrase with no speech under it (1). An offline sweep of the Silero and tagger floors over that run found no setting that helps:
 
 | setting | WER | deletions | insertions | spoken lines kept (of 2400) | lines in silence |
 | --- | --- | --- | --- | --- | --- |

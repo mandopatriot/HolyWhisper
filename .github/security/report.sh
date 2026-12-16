@@ -31,6 +31,15 @@ build() {
 }
 
 post() {
+  local body=/tmp/issue.md failed=${FAILED:-1}
+  if [ -n "${BODY_B64:-}" ]; then
+    printf '%s' "$BODY_B64" | base64 -d > "$body"
+  else
+    echo "The scan job ended before it could build a report: $RUN_URL" > "$body"
+    failed=1
+  fi
+  # Every run's own page gets its report, a superseded push's included.
+  [ -n "${GITHUB_STEP_SUMMARY:-}" ] && cat "$body" >> "$GITHUB_STEP_SUMMARY"
   if [ "$EVENT" = "push" ]; then
     local head="" try
     for try in 1 2 3; do
@@ -45,17 +54,11 @@ post() {
       return 0
     fi
   fi
-  local body=/tmp/issue.md failed=${FAILED:-1}
-  if [ -n "${BODY_B64:-}" ]; then
-    printf '%s' "$BODY_B64" | base64 -d > "$body"
-  else
-    echo "The scan job ended before it could build a report: $RUN_URL" > "$body"
-    failed=1
-  fi
-  # The run's own page always gets the report. Where issues are turned off, that is the report:
-  # the run fails on findings, and nothing is written elsewhere.
-  [ -n "${GITHUB_STEP_SUMMARY:-}" ] && cat "$body" >> "$GITHUB_STEP_SUMMARY"
-  if [ "$(gh repo view "$GITHUB_REPOSITORY" --json hasIssuesEnabled --jq .hasIssuesEnabled)" != "true" ]; then
+  # Issues turned off (an explicit false): the summary is the report, and the run fails on findings.
+  # A lookup that fails is not taken for "off": the issue path below runs, and fails visibly if it must.
+  local issues
+  issues=$(gh repo view "$GITHUB_REPOSITORY" --json hasIssuesEnabled --jq .hasIssuesEnabled) || issues="unknown"
+  if [ "$issues" = "false" ]; then
     echo "Issues are turned off on $GITHUB_REPOSITORY: the report is in this run's summary."
     cat "$body"
     [ "$failed" = "1" ] && return 1
