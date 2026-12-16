@@ -22,15 +22,22 @@ from __future__ import annotations
 
 import gc
 import logging
+import os
 from typing import Any, Optional
 
-from modules.core import config_intel
+from modules.core import config_helpers, config_intel
 from modules.inference.engines import gpu_memory, intel_tokens, worker_recycle
 
 logger = logging.getLogger(__name__)
 
 #: Whisper's own limit: no cap.
 FULL_CAP = 448
+#: Exit status of a worker whose pipeline could not be rebuilt: the parent sees a dead worker,
+#: restarts it with a fresh process and handles the request as for any other worker death.
+REBUILD_FAILED_EXIT = 70
+#: Broad on purpose: any failure to load leaves the engine without a pipeline, so all are handled
+#: alike. A tuple, as elsewhere in the repo, which bans bare ``except Exception`` pragmas.
+_ANY_EXCEPTION: tuple = (Exception,)
 MEMINFO = "/proc/meminfo"
 STATUS = "/proc/self/status"
 
@@ -111,7 +118,7 @@ class Guard:
             return
         self.engine.pipeline = None
         gc.collect()
-        self.engine.rebuild_pipeline()
+        self._rebuild(chunk)
         self.rebuilds += 1
         logger.warning(
             "[Intel] Token guard rebuilt the pipeline after chunk %d/%d: GPU %.0f MiB >= limit %d, now %s MiB (rebuild %d this request).",
@@ -122,6 +129,28 @@ class Guard:
             gpu_memory.own_gpu_memory_mb(),
             self.rebuilds,
         )
+
+
+    def _rebuild(self, chunk: tuple) -> None:
+        """Load the pipeline again; a failure (raised, or a load that logged and left none) ends the worker.
+
+        An engine left without a pipeline would fail every later request with "not initialized"
+        and never be recycled, since its GPU reading is now low. In a worker the process exits,
+        so its parent restarts it and the request takes the existing died-worker path; in the
+        API process (isolation off) the error is raised instead.
+        """
+        try:
+            self.engine.rebuild_pipeline()
+            error = None if self.engine.pipeline is not None else "the load left no pipeline"
+        except _ANY_EXCEPTION as exc:
+            error = f"{type(exc).__name__}: {exc}"
+        if error is None:
+            return
+        logger.error("[Intel] Token guard could not rebuild the pipeline after chunk %d/%d (%s).", chunk[0], chunk[1], error)
+        if config_helpers.is_worker_context():
+            logger.error("[Intel] Ending the worker so it restarts with a fresh pipeline.")
+            os._exit(REBUILD_FAILED_EXIT)
+        raise RuntimeError(f"Intel Whisper pipeline could not be rebuilt between chunks: {error}")
 
 
 class _Inactive:
