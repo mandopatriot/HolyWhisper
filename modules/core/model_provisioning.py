@@ -17,7 +17,7 @@ import shutil
 import tempfile
 import threading
 
-from modules.core import config_nemo, config_sung, engine_registry, model_integrity, nemo_catalog
+from modules.core import config_model_paths, config_nemo, config_sung, engine_registry, model_integrity, nemo_catalog
 
 logger = logging.getLogger(__name__)
 
@@ -34,6 +34,23 @@ WHISPER_ID = "Systran/faster-whisper-large-v3"
 #: against 0.178 and 4543 spoken lines kept against 4587, its worker at about 2 GB against 5-6.7 GB.
 OV_MODEL_ID = "OpenVINO/whisper-large-v3-turbo-fp16-ov"
 OV_MODEL_REVISION = "0250c28d68c7c10d6b5cb39707e876c0c66ab6f8"
+#: The earlier default, still what an explicit large-v3 ASR_MODEL gets on INTEL-WHISPER.
+OV_LARGE_V3_ID = "OpenVINO/whisper-large-v3-fp16-ov"
+OV_LARGE_V3_REVISION = "220761e60602a5ca694c409d5f424563b75d6820"
+#: Which export belongs in which OpenVINO directory, by the directory's own name: (hub id, revision).
+#: A provisioning or recovery download fetches the one its directory holds, so a purged large-v3
+#: directory is never refilled with turbo. Any other name is the operator's own: never downloaded into.
+OV_EXPORTS = {
+    config_model_paths.OV_CACHE_SUBDIR: (OV_MODEL_ID, OV_MODEL_REVISION),
+    config_model_paths.OV_LARGE_V3_SUBDIR: (OV_LARGE_V3_ID, OV_LARGE_V3_REVISION),
+}
+
+
+def ov_export_for(model_dir) -> tuple | None:
+    """``(hub id, revision)`` of the export ``model_dir`` holds, or None for a directory of the operator's own."""
+    return OV_EXPORTS.get(os.path.basename(os.path.normpath(str(model_dir or ""))))
+
+
 UVR_MODEL = "UVR-MDX-NET-Inst_HQ_3.onnx"
 # Re-exported, not restated. The digest lives in model_integrity, which is where every
 # verifier reads it from; keeping a second literal here meant a model update had to be
@@ -151,8 +168,16 @@ def ensure_ct2_whisper(target_dir, model_id=WHISPER_ID):
     )
 
 
-def ensure_openvino_whisper(target_dir, model_id=OV_MODEL_ID, revision=OV_MODEL_REVISION):
-    """Ensure the pre-converted OpenVINO Whisper IR exists in ``target_dir``."""
+def ensure_openvino_whisper(target_dir):
+    """Ensure the pre-converted OpenVINO Whisper IR exists in ``target_dir``: the export its name holds (OV_EXPORTS).
+
+    False, with nothing downloaded, for a directory of the operator's own: its weights are theirs.
+    """
+    export = ov_export_for(target_dir)
+    if export is None:
+        logger.warning("[Provisioning] %s is not a known OpenVINO export directory; nothing is downloaded into it.", target_dir)
+        return False
+    model_id, revision = export
 
     def _download():
         hub = importlib.import_module("huggingface_hub")

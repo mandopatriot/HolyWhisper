@@ -359,7 +359,7 @@ def _get_real_model_name():
     # Resolve Intel-Whisper baked paths
     if config.ASR_ENGINE == "INTEL-WHISPER":
         if model_id in [config.OV_MODEL_BAKED, config.OV_MODEL_LEGACY]:
-            return model_provisioning.OV_MODEL_ID
+            return (model_provisioning.ov_export_for(model_id) or (model_provisioning.OV_MODEL_ID,))[0]
 
     # Resolve Faster-Whisper baked paths
     if model_id == config.SYS_WHISPER_PATH:

@@ -30,13 +30,18 @@ def checked(params: dict) -> dict:
 
 def refusal(params: dict) -> Optional[str]:
     """The 400 message for a translate request the weights can't serve, or None."""
-    if params.get("task") != "translate":
+    if not _is_translate(params):
         return None
-    turbo = next((model for model in _whisper_models() if whisper_family.is_turbo(model)), None)
+    turbo = next((model for model in whisper_models() if whisper_family.is_turbo(model)), None)
     return MESSAGE.format(model=turbo) if turbo else None
 
 
-def _whisper_models() -> list[str]:
+def _is_translate(params: dict) -> bool:
+    """Whether the request asks for translation, however the task is spelled ("Translate", " TRANSLATE ")."""
+    return str(params.get("task") or "").strip().lower() == "translate"
+
+
+def whisper_models() -> list[str]:
     """The Whisper weights of every engine this deployment loads (two on a hybrid host).
 
     The NeMo engines are left out: their Whisper companion is large-v3, and they route
