@@ -576,7 +576,7 @@ With `GAP_RECHECK=true` (off by default) the gaps are checked with guards of the
 2. **Pre-screen,** with no decode:
    - Silero at `GAP_RECHECK_VAD_THRESHOLD` (0.25) must find at least `GAP_RECHECK_MIN_SPEECH_SEC` (0.3 s) of speech in the gap;
    - the sung-lines sound tagger must give a mean Speech of at least `GAP_RECHECK_MIN_SPEECH_TAG` (0.1), and the gap must not be sung by the sung-lines rule (Singing/Speech below `SUNG_LINES_RATIO`, −0.75). `GAP_RECHECK_MIN_SPEECH_TAG=0` skips the tagger, and so does a tagger that can't load or run: then Silero alone decides, with a warning.
-3. **Packed decode:** the gaps that pass, with `GAP_RECHECK_PAD_SEC` (0.25 s) of context each side, are joined by 0.5 s of silence into clips of up to 30 s. Each clip is decoded once as the first pass was (its language, task and prompt) with no VAD, the same on every engine, and each segment goes back to the gap holding its midpoint. A short clip alone would still cost a full 30 s encoder pass.
+3. **Packed decode:** the gaps that pass, with `GAP_RECHECK_PAD_SEC` (0.25 s) of context each side, are joined by 0.5 s of silence into clips of up to 30 s. Each clip is decoded once as the first pass was (its language, task and prompt) with no VAD, the same on every engine, and each segment goes back to the gap holding its midpoint. On the Whisper engines a short clip alone would still cost a full 30 s encoder pass; the NeMo engines decode in chunks of `NEMO_MAX_CHUNK_SEC` (20 s by default) and gain less from packing.
 4. **Accept** per gap, all of:
    - at least 60% of the text's time inside the gap, not in the pad;
    - no loop: compression ratio 2.4 or less;

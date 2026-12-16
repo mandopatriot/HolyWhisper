@@ -45,7 +45,7 @@ def verdict(segments: list, gap: tuple, neighbours: tuple, speech: list = ()) ->
         ("loop", post_processing.compression_ratio(text) <= MAX_COMPRESSION),
         ("stock phrase", not _is_invented(segments, text, speech)),
         ("echo", _echo(words, neighbours) < MAX_ECHO),
-        ("words per second", MIN_WORDS_PER_SEC <= len(words) / max(_span(segments), 0.1) <= MAX_WORDS_PER_SEC),
+        ("words per second", MIN_WORDS_PER_SEC <= len(words) / max(_inside(segments, gap), 0.1) <= MAX_WORDS_PER_SEC),
     )
     failed = [name for name, passed in checks if not passed]
     return failed[0] if failed else KEPT
@@ -68,8 +68,12 @@ def _span(segments: list) -> float:
 
 
 def _in_gap(segments: list, gap: tuple) -> float:
-    inside = sum(max(0.0, min(float(s["end"]), gap[1]) - max(float(s["start"]), gap[0])) for s in segments)
-    return inside / max(_span(segments), 1e-6)
+    return _inside(segments, gap) / max(_span(segments), 1e-6)
+
+
+def _inside(segments: list, gap: tuple) -> float:
+    """Seconds of the segments inside the gap: what's left once they are clipped to it, as they will be."""
+    return sum(max(0.0, min(float(s["end"]), gap[1]) - max(float(s["start"]), gap[0])) for s in segments)
 
 
 def _is_invented(segments: list, text: str, speech: list) -> bool:
