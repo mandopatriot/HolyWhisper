@@ -38,16 +38,23 @@ REBUILD_FAILED_EXIT = 70
 #: Broad on purpose: any failure to load leaves the engine without a pipeline, so all are handled
 #: alike. A tuple, as elsewhere in the repo, which bans bare ``except Exception`` pragmas.
 _ANY_EXCEPTION: tuple = (Exception,)
+#: The modes of INTEL_TOKEN_GUARD.
+OFF, SPEED, BOUNDED = "off", "speed", "bounded"
 MEMINFO = "/proc/meminfo"
 STATUS = "/proc/self/status"
 
 
 def applies(engine: Any, gen_config: Any, word_timestamps: bool) -> bool:
     """Whether the guard acts on this request (see the module docstring)."""
-    if config_intel.INTEL_TOKEN_GUARD == "off" or not word_timestamps:
+    mode = config_intel.INTEL_TOKEN_GUARD
+    if mode == OFF or not word_timestamps:
         return False
     if config_intel.INTEL_MAX_NEW_TOKENS_EN is not None or getattr(engine, "requested_tokens", None):
         return False
+    return _english_on_gpu(engine, gen_config)
+
+
+def _english_on_gpu(engine: Any, gen_config: Any) -> bool:
     on_gpu = str(getattr(engine, "device", "")).upper().startswith("GPU")
     return on_gpu and intel_tokens.is_english(getattr(gen_config, "language", None))
 
@@ -59,7 +66,8 @@ def _card(engine: Any) -> worker_recycle.Card:
 
 def chunk_cap(card_mb: Optional[float], reading_mb: Optional[float]) -> int:
     """The cap for the next chunk: 448, or in ``bounded`` mode the safe cap when the card lacks room (or is unknown)."""
-    if config_intel.INTEL_TOKEN_GUARD == "speed":
+    mode = config_intel.INTEL_TOKEN_GUARD
+    if mode == SPEED:
         return FULL_CAP
     has_room = card_mb is not None and reading_mb is not None and card_mb - reading_mb >= config_intel.INTEL_TOKEN_GUARD_LOOP_MB
     return FULL_CAP if has_room else config_intel.INTEL_TOKEN_GUARD_SAFE_CAP
@@ -129,7 +137,6 @@ class Guard:
             gpu_memory.own_gpu_memory_mb(),
             self.rebuilds,
         )
-
 
     def _rebuild(self, chunk: tuple) -> None:
         """Load the pipeline again; a failure (raised, or a load that logged and left none) ends the worker.

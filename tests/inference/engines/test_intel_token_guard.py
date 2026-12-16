@@ -5,9 +5,8 @@ from types import SimpleNamespace
 import pytest
 
 from modules.core import config_intel
-from modules.inference.engines import intel_engine
+from modules.inference.engines import intel_engine, intel_tokens
 from modules.inference.engines import intel_token_guard as guard
-from modules.inference.engines import intel_tokens
 
 
 @pytest.fixture(name="readings")
