@@ -566,6 +566,31 @@ The tagger hears a shout over music as singing often enough that spoken lines go
 | Bubble, WL, Derry, Reacher, Encanto, Cars | 114 → 37 | 537 → 525 |
 | Descendants, Hercules, Charlie's Angels | 85 → 19 | 117 → 107 |
 
+### Gap re-check (`GAP_RECHECK`)
+
+Most of the spoken lines the CPU and A380 runs lose against the human subtitles sit in gaps between our lines. On the five CPU titles (turbo, VAD 0.3), 178 human cues overlap none of ours, in 95 of 559 gaps of 0.5 s or more. The gap filler can't reach them: it counts every span the decoder was handed as covered, even when nothing came back, because its looser scan invented "Thank you very much." in pauses.
+
+With `GAP_RECHECK=true` (off by default) the gaps are checked with guards of their own instead:
+
+1. **Candidates:** every gap of `GAP_RECHECK_MIN_SEC` (0.5 s) or more between the decoded segments, and before the first and after the last.
+2. **Pre-screen,** with no decode:
+   - Silero at `GAP_RECHECK_VAD_THRESHOLD` (0.25) must find at least `GAP_RECHECK_MIN_SPEECH_SEC` (0.3 s) of speech in the gap;
+   - the sung-lines sound tagger must give a mean Speech of at least `GAP_RECHECK_MIN_SPEECH_TAG` (0.1), and the gap must not be sung by the sung-lines rule (Singing/Speech below −0.75).
+3. **Packed decode:** the gaps that pass, with `GAP_RECHECK_PAD_SEC` (0.25 s) of context each side, are joined by 0.5 s of silence into clips of up to 30 s. Each clip is decoded once in the request's language with no VAD, the same on every engine, and each segment goes back to the gap holding its midpoint. A short clip alone would still cost a full 30 s encoder pass.
+4. **Accept** per gap, all of:
+   - at least 60% of the text's time inside the gap, not in the pad;
+   - no loop: compression ratio 2.4 or less;
+   - no stock phrase over silence, no known hallucination phrase;
+   - no echo: under half its words in the line before or after;
+   - 0.5 to 6 words per second.
+
+   Neither engine gives these segments a per-segment confidence (`avg_logprob` doesn't reach them on faster-whisper, and OpenVINO GenAI has none per segment), so the tests are the same on both.
+5. **Merge:** kept segments join the transcript before the gap filler, post-processing, the speech check and sung lines, which treat them like any other.
+
+Diarized requests are skipped, as the gap filler skips them. The log gets counts and each gap's verdict (at DEBUG), never its text. For the threshold sweep, `GAP_RECHECK_DUMP` writes every decoded gap's features, verdict and text to a local file.
+
+Not measured yet. The plan: one loose run per title (Silero 0.15, tagger floor 0, pad 0.5) with the dump on, every threshold swept offline over the dump, then the best settings end to end on the five CPU titles, against today's default and subgen turbo; then an A380 block. It becomes a proposed default only if spoken lines kept rise by at least half the gap to subgen with WER no worse on any title by more than 0.005, lines in silence and orphan text rise by no more than 10 on the five titles, the kept gap text scores right against the human subtitles, and the extra time stays under 25% of the decode.
+
 ### Speech in a language Whisper doesn't know (known limit)
 
 A transcription request that names its language (Bazarr sends `language=en`) decodes every passage as that language, unless `ASR_FORCE_TRANSCRIPTION` (or the request's `force_transcription`) is on. Translation requests, and transcriptions with forced transcription on, follow the language of each passage instead (see `ASR_FORCE_TRANSCRIPTION` in the README), and this paragraph doesn't apply to them. For a language Whisper knows, that mostly works out: Spanish dialogue comes out as an English translation, close to what forced subtitles give, and some lines stay in their own language. For a language it barely knows or an invented one (Arapaho, Scottish Gaelic, a film's alien language), it writes invented words or plausible English that was never said, such as "He na know a man." or "DINGRAR!". There is no setting for this. A check was measured on 2026-12-13 and not built: Whisper's language identification can't tell an unknown language from accented or noisy English on short lines (at any model size, it tagged about half of such passages while also tagging up to 1.5% of ordinary English lines), and the one combination that looked safe needs the decoder's word confidence, which OpenVINO GenAI does not report. In ten ordinary English titles (6.85 hours) there was one such passage.

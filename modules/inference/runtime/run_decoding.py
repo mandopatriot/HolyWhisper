@@ -28,7 +28,7 @@ the call is the plain whole-file one it always was.
 
 import logging
 
-from modules.inference.runtime import model_segment_processing, resumable_decode, speech_clips
+from modules.inference.runtime import gap_recheck, model_segment_processing, resumable_decode, speech_clips
 
 logger = logging.getLogger(__name__)
 
@@ -46,11 +46,13 @@ def decode(model, processed_path: str, runs: list, *, options: dict, consume: di
     clips = speech_clips.pad([region for run in runs for region in run["regions"]])
     groups = _grouped(runs, clips)
     if len(groups) <= 1:
-        return _single_call(model, processed_path, groups, options=options, consume=consume) + (clips,)
-    results, info = _one_call_per_language(model, processed_path, groups, options=options, consume=consume)
-    if consume.get("diarize"):
-        results = model_segment_processing.diarize_segments(results, info=info, **_diarization_kwargs(consume))
-    return results, info, clips
+        results, info = _single_call(model, processed_path, groups, options=options, consume=consume)
+    else:
+        results, info = _one_call_per_language(model, processed_path, groups, options=options, consume=consume)
+        if consume.get("diarize"):
+            results = model_segment_processing.diarize_segments(results, info=info, **_diarization_kwargs(consume))
+    # GAP_RECHECK (off by default): speech the decoder skipped inside its own spans, before the gap filler.
+    return gap_recheck.apply(model, processed_path, results, info, options=options, consume=consume), info, clips
 
 
 def _one_call_per_language(model, processed_path: str, groups: list, *, options: dict, consume: dict) -> tuple:
