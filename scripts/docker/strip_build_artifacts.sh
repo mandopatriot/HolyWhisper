@@ -29,14 +29,32 @@ BUILD_ONLY_PACKAGES=(
 	python3-dev
 	software-properties-common
 )
-installed_build_packages=()
-for pkg in "${BUILD_ONLY_PACKAGES[@]}"; do
-	if dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null | grep -q 'ok installed'; then
-		installed_build_packages+=("$pkg")
+#
+# Where the same RUN recorded the package list before installing the toolchain
+# (/tmp/apt-before, the deps stages), exactly the packages added since are purged, with no
+# --auto-remove. auto-remove reads apt's auto-installed marks from /var/lib/apt, a cache mount
+# shared across builds, so what it removed depended on what earlier builds left there: the
+# same Dockerfile shipped 160 Debian packages on one build and 226 on another. Stages that
+# install runtime packages in the same RUN (ROCm) have no list and keep the path below.
+APT_BEFORE=/tmp/apt-before
+if [[ -f $APT_BEFORE ]]; then
+	# Installed packages only, on both sides: a package left as config files ("rc") before the
+	# toolchain install and installed again by it would otherwise be in both lists and kept.
+	mapfile -t added_packages < <(comm -13 <(awk '$1 == "installed" {print $2}' "$APT_BEFORE" | sort) \
+		<(dpkg-query -W -f='${db:Status-Status} ${binary:Package}\n' | awk '$1 == "installed" {print $2}' | sort))
+	if [[ ${#added_packages[@]} -gt 0 ]]; then
+		apt-get purge -y "${added_packages[@]}"
 	fi
-done
-if [[ ${#installed_build_packages[@]} -gt 0 ]]; then
-	apt-get purge -y --auto-remove "${installed_build_packages[@]}"
+else
+	installed_build_packages=()
+	for pkg in "${BUILD_ONLY_PACKAGES[@]}"; do
+		if dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null | grep -q 'ok installed'; then
+			installed_build_packages+=("$pkg")
+		fi
+	done
+	if [[ ${#installed_build_packages[@]} -gt 0 ]]; then
+		apt-get purge -y --auto-remove "${installed_build_packages[@]}"
+	fi
 fi
 
 # Python sources remain installed, so cached bytecode is rebuilt lazily by writable runtime
