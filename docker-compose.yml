@@ -208,6 +208,8 @@ services:
       - INTEL_TOKEN_GUARD_LOOP_MB=${INTEL_TOKEN_GUARD_LOOP_MB:-1600}
       - INTEL_TOKEN_GUARD_SAFE_CAP=${INTEL_TOKEN_GUARD_SAFE_CAP:-224}
       - INTEL_FLAT_REDECODE=${INTEL_FLAT_REDECODE:-true}
+      # The same for FASTER-WHISPER (docs/TUNING.md, "Lowercase streams on FASTER-WHISPER").
+      - FW_FLAT_REDECODE=${FW_FLAT_REDECODE:-true}
       # Zeros (s) added after a chunk that doesn't end on a 30 s multiple, never past the next one, so
       # the word-timestamp pass never decodes a last window of a few samples (30 = whole windows).
       - INTEL_WINDOW_PAD_SEC=${INTEL_WINDOW_PAD_SEC:-1.0}
