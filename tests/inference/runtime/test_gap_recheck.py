@@ -97,6 +97,12 @@ class TestAccept:
         assert gap_recheck_accept.verdict(segments, self.GAP, neighbours) == verdict
 
 
+def test_the_word_rate_is_judged_on_the_text_as_it_will_be_clipped():
+    """Twelve words over 2 s, 0.7 s of it outside the gap: 6 words/s before clipping, over 9 after, so it isn't kept."""
+    segment = _seg(9.0, 11.0, "one two three four five six seven eight nine ten eleven twelve")
+    assert gap_recheck_accept.verdict([segment], (9.7, 14.0), ("", "")) == "words per second"
+
+
 def test_a_stock_phrase_someone_says_is_kept():
     """ "Thank you." with Silero speech under it is a line, as speech_check rules."""
     assert gap_recheck_accept.verdict([_seg(10.2, 11.8, "Thank you.")], (10.0, 12.0), ("", ""), [(10.0, 11.9)]) == "kept"
