@@ -17,7 +17,7 @@ from modules.core import engine_registry
 from modules.inference.engines import worker_channel
 from modules.inference.runtime import resumable_decode
 
-BOUND = resumable_decode.phrases_span()
+BOUND = 300.0 + resumable_decode.CHUNK_SPLIT_SLACK_SEC
 CALL = {"language": "en", "multilingual": False, "vad_filter": True, "word_timestamps": True}
 CRASH = worker_channel.WorkerError("INTEL-WHISPER worker died during 'transcribe' (killed by signal 11)")
 
@@ -28,6 +28,12 @@ def _quiet_scheduler(monkeypatch):
     monkeypatch.setattr(resumable_decode.model_segment_processing, "_update_live_srt_metadata", lambda *a, **k: None)
     monkeypatch.setattr(resumable_decode.model_segment_processing, "_update_segment_progress", lambda *a, **k: None)
     monkeypatch.setattr(resumable_decode.model_segment_processing, "_maybe_log_segment_progress", lambda *a, **k: None)
+
+
+@pytest.fixture(autouse=True)
+def _chunk_length(monkeypatch):
+    """The default chunk length, whatever the environment sets, so BOUND holds."""
+    monkeypatch.setattr(resumable_decode.config, "INTEL_ASR_CHUNK_DURATION", 300, raising=False)
 
 
 @pytest.fixture(name="intel")
@@ -51,8 +57,10 @@ def fixture_slices(monkeypatch, tmp_path):
     return made
 
 
-def _segment(start, end, text):
-    return SimpleNamespace(start=start, end=end, text=text, words=None)
+def _segment(start, end, text, words=True):
+    """A segment; with word timings unless ``words`` is False (a words-off stream)."""
+    timed = [{"start": start, "end": end, "word": f" {text}", "probability": 0.9}] if words else None
+    return SimpleNamespace(start=start, end=end, text=text, words=timed)
 
 
 class _Stream:
@@ -120,8 +128,10 @@ class TestACrashMidStream:
             _Stream([_segment(0.5, 2.0, "c")]),
             _Stream([_segment(1.0, 2.0, "d")]),
         )
+        crashed = model.streams[0]
         results, _ = _decode(model)
         assert [(seg["start"], seg["text"]) for seg in results] == [(0.0, "a"), (2.0, "b"), (4.5, "c"), (4.0 + BOUND + 1.0, "d")]
+        assert crashed.closed, "the crashed stream is closed before the resume"
 
     def test_words_are_off_up_to_the_bound_and_back_on_after_it(self, slices):
         """One bad window costs word timings only up to the bound."""
@@ -130,13 +140,19 @@ class TestACrashMidStream:
         assert [call["word_timestamps"] for call in model.calls] == [True, False, True]
         assert slices == [(4.0, BOUND), (4.0 + BOUND, None)], "the words-off slice ends at the bound; the next runs to the end"
 
-    def test_a_crash_before_the_first_segment_resumes_from_the_start(self, slices):
-        """A crash with nothing kept resumes from 0 s, words off up to the bound."""
-        model = _Model(_Stream([], CRASH), _Stream([_segment(0.0, 2.0, "a")]), _Stream([]))
-        results, _ = _decode(model)
-        assert [seg["text"] for seg in results] == ["a"]
-        assert slices[0] == (0.0, BOUND)
-        assert [call["word_timestamps"] for call in model.calls] == [True, False, True]
+    def test_a_crash_before_any_words_is_raised(self, slices):
+        """No words seen yet: the isolated engine has already retried this without words, so it is raised."""
+        model = _Model(_Stream([], CRASH))
+        with pytest.raises(worker_channel.WorkerError):
+            _decode(model)
+        assert len(model.calls) == 1 and not slices
+
+    def test_a_crash_in_a_words_off_stream_is_raised(self, slices):
+        """Segments without words mean the engine's own words-off retry: its crash is not resumed again."""
+        model = _Model(_Stream([_segment(0.0, 2.0, "a", words=False)], CRASH))
+        with pytest.raises(worker_channel.WorkerError):
+            _decode(model)
+        assert len(model.calls) == 1
 
     def test_a_short_file_ends_inside_the_words_off_span(self, slices):
         """A file that ends before the bound takes one words-off pass to its end."""
