@@ -165,7 +165,8 @@ class Guard:
         )
 
     def _over_limit(self, reading: Optional[float]) -> bool:
-        if reading is None or reading < self.limit:
+        """At or over the limit and grown; never with the recycle off (a limit of 0)."""
+        if reading is None or not self.limit or reading < self.limit:
             return False
         return self.low is None or reading - self.low >= worker_recycle.MIN_GROWTH_MB
 

@@ -102,6 +102,17 @@ def test_a_worker_already_at_the_limit_is_not_rebuilt_every_chunk(readings):
     assert not rebuilt
 
 
+def test_with_the_recycle_off_nothing_is_rebuilt(readings, monkeypatch):
+    """INTEL_WORKER_GPU_MEM_LIMIT_MB=0 turns the recycle off, and the guard's rebuild with it."""
+    monkeypatch.setattr(config_intel, "INTEL_WORKER_GPU_MEM_LIMIT_MB", 0)
+    engine, rebuilt = _engine()
+    request = guard.Guard(engine)
+    readings.extend([4300, 6670])
+    request.before_chunk(SimpleNamespace(max_new_tokens=224), (1, 3))
+    request.after_chunk((1, 3))
+    assert request.limit == 0 and not rebuilt
+
+
 def test_under_the_limit_or_after_the_last_chunk_nothing_is_rebuilt(readings):
     """A reading under the limit, or the last chunk (the request is ending), leaves the pipeline."""
     engine, rebuilt = _engine()
@@ -135,7 +146,7 @@ def test_an_inactive_guard_changes_nothing(monkeypatch):
 
 
 def test_host_memory_reads_proc_files(tmp_path, monkeypatch):
-    """VmRSS from the process's status; MemAvailable and swap from meminfo; missing files read as 0."""
+    """VmRSS from the process's status; MemAvailable and swap from meminfo; an unreadable value is logged as ``?``."""
     status, meminfo = tmp_path / "status", tmp_path / "meminfo"
     status.write_text("Name: python\nVmRSS:\t 1572864 kB\n", encoding="ascii")
     meminfo.write_text("MemAvailable:   52428800 kB\nSwapTotal: 8388608 kB\nSwapFree: 2097152 kB\n", encoding="ascii")
