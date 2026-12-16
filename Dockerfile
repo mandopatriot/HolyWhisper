@@ -216,7 +216,7 @@ RUN --mount=type=cache,target=/root/.cache \
   # The packages before the toolchain: strip_build_artifacts.sh purges exactly what was added
   # since, instead of trusting apt's auto-installed marks, which live in the shared
   # /var/lib/apt cache mount and so depend on what other builds left there.
-  dpkg-query -W -f='${binary:Package}\n' > /tmp/apt-before && \
+  dpkg-query -W -f='${db:Status-Status} ${binary:Package}\n' > /tmp/apt-before && \
   apt-get install -y --no-install-recommends build-essential=* python3-dev=* && \
   PYTHONDONTWRITEBYTECODE=1 python3 -m pip install --no-cache-dir "poetry==${POETRY_VERSION}" && \
   # 2, not 4. BuildKit runs the independent stages of a target concurrently, so on the
@@ -246,7 +246,7 @@ RUN --mount=type=cache,target=/root/.cache \
   # The packages before the toolchain: strip_build_artifacts.sh purges exactly what was added
   # since, instead of trusting apt's auto-installed marks, which live in the shared
   # /var/lib/apt cache mount and so depend on what other builds left there.
-  dpkg-query -W -f='${binary:Package}\n' > /tmp/apt-before && \
+  dpkg-query -W -f='${db:Status-Status} ${binary:Package}\n' > /tmp/apt-before && \
   apt-get install -y --no-install-recommends build-essential=* python3-dev=* && \
   PYTHONDONTWRITEBYTECODE=1 python3 -m pip install --no-cache-dir "poetry==${POETRY_VERSION}" && \
   # 2, not 4. BuildKit runs the independent stages of a target concurrently, so on the
