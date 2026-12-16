@@ -4,6 +4,7 @@ from unittest import mock
 
 import pytest
 
+from modules.api.routes import asr as routes_asr
 from modules.api.support import request_utils, translation_guard
 from modules.core import whisper_family
 
@@ -27,10 +28,11 @@ def _deployment(models):
     )
 
 
-def test_translate_on_turbo_is_refused_with_a_400_message():
-    """The message names the model and says what to do instead."""
+@pytest.mark.parametrize("task", ["translate", "Translate", " TRANSLATE "])
+def test_translate_on_turbo_is_refused_with_a_400_message(task):
+    """The message names the model and says what to do instead, however the task is spelled."""
     with _deployment({"INTEL-WHISPER": TURBO}), pytest.raises(ValueError, match="large-v3-turbo .*can only transcribe"):
-        translation_guard.checked({"task": "translate", "language": "de"})
+        translation_guard.checked({"task": task, "language": "de"})
 
 
 def test_transcribe_on_turbo_passes():
@@ -46,21 +48,34 @@ def test_translate_on_large_v3_passes():
         assert translation_guard.refusal({"task": "translate"}) is None
 
 
-def test_a_hybrid_host_with_turbo_on_either_unit_refuses():
-    """A translate request could land on either unit, so turbo on one refuses it."""
-    with _deployment({"FASTER-WHISPER": "/app/model_cache/whisper", "INTEL-WHISPER": TURBO}):
+@pytest.mark.parametrize(
+    "models",
+    [
+        {"FASTER-WHISPER": "/app/model_cache/whisper", "INTEL-WHISPER": TURBO},
+        {"FASTER-WHISPER": "/app/model_cache/whisper-turbo", "INTEL-WHISPER": LARGE},
+        {"FASTER-WHISPER": "/app/model_cache/whisper-turbo"},
+    ],
+    ids=["turbo-on-intel", "turbo-on-faster-whisper", "cpu-default"],
+)
+def test_turbo_on_either_engine_refuses(models):
+    """A translate request could land on either unit, so turbo on one refuses it; so does the CPU default."""
+    with _deployment(models):
         assert translation_guard.refusal({"task": "translate"})
 
 
-def test_a_nemo_engine_is_not_judged_by_its_weights():
+@pytest.mark.parametrize("engine", ["PARAKEET", "CANARY"])
+def test_a_nemo_engine_is_not_judged_by_its_weights(engine):
     """PARAKEET and CANARY route translation to their large-v3 companion."""
-    with _deployment({"PARAKEET": "large-v3-turbo"}):
+    with _deployment({engine: "large-v3-turbo"}):
         assert translation_guard.refusal({"task": "translate"}) is None
 
 
-def test_the_route_turns_it_into_a_400():
-    """The /asr route's error handler gives a ValueError its own message and a 400."""
-    with _deployment({"INTEL-WHISPER": TURBO}), pytest.raises(ValueError) as raised:
-        translation_guard.checked({"task": "translate"})
+def test_the_route_params_builder_refuses(monkeypatch):
+    """The /asr parameter builder runs the guard: a translate request on turbo raises before any decode."""
+    request = mock.MagicMock()
+    request.url.path = "/asr"
+    request.query_params = {"task": "translate", "language": "de"}
+    with _deployment({"INTEL-WHISPER": TURBO}), pytest.raises(ValueError, match="can only transcribe") as raised:
+        routes_asr.get_request_params(request, {})
     message, status = request_utils.handle_error(raised.value)
     assert status == 400 and "can only transcribe" in message

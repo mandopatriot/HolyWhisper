@@ -23,17 +23,22 @@ def _model(tmp_path, name, config):
     return str(path)
 
 
-@pytest.mark.parametrize(("layers", "turbo"), [(4, True), (32, False), (2, True)])
-def test_the_decoder_depth_decides(tmp_path, layers, turbo):
-    """The config's decoder depth answers, whatever the directory is called."""
-    assert whisper_family.is_turbo(_model(tmp_path, "whisper-openvino-turbo", {"decoder_layers": layers})) is turbo
+@pytest.mark.parametrize(
+    ("encoder", "decoder", "turbo"),
+    [(32, 4, True), (32, 32, False), (4, 4, False), (32, 2, False)],
+    ids=["turbo", "large-v3", "tiny", "distil"],
+)
+def test_the_encoder_and_decoder_depth_decide(tmp_path, encoder, decoder, turbo):
+    """Turbo is large-v3's 32-layer encoder on a 4-layer decoder; tiny (4/4) and distil (32/2) are not."""
+    config = {"encoder_layers": encoder, "decoder_layers": decoder}
+    assert whisper_family.is_turbo(_model(tmp_path, "whisper-openvino-turbo", config)) is turbo
 
 
 @pytest.mark.parametrize(
     ("name", "turbo"), [("whisper-turbo", True), ("whisper-openvino-turbo", True), ("whisper-openvino", False), ("whisper", False)]
 )
 def test_a_config_without_the_depth_falls_back_to_the_name(tmp_path, name, turbo):
-    """A CTranslate2 conversion often omits decoder_layers; its directory name answers."""
+    """A CTranslate2 conversion often omits the layer counts; its directory name answers."""
     assert whisper_family.is_turbo(_model(tmp_path, name, {"num_mel_bins": 128})) is turbo
 
 

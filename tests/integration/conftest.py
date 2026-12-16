@@ -107,4 +107,4 @@ def _translating_weights(monkeypatch):
     translation guard refuse every translate request these tests send. The guard itself is
     tested in tests/unit/test_translation_guard.py.
     """
-    monkeypatch.setattr(translation_guard, "_whisper_models", lambda: ["Systran/faster-whisper-large-v3"])
+    monkeypatch.setattr(translation_guard, "whisper_models", lambda: ["Systran/faster-whisper-large-v3"])

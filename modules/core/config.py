@@ -85,7 +85,7 @@ _DETECTED_ENGINE = "FASTER-WHISPER"
 DEFAULT_MODEL = "Systran/faster-whisper-large-v3"
 
 # Check for baked-in OpenVINO model (for Intel Whisper)
-OV_MODEL_BAKED = "/app/system_models/whisper-openvino-turbo"
+OV_MODEL_BAKED = "/app/system_models/" + config_model_paths.OV_CACHE_SUBDIR
 OV_MODEL_LEGACY = "/models/whisper-openvino"
 OV_MODEL_PATH = OV_MODEL_BAKED if os.path.exists(OV_MODEL_BAKED) else OV_MODEL_LEGACY
 
@@ -194,7 +194,7 @@ if DEVICE != _ASR_DEVICE_REQUESTED and DEVICE in ("CUDA", "AMD", "GPU", "NPU", "
 
 # Redirect MODEL_ID if using Intel engine and local OpenVINO model exists
 if ASR_ENGINE == "INTEL-WHISPER" and ASR_ENV == DEFAULT_MODEL:
-    if os.path.exists(OV_MODEL_PATH):
+    if os.path.exists(OV_MODEL_PATH) and not config_model_paths.model_is_set(os.environ):
         MODEL_ID = OV_MODEL_PATH
     else:
         MODEL_ID = "OpenVINO"  # Trigger HF download of OV optimized model
@@ -258,11 +258,11 @@ _MODEL_PATHS = config_model_paths.resolve_model_paths(
     ov_cache_dir=OV_CACHE_DIR,
     ov_model_path=OV_MODEL_PATH,
     turbo=config_model_paths.cpu_turbo(asr_model_set=config_model_paths.model_is_set(os.environ), asr_engine=ASR_ENGINE, device=DEVICE),
+    ov_turbo=not config_model_paths.model_is_set(os.environ),
 )
 MODEL_ID = _MODEL_PATHS["MODEL_ID"]
 CT2_CACHE_DIR, CT2_REPO_ID = _MODEL_PATHS["CT2_CACHE_DIR"], _MODEL_PATHS["CT2_REPO_ID"]
-OV_CACHE_MODEL_DIR = _MODEL_PATHS["OV_CACHE_MODEL_DIR"]
-OV_MODEL_PATH = _MODEL_PATHS["OV_MODEL_PATH"]
+OV_CACHE_MODEL_DIR, OV_MODEL_PATH = _MODEL_PATHS["OV_CACHE_MODEL_DIR"], _MODEL_PATHS["OV_MODEL_PATH"]
 OPENAI_WHISPER_CACHE_DIR = _MODEL_PATHS["OPENAI_WHISPER_CACHE_DIR"]
 MODEL_ID_BY_ENGINE = _MODEL_PATHS["MODEL_ID_BY_ENGINE"]
 

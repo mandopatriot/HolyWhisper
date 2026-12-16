@@ -13,8 +13,10 @@ import functools
 import json
 import os
 
-#: A decoder this shallow is turbo's.
+#: Turbo's shape: large-v3's 32-layer encoder with a 4-layer decoder. Both are checked, since tiny
+#: also has a 4-layer decoder (on a 4-layer encoder) and distilled checkpoints have 2.
 TURBO_DECODER_LAYERS = 4
+TURBO_ENCODER_LAYERS = 32
 
 
 @functools.lru_cache(maxsize=16)
@@ -25,16 +27,18 @@ def is_turbo(model: str) -> bool:
     often does not, and before provisioning there is no file yet, so then the name does: the
     last path component or hub id containing "turbo".
     """
-    layers = _decoder_layers(model)
+    layers = _layers(model)
     if layers is not None:
-        return 0 < layers <= TURBO_DECODER_LAYERS
+        return layers == (TURBO_ENCODER_LAYERS, TURBO_DECODER_LAYERS)
     return "turbo" in os.path.basename(os.path.normpath(str(model or ""))).lower()
 
 
-def _decoder_layers(model: str) -> int | None:
+def _layers(model: str) -> tuple[int, int] | None:
+    """``(encoder_layers, decoder_layers)`` from config.json, or None when it doesn't state both."""
     try:
         with open(os.path.join(str(model), "config.json"), encoding="utf-8") as handle:
-            layers = json.load(handle).get("decoder_layers")
-    except (OSError, ValueError, AttributeError):
+            data = json.load(handle)
+    except (OSError, ValueError):
         return None
-    return layers if isinstance(layers, int) else None
+    layers = (data.get("encoder_layers"), data.get("decoder_layers")) if isinstance(data, dict) else (None, None)
+    return layers if all(isinstance(value, int) for value in layers) else None

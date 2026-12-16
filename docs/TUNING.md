@@ -243,7 +243,9 @@ The `vad_filter` parameter (default: `true`) enables Voice Activity Detection to
 - **The cap:** at 448 and at 224 turbo returned the same text on Cars (byte-identical SRT) and on all 20 plugin windows. The windows took 90.9 s at 448 against 105.6 s at 224, and Cars 224.7 s against 226.0 s. So turbo's English default is 448 on a GPU (`ENGLISH_CAP_GPU_TURBO`), large-v3's stays 224, and the CPU stays 224. Which model it is comes from the IR's `config.json` (4 decoder layers).
 - **Reacher:** the worker died with SIGSEGV in chunk 3 of 8, at the same point on a second try, in GenAI's word-timestamp pass ([Intel window padding](#intel-window-padding-intel_window_pad_sec)). The decode now resumes from the last kept segment instead of failing.
 
-The earlier default, large-v3 (`OpenVINO/whisper-large-v3-fp16-ov`), stays in `whisper-openvino` in an existing cache; `ASR_MODEL` pointing there keeps it. Turbo is fetched into `whisper-openvino-turbo` on first start (about 1.6 GB).
+Turbo is fetched into `whisper-openvino-turbo` on first start (about 1.6 GB). `ASR_MODEL=Systran/faster-whisper-large-v3` keeps INTEL-WHISPER on the earlier default, large-v3 (`OpenVINO/whisper-large-v3-fp16-ov` @ `220761e6`, in `whisper-openvino`).
+
+**Turbo can't translate.** It was trained to transcribe only; asked to translate, it returns the source language. While turbo weights are in use (here, or the faster-whisper CPU default), `task=translate` and `/v1/audio/translations` get HTTP 400 with a message saying so. Translating needs large-v3: `ASR_MODEL=Systran/faster-whisper-large-v3`.
 
 ### Intel VAD mode: mask or compact (`INTEL_VAD_MODE`)
 
@@ -324,7 +326,7 @@ Beam search helps dialogue, but on the children's show it lost lines, its line s
 
 ### Intel window token cap (`INTEL_MAX_NEW_TOKENS_EN`)
 
-OpenVINO GenAI decodes long audio one 30 s window at a time, each its own generation, so `max_new_tokens` caps each window. Whisper's own limit is 448. A window that loops (the same phrase over and over, or an unclosed run of timestamp tokens) goes on to the cap, and with word timestamps the worker keeps the GPU memory that run needed ([openvino.genai#5263](https://github.com/openvinotoolkit/openvino.genai/issues/5263)). `INTEL_MAX_NEW_TOKENS_EN` caps English requests (default 224 on every device; for one day, 2026-12-15, it was 448 on a GPU, until window 8 below); `INTEL_MAX_NEW_TOKENS` (default 448, no cap) caps every other language and requests whose language isn't known before decoding.
+OpenVINO GenAI decodes long audio one 30 s window at a time, each its own generation, so `max_new_tokens` caps each window. Whisper's own limit is 448. A window that loops (the same phrase over and over, or an unclosed run of timestamp tokens) goes on to the cap, and with word timestamps the worker keeps the GPU memory that run needed ([openvino.genai#5263](https://github.com/openvinotoolkit/openvino.genai/issues/5263)). `INTEL_MAX_NEW_TOKENS_EN` caps English requests. Its default follows the model: 224 for large-v3 on every device (for one day, 2026-12-15, it was 448 on a GPU, until window 8 below), and for large-v3-turbo 448 on a GPU and 224 on the CPU ([large-v3-turbo on an Intel GPU](#large-v3-turbo-on-an-intel-gpu)); `INTEL_MAX_NEW_TOKENS` (default 448, no cap) caps every other language and requests whose language isn't known before decoding.
 
 Measured on CPU with a test script that drives the engine directly, since a server cannot be configured to run this engine on a CPU (dev01, 3 cores, whisper-large-v3 fp16, greedy with word timestamps and `INTEL_REPETITION_PENALTY` 1.15, image all-fixes-0cda60b), each cap in a fresh process, on 17 English film clips, a synthetic English clip, and synthetic Russian at twice normal speed (60 s of speech per window, a stress case):
 
@@ -348,7 +350,7 @@ These are CPU figures with one looping clip.
 | all-fixes-5bd2aab | 448 | 417.6 s |
 | all-fixes-5bd2aab | 224 | 453.1 s |
 
-Between 448 and 224 alone (the same image, no crashes), all 20 windows compare: 702.4 s against 754.5 s over both passes (+7.4%). 16 of the 18 windows with speech were 4–25% slower at 224; the other two (Reacher 1400 −22%, Chernobyl 1100 −0.3%) are windows the old build crashed on. The text was identical on 19 of the 20; the 20th is Chernobyl 1100. Why a cap the windows never reach costs time isn't known. So the English default went to 448 on a GPU on 2026-12-15, under the rule below, and the rule tripped in its first run (window 8). It's back at 224 on every device. A value set in `INTEL_MAX_NEW_TOKENS_EN` wins on any device.
+Between 448 and 224 alone (the same image, no crashes), all 20 windows compare: 702.4 s against 754.5 s over both passes (+7.4%). 16 of the 18 windows with speech were 4–25% slower at 224; the other two (Reacher 1400 −22%, Chernobyl 1100 −0.3%) are windows the old build crashed on. The text was identical on 19 of the 20; the 20th is Chernobyl 1100. Why a cap the windows never reach costs time isn't known. So the English default went to 448 on a GPU on 2026-12-15, under the rule below, and the rule tripped in its first run (window 8). For large-v3 it's back at 224 on every device; large-v3-turbo, the INTEL default since window 9, gets 448 on a GPU. A value set in `INTEL_MAX_NEW_TOKENS_EN` wins on any device and model.
 
 **What covers the loop memory now:**
 

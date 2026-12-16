@@ -70,8 +70,8 @@ def _english_token_cap() -> Optional[int]:
     if 1 <= value <= 448 and value == int(value):
         return int(value)
     logger.warning(
-        "[Config] INTEL_MAX_NEW_TOKENS_EN=%s is not a whole number of tokens from 1 to 448; using the device's default "
-        "(224 on every device for now).",
+        "[Config] INTEL_MAX_NEW_TOKENS_EN=%s is not a whole number of tokens from 1 to 448; using the default "
+        "for the device and model (224, or 448 for large-v3-turbo on a GPU).",
         raw,
     )
     return None
