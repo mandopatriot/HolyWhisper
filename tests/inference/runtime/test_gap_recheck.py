@@ -86,13 +86,26 @@ class TestAccept:
             ([_seg(8.5, 10.4, "Where did you put the keys?")], ("", ""), "outside the gap"),
             ([_seg(10.2, 11.8, "go go go go go go go go go go go go go go go go go go")], ("", ""), "loop"),
             ([_seg(10.2, 11.8, "Thank you.")], ("", ""), "stock phrase"),
+            ([_seg(10.2, 11.0, "You."), _seg(11.0, 11.8, "You.")], ("", ""), "stock phrase"),
             ([_seg(10.2, 11.8, "Where did you put the keys?")], ("Where did you put the keys?", ""), "echo"),
+            ([_seg(10.2, 11.8, "In the style of a news broadcast.")], ("", "", "In the style of a news broadcast."), "echo"),
             ([_seg(10.2, 11.8, "One two three four five six seven eight nine ten eleven twelve thirteen")], ("", ""), "words per second"),
         ],
     )
     def test_verdicts(self, segments, neighbours, verdict):
         """Kept, or the first test failed."""
         assert gap_recheck_accept.verdict(segments, self.GAP, neighbours) == verdict
+
+
+def test_a_stock_phrase_someone_says_is_kept():
+    """ "Thank you." with Silero speech under it is a line, as speech_check rules."""
+    assert gap_recheck_accept.verdict([_seg(10.2, 11.8, "Thank you.")], (10.0, 12.0), ("", ""), [(10.0, 11.9)]) == "kept"
+
+
+def test_kept_segments_are_clipped_to_their_gap():
+    """Context-pad time is cut off a kept segment and its words, so it never overlaps the lines around the gap."""
+    out = gap_recheck_pack.clipped([{"start": 9.8, "end": 11.0, "text": "x", "words": [{"start": 9.8, "end": 10.3}]}], (10.0, 12.0))
+    assert (out[0]["start"], out[0]["end"], out[0]["words"][0]["start"]) == (10.0, 11.0, 10.0)
 
 
 class FakeModel:
@@ -133,7 +146,7 @@ def test_a_voiced_gap_is_decoded_and_its_text_kept(on, pipeline, tmp_path, monke
     model = FakeModel()
     out = gap_recheck.apply(model, "/a.wav", list(FIRST_PASS), None, options={"language": "en"}, consume=CONSUME)
     assert [s["text"] for s in out] == ["Before.", "Where did you put the keys?", "After."]
-    assert (out[1]["start"], out[1]["end"]) == (19.95, 21.35)
+    assert (out[1]["start"], out[1]["end"]) == (20.0, 21.35)
     assert model.calls[0][1]["vad_filter"] is False and model.calls[0][1]["language"] == "en"
     assert not list(tmp_path.iterdir())
 
@@ -162,6 +175,34 @@ def test_a_sung_gap_is_skipped_by_the_tagger(on, pipeline, monkeypatch):
     assert not model.calls
 
 
+def test_the_first_pass_task_and_prompt_are_used(on, pipeline):
+    """The clips are decoded as the first pass was: its task and prompt reach the engine."""
+    model = FakeModel()
+    gap_recheck.apply(
+        model, "/a.wav", list(FIRST_PASS), None, options={"language": "fr", "task": "translate", "initial_prompt": "Hi."}, consume=CONSUME
+    )
+    assert {k: model.calls[0][1][k] for k in ("language", "task", "initial_prompt")} == {
+        "language": "fr",
+        "task": "translate",
+        "initial_prompt": "Hi.",
+    }
+
+
+def test_a_tagger_that_fails_to_run_leaves_silero_to_decide(on, pipeline, monkeypatch):
+    """The tagger on, but its inference raises: the gap is decoded on Silero's word."""
+    monkeypatch.setattr(config_gap_recheck, "GAP_RECHECK_MIN_SPEECH_TAG", 0.1)
+    monkeypatch.setattr(gap_recheck.sung_models, "tagger_weights", lambda: {})
+
+    def broken(audio, weights):
+        """Inference fails."""
+        raise RuntimeError("tagger broke")
+
+    monkeypatch.setattr(gap_recheck.sound_tagger, "tags", broken)
+    model = FakeModel()
+    gap_recheck.apply(model, "/a.wav", list(FIRST_PASS), None, options={}, consume=CONSUME)
+    assert len(model.calls) == 1
+
+
 def test_diarized_requests_are_skipped(on, pipeline):
     """Speaker numbers come from one pass over the file; the re-check stays out, as the gap filler does."""
     model = FakeModel()
@@ -181,6 +222,15 @@ def test_the_dump_gets_features_and_text(on, pipeline, tmp_path, monkeypatch):
         1.6,
         "Where did you put the keys?",
     )
+
+
+def test_a_file_decoded_per_language_is_not_rechecked(monkeypatch):
+    """Two language runs: the gaps would need each run's language and task, so the re-check is left out."""
+    monkeypatch.setattr(run_decoding, "_one_call_per_language", lambda *a, **k: ([_seg(0, 1)], SimpleNamespace(language="en")))
+    monkeypatch.setattr(run_decoding, "_grouped", lambda runs, clips: [("en", []), ("fr", [])])
+    monkeypatch.setattr(run_decoding.gap_recheck, "apply", lambda *a, **k: pytest.fail("re-check called"))
+    results, _, _ = run_decoding.decode(None, "/a.wav", [], options={}, consume={"diarize": False})
+    assert len(results) == 1
 
 
 def test_run_decoding_hands_its_result_to_the_recheck(monkeypatch):

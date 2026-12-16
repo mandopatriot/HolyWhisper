@@ -575,19 +575,19 @@ With `GAP_RECHECK=true` (off by default) the gaps are checked with guards of the
 1. **Candidates:** every gap of `GAP_RECHECK_MIN_SEC` (0.5 s) or more between the decoded segments, and before the first and after the last.
 2. **Pre-screen,** with no decode:
    - Silero at `GAP_RECHECK_VAD_THRESHOLD` (0.25) must find at least `GAP_RECHECK_MIN_SPEECH_SEC` (0.3 s) of speech in the gap;
-   - the sung-lines sound tagger must give a mean Speech of at least `GAP_RECHECK_MIN_SPEECH_TAG` (0.1), and the gap must not be sung by the sung-lines rule (Singing/Speech below −0.75).
-3. **Packed decode:** the gaps that pass, with `GAP_RECHECK_PAD_SEC` (0.25 s) of context each side, are joined by 0.5 s of silence into clips of up to 30 s. Each clip is decoded once in the request's language with no VAD, the same on every engine, and each segment goes back to the gap holding its midpoint. A short clip alone would still cost a full 30 s encoder pass.
+   - the sung-lines sound tagger must give a mean Speech of at least `GAP_RECHECK_MIN_SPEECH_TAG` (0.1), and the gap must not be sung by the sung-lines rule (Singing/Speech below `SUNG_LINES_RATIO`, −0.75). `GAP_RECHECK_MIN_SPEECH_TAG=0` skips the tagger, and so does a tagger that can't load or run: then Silero alone decides, with a warning.
+3. **Packed decode:** the gaps that pass, with `GAP_RECHECK_PAD_SEC` (0.25 s) of context each side, are joined by 0.5 s of silence into clips of up to 30 s. Each clip is decoded once as the first pass was (its language, task and prompt) with no VAD, the same on every engine, and each segment goes back to the gap holding its midpoint. A short clip alone would still cost a full 30 s encoder pass.
 4. **Accept** per gap, all of:
    - at least 60% of the text's time inside the gap, not in the pad;
    - no loop: compression ratio 2.4 or less;
-   - no stock phrase over silence, no known hallucination phrase;
-   - no echo: under half its words in the line before or after;
+   - no known hallucination phrase, and not only stock phrases ("Thank you.") with no Silero speech under them, as the speech check rules; a stock phrase someone says is kept;
+   - no echo: under half its words in the line before or after, or in the prompt;
    - 0.5 to 6 words per second.
 
    Neither engine gives these segments a per-segment confidence (`avg_logprob` doesn't reach them on faster-whisper, and OpenVINO GenAI has none per segment), so the tests are the same on both.
-5. **Merge:** kept segments join the transcript before the gap filler, post-processing, the speech check and sung lines, which treat them like any other.
+5. **Merge:** kept segments, clipped to their gap, join the transcript before the gap filler, post-processing, the speech check and sung lines, which treat them like any other.
 
-Diarized requests are skipped, as the gap filler skips them. The log gets counts and each gap's verdict (at DEBUG), never its text. For the threshold sweep, `GAP_RECHECK_DUMP` writes every decoded gap's features, verdict and text to a local file.
+Diarized requests are skipped, as the gap filler skips them, and so is a file decoded per language (several language runs), whose gaps would each need their run's language and task. The log gets counts and each gap's verdict (at DEBUG), never its text. For the threshold sweep, `GAP_RECHECK_DUMP` writes every decoded gap's features, verdict and text to a local file.
 
 Not measured yet. The plan: one loose run per title (Silero 0.15, tagger floor 0, pad 0.5) with the dump on, every threshold swept offline over the dump, then the best settings end to end on the five CPU titles, against today's default and subgen turbo; then an A380 block. It becomes a proposed default only if spoken lines kept rise by at least half the gap to subgen with WER no worse on any title by more than 0.005, lines in silence and orphan text rise by no more than 10 on the five titles, the kept gap text scores right against the human subtitles, and the extra time stays under 25% of the decode.
 

@@ -111,3 +111,19 @@ def _word_in_file_time(word: dict, shift: float, piece: Piece) -> dict:
     moved["start"] = round(min(max(piece.start, float(word["start"]) + shift), piece.end), 2)
     moved["end"] = round(min(max(piece.start, float(word["end"]) + shift), piece.end), 2)
     return moved
+
+
+def clipped(segments: list, span: tuple) -> list:
+    """``segments`` (and their words) clipped to ``span``, the gap they were kept for; any left empty drop out."""
+    out = []
+    for segment in segments:
+        moved = dict(segment, start=max(span[0], float(segment["start"])), end=min(span[1], float(segment["end"])))
+        if segment.get("words"):
+            moved["words"] = [_word_within(word, span) for word in segment["words"]]
+        if moved["end"] > moved["start"]:
+            out.append(moved)
+    return out
+
+
+def _word_within(word: dict, span: tuple) -> dict:
+    return dict(word, start=min(max(span[0], float(word["start"])), span[1]), end=min(max(span[0], float(word["end"])), span[1]))
