@@ -19,9 +19,10 @@ on:
 permissions: {}
 
 concurrency:
-  group: security-scan
-  # A newer push's scan covers everything an older one would: let it take over.
-  cancel-in-progress: true
+  # Push scans share a group, and a newer push's scan takes over from an older one (it covers everything the older
+  # one would). Weekly and manual runs have their own group and never cancel a push scan.
+  group: security-scan-${{ github.event_name == 'push' && 'push' || 'other' }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
 
 jobs:
   scan:
