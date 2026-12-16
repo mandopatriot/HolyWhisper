@@ -45,10 +45,11 @@ SUBTITLE_MIN_GAP = config_paths.float_env("SUBTITLE_MIN_GAP", 0.084, minimum=0.0
 #: Ask the engine for word timings when laying out, so cues are timed from the words: the
 #: first cue starts at its first word (never before the segment), the last keeps the segment's
 #: end, and split cues follow their
-#: words. ``auto`` (the default) asks only on INTEL-WHISPER with INTEL_WORD_TIMESTAMPS on, the
-#: measured case: on four A380 titles, starts more than 1 s off the human cue fell from 6.8%
-#: to 3.9% of cues (compact + 0.3: 7.1% to 3.6%), with reading speed kept, for about 7% more
-#: decode time.
+#: words. ``auto`` (the default) asks on INTEL-WHISPER with INTEL_WORD_TIMESTAMPS on, and on
+#: FASTER-WHISPER on the CPU outside hybrid mode, the measured cases: on four A380 titles,
+#: starts more than 1 s off the human cue fell from 6.8% to 3.9% of cues (compact + 0.3: 7.1%
+#: to 3.6%), with reading speed kept, for about 7% more decode time; on five CPU titles,
+#: spoken lines kept rose from 2197 to 2246 of 2400 and lines in silence fell from 6 to 3.
 #: ``true`` asks on every engine that can give words, ``false`` never asks.
 #: Earlier (before the INTEL word-lead correction, and with the segment start kept) words
 #: moved starts after a pause early, so this was off.
