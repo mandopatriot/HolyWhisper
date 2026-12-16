@@ -85,7 +85,7 @@ _DETECTED_ENGINE = "FASTER-WHISPER"
 DEFAULT_MODEL = "Systran/faster-whisper-large-v3"
 
 # Check for baked-in OpenVINO model (for Intel Whisper)
-OV_MODEL_BAKED = "/app/system_models/whisper-openvino"
+OV_MODEL_BAKED = "/app/system_models/whisper-openvino-turbo"
 OV_MODEL_LEGACY = "/models/whisper-openvino"
 OV_MODEL_PATH = OV_MODEL_BAKED if os.path.exists(OV_MODEL_BAKED) else OV_MODEL_LEGACY
 

@@ -29,7 +29,11 @@ _ANY_EXCEPTION: tuple[type[Exception], ...] = (Exception,)
 _DOWNLOAD_ERRORS = (RuntimeError, ValueError, OSError, EOFError, ImportError, TypeError, KeyError)
 
 WHISPER_ID = "Systran/faster-whisper-large-v3"
-OV_MODEL_ID = "OpenVINO/whisper-large-v3-fp16-ov"
+#: The INTEL-WHISPER default: large-v3-turbo's fp16 OpenVINO export, at one revision. On the Arc A380
+#: (window 9, 2026-12-16) it decoded nine titles in 676 s against large-v3's 1989-2414 s, at WER 0.187
+#: against 0.178 and 4543 spoken lines kept against 4587, its worker at about 2 GB against 5-6.7 GB.
+OV_MODEL_ID = "OpenVINO/whisper-large-v3-turbo-fp16-ov"
+OV_MODEL_REVISION = "0250c28d68c7c10d6b5cb39707e876c0c66ab6f8"
 UVR_MODEL = "UVR-MDX-NET-Inst_HQ_3.onnx"
 # Re-exported, not restated. The digest lives in model_integrity, which is where every
 # verifier reads it from; keeping a second literal here meant a model update had to be
@@ -147,7 +151,7 @@ def ensure_ct2_whisper(target_dir, model_id=WHISPER_ID):
     )
 
 
-def ensure_openvino_whisper(target_dir, model_id=OV_MODEL_ID):
+def ensure_openvino_whisper(target_dir, model_id=OV_MODEL_ID, revision=OV_MODEL_REVISION):
     """Ensure the pre-converted OpenVINO Whisper IR exists in ``target_dir``."""
 
     def _download():
@@ -158,6 +162,7 @@ def ensure_openvino_whisper(target_dir, model_id=OV_MODEL_ID):
         # writes real files, not symlinks into the hub cache.
         hub.snapshot_download(
             repo_id=model_id,
+            revision=revision,
             local_dir=target_dir,
             max_workers=4,
         )
