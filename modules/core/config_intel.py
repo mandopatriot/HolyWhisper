@@ -230,7 +230,8 @@ INTEL_LOOP_REDECODE = os.environ.get("INTEL_LOOP_REDECODE", "true").strip().lowe
 #: a chunk ending at or over the recycle limit, and at least 256 MiB above the request's lowest
 #: reading (the recycle's own growth rule), rebuilds the pipeline before the next chunk, so such
 #: a spill lasts one chunk. ``speed`` decodes every chunk at 448 tokens per window;
-#: ``bounded`` only while the card has INTEL_TOKEN_GUARD_LOOP_MB free, else at
+#: ``bounded`` only while the card has INTEL_TOKEN_GUARD_LOOP_MB free above this worker's own
+#: reading (other processes on the card aren't counted), else at
 #: INTEL_TOKEN_GUARD_SAFE_CAP. A set INTEL_MAX_NEW_TOKENS_EN, or a request's own max_new_tokens,
 #: turns it off for that request. See docs/TUNING.md ("In-request memory guard").
 _GUARD_MODES = ("off", "speed", "bounded")
