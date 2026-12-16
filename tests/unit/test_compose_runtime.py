@@ -86,7 +86,8 @@ def test_build_cache_export_is_not_max():
 def test_model_settings_reach_the_container_from_the_environment():
     """remote_validate.sh --env ASR_MODEL=... used to be silently ignored: the value was hardcoded."""
     env = _env()
-    assert env["ASR_MODEL"] == "${ASR_MODEL:-Systran/faster-whisper-large-v3}"
+    # Empty, so a CPU host can get the turbo default; any value set is an explicit choice.
+    assert env["ASR_MODEL"] == "${ASR_MODEL:-}"
     assert env["ASR_COMPUTE_TYPE"] == "${ASR_COMPUTE_TYPE:-AUTO}"
     assert env["MAX_NPU_UNITS"] == "${MAX_NPU_UNITS:-1}"
 

@@ -14,6 +14,7 @@ def _fresh_context(monkeypatch):
     utils.THREAD_CONTEXT.reset()
     monkeypatch.setattr(config, "VAD_THRESHOLD", 0.5)
     monkeypatch.setattr(config_intel, "INTEL_VAD_THRESHOLD", 0.3)
+    monkeypatch.setattr(vad_threshold, "cpu_turbo_default", lambda: False)  # a GPU host unless a test says otherwise
     yield
     utils.THREAD_CONTEXT.reset()
 
@@ -86,3 +87,33 @@ def test_the_speech_check_region_splitting_and_resume_use_the_requests_threshold
 
     expected = 0.3 if engine == "INTEL-WHISPER" else 0.5
     assert [call.args[1] for call in detect.call_args_list] == [expected] * 3
+
+
+@pytest.mark.parametrize(("engine", "expected"), [("FASTER-WHISPER", 0.3), ("INTEL-WHISPER", 0.3), ("PARAKEET", 0.5)])
+def test_the_cpu_turbo_default_gives_faster_whisper_0_3(monkeypatch, engine, expected):
+    """FASTER-WHISPER under the CPU turbo default gets 0.3, the pair measured on five CPU titles."""
+    monkeypatch.setattr(vad_threshold, "cpu_turbo_default", lambda: True)
+    assert vad_threshold.for_engine(engine) == expected
+
+
+@pytest.mark.parametrize(
+    ("environ", "engine", "device", "turbo"),
+    [
+        ({}, "FASTER-WHISPER", "CPU", True),
+        ({"VAD_THRESHOLD": ""}, "FASTER-WHISPER", "CPU", True),  # compose forwards an empty value
+        ({"VAD_THRESHOLD": "0.5"}, "FASTER-WHISPER", "CPU", False),  # a set threshold wins
+        ({"ASR_MODEL": "Systran/faster-whisper-large-v3"}, "FASTER-WHISPER", "CPU", False),  # not the turbo default
+        ({}, "FASTER-WHISPER", "CUDA", False),
+        ({}, "INTEL-WHISPER", "CPU", False),
+    ],
+)
+def test_cpu_turbo_default_follows_the_turbo_rule_and_an_unset_threshold(monkeypatch, environ, engine, device, turbo):
+    """The same condition as the turbo weights, and only while VAD_THRESHOLD is unset or empty."""
+    monkeypatch.undo()
+    for name in ("VAD_THRESHOLD", "ASR_MODEL"):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in environ.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(config, "ASR_ENGINE", engine)
+    monkeypatch.setattr(config, "DEVICE", device)
+    assert vad_threshold.cpu_turbo_default() is turbo
