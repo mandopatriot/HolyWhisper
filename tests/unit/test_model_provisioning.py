@@ -58,7 +58,7 @@ def test_provision_models_marks_ready_on_success():
     with mock.patch.object(model_provisioning, "ensure_ct2_whisper", return_value=True) as ensure:
         assert model_provisioning.provision_models(_config()) is True
 
-    ensure.assert_called_once_with("/app/model_cache/whisper")
+    ensure.assert_called_once_with("/app/model_cache/whisper", "Systran/faster-whisper-large-v3")
     assert model_provisioning.is_ready() is True
     assert model_provisioning.get_progress()["percent"] == 100
 
@@ -145,7 +145,7 @@ def test_hybrid_host_provisions_both_weight_formats():
     ):
         assert model_provisioning.provision_models(config) is True
 
-    ensure_ct2.assert_called_once_with("/app/model_cache/whisper")
+    ensure_ct2.assert_called_once_with("/app/model_cache/whisper", "Systran/faster-whisper-large-v3")
     ensure_ov.assert_called_once_with("/app/model_cache/whisper-openvino")
 
 
@@ -159,7 +159,7 @@ def test_single_engine_host_provisions_only_its_own_weights():
     ):
         assert model_provisioning.provision_models(config) is True
 
-    ensure_ct2.assert_called_once_with("/app/model_cache/whisper")
+    ensure_ct2.assert_called_once_with("/app/model_cache/whisper", "Systran/faster-whisper-large-v3")
     ensure_ov.assert_not_called()
 
 
@@ -369,15 +369,15 @@ class TestWhisperAssetSelection:
         assert captured["args"] == ("/app/model_cache/whisper", "Systran/faster-whisper-medium")
 
     def test_default_weights_pass_only_the_destination(self):
-        """For the default model the repo id and the cache dir resolve to the same path, and
-        a destination is not a repository id."""
+        """For the default model the repo id and the cache dir resolve to the same path; a
+        destination is not a repository id, so the repo comes from CT2_REPO_ID (large-v3 when unset)."""
         captured = {}
         config = _config(MODEL_ID="/app/model_cache/whisper", CT2_CACHE_DIR="/app/model_cache/whisper")
 
         with mock.patch.object(model_provisioning, "ensure_ct2_whisper", lambda *a: captured.setdefault("args", a)):
             model_provisioning._ct2_provisioner(config, "FASTER-WHISPER")()
 
-        assert captured["args"] == ("/app/model_cache/whisper",)
+        assert captured["args"] == ("/app/model_cache/whisper", "Systran/faster-whisper-large-v3")
 
     def test_a_config_without_ct2_cache_dir_falls_back_to_model_id(self):
         """A config predating CT2_CACHE_DIR -- or a test double standing in for one."""
@@ -388,7 +388,7 @@ class TestWhisperAssetSelection:
         with mock.patch.object(model_provisioning, "ensure_ct2_whisper", lambda *a: captured.setdefault("args", a)):
             model_provisioning._ct2_provisioner(config, "FASTER-WHISPER")()
 
-        assert captured["args"] == ("/app/model_cache/whisper",)
+        assert captured["args"] == ("/app/model_cache/whisper", "Systran/faster-whisper-large-v3")
 
     def test_hybrid_mode_picks_the_repo_for_the_named_engine(self):
         """Hybrid mode picks the repo for the named engine."""

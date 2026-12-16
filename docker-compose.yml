@@ -143,7 +143,7 @@ services:
       - ASR_COMPUTE_TYPE=${ASR_COMPUTE_TYPE:-AUTO}
       # Model Weight Source (Faster-Whisper ID or local path). With PARAKEET or CANARY this
       # is the Whisper *companion* that answers language detection and other languages.
-      - ASR_MODEL=${ASR_MODEL:-Systran/faster-whisper-large-v3}
+      - ASR_MODEL=${ASR_MODEL:-}
       # ASR engine backend: AUTO, FASTER-WHISPER, INTEL-WHISPER, OPENAI-WHISPER, WHISPERX,
       # PARAKEET, CANARY.
       # AUTO resolves to FASTER-WHISPER on every host, whatever accelerators are present.
@@ -188,9 +188,10 @@ services:
       # vad_filter approach); mask = zero non-speech and decode the full timeline.
       - INTEL_VAD_MODE=${INTEL_VAD_MODE:-compact}
       # INTEL-WHISPER's Silero threshold (default 0.3). Empty = 0.3, or VAD_THRESHOLD if that is set,
-      # so a deployment's explicit VAD_THRESHOLD still wins; other engines use VAD_THRESHOLD (0.5).
+      # so a deployment's explicit VAD_THRESHOLD still wins; other engines use VAD_THRESHOLD (0.5, or
+      # 0.3 for FASTER-WHISPER under the CPU turbo default when VAD_THRESHOLD is empty).
       - INTEL_VAD_THRESHOLD=${INTEL_VAD_THRESHOLD:-}
-      # Silero threshold for the other engines (default 0.5; empty = 0.5).
+      # Silero threshold for the other engines (empty = 0.5; 0.3 for FASTER-WHISPER under the CPU turbo default).
       - VAD_THRESHOLD=${VAD_THRESHOLD:-}
       # Silence (s) between joined speech regions in compact mode (0-3).
       - INTEL_COMPACT_GAP_SEC=${INTEL_COMPACT_GAP_SEC:-0.5}

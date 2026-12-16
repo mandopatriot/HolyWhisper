@@ -14,19 +14,40 @@ import os
 
 from modules.core import engine_registry
 
+#: On a host whose ASR runs on the CPU, the default Whisper weights are large-v3-turbo instead of
+#: large-v3: about 3x faster on dev01 at the same WER on five episodes, with up to 1.5% fewer
+#: spoken lines kept (docs/TUNING.md, "large-v3-turbo on the CPU"). They get their own cache
+#: directory, so switching between the two never mixes weights. An explicit ASR_MODEL wins.
+CPU_DEFAULT_REPO = "large-v3-turbo"
+CPU_DEFAULT_CACHE_SUBDIR = "whisper-turbo"
+#: The default (non-CPU) weights' repository, downloaded into the default cache directory.
+DEFAULT_REPO = "Systran/faster-whisper-large-v3"
+
 #: openai-whisper takes a model *name* (or a .pt path), never a CTranslate2 directory.
 #: Its weights are fetched by the library itself into the cache directory below.
 OPENAI_WHISPER_DEFAULT_MODEL = "large-v3"
 
 
-def resolve_model_paths(*, asr_engine: str, asr_env: str, model_id: str, default_model: str, ov_cache_dir: str, ov_model_path: str) -> dict:
+def model_is_set(environ) -> bool:
+    """Whether ASR_MODEL names a model: compose forwards an empty value when it isn't set, and that counts as unset."""
+    return bool(str(environ.get("ASR_MODEL", "")).strip())
+
+
+def cpu_turbo(*, asr_model_set: bool, asr_engine: str, device: str) -> bool:
+    """Whether the default weights become large-v3-turbo: ASR_MODEL unset, and FASTER-WHISPER on the CPU."""
+    return not asr_model_set and asr_engine == engine_registry.ENGINE_FASTER_WHISPER and str(device).upper() == "CPU"
+
+
+def resolve_model_paths(
+    *, asr_engine: str, asr_env: str, model_id: str, default_model: str, ov_cache_dir: str, ov_model_path: str, turbo: bool = False
+) -> dict:
     """Resolve the concrete weights path for ``asr_engine``, plus the per-engine table.
 
     Weights are provisioned at runtime into the persistent cache volume rather than baked
     into the image, so the sentinels the engine-selection stage leaves behind ("OpenVINO",
     or the default HuggingFace id) are turned into real directories here.
     """
-    ct2_cache_dir = os.path.join(ov_cache_dir, "whisper")
+    ct2_cache_dir = os.path.join(ov_cache_dir, CPU_DEFAULT_CACHE_SUBDIR if turbo else "whisper")
     ov_cache_model_dir = os.path.join(ov_cache_dir, "whisper-openvino")
     openai_cache_dir = os.path.join(ov_cache_dir, "openai-whisper")
 
@@ -45,6 +66,8 @@ def resolve_model_paths(*, asr_engine: str, asr_env: str, model_id: str, default
     return {
         "MODEL_ID": model_id,
         "CT2_CACHE_DIR": ct2_cache_dir,
+        #: The repository the default CT2 weights are downloaded from into CT2_CACHE_DIR.
+        "CT2_REPO_ID": CPU_DEFAULT_REPO if turbo else DEFAULT_REPO,
         "OV_CACHE_MODEL_DIR": ov_cache_model_dir,
         "OV_MODEL_PATH": resolved_ov_model_path,
         "OPENAI_WHISPER_CACHE_DIR": openai_cache_dir,

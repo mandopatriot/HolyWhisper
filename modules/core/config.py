@@ -9,7 +9,6 @@ import importlib
 import logging
 import os
 
-from modules.core import config_fw_vad
 from modules.core.config_helpers import (
     calculate_cpu_parallel_limit,
     detect_hardware,
@@ -19,7 +18,7 @@ from modules.core.config_helpers import (
 from modules.core.constants import HALLUCINATION_PHRASES
 from modules.core.mount_helpers import get_custom_mount_points, resolve_temp_dir
 
-from . import config_model_paths, config_paths, config_resolution, config_segmentation, device_probe, engine_registry
+from . import config_fw_vad, config_model_paths, config_paths, config_resolution, config_segmentation, device_probe, engine_registry
 
 # Explicitly referenced to satisfy the unused-import check; both are part of this
 # module's public surface and are read through it by callers and tests.
@@ -91,7 +90,7 @@ OV_MODEL_LEGACY = "/models/whisper-openvino"
 OV_MODEL_PATH = OV_MODEL_BAKED if os.path.exists(OV_MODEL_BAKED) else OV_MODEL_LEGACY
 
 # Resolution: Prefer baked-in system models if the default model is selected
-ASR_ENV = os.environ.get("ASR_MODEL", DEFAULT_MODEL)
+ASR_ENV = os.environ.get("ASR_MODEL", "").strip() or DEFAULT_MODEL  # compose forwards an empty value
 SYS_WHISPER_PATH = "/app/system_models/whisper"
 
 if ASR_ENV == DEFAULT_MODEL and os.path.exists(SYS_WHISPER_PATH) and os.listdir(SYS_WHISPER_PATH):
@@ -258,9 +257,10 @@ _MODEL_PATHS = config_model_paths.resolve_model_paths(
     default_model=DEFAULT_MODEL,
     ov_cache_dir=OV_CACHE_DIR,
     ov_model_path=OV_MODEL_PATH,
+    turbo=config_model_paths.cpu_turbo(asr_model_set=config_model_paths.model_is_set(os.environ), asr_engine=ASR_ENGINE, device=DEVICE),
 )
 MODEL_ID = _MODEL_PATHS["MODEL_ID"]
-CT2_CACHE_DIR = _MODEL_PATHS["CT2_CACHE_DIR"]
+CT2_CACHE_DIR, CT2_REPO_ID = _MODEL_PATHS["CT2_CACHE_DIR"], _MODEL_PATHS["CT2_REPO_ID"]
 OV_CACHE_MODEL_DIR = _MODEL_PATHS["OV_CACHE_MODEL_DIR"]
 OV_MODEL_PATH = _MODEL_PATHS["OV_MODEL_PATH"]
 OPENAI_WHISPER_CACHE_DIR = _MODEL_PATHS["OPENAI_WHISPER_CACHE_DIR"]
