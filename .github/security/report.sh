@@ -52,6 +52,15 @@ post() {
     echo "The scan job ended before it could build a report: $RUN_URL" > "$body"
     failed=1
   fi
+  # The run's own page always gets the report. Where issues are turned off, that is the report:
+  # the run fails on findings, and nothing is written elsewhere.
+  [ -n "${GITHUB_STEP_SUMMARY:-}" ] && cat "$body" >> "$GITHUB_STEP_SUMMARY"
+  if [ "$(gh repo view "$GITHUB_REPOSITORY" --json hasIssuesEnabled --jq .hasIssuesEnabled)" != "true" ]; then
+    echo "Issues are turned off on $GITHUB_REPOSITORY: the report is in this run's summary."
+    cat "$body"
+    [ "$failed" = "1" ] && return 1
+    return 0
+  fi
   # Open or closed: one issue across runs, reopened when findings come back.
   local issue number state
   issue=$(gh issue list --state all --search "in:title \"$title\"" --json number,title,state \
