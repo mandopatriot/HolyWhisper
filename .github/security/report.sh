@@ -32,7 +32,14 @@ build() {
 
 post() {
   if [ "$EVENT" = "push" ]; then
-    head=$(git ls-remote "https://github.com/${GITHUB_REPOSITORY}.git" refs/heads/all-fixes | cut -f1)
+    local head="" try
+    for try in 1 2 3; do
+      head=$(git ls-remote "https://github.com/${GITHUB_REPOSITORY}.git" refs/heads/all-fixes | cut -f1) || head=""
+      [ -n "$head" ] && break
+      [ "$try" -lt 3 ] && sleep 10
+    done
+    # Unknown after three tries: report rather than drop a result that may be the newest.
+    [ -n "$head" ] || echo "Couldn't read the head of all-fixes; reporting this result."
     if [ -n "$head" ] && [ "$head" != "$SHA" ]; then
       echo "all-fixes is at ${head::7} now, past ${SHA::7}: this result is stale, so the newer scan reports."
       return 0
