@@ -10,6 +10,7 @@ wrong language (translation_guard).
 from __future__ import annotations
 
 import functools
+import importlib
 import json
 import os
 
@@ -27,6 +28,8 @@ def is_turbo(model: str) -> bool:
     often does not, and before provisioning there is no file yet, so then the name does: the
     last path component or hub id containing "turbo".
     """
+    if not str(model or "").strip():
+        return False
     layers = _layers(model)
     if layers is not None:
         return layers == (TURBO_ENCODER_LAYERS, TURBO_DECODER_LAYERS)
@@ -42,3 +45,14 @@ def _layers(model: str) -> tuple[int, int] | None:
         return None
     layers = (data.get("encoder_layers"), data.get("decoder_layers")) if isinstance(data, dict) else (None, None)
     return layers if all(isinstance(value, int) for value in layers) else None
+
+
+def turbo_model_in_use() -> str | None:
+    """The first Whisper weights this deployment loads that are turbo (two engines on a hybrid host), or None.
+
+    The NeMo engines count too: their Whisper companion loads ASR_MODEL, and it answers every
+    language the NeMo model doesn't.
+    """
+    config = importlib.import_module("modules.core.config")
+    models = (str(config.model_id_for_engine(engine) or "") for engine in config.engines_in_use())
+    return next((model for model in models if is_turbo(model)), None)

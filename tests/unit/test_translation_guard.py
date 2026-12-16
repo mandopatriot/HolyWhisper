@@ -31,7 +31,7 @@ def _deployment(models):
 @pytest.mark.parametrize("task", ["translate", "Translate", " TRANSLATE "])
 def test_translate_on_turbo_is_refused_with_a_400_message(task):
     """The message names the model and says what to do instead, however the task is spelled."""
-    with _deployment({"INTEL-WHISPER": TURBO}), pytest.raises(ValueError, match="large-v3-turbo .*can only transcribe"):
+    with _deployment({"INTEL-WHISPER": TURBO}), pytest.raises(ValueError, match="large-v3-turbo.*can only transcribe"):
         translation_guard.checked({"task": task, "language": "de"})
 
 
@@ -64,10 +64,17 @@ def test_turbo_on_either_engine_refuses(models):
 
 
 @pytest.mark.parametrize("engine", ["PARAKEET", "CANARY"])
-def test_a_nemo_engine_is_not_judged_by_its_weights(engine):
-    """PARAKEET and CANARY route translation to their large-v3 companion."""
-    with _deployment({engine: "large-v3-turbo"}):
-        assert translation_guard.refusal({"task": "translate"}) is None
+@pytest.mark.parametrize(("companion", "refused"), [("large-v3-turbo", True), ("Systran/faster-whisper-large-v3", False)])
+def test_a_nemo_engine_is_judged_by_its_whisper_companion(engine, companion, refused):
+    """The companion loads ASR_MODEL and answers the languages the NeMo model doesn't: turbo there refuses too."""
+    with _deployment({engine: companion}):
+        assert bool(translation_guard.refusal({"task": "translate"})) is refused
+
+
+def test_the_message_names_no_path():
+    """A custom ASR_MODEL path never reaches the 400 body."""
+    with _deployment({"INTEL-WHISPER": "/srv/secret/whisper-openvino-turbo"}):
+        assert "/srv/secret" not in translation_guard.refusal({"task": "translate"})
 
 
 def test_the_route_params_builder_refuses(monkeypatch):

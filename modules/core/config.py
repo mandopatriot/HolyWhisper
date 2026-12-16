@@ -87,7 +87,7 @@ DEFAULT_MODEL = "Systran/faster-whisper-large-v3"
 # Check for baked-in OpenVINO model (for Intel Whisper)
 OV_MODEL_BAKED = "/app/system_models/" + config_model_paths.OV_CACHE_SUBDIR
 OV_MODEL_LEGACY = "/models/whisper-openvino"
-OV_MODEL_PATH = OV_MODEL_BAKED if os.path.exists(OV_MODEL_BAKED) else OV_MODEL_LEGACY
+OV_MODEL_PATH = OV_MODEL_BAKED  # the legacy /models/whisper-openvino holds large-v3, never the default
 
 # Resolution: Prefer baked-in system models if the default model is selected
 ASR_ENV = os.environ.get("ASR_MODEL", "").strip() or DEFAULT_MODEL  # compose forwards an empty value

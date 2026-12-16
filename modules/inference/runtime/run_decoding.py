@@ -28,6 +28,7 @@ the call is the plain whole-file one it always was.
 
 import logging
 
+from modules.core import whisper_family
 from modules.inference.runtime import gap_recheck, model_segment_processing, resumable_decode, speech_clips
 
 logger = logging.getLogger(__name__)
@@ -146,6 +147,10 @@ def _for_another_language(call: dict, options: dict, language: str, clips: int) 
         logger.info("[ASR] Decoding %d clip(s) in %s without the caller's prompt", clips, language)
     call["initial_prompt"] = None
     if options.get("force_transcription") and not _translates(call.get("task")):
+        if whisper_family.turbo_model_in_use():
+            # Turbo can't translate: it would return the clip's own language labelled as the file's.
+            logger.info("[ASR] Transcribing %d clip(s) in %s as they are: large-v3-turbo can't translate them", clips, language)
+            return
         logger.info("[ASR] Translating %d clip(s) in %s: transcription is forced to %s", clips, language, options.get("language"))
         call["task"] = "translate"
 
