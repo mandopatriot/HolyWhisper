@@ -47,9 +47,10 @@ from modules.inference.runtime.concurrency import _determine_preemption_needed, 
 
 logger = logging.getLogger(__name__)
 
-#: After a worker crash on a word-timestamp decode, how far past the crash point word timestamps
-#: stay off: one INTEL-WHISPER chunk (intel_engine.find_split_points' target), which bounds what
-#: is left of the chunk that crashed. Past it they come back on.
+#: After a worker crash on a word-timestamp decode, how far past the last kept segment word timestamps
+#: stay off: INTEL-WHISPER's chunk target (intel_engine.find_split_points), which covers what is left of
+#: the chunk that crashed (and, counted from the last kept end, may reach into the next). Past it they
+#: come back on.
 PHRASES_AFTER_CRASH_SEC = 300.0
 
 
