@@ -42,10 +42,14 @@ _SCRUBBED_KEYS = ("authorization", "x-api-key", "api_key", "admin_api_key", "coo
 # (log breadcrumbs, exception messages, tag values) before it can leave the process.
 # A path runs to its first file extension even across spaces ("/media/My Movie.mkv"), else to
 # the next whitespace; over-redacting a sentence is the safe failure.
-_PATH_RE = re.compile(r"(?:[A-Za-z]:)?[\\/](?:[^'\"\n]*?\.[A-Za-z0-9]{1,5}\b|[^\s'\"]+)")
-# Bare media/subtitle file names ("private-interview.wav") with no directory in front.
+# The lazy run before an extension is bounded (255): unbounded, every "/" scanned to the end of the
+# line, so a long line of "/ " pairs took quadratic time (CodeQL py/polynomial-redos).
+_PATH_RE = re.compile(r"(?:[A-Za-z]:)?[\\/](?:[^'\"\n]{0,255}?\.[A-Za-z0-9]{1,5}\b|[^\s'\"]+)")
+# Bare media/subtitle file names ("private-interview.wav") with no directory in front. A match starts
+# only where a name starts (the lookbehind): otherwise a long "a.a.a…" run was retried from every
+# position, quadratic time (CodeQL py/polynomial-redos).
 _FILENAME_RE = re.compile(
-    r"[\w.\-]+\.(?:wav|mp3|m4a|aac|flac|ogg|opus|wma|webm|mp4|mkv|mov|avi|wmv|ts|m2ts|srt|vtt|ass|json)\b",
+    r"(?<![\w.\-])[\w.\-]+\.(?:wav|mp3|m4a|aac|flac|ogg|opus|wma|webm|mp4|mkv|mov|avi|wmv|ts|m2ts|srt|vtt|ass|json)\b",
     re.IGNORECASE,
 )
 # IPv4/IPv6 addresses (admin audit lines log the client peer and X-Forwarded-For).
