@@ -433,14 +433,34 @@ jobs:
             -v whisper-pro-asr-tool-cache:/var/cache/whisper-pro-asr-tools \
             whisper-pro-asr-test /bin/bash -c "tests/run_suite.sh"
 
+  sonar-token:
+    name: SonarQube token present
+    # A job-level `if` cannot read `secrets`, so this says, as an output, only whether
+    # SONAR_TOKEN is set (never its value). A repository without one (a fork, or a copy with no
+    # SonarCloud project) then skips the analysis instead of failing it on every run.
+    runs-on: ubuntu-latest
+    permissions: {}
+    outputs:
+      present: ${{ steps.check.outputs.present }}
+    steps:
+      - id: check
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: |
+          if [ -n "$SONAR_TOKEN" ]; then echo "present=true" >> "$GITHUB_OUTPUT"; else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "No SONAR_TOKEN in this repository: SonarQube Cloud Analysis is skipped." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
   sonarqube:
     name: SonarQube Cloud Analysis
     # Runs after the two coverage-producing stages so the analysis carries real coverage
     # rather than reporting every line as uncovered. `always()` so that a failing test
     # stage still gets analysed -- that is when the findings matter most; the download
     # steps tolerate a missing report from a stage that never produced one.
-    needs: [python-tests, js-unit-tests]
-    # Two conditions beyond the test-stage guard:
+    needs: [python-tests, js-unit-tests, sonar-token]
+    # Three conditions beyond the test-stage guard. Without SONAR_TOKEN (sonar-token above)
+    # there is nothing to analyse with, so the job is skipped rather than failed.
     #
     # A fork pull request cannot read SONAR_TOKEN, so the scan could only ever fail there
     # and block the gate on a contribution nobody can fix from the fork side.
@@ -453,6 +473,7 @@ jobs:
     # publish jobs run only on main, a release branch or a tag, where this still runs.
     if: >-
       always() && needs.python-tests.result != 'cancelled' &&
+      needs.sonar-token.outputs.present == 'true' &&
       (github.event_name != 'pull_request' ||
        github.event.pull_request.head.repo.full_name == github.repository) &&
       (github.event_name == 'pull_request' ||
