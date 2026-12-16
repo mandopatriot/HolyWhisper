@@ -165,13 +165,16 @@ def _after_pass(segments, crash, paused: bool, carry: tuple, *, consume: dict, c
 class _CrashWatch:
     """A segment stream that ends, rather than raises, when its worker dies natively.
 
-    Only on a word-timestamp pass (``watch``): that is the crash resumable here. A timeout or an
-    error the worker reported is raised as before, and so is any crash on a pass without words.
+    Only on a word-timestamp pass (``watch``) whose stream has actually returned words: that is the
+    crash resumable here. The isolated engine itself retries a crash before the first segment
+    without words, so a stream that has returned no words may already be that words-off retry, and
+    its crash is raised. A timeout or an error the worker reported is raised as before.
     """
 
     def __init__(self, segments, *, watch: bool):
         self._segments = iter(segments)
         self._watch = watch
+        self._words_seen = False
         self.crash: Exception | None = None
 
     def __iter__(self):
@@ -179,12 +182,20 @@ class _CrashWatch:
 
     def __next__(self):
         try:
-            return next(self._segments)
+            segment = next(self._segments)
         except worker_channel.WorkerError as exc:
-            if not (self._watch and _crashed(exc)):
+            if not (self._watch and self._words_seen and _crashed(exc)):
                 raise
             self.crash = exc
             raise StopIteration from exc
+        self._words_seen = self._words_seen or _has_words(segment)
+        return segment
+
+
+def _has_words(segment) -> bool:
+    """Whether a segment (an object, or an isolated worker's dict) carries word timings."""
+    words = segment.get("words") if isinstance(segment, dict) else getattr(segment, "words", None)
+    return bool(words)
 
 
 def _crashed(exc: Exception) -> bool:
