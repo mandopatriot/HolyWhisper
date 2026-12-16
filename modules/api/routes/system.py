@@ -375,7 +375,7 @@ async def update_settings(request: Request):
     try:
         return await _update_settings_impl(request)
     except (RuntimeError, OSError, ValueError, KeyError, AttributeError, TypeError) as e:
-        msg, code = routes_utils.generic_error(e, "System")
+        msg, code = routes_utils.generic_error(e, "System", 404 if isinstance(e, FileNotFoundError) else 500)
         return JSONResponse(content={"error": msg}, status_code=code)
 
 
