@@ -1,0 +1,3 @@
+name: fork CodeQL config
+paths-ignore:
+  - tests
