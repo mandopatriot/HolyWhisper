@@ -666,7 +666,7 @@ The decoder often starts a segment at the end of the sound before the speech: cr
 
 - Example: Cars, Tex's "That was one close finish", decoder segment 11:01.33–11:08.91, first word at 11:06.14. Without words the cue ran 11:01.33–11:06.33; with words it starts at 11:06.14 (the human cue: 11:06.23).
 
-`SUBTITLE_LAYOUT_WORDS=auto` (the default) asks for words on INTEL-WHISPER with `INTEL_WORD_TIMESTAMPS=true`.
+`SUBTITLE_LAYOUT_WORDS=auto` (the default) asks for words on INTEL-WHISPER with `INTEL_WORD_TIMESTAMPS=true`, and on FASTER-WHISPER on the CPU (outside hybrid mode).
 
 **Measured** on an Arc A380 (image all-fixes-d2a48c6) by laying out the same decodes with and without words. Four titles (Secret Invasion S01E05, Ted Lasso, Chernobyl, Cars); starts against the human cue, mean per title:
 
@@ -690,8 +690,16 @@ The decoder often starts a segment at the end of the sound before the speech: cr
 - With compact + 0.3 the cues are shorter either way (28% under 1.2 s with words, 22% without): compact itself ends a segment at its last word when it has words.
 - **Cost:** the word pass, about 7% more decode time (the same four titles: 1405 s with words, 1315 s without).
 - Before this change the layout kept the segment's own start even when it had words, and INTEL word times ran about 0.2 s early (before `INTEL_WORD_LEAD_SEC`). That is why it was off until now.
-- **faster-whisper:** a client that asks for `word_timestamps=true` on an SRT request gets the same cues as before. faster-whisper already starts and ends each segment at its first and last word when it returns words (all 908 segments of S01E05 and Ted Lasso on dev01's CPU), so first-word timing changes nothing there: the two renderings are byte-identical.
-- `true` asks every engine except WhisperX; it is not measured on faster-whisper or the NeMo engines, and an engine that returns no words (such as `CANARY`) falls back to character-share timing. In `HYBRID_ENGINES` mode `auto` doesn't ask, since the unit, and so the engine, is chosen after the request is read.
+- **faster-whisper on the CPU (measured 2026-12-16, all-fixes-8949fbe, turbo, VAD 0.3, the five CPU titles, SRT):** with words, the layout splits long segments at word times, and more cues line up with the human ones. An earlier check (the cue times of S01E05 and Ted Lasso) found the renderings identical; on the current build they aren't (S01E05: 351 cues → 367).
+
+  | | WER (mean per title) | spoken lines kept (of 2400) | starts within 0.2 s | median start error | loop cues | lines in silence |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | no words (the old `auto`) | 0.142 | 2197 | 50.0% | 0.205 s | 16 | 6 |
+  | words through the layout | 0.141 | 2246 | 51.7% | 0.190 s | 17 | 3 |
+  | subgen turbo (reference) | 0.124 | 2268 | 42.5% | 0.247 s | 20 | 73 |
+
+  The gain is the layout's, not the decode's. A separate control, at the 1200 ms pad (so not comparable with the table, which is at the default pad: 2197 without words), asked faster-whisper for words but dropped them before the layout: first-word starts, and no more kept lines (2229 with words, against 2230 without). At the default pad, the +49 (2197 → 2246) comes with the words reaching the layout. **Cost: none measurable.** On a quiet dev01 (cores 4-7, one fresh container per run, nothing else running), one clean pair over the five titles took 893.9 s with words against 931.7 s without (−4.1%), per title between −13.5% and +8.7%, which is run-to-run noise. Two more rounds overlapped other work and aren't counted. The word timestamps come from the same decode: the layout run's SRTs were byte-identical to the earlier runs that asked for words by request.
+- `true` asks every engine except WhisperX; it is not measured on faster-whisper on a GPU or on the NeMo engines, and an engine that returns no words (such as `CANARY`) falls back to character-share timing. In `HYBRID_ENGINES` mode `auto` doesn't ask, since the unit, and so the engine, is chosen after the request is read.
 
 ### Word Timestamps
 
