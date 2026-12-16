@@ -67,7 +67,14 @@ RUN ./configure --prefix=/usr/local --disable-debug --disable-doc --disable-stat
 ARG RUNTIME_BASE
 FROM ${RUNTIME_BASE} AS runtime-base
 USER root
+# The OpenVINO base installs Ubuntu's python3-pip, which pulls in setuptools 68.1.2, wheel 0.42.0
+# and pkg_resources (Trivy: CVE-2024-6345, CVE-2025-47273, CVE-2026-24049). Nothing uses them: every
+# pip call runs the /opt/venv pip, and a venv needs python3-venv, not python3-pip. Purged here,
+# before the flatten, so their bytes never ship. Absent on plain ubuntu, where this does nothing.
 RUN rm -rf /opt/intel/openvino/samples /opt/intel/openvino/docs \
+  && for p in python3-pip python3-wheel python3-setuptools python3-pkg-resources; do \
+    if dpkg -s "$p" >/dev/null 2>&1; then dpkg --purge "$p"; fi; \
+  done \
   && mkdir /merged-usr-links \
   && for d in bin lib lib64 sbin; do if [ -L "/$d" ]; then cp -P "/$d" /merged-usr-links/; fi; done
 USER nobody
@@ -138,9 +145,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
   patchelf=* \
   ca-certificates=* \
   python3=* \
-  python3-pip=* \
-  python3-venv=* \
-  software-properties-common=*
+  python3-venv=*
 
 # The OpenVINO base ships VIRTUAL_ENV=/opt/venv and puts it on PATH; plain ubuntu does
 # not. Create it when absent so both bases land dependencies in the same place.
@@ -208,6 +213,10 @@ RUN --mount=type=cache,target=/root/.cache \
   --mount=type=cache,target=/var/cache/apt,sharing=locked \
   --mount=type=cache,target=/var/lib/apt,sharing=locked \
   apt-get update && \
+  # The packages before the toolchain: strip_build_artifacts.sh purges exactly what was added
+  # since, instead of trusting apt's auto-installed marks, which live in the shared
+  # /var/lib/apt cache mount and so depend on what other builds left there.
+  dpkg-query -W -f='${binary:Package}\n' > /tmp/apt-before && \
   apt-get install -y --no-install-recommends build-essential=* python3-dev=* && \
   PYTHONDONTWRITEBYTECODE=1 python3 -m pip install --no-cache-dir "poetry==${POETRY_VERSION}" && \
   # 2, not 4. BuildKit runs the independent stages of a target concurrently, so on the
@@ -234,6 +243,10 @@ RUN --mount=type=cache,target=/root/.cache \
   --mount=type=cache,target=/var/cache/apt,sharing=locked \
   --mount=type=cache,target=/var/lib/apt,sharing=locked \
   apt-get update && \
+  # The packages before the toolchain: strip_build_artifacts.sh purges exactly what was added
+  # since, instead of trusting apt's auto-installed marks, which live in the shared
+  # /var/lib/apt cache mount and so depend on what other builds left there.
+  dpkg-query -W -f='${binary:Package}\n' > /tmp/apt-before && \
   apt-get install -y --no-install-recommends build-essential=* python3-dev=* && \
   PYTHONDONTWRITEBYTECODE=1 python3 -m pip install --no-cache-dir "poetry==${POETRY_VERSION}" && \
   # 2, not 4. BuildKit runs the independent stages of a target concurrently, so on the
