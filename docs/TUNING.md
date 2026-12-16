@@ -360,7 +360,7 @@ At 448 tokens per window a looping window can take the worker past the card duri
 
 **A failed rebuild** (an error, or a load that leaves no pipeline) ends the worker, so its parent restarts it and the request takes the usual died-worker path. With isolation off, the error is raised instead.
 
-**Whether the rebuild frees the memory:** on dev01's CPU, dropping the pipeline and collecting took a process from 8312 MiB (after a looping clip at 448) back to 262 MiB, and the rebuild took 1.2 s. On the A380 that's checked in window 10: the reading after each rebuild must fall back to near a fresh worker's.
+**Whether the rebuild frees the memory:** on dev01's CPU, dropping the pipeline and collecting took a process from 8312 MiB (after a looping clip at 448) back to 262 MiB, and the rebuilt pipeline started at 424 MiB. On the A380 that's checked in window 10: the reading after each rebuild must fall back to near a fresh worker's.
 
 Not measured yet. Window 10 compares `speed`, `bounded` and 224 on the ten titles: speed, readings after each title, rebuilds per title, and host memory across requests.
 
