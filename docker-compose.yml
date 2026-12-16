@@ -268,6 +268,14 @@ services:
       - HALLUCINATION_COMPRESSION_RATIO=${HALLUCINATION_COMPRESSION_RATIO:-4.0}
       # Drop stock phrases ("you", "Thank you.") with no Silero speech near them.
       - SPEECH_CHECK=${SPEECH_CHECK:-true}
+      # Gap re-check (off): decode speech again where the first pass wrote nothing (docs/TUNING.md, "Gap re-check").
+      - GAP_RECHECK=${GAP_RECHECK:-false}
+      - GAP_RECHECK_MIN_SEC=${GAP_RECHECK_MIN_SEC:-0.5}
+      - GAP_RECHECK_VAD_THRESHOLD=${GAP_RECHECK_VAD_THRESHOLD:-0.25}
+      - GAP_RECHECK_MIN_SPEECH_SEC=${GAP_RECHECK_MIN_SPEECH_SEC:-0.3}
+      - GAP_RECHECK_MIN_SPEECH_TAG=${GAP_RECHECK_MIN_SPEECH_TAG:-0.1}
+      - GAP_RECHECK_PAD_SEC=${GAP_RECHECK_PAD_SEC:-0.25}
+      - GAP_RECHECK_DUMP=${GAP_RECHECK_DUMP:-}
 
       # --- [INFERENCE PARAMETERS] ---
       # Generation Search Breadth (Higher = more accurate, lower = faster)

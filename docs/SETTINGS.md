@@ -118,6 +118,13 @@ Every environment variable the service reads, one row each. A setting already de
 
 | Variable | Default | Description |
 | --- | --- | --- |
+| `GAP_RECHECK` | `false` | Decode speech again where the first pass wrote nothing, with its own guards against invented text. Off while it is measured. See [TUNING.md, Gap re-check](TUNING.md#gap-re-check-gap_recheck). |
+| `GAP_RECHECK_DUMP` | empty | Measurement only: a local JSON-lines file that gets each decoded gap's features, verdict and text, for the offline threshold sweep. Empty writes nothing. |
+| `GAP_RECHECK_MIN_SEC` | `0.5` | The shortest gap (s) between segments that is checked. See [TUNING.md](TUNING.md#gap-re-check-gap_recheck). |
+| `GAP_RECHECK_MIN_SPEECH_SEC` | `0.3` | Seconds of Silero speech a gap needs before it is decoded. See [TUNING.md](TUNING.md#gap-re-check-gap_recheck). |
+| `GAP_RECHECK_MIN_SPEECH_TAG` | `0.1` | The sound tagger's mean Speech probability a gap needs; `0` skips the tagger and its sung check. See [TUNING.md](TUNING.md#gap-re-check-gap_recheck). |
+| `GAP_RECHECK_PAD_SEC` | `0.25` | Seconds of context decoded on each side of a gap. See [TUNING.md](TUNING.md#gap-re-check-gap_recheck). |
+| `GAP_RECHECK_VAD_THRESHOLD` | `0.25` | Silero's speech threshold for the gap pre-screen. See [TUNING.md](TUNING.md#gap-re-check-gap_recheck). |
 | `HALLUCINATION_COMPRESSION_RATIO` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `SPEECH_CHECK` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `SPEECH_CHECK_PAD_SEC` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
