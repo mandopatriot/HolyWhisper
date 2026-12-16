@@ -5,6 +5,8 @@ CodeQL found two polynomial regexes here (py/polynomial-redos): _FILENAME_RE ret
 The text redact() sees is bound for Sentry (breadcrumbs, exception messages).
 """
 
+import random
+import re
 import time
 
 import pytest
@@ -41,12 +43,32 @@ def test_redaction_is_unchanged(text, redacted):
     assert error_reporting.redact(text) == redacted
 
 
-@pytest.mark.parametrize("text", ["a." * 32_000 + "!", "/ " * 32_000, "\\ " * 32_000, "-" * 64_000])
+@pytest.mark.parametrize("text", ["a." * 64_000 + "!", "/ " * 64_000, "\\ " * 64_000, "-" * 128_000])
 def test_long_adversarial_text_is_redacted_in_linear_time(text):
-    """64k characters in under half a second each, with room for a loaded CI runner (tens of ms on dev01).
+    """128k characters in under 2 s, generous for a loaded runner: the scan takes tens of ms on dev01.
 
-    The old patterns took about 4 s ("/ " runs) and about a minute ("a.a.a…") on the same input.
+    The old patterns took about 16 s ("/ " runs) and minutes ("a.a.a…") on the same input, so a
+    quadratic regression still fails clearly.
     """
     start = time.perf_counter()
     error_reporting.redact(text)
-    assert time.perf_counter() - start < 0.5
+    assert time.perf_counter() - start < 2.0
+
+
+def test_a_long_path_with_spaces_is_redacted_whole():
+    """No length limit: a 500-character path with spaces goes up to its extension, as before."""
+    text = "failed /media/" + "My Very Long Folder Name/" * 20 + "private-record.txt done"
+    assert error_reporting.redact(text) == "failed [path] done"
+
+
+#: The single regex the path scan replaces; it is only safe on short text.
+_PATH_REGEX = re.compile(r"(?:[A-Za-z]:)?[\\/](?:[^'\"\n]*?\.[A-Za-z0-9]{1,5}\b|[^\s'\"]+)")
+
+
+def test_the_path_scan_matches_the_regex_it_replaces():
+    """On 5,000 random short strings of path characters, the scan redacts exactly what the regex did."""
+    rng = random.Random(7)
+    alphabet = "/\\ .aB1:'\"\nC_-xyz.mkvWAV"
+    for _ in range(5_000):
+        text = "".join(rng.choice(alphabet) for _ in range(rng.randint(0, 30)))
+        assert error_reporting.redact_paths(text) == _PATH_REGEX.sub("[path]", text), repr(text)

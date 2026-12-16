@@ -14,6 +14,7 @@ list is documented in ``docs/OBSERVABILITY.md``. Emitting a name that is not in 
 catalog is rejected so the catalog stays complete.
 """
 
+import bisect
 import importlib
 import json
 import logging
@@ -42,9 +43,16 @@ _SCRUBBED_KEYS = ("authorization", "x-api-key", "api_key", "admin_api_key", "coo
 # (log breadcrumbs, exception messages, tag values) before it can leave the process.
 # A path runs to its first file extension even across spaces ("/media/My Movie.mkv"), else to
 # the next whitespace; over-redacting a sentence is the safe failure.
-# The lazy run before an extension is bounded (255): unbounded, every "/" scanned to the end of the
-# line, so a long line of "/ " pairs took quadratic time (CodeQL py/polynomial-redos).
-_PATH_RE = re.compile(r"(?:[A-Za-z]:)?[\\/](?:[^'\"\n]{0,255}?\.[A-Za-z0-9]{1,5}\b|[^\s'\"]+)")
+# Matched by redact_paths, which gives exactly what the regex
+#   (?:[A-Za-z]:)?[\\/](?:[^'"\n]*?\.[A-Za-z0-9]{1,5}\b|[^\s'"]+)
+# matched, in linear time: as one regex, every "/" scanned to the end of its line for an
+# extension, so a long line of "/ " pairs took quadratic time (CodeQL py/polynomial-redos), and
+# bounding that scan left the end of a long path with spaces unredacted. Here each extension
+# and line break is found once, and each path start looks up the next ones.
+_PATH_START_RE = re.compile(r"(?:[A-Za-z]:)?[\\/]")
+_EXTENSION_RE = re.compile(r"\.[A-Za-z0-9]{1,5}\b")
+_PATH_STOP_RE = re.compile(r"['\"\n]")
+_PATH_TOKEN_RE = re.compile(r"[^\s'\"]+")
 # Bare media/subtitle file names ("private-interview.wav") with no directory in front. A match starts
 # only where a name starts (the lookbehind): otherwise a long "a.a.a…" run was retried from every
 # position, quadratic time (CodeQL py/polynomial-redos).
@@ -104,9 +112,46 @@ def _scrub(mapping: Any) -> None:
             mapping[key] = "[scrubbed]"
 
 
+def _next_at_or_after(positions: list, index: int) -> int:
+    """The first of the sorted ``positions`` at or after ``index``, or -1."""
+    found = bisect.bisect_left(positions, index)
+    return positions[found] if found < len(positions) else -1
+
+
+def _path_end(text: str, after: int, extensions: tuple, stops: list) -> int:
+    """Where a path whose separator ends at ``after`` ends, or -1 when nothing follows it.
+
+    To its first extension before the next quote or line break, else to the next whitespace.
+    """
+    starts, ends = extensions
+    found = bisect.bisect_left(starts, after)
+    stop = _next_at_or_after(stops, after)
+    if found < len(starts) and (stop < 0 or starts[found] < stop):
+        return ends[found]
+    token = _PATH_TOKEN_RE.match(text, after)
+    return token.end() if token else -1
+
+
+def redact_paths(text: str) -> str:
+    """Replace each absolute path (POSIX or Windows) with ``[path]``, in linear time."""
+    found = list(_EXTENSION_RE.finditer(text))
+    extensions = ([m.start() for m in found], [m.end() for m in found])
+    stops = [m.start() for m in _PATH_STOP_RE.finditer(text)]
+    parts, done, start = [], 0, _PATH_START_RE.search(text)
+    while start:
+        end = _path_end(text, start.end(), extensions, stops)
+        if end < 0:
+            start = _PATH_START_RE.search(text, start.start() + 1)
+            continue
+        parts += [text[done : start.start()], "[path]"]
+        done = end
+        start = _PATH_START_RE.search(text, end)
+    return "".join(parts) + text[done:]
+
+
 def redact(text: Any) -> str:
     """Remove file paths and key=value secrets from free text."""
-    cleaned = _PATH_RE.sub("[path]", str(text))
+    cleaned = redact_paths(str(text))
     cleaned = _FILENAME_RE.sub("[file]", cleaned)
     cleaned = _IP_RE.sub("[ip]", cleaned)
     return _SECRET_RE.sub(lambda match: f"{match.group(1)}=[scrubbed]", cleaned)

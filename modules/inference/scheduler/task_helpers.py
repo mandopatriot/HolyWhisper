@@ -64,7 +64,8 @@ def _apply_metadata_update(state: Any, target_key: str | int, kwargs: dict[str, 
 
 def _log_missing_metadata_target(task_id: str | None, thread_id: int, kwargs: dict[str, Any]) -> None:
     # Field names only: the values can be a file name, a source path or transcript text, and
-    # WARNING lines become Sentry breadcrumbs when SENTRY_DSN is set.
+    # WARNING lines become Sentry breadcrumbs while crash reporting is on (SENTRY_DSN set, and
+    # neither SENTRY_ENABLED=false nor the dashboard's opt-out).
     logger.warning(
         "[Scheduler] Missing task registry entry for task_id=%s, thread_id=%s. Skipping metadata update of: %s",
         task_id,
