@@ -34,6 +34,10 @@ WHISPER_ID = "Systran/faster-whisper-large-v3"
 #: against 0.178 and 4543 spoken lines kept against 4587, its worker at about 2 GB against 5-6.7 GB.
 OV_MODEL_ID = "OpenVINO/whisper-large-v3-turbo-fp16-ov"
 OV_MODEL_REVISION = "0250c28d68c7c10d6b5cb39707e876c0c66ab6f8"
+#: The PyTorch checkpoint a build-time optimum export converts into the default's directory, pinned too.
+#: An optimum-cli without --revision fails the export, and preload falls back to the pinned download.
+OV_SOURCE_ID = "openai/whisper-large-v3-turbo"
+OV_SOURCE_REVISION = "41f01f3fe87f28c78e2fbf8b568835947dd65ed9"
 #: The earlier default, still what an explicit large-v3 ASR_MODEL gets on INTEL-WHISPER.
 OV_LARGE_V3_ID = "OpenVINO/whisper-large-v3-fp16-ov"
 OV_LARGE_V3_REVISION = "220761e60602a5ca694c409d5f424563b75d6820"

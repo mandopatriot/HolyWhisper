@@ -91,7 +91,7 @@ def resolve_model_paths(
         "MODEL_ID_BY_ENGINE": (
             {
                 engine_registry.ENGINE_FASTER_WHISPER: ct2_cache_dir,
-                engine_registry.ENGINE_INTEL_WHISPER: ov_cache_model_dir,
+                engine_registry.ENGINE_INTEL_WHISPER: resolved_ov_model_path,
                 engine_registry.ENGINE_OPENAI_WHISPER: OPENAI_WHISPER_DEFAULT_MODEL,
             }
             if asr_env == default_model

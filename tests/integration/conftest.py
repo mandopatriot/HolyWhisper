@@ -13,7 +13,7 @@ from fastapi import FastAPI
 from modules.api.routes import asr as routes_asr
 from modules.api.routes import detect as routes_detect
 from modules.api.routes import system as routes_system
-from modules.api.support import translation_guard
+from modules.core import whisper_family
 from tests.conftest import FlaskCompatibleClient
 from whisper_pro_asr import create_app
 
@@ -104,7 +104,7 @@ def _translating_weights(monkeypatch):
     """The engines here are mocked, so the weights they stand for are large-v3, which translates.
 
     Without this, the test host's own default (large-v3-turbo on a CPU host) would make the
-    translation guard refuse every translate request these tests send. The guard itself is
-    tested in tests/unit/test_translation_guard.py.
+    translation guard refuse every translate request these tests send (and keep forced-transcription
+    clips untranslated). The guard itself is tested in tests/unit/test_translation_guard.py.
     """
-    monkeypatch.setattr(translation_guard, "whisper_models", lambda: ["Systran/faster-whisper-large-v3"])
+    monkeypatch.setattr(whisper_family, "turbo_model_in_use", lambda: None)
