@@ -71,7 +71,7 @@ def _english_token_cap() -> Optional[int]:
         return int(value)
     logger.warning(
         "[Config] INTEL_MAX_NEW_TOKENS_EN=%s is not a whole number of tokens from 1 to 448; using the device's default "
-        "(448 on a GPU or NPU, 224 on the CPU).",
+        "(224 on every device for now).",
         raw,
     )
     return None
@@ -97,11 +97,11 @@ def _token_cap(name: str, default: int) -> int:
 #: of 779, in 62 s instead of 97 s, and grew the process by 240 MiB instead of 1166 MiB.
 #: Dense speech needs more: Russian at twice normal speed used up to 336 text tokens per
 #: window, and at 256 lost about 40% of its words, so other languages keep 448.
-#: On the Arc A380 (2026-12-15), though, 224 made each of the 14 non-empty English windows
-#: tested 3-19% slower than 448, with the same text on 19 of 20. So English has no fixed
-#: default: unset, it is 448 (no cap) when the engine runs on a GPU or NPU and 224 on the CPU
-#: (intel_tokens.english_cap). A value set here wins on any device; values outside 1-448, or
-#: not whole, are ignored with a warning.
+#: On the Arc A380 (2026-12-15), though, 224 made 20 English windows 7.4% slower than 448
+#: (16 of the 18 with speech slower), with the same text on 19; but at 448 a long film (Cars)
+#: left the worker at 6670 MiB, past the card's 5784 (window 8). So unset, English gets the
+#: device's default from intel_tokens.english_cap, 224 on every device for now. A value set
+#: here wins on any device; values outside 1-448, or not whole, are ignored with a warning.
 INTEL_MAX_NEW_TOKENS_EN = _english_token_cap()
 INTEL_MAX_NEW_TOKENS = _token_cap("INTEL_MAX_NEW_TOKENS", 448)
 

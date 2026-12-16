@@ -5,10 +5,11 @@ applies per window. A window that loops can run to it and keep the memory it nee
 (openvinotoolkit/openvino.genai#5263); one that stops short of it is unchanged. On CPU
 (docs/TUNING.md) English film audio never used more than 150 content tokens in a window,
 and 224 left every English transcript identical while cutting a looping clip's tokens,
-time and memory. On the Arc A380, 224 slowed each of the 14 non-empty English windows
-tested by 3-19%, with the same text on 19 of 20. So English's default depends on the
-engine's device: 448 (no cap) on a GPU, an NPU or an unknown device, 224 on the CPU, where
-it was the measured win; INTEL_MAX_NEW_TOKENS_EN, when set, wins on any device. Dense speech
+time and memory. On the Arc A380, 224 slowed 20 English windows by 7.4% (16 of the 18
+with speech slower), with the same text on 19. The English default is kept per device
+(ENGLISH_CAP_GPU), but it's 224 on every device for now: at 448 on the A380 a long film (Cars) left the worker at 6670 MiB, past the
+card's 5784, so the GPU default is back at 224 like the CPU's, until something limits a
+loop's memory during the request. INTEL_MAX_NEW_TOKENS_EN, when set, wins on any device. Dense speech
 in other scripts used up to 336, so other languages get INTEL_MAX_NEW_TOKENS (448 by default).
 
 The language is the request's, or the one detected before decoding. Auto-detection on
@@ -34,12 +35,14 @@ def is_english(language: Optional[str]) -> bool:
 
 
 #: English's cap when INTEL_MAX_NEW_TOKENS_EN isn't set, by the engine's device.
-ENGLISH_CAP_GPU = 448
+#: 448 was 8-14% faster on the A380 with the same text, but took Cars' worker to 6670 MiB
+#: (224: 5677; the card has 5784): window 8, docs/TUNING.md. A GPU value is one constant here.
+ENGLISH_CAP_GPU = 224
 ENGLISH_CAP_CPU = 224
 
 
 def english_cap(device: Optional[str]) -> int:
-    """INTEL_MAX_NEW_TOKENS_EN when set; otherwise 224 when the engine runs on the CPU, 448 on a GPU or NPU."""
+    """INTEL_MAX_NEW_TOKENS_EN when set; otherwise ENGLISH_CAP_CPU on the CPU and ENGLISH_CAP_GPU elsewhere (both 224)."""
     if config_intel.INTEL_MAX_NEW_TOKENS_EN is not None:
         return config_intel.INTEL_MAX_NEW_TOKENS_EN
     return ENGLISH_CAP_CPU if str(device or "").upper().startswith("CPU") else ENGLISH_CAP_GPU
