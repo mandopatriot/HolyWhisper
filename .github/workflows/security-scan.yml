@@ -26,13 +26,15 @@ concurrency:
 
 jobs:
   scan:
-    name: Scan and report
+    name: Scan
     if: github.repository == 'mandopatriot/Whisper-Pro-ASR'
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     permissions:
       contents: read
-      issues: write
+    outputs:
+      body_b64: ${{ steps.build.outputs.body_b64 }}
+      failed: ${{ steps.build.outputs.failed }}
     env:
       IMAGE: ghcr.io/mandopatriot/whisper-pro-asr:all-fixes
       TRIVY_VERSION: "0.76.2"
@@ -61,7 +63,7 @@ jobs:
             code=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $token" -H "Accept: $accept" \
               "https://ghcr.io/v2/${repo}/manifests/${tag}")
             if [ "$code" = "200" ]; then echo "IMAGE=ghcr.io/${repo}:${tag}" >> "$GITHUB_ENV"; exit 0; fi
-            head=$(git ls-remote "https://github.com/${GITHUB_REPOSITORY}.git" refs/heads/all-fixes | cut -c1-40)
+            head=$(git ls-remote "https://github.com/${GITHUB_REPOSITORY}.git" refs/heads/all-fixes | cut -f1)
             if [ -n "$head" ] && [ "$head" != "$SHA" ]; then
               echo "all-fixes moved on to ${head::7}; that push's scan covers this one."
               exit 0
@@ -136,10 +138,46 @@ jobs:
                   print(f'{found.get("RuleID")} ({found.get("Severity")}): {result.get("Target")}:{found.get("StartLine")}')
           PY
 
-      - name: Report to the rolling issue
+      - name: Build the report
         # Also when a setup step failed: a scan that couldn't run is reported, not left stale.
+        id: build
         if: always()
         env:
-          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: bash .github/security/report.sh
+        run: |
+          bash .github/security/report.sh build
+          {
+            echo "failed=$(cat /tmp/failed)"
+            echo "body_b64=$(base64 -w0 /tmp/issue.md)"
+          } >> "$GITHUB_OUTPUT"
+
+  report:
+    name: Report to the rolling issue
+    # One report at a time, never cancelled: push, weekly and manual runs all write the same issue, so they take
+    # turns, and a push result that is no longer the head of all-fixes is dropped as stale (report.sh).
+    needs: scan
+    if: >-
+      always() && github.repository == 'mandopatriot/Whisper-Pro-ASR' &&
+      needs.scan.result != 'cancelled' && needs.scan.result != 'skipped'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    concurrency:
+      group: security-scan-report
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Write the rolling issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          SHA: ${{ github.sha }}
+          BODY_B64: ${{ needs.scan.outputs.body_b64 }}
+          FAILED: ${{ needs.scan.outputs.failed }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: bash .github/security/report.sh post
