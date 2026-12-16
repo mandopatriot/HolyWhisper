@@ -401,11 +401,16 @@ _GENERIC_MESSAGES = {404: "Not found", 500: "Service error"}
 def generic_error(err, context: str, status_code: int = 500):
     """``(message, status)`` for an error the caller can't act on: a generic message with an error id.
 
-    The id (8 hex characters) is in the log line that has the exception and its traceback, so a
-    report quoting it leads to the cause.
+    The id (8 hex characters) is in the log line that has the exception, so a report quoting it
+    leads to the cause. A 500 is logged at ERROR with its traceback. A 404 is a client-side
+    condition that polling clients can produce often: WARNING, with the traceback at DEBUG.
     """
     error_id = secrets.token_hex(4)
-    logger.error("[%s] Error %s (HTTP %d): %s\n%s", context, error_id, status_code, err, traceback.format_exc())
+    if status_code == 404:
+        logger.warning("[%s] Error %s (HTTP 404): %s", context, error_id, err)
+        logger.debug("[%s] Error %s traceback:\n%s", context, error_id, traceback.format_exc())
+    else:
+        logger.error("[%s] Error %s (HTTP %d): %s\n%s", context, error_id, status_code, err, traceback.format_exc())
     return f"{_GENERIC_MESSAGES.get(status_code, 'Service error')} (error id {error_id})", status_code
 
 
