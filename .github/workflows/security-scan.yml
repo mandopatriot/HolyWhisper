@@ -53,14 +53,19 @@ jobs:
         run: |
           repo=mandopatriot/whisper-pro-asr
           tag="all-fixes-${SHA::7}"
+          accept='application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json'
+          accept="$accept, application/vnd.docker.distribution.manifest.v2+json"
+          read_token='import json, sys; print(json.load(sys.stdin)["token"])'
           for _ in $(seq 1 60); do
-            token=$(curl -fsS "https://ghcr.io/token?scope=repository:${repo}:pull" | python3 -c 'import json,sys;print(json.load(sys.stdin)["token"])')
-            code=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $token" \
-              -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.v2+json, application/vnd.oci.image.manifest.v1+json' \
+            token=$(curl -fsS "https://ghcr.io/token?scope=repository:${repo}:pull" | python3 -c "$read_token")
+            code=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $token" -H "Accept: $accept" \
               "https://ghcr.io/v2/${repo}/manifests/${tag}")
             if [ "$code" = "200" ]; then echo "IMAGE=ghcr.io/${repo}:${tag}" >> "$GITHUB_ENV"; exit 0; fi
             head=$(git ls-remote "https://github.com/${GITHUB_REPOSITORY}.git" refs/heads/all-fixes | cut -c1-40)
-            if [ -n "$head" ] && [ "$head" != "$SHA" ]; then echo "all-fixes moved on to ${head::7}; that push's scan covers this one."; exit 0; fi
+            if [ -n "$head" ] && [ "$head" != "$SHA" ]; then
+              echo "all-fixes moved on to ${head::7}; that push's scan covers this one."
+              exit 0
+            fi
             sleep 60
           done
           echo "No image ${tag} after 60 min: the image build failed or is stuck." >&2
@@ -123,7 +128,8 @@ jobs:
           /tmp/trivy/trivy fs --quiet --scanners secret --exit-code 1 --format json --output /tmp/trivy-secrets.json . || rc=$?
           echo "$rc" > /tmp/trivy-secrets.rc
           # The issue gets rule, path and line only: never the matched text or the lines around it.
-          python3 - /tmp/trivy-secrets.json > /tmp/trivy-secrets.txt <<'PY' || echo "(could not read the secret scan's result)" > /tmp/trivy-secrets.txt
+          unreadable="(could not read the secret scan's result)"
+          python3 - /tmp/trivy-secrets.json > /tmp/trivy-secrets.txt <<'PY' || echo "$unreadable" > /tmp/trivy-secrets.txt
           import json, sys
           for result in json.load(open(sys.argv[1])).get("Results") or []:
               for found in result.get("Secrets") or []:
