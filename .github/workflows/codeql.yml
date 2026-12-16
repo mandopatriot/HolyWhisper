@@ -1,6 +1,7 @@
 name: CodeQL (fork)
 
-# Python and JavaScript analysis on pull requests into all-fixes, pushes to it, and weekly. Tests are left out
+# Python and JavaScript analysis on pull requests into all-fixes and pushes to it, so every change is analysed. No
+# schedule: GitHub runs schedules only from the default branch (main), so one here would never fire. Tests are left out
 # (.github/codeql/codeql-config.yml): their URL and path assertions are not sanitisers.
 
 on:
@@ -10,8 +11,6 @@ on:
   push:
     branches:
       - all-fixes
-  schedule:
-    - cron: "41 5 * * 1"
   workflow_dispatch:
 
 permissions: {}

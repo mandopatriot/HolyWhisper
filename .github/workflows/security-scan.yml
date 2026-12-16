@@ -1,12 +1,17 @@
 name: Security scan (fork)
 
-# Weekly, and on demand: pip-audit of poetry.lock, npm audit of package-lock.json, Trivy (HIGH and CRITICAL) of the
-# published all-fixes image, and Trivy's secret scanner over the repository. Findings go to one rolling issue,
-# "Weekly security scan", which is opened or updated when something is found and closed when a run is clean.
+# On every push to all-fixes, weekly, and on demand: pip-audit of poetry.lock, npm audit of package-lock.json, Trivy
+# (HIGH and CRITICAL) of the published all-fixes image, and Trivy's secret scanner over the repository. Findings go to
+# one rolling issue, "Weekly security scan", opened or reopened and updated when something is found, closed when a run
+# is clean. GitHub runs schedules only from the default branch, so the weekly run fires once all-fixes is the fork's
+# default branch; until then the push trigger scans every merge.
 # Every tool is pinned: pip-audit and its dependencies by hash, the Trivy release by sha256 (verified with
 # sigstore when it was pinned), actions by commit SHA.
 
 on:
+  push:
+    branches:
+      - all-fixes
   schedule:
     - cron: "17 5 * * 1"
   workflow_dispatch:
@@ -90,10 +95,19 @@ jobs:
       - name: Trivy (secrets in the repository)
         run: |
           rc=0
-          /tmp/trivy/trivy fs --quiet --scanners secret --exit-code 1 --format table --output /tmp/trivy-secrets.txt . || rc=$?
+          /tmp/trivy/trivy fs --quiet --scanners secret --exit-code 1 --format json --output /tmp/trivy-secrets.json . || rc=$?
           echo "$rc" > /tmp/trivy-secrets.rc
+          # The issue gets rule, path and line only: never the matched text or the lines around it.
+          python3 - /tmp/trivy-secrets.json > /tmp/trivy-secrets.txt <<'PY' || echo "(could not read the secret scan's result)" > /tmp/trivy-secrets.txt
+          import json, sys
+          for result in json.load(open(sys.argv[1])).get("Results") or []:
+              for found in result.get("Secrets") or []:
+                  print(f'{found.get("RuleID")} ({found.get("Severity")}): {result.get("Target")}:{found.get("StartLine")}')
+          PY
 
       - name: Report to the rolling issue
+        # Also when a setup step failed: a scan that couldn't run is reported, not left stale.
+        if: always()
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
