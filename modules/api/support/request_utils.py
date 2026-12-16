@@ -387,7 +387,7 @@ def handle_error(err, context="ASR"):
     Anything else is 404 (``FileNotFoundError``) or 500 with a generic message and an error id,
     logged under that id (:func:`generic_error`: a 500 at ERROR with its traceback, a 404 at
     WARNING with the traceback at DEBUG). Exception text can name
-    internal paths, so it never goes into the body (CodeQL py/stack-trace-exposure).
+    internal paths, so it never goes into a 404 or 500 body (CodeQL py/stack-trace-exposure).
     """
     if isinstance(err, ValueError):
         logger.warning("[%s] Invalid parameter: %s", context, err)
