@@ -17,8 +17,9 @@ on:
 
 permissions: {}
 
+# Keyed on the event too, so the weekly scheduled run and a push run on the same branch never cancel each other.
 concurrency:
-  group: codeql-${{ github.ref }}
+  group: codeql-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
