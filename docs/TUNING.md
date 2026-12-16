@@ -347,6 +347,17 @@ The readings are taken after each request; the service doesn't record a peak dur
 
 Both settings are read at startup, so other values can be tried with a restart.
 
+### In-request memory guard (`INTEL_TOKEN_GUARD`)
+
+At 448 tokens per window a looping window can take the worker past the card during its own request (window 8, above). The recycle between requests can't stop that, because it acts after the request. With word timestamps, OpenVINO GenAI keeps the memory of the longest token run any one window has decoded, so on a 6 GB A380 a looping window at 448 doesn't fit even on a freshly loaded worker. The guard's job is to keep such a spill to one chunk, and on larger cards to keep the cap at 448 only while there is room.
+
+`INTEL_TOKEN_GUARD` (default `off`) acts only on English requests with word timestamps on a GPU, whose cap comes from the default. A set `INTEL_MAX_NEW_TOKENS_EN`, or a request's own `max_new_tokens`, turns it off for that request. It decides at the start of a request, so a request whose language is auto-detected (known only after its first chunk) isn't guarded; Bazarr and the plugins name the language.
+- **Before each chunk** (one `generate()` call, about 300 s): `speed` sets 448 tokens per window. `bounded` sets 448 while the card has `INTEL_TOKEN_GUARD_LOOP_MB` (1600) free above the worker's current reading, else `INTEL_TOKEN_GUARD_SAFE_CAP` (224).
+- **After each chunk** but the last: if the worker's GPU reading is at or over the recycle limit (the same limit as the recycle between requests: 5500 MiB on the A380), the pipeline is rebuilt before the next chunk. That costs a model load, measured at about 13–25 s on the A380.
+- **Logged per chunk:** the cap, the GPU reading and the card, the worker's RSS, and the host's available memory and swap in use. Each rebuild logs the readings before and after.
+
+Not measured yet. Window 10 compares `speed`, `bounded` and 224 on the ten titles: speed, readings after each title, rebuilds per title, and host memory across requests.
+
 ### Lowercase streams (`INTEL_FLAT_REDECODE`)
 
 OpenVINO GenAI decodes every 30 s window from a fresh decoder state. A window that starts in the middle of a sentence often comes out as one lowercase stream with no punctuation, the lines of several speakers run together: "only dead men keep secrets you taught me that son fury why haven't you called".

@@ -1,0 +1,139 @@
+"""An in-request GPU memory guard for INTEL-WHISPER's English word-timestamp requests.
+
+With word timestamps, OpenVINO GenAI keeps the memory of the longest token run any one window
+has decoded (openvinotoolkit/openvino.genai#5263). At 448 tokens per window a looping window
+raised the worker by about 1.5 GB on an Arc A380 and spilled it past the card during its own
+request (window 8, Cars: 5151 -> 6670 MiB of 5784), which the recycle between requests cannot
+stop. 448 is also 8-14% faster than 224 with the same text. So, with ``INTEL_TOKEN_GUARD``:
+
+- **between chunks** (each ``generate()`` call covers about 300 s), a chunk that ended at or over
+  the recycle limit (worker_recycle.gpu_mem_limit, the same one) rebuilds the pipeline before the
+  next chunk, so a spill lasts at most one chunk;
+- **before each chunk**, ``speed`` decodes at 448; ``bounded`` decodes at 448 only while the
+  card has ``INTEL_TOKEN_GUARD_LOOP_MB`` free, else at ``INTEL_TOKEN_GUARD_SAFE_CAP``.
+
+Each chunk logs the cap, the GPU reading, the worker's RSS and the host's available memory and
+swap, so a run shows whether memory grows beyond a request. It acts only on English requests
+whose cap came from the default: a set ``INTEL_MAX_NEW_TOKENS_EN`` or a request's own
+``max_new_tokens`` turns it off for that request. Off the GPU, or without a reading, it does nothing.
+"""
+
+from __future__ import annotations
+
+import gc
+import logging
+from typing import Any, Optional
+
+from modules.core import config_intel
+from modules.inference.engines import gpu_memory, intel_tokens, worker_recycle
+
+logger = logging.getLogger(__name__)
+
+#: Whisper's own limit: no cap.
+FULL_CAP = 448
+MEMINFO = "/proc/meminfo"
+STATUS = "/proc/self/status"
+
+
+def applies(engine: Any, gen_config: Any, word_timestamps: bool) -> bool:
+    """Whether the guard acts on this request (see the module docstring)."""
+    if config_intel.INTEL_TOKEN_GUARD == "off" or not word_timestamps:
+        return False
+    if config_intel.INTEL_MAX_NEW_TOKENS_EN is not None or getattr(engine, "requested_tokens", None):
+        return False
+    on_gpu = str(getattr(engine, "device", "")).upper().startswith("GPU")
+    return on_gpu and intel_tokens.is_english(getattr(gen_config, "language", None))
+
+
+def _card(engine: Any) -> worker_recycle.Card:
+    device = getattr(engine, "device", None)
+    return worker_recycle.Card(gpu_memory.device_total_mb(device), gpu_memory.device_is_integrated(device))
+
+
+def chunk_cap(card_mb: Optional[float], reading_mb: Optional[float]) -> int:
+    """The cap for the next chunk: 448, or in ``bounded`` mode the safe cap when the card lacks room (or is unknown)."""
+    if config_intel.INTEL_TOKEN_GUARD == "speed":
+        return FULL_CAP
+    has_room = card_mb is not None and reading_mb is not None and card_mb - reading_mb >= config_intel.INTEL_TOKEN_GUARD_LOOP_MB
+    return FULL_CAP if has_room else config_intel.INTEL_TOKEN_GUARD_SAFE_CAP
+
+
+def _kib_fields(path: str, names: tuple) -> dict:
+    """``{name: MiB}`` for the ``Name: <n> kB`` lines of a /proc file; missing ones are left out."""
+    found: dict = {}
+    try:
+        with open(path, encoding="ascii") as handle:
+            for line in handle:
+                name, _, value = line.partition(":")
+                if name in names:
+                    found[name] = int(value.split()[0]) / 1024
+    except (OSError, ValueError, IndexError):
+        pass
+    return found
+
+
+def host_memory() -> str:
+    """The worker's RSS, and the host's available memory and swap in use, as a log fragment."""
+    own = _kib_fields(STATUS, ("VmRSS",))
+    host = _kib_fields(MEMINFO, ("MemAvailable", "SwapTotal", "SwapFree"))
+    swap = host.get("SwapTotal", 0) - host.get("SwapFree", 0)
+    return f"RSS {own.get('VmRSS', 0):.0f} MiB, host available {host.get('MemAvailable', 0):.0f} MiB, swap used {swap:.0f} MiB"
+
+
+class Guard:
+    """One request's guard: the cap before each chunk, the rebuild after it."""
+
+    def __init__(self, engine: Any) -> None:
+        self.engine = engine
+        self.card = _card(engine)
+        self.limit = worker_recycle.gpu_mem_limit(self.card)[0]
+        self.rebuilds = 0
+
+    def before_chunk(self, gen_config: Any, chunk: tuple) -> None:
+        """Set the chunk's cap from the card and the current reading; log it with host memory."""
+        reading = gpu_memory.own_gpu_memory_mb()
+        gen_config.max_new_tokens = chunk_cap(self.card.mb, reading)
+        logger.info(
+            "[Intel] Token guard (%s) chunk %d/%d: max_new_tokens %d, GPU %s MiB of %s, %s.",
+            config_intel.INTEL_TOKEN_GUARD,
+            chunk[0],
+            chunk[1],
+            gen_config.max_new_tokens,
+            "?" if reading is None else f"{reading:.0f}",
+            "?" if self.card.mb is None else f"{self.card.mb:.0f}",
+            host_memory(),
+        )
+
+    def after_chunk(self, chunk: tuple) -> None:
+        """Rebuild the pipeline when the chunk left the worker at or over the limit (not after the last chunk)."""
+        reading = gpu_memory.own_gpu_memory_mb()
+        if reading is None or reading < self.limit or chunk[0] >= chunk[1]:
+            return
+        self.engine.pipeline = None
+        gc.collect()
+        self.engine.rebuild_pipeline()
+        self.rebuilds += 1
+        logger.warning(
+            "[Intel] Token guard rebuilt the pipeline after chunk %d/%d: GPU %.0f MiB >= limit %d, now %s MiB (rebuild %d this request).",
+            chunk[0],
+            chunk[1],
+            reading,
+            self.limit,
+            gpu_memory.own_gpu_memory_mb(),
+            self.rebuilds,
+        )
+
+
+class _Inactive:
+    """The guard for a request it doesn't apply to: does nothing."""
+
+    def before_chunk(self, gen_config: Any, chunk: tuple) -> None:
+        """Nothing: the cap stays as intel_tokens set it."""
+
+    def after_chunk(self, chunk: tuple) -> None:
+        """Nothing: no rebuild."""
+
+
+def for_request(engine: Any, gen_config: Any, word_timestamps: bool) -> Any:
+    """A :class:`Guard` when it applies to this request (:func:`applies`), else one that does nothing."""
+    return Guard(engine) if applies(engine, gen_config, word_timestamps) else _Inactive()
