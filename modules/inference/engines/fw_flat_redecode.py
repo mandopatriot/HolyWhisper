@@ -2,7 +2,7 @@
 
 faster-whisper on the CPU writes the same failure INTEL-WHISPER does (intel_flat_redecode): a run of
 segments in one lowercase stream, several speakers' lines run together. With
-``FW_FLAT_REDECODE`` on, such a run is decoded again as its own clip, starting one segment
+``FW_FLAT_REDECODE`` on (the default), such a run is decoded again as its own clip, starting one segment
 earlier, with a short punctuated style text as ``initial_prompt``, and replaces the run only
 when the re-decode passes the same tests as INTEL-WHISPER's (capitals and punctuation back, at
 least 80% of the words kept, no line three times, no echo of the style text) and adds no more

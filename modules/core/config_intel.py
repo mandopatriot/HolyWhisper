@@ -225,6 +225,7 @@ INTEL_FLAT_REDECODE = os.environ.get("INTEL_FLAT_REDECODE", "true").strip().lowe
 #: (intel_loop_redecode). On by default; measured in docs/TUNING.md ("Decoder loops").
 INTEL_LOOP_REDECODE = os.environ.get("INTEL_LOOP_REDECODE", "true").strip().lower() not in ("0", "false", "no", "off")
 
-#: PROTOTYPE (off by default): decode FASTER-WHISPER's lowercase streams again (fw_flat_redecode),
-#: with INTEL_FLAT_REDECODE's tests plus at most 20% added words.
-FW_FLAT_REDECODE = os.environ.get("FW_FLAT_REDECODE", "false").strip().lower() in ("1", "true", "yes", "on")
+#: Decode FASTER-WHISPER's lowercase streams again as their own clip (fw_flat_redecode), with
+#: INTEL_FLAT_REDECODE's tests plus at most 20% added words. On by default; ``false`` turns it off.
+#: Measured in docs/TUNING.md ("Lowercase streams on FASTER-WHISPER").
+FW_FLAT_REDECODE = os.environ.get("FW_FLAT_REDECODE", "true").strip().lower() not in ("0", "false", "no", "off")
