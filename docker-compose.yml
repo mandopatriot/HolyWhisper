@@ -197,7 +197,7 @@ services:
       - INTEL_COMPACT_GAP_SEC=${INTEL_COMPACT_GAP_SEC:-0.5}
       # Greedy-decoding repetition penalty (1.0 = off, 1.0-2.0); never used under beam search.
       - INTEL_REPETITION_PENALTY=${INTEL_REPETITION_PENALTY:-1.15}
-      # Most tokens per 30 s window (1-448; 448 = no cap): English (empty = 448 on GPU/NPU, 224 on CPU), then others.
+      # Most tokens per 30 s window (1-448; 448 = no cap): English (empty = 224), then others.
       - INTEL_MAX_NEW_TOKENS_EN=${INTEL_MAX_NEW_TOKENS_EN:-}
       - INTEL_MAX_NEW_TOKENS=${INTEL_MAX_NEW_TOKENS:-448}
       # Decode lowercase streams again as their own clip: 3+ segments in a row, each with 3+ words,
