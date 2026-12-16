@@ -29,6 +29,13 @@ logger = logging.getLogger(__name__)
 
 MAX_ADDED = 0.20
 _WORD = re.compile(r"[^\W_]+(?:'[^\W_]+)*")
+_LETTER_WORD = re.compile(r"[^\W\d_]+")
+_ERRORS = (RuntimeError, ValueError, OSError, ImportError)
+
+
+def _is_flat(segment: Any) -> bool:
+    """INTEL-WHISPER's flat test, and at least MIN_WORDS words with letters: a run of numbers isn't a stream."""
+    return flat.is_flat(segment) and len(_LETTER_WORD.findall(str(segment.text or ""))) >= flat.MIN_WORDS
 
 
 def _word_count(items: List[Any]) -> int:
@@ -53,11 +60,32 @@ def _shifted(segment: Any, offset: float) -> Any:
 
 def _flat_count(held: List[Any]) -> int:
     """Flat segments in ``held``; the first may be the non-flat segment before the stream."""
-    return len(held) - (0 if not held or flat.is_flat(held[0]) else 1)
+    return len(held) - (0 if not held or _is_flat(held[0]) else 1)
 
 
-def _worth(held: List[Any]) -> bool:
-    return _flat_count(held) >= flat.MIN_SEGMENTS and held[-1].end - held[0].start <= flat.MAX_SPAN_SEC
+def _worth(held: List[Any], clips: tuple) -> bool:
+    return _flat_count(held) >= flat.MIN_SEGMENTS and not _too_long(held) and _inside_one_clip(held, clips)
+
+
+def _too_long(held: List[Any]) -> bool:
+    return bool(held) and held[-1].end - held[0].start > flat.MAX_SPAN_SEC
+
+
+def clip_spans(params: dict) -> tuple:
+    """The call's ``clip_timestamps`` as ``(start, end)`` pairs; empty when it decoded the whole file."""
+    raw = params.get("clip_timestamps")
+    if not raw:
+        return ()
+    values = [float(v) for v in (raw.split(",") if isinstance(raw, str) else raw)]
+    return tuple(zip(values[0::2], values[1::2]))
+
+
+def _inside_one_clip(held: List[Any], clips: tuple) -> bool:
+    """With clips, only a stream inside one of them is decoded again: the gap between clips was left out on purpose."""
+    if not clips:
+        return True
+    start, end = held[0].start, held[-1].end
+    return any(lo <= start and end <= hi for lo, hi in clips)
 
 
 def _redecoder(model: Any, audio_path: str, params: dict) -> Callable[[float, float], List[Any]]:
@@ -67,9 +95,11 @@ def _redecoder(model: Any, audio_path: str, params: dict) -> Callable[[float, fl
     the full ffmpeg decode) cost more than the re-decode itself on CPU.
     """
 
+    prompt = " ".join(part for part in (params.get("initial_prompt"), flat.STYLE_TEXT) if part)
+
     def redecode(start: float, end: float) -> List[Any]:
         clip = _decode_audio(audio_path, start, end - start)
-        call = {**params, "initial_prompt": flat.STYLE_TEXT, "vad_filter": False}
+        call = {**params, "initial_prompt": prompt, "vad_filter": False}
         call.pop("clip_timestamps", None)
         segments, _ = model.transcribe(clip, **call)
         return [_shifted(segment, start) for segment in segments]
@@ -82,14 +112,14 @@ def _decode_audio(audio_path: str, start: float, duration: float) -> Any:
     return importlib.import_module("modules.inference.pipeline.vad").decode_audio(audio_path, start_offset=start, duration=duration)
 
 
-def _flush(held: List[Any], redecode: Callable[[float, float], List[Any]]) -> List[Any]:
+def _flush(held: List[Any], redecode: Callable[[float, float], List[Any]], clips: tuple = ()) -> List[Any]:
     """``held`` as it is, or its re-decode when it holds a stream worth one and the re-decode passes."""
-    if not _worth(held):
+    if not _worth(held, clips):
         return held
     start, end = held[0].start, held[-1].end
     try:
         new = redecode(start, end)
-    except (RuntimeError, ValueError) as exc:
+    except _ERRORS as exc:
         logger.warning("[FW] Kept a lowercase stream (the re-decode failed: %s).", exc)
         return held
     if not accepted(new, held):
@@ -99,16 +129,43 @@ def _flush(held: List[Any], redecode: Callable[[float, float], List[Any]]) -> Li
     return new
 
 
-def repaired(segments: Iterable[Any], redecode: Callable[[float, float], List[Any]]) -> Iterator[Any]:
-    """``segments`` with each lowercase stream decoded again where the re-decode is accepted."""
-    held: List[Any] = []
+def repaired(segments: Iterable[Any], redecode: Callable[[float, float], List[Any]], clips: tuple = ()) -> Iterator[Any]:
+    """``segments`` with each lowercase stream decoded again where the re-decode is accepted.
+
+    A run is held only while it could still be decoded again: once it passes MAX_SPAN_SEC it is
+    let through as it comes, so a consumer never waits longer than that for a segment.
+    """
+    run = _Run(redecode, clips)
     for segment in segments:
-        if flat.is_flat(segment):
-            held.append(segment)
-            continue
-        yield from _flush(held, redecode)
-        held = [segment]
-    yield from _flush(held, redecode)
+        yield from run.take(segment)
+    yield from run.finish()
+
+
+class _Run:
+    """The segments held while a lowercase stream may be forming."""
+
+    def __init__(self, redecode: Callable[[float, float], List[Any]], clips: tuple) -> None:
+        self.redecode, self.clips = redecode, clips
+        self.held: List[Any] = []
+        self.passing = False
+
+    def take(self, segment: Any) -> List[Any]:
+        """The segments ready to go out after ``segment`` arrives."""
+        if not _is_flat(segment):
+            out = _flush(self.held, self.redecode, self.clips)
+            self.held, self.passing = [segment], False
+            return out
+        if self.passing:
+            return [segment]
+        self.held.append(segment)
+        if not _too_long(self.held):
+            return []
+        out, self.held, self.passing = self.held, [], True
+        return out
+
+    def finish(self) -> List[Any]:
+        """What is still held when the segments end."""
+        return _flush(self.held, self.redecode, self.clips)
 
 
 #: An auto-detected language below this probability is too unsure to decode a clip in.
@@ -132,4 +189,5 @@ def wrap(model: Any, audio_path: Any, result: tuple, params: dict) -> tuple:
     language = _language(params, info)
     if not language:
         return result
-    return repaired(segments, _redecoder(model, audio_path, {**params, "language": language, "multilingual": False})), info
+    redecode = _redecoder(model, audio_path, {**params, "language": language, "multilingual": False})
+    return repaired(segments, redecode, clip_spans(params)), info

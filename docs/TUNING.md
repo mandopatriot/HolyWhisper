@@ -382,7 +382,7 @@ Otherwise the original stays. It also stays when the re-decode fails, when the s
 
 ### Lowercase streams on FASTER-WHISPER (`FW_FLAT_REDECODE`)
 
-faster-whisper on the CPU writes the same failure, less often: a run of segments in one lowercase stream. With `FW_FLAT_REDECODE` on (the default), three or more such segments in a row, each with three or more words, are decoded again as their own clip, as above. The re-decode reads only that span of the audio. It replaces the run only when it passes `INTEL_FLAT_REDECODE`'s tests and adds no more than 20% words. An auto-language request uses faster-whisper's detected language when its probability is at least 0.5; below that the streams are left alone.
+faster-whisper on the CPU writes the same failure, less often: a run of segments in one lowercase stream. With `FW_FLAT_REDECODE` on (the default), three or more such segments in a row, each with three or more words, are decoded again as their own clip, as above. The re-decode reads only that span of the audio, keeps the request's own prompt (the style text goes after it), and replaces the run only when it passes `INTEL_FLAT_REDECODE`'s tests and adds no more than 20% words. A run longer than 45 s stays as it is, and is passed on as it comes rather than held. So does a run that crosses a gap between the clips a call decoded (`clip_timestamps`), and a run of numbers alone (three words with letters are needed). An auto-language request uses faster-whisper's detected language when its probability is at least 0.5; below that the streams are left alone.
 
 Five titles on dev01's CPU (large-v3-turbo, SRT), off against on:
 
