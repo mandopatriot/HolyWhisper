@@ -6,10 +6,12 @@ applies per window. A window that loops can run to it and keep the memory it nee
 (docs/TUNING.md) English film audio never used more than 150 content tokens in a window,
 and 224 left every English transcript identical while cutting a looping clip's tokens,
 time and memory. On the Arc A380, 224 slowed 20 English windows by 7.4% (16 of the 18
-with speech slower), with the same text on 19. The English default is kept per device
-(ENGLISH_CAP_GPU), but it's 224 on every device for now: at 448 on the A380 a long film (Cars) left the worker at 6670 MiB, past the
-card's 5784, so the GPU default is back at 224 like the CPU's, until something limits a
-loop's memory during the request. INTEL_MAX_NEW_TOKENS_EN, when set, wins on any device. Dense speech
+with speech slower), with the same text on 19. The English default follows the device and
+the model. On the CPU it's 224. On a GPU, large-v3 gets 224 (ENGLISH_CAP_GPU): at 448 on the
+A380 a long film (Cars) left its worker at 6670 MiB, past the card's 5784. large-v3-turbo gets
+448 (ENGLISH_CAP_GPU_TURBO): its 4-layer decoder left the worker at 2142 MiB after Cars, and
+224 only slowed it (20 windows 16% slower, every text identical; window 9). A set
+INTEL_MAX_NEW_TOKENS_EN wins on any device and model. Dense speech
 in other scripts used up to 336, so other languages get INTEL_MAX_NEW_TOKENS (448 by default).
 
 The language is the request's, or the one detected before decoding. Auto-detection on
@@ -24,7 +26,7 @@ import importlib
 import logging
 from typing import Any, Optional
 
-from modules.core import config_intel
+from modules.core import config_intel, engine_registry, whisper_family
 
 logger = logging.getLogger(__name__)
 
@@ -40,13 +42,24 @@ def is_english(language: Optional[str]) -> bool:
 #: (224: 5677; the card has 5784): window 8, docs/TUNING.md. A GPU value is one constant here.
 ENGLISH_CAP_GPU = 224
 ENGLISH_CAP_CPU = 224
+#: large-v3-turbo's English cap on a GPU. At 448 on the A380 (window 9, 2026-12-16) Cars and all 20
+#: windows decoded to the same text as at 224, the windows 16% faster, the worker at 2142 MiB.
+ENGLISH_CAP_GPU_TURBO = 448
 
 
 def english_cap(device: Optional[str]) -> int:
-    """INTEL_MAX_NEW_TOKENS_EN when set; otherwise ENGLISH_CAP_CPU on the CPU and ENGLISH_CAP_GPU elsewhere (both 224)."""
+    """INTEL_MAX_NEW_TOKENS_EN when set; otherwise ENGLISH_CAP_CPU on the CPU, and on a GPU
+    ENGLISH_CAP_GPU_TURBO for large-v3-turbo, ENGLISH_CAP_GPU for large-v3."""
     if config_intel.INTEL_MAX_NEW_TOKENS_EN is not None:
         return config_intel.INTEL_MAX_NEW_TOKENS_EN
-    return ENGLISH_CAP_CPU if str(device or "").upper().startswith("CPU") else ENGLISH_CAP_GPU
+    if str(device or "").upper().startswith("CPU"):
+        return ENGLISH_CAP_CPU
+    return ENGLISH_CAP_GPU_TURBO if whisper_family.is_turbo(_intel_model_dir()) else ENGLISH_CAP_GPU
+
+
+def _intel_model_dir() -> str:
+    config = importlib.import_module("modules.core.config")
+    return str(config.model_id_for_engine(engine_registry.ENGINE_INTEL_WHISPER) or "")
 
 
 def cap_for(language: Optional[str], device: Optional[str] = None) -> int:
@@ -80,7 +93,7 @@ def announce(device: str) -> None:
         "[Intel] max_new_tokens per 30 s window on %s: %d for English (INTEL_MAX_NEW_TOKENS_EN%s), %d otherwise (INTEL_MAX_NEW_TOKENS).",
         device or "an unknown device",
         english_cap(device),
-        "" if config_intel.INTEL_MAX_NEW_TOKENS_EN is not None else ", unset: the device's default",
+        "" if config_intel.INTEL_MAX_NEW_TOKENS_EN is not None else ", unset: the default for this device and model",
         config_intel.INTEL_MAX_NEW_TOKENS,
     )
 

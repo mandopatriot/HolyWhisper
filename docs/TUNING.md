@@ -225,6 +225,26 @@ The `vad_filter` parameter (default: `true`) enables Voice Activity Detection to
 
 **faster-whisper's speech padding (`VAD_SPEECH_PAD_MS`).** faster-whisper pads each speech region by its own default, 400 ms, before decoding. It gets `VAD_SPEECH_PAD_MS` only when that is set; unset, nothing changes. The same setting also sets INTEL-WHISPER's padding (default 500 ms, see [Intel segment timing](#intel-segment-timing)), so setting it changes both engines. Not measured yet: a CPU test of 800 and 1200 ms is planned before any default changes.
 
+### large-v3-turbo on an Intel GPU
+
+`INTEL-WHISPER`'s default weights are large-v3-turbo's fp16 OpenVINO export (`OpenVINO/whisper-large-v3-turbo-fp16-ov` @ `0250c28d`), and it decodes English with a 448-token window cap on a GPU. Measured on the Arc A380 (window 9, 2026-12-16, image all-fixes-8949fbe, Bazarr-shaped SRT requests, word timestamps through the layout), nine titles against large-v3 from windows 7 (cap 224) and 8 (448). Reacher is left out, because it crashed turbo's worker (below):
+
+| | large-v3, 224 | large-v3, 448 | turbo, 224 |
+| --- | --- | --- | --- |
+| WER (mean, human subtitle) | 0.178 | 0.178 | 0.187 |
+| deletions / insertions | 0.091 / 0.031 | 0.091 / 0.031 | 0.097 / 0.031 |
+| spoken lines kept | 4587 | 4587 | 4543 |
+| cue starts within 0.2 s | 51.6% | 51.8% | 51.9% |
+| lines in silence / loop cues | 14 / 54 | 14 / 53 | 15 / 49 |
+| time, nine titles | 2414 s | 2166 s | 676 s |
+
+- **Text:** WER is slightly worse on seven of nine titles; the largest gaps are Cars +0.021, Chernobyl +0.019 and S01E05 +0.011. Timing and loops are no worse.
+- **Speed and memory:** about 3.2–3.6× faster. The worker stayed at 1877–1987 MiB after every title at 224, and 2142 MiB after Cars at 448, where large-v3 at 448 reached 6670 MiB on a 5784 MiB card.
+- **The cap:** at 448 and at 224 turbo returned the same text on Cars (byte-identical SRT) and on all 20 plugin windows. The windows took 90.9 s at 448 against 105.6 s at 224, and Cars 224.7 s against 226.0 s. So turbo's English default is 448 on a GPU (`ENGLISH_CAP_GPU_TURBO`), large-v3's stays 224, and the CPU stays 224. Which model it is comes from the IR's `config.json` (4 decoder layers).
+- **Reacher:** the worker died with SIGSEGV in chunk 3 of 8, at the same point on a second try, in GenAI's word-timestamp pass ([Intel window padding](#intel-window-padding-intel_window_pad_sec)). The decode now resumes from the last kept segment instead of failing.
+
+The earlier default, large-v3 (`OpenVINO/whisper-large-v3-fp16-ov`), stays in `whisper-openvino` in an existing cache; `ASR_MODEL` pointing there keeps it. Turbo is fetched into `whisper-openvino-turbo` on first start (about 1.6 GB).
+
 ### Intel VAD mode: mask or compact (`INTEL_VAD_MODE`)
 
 On `INTEL-WHISPER`, with `vad_filter` on, `compact` (the default) joins the speech regions with `INTEL_COMPACT_GAP_SEC` of silence between them, decodes that, and maps the times back. `mask` zeroes everything outside the speech regions and decodes the full timeline.

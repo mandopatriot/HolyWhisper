@@ -19,6 +19,10 @@ from modules.core import engine_registry
 #: spoken lines kept (docs/TUNING.md, "large-v3-turbo on the CPU"). They get their own cache
 #: directory, so switching between the two never mixes weights. An explicit ASR_MODEL wins.
 CPU_DEFAULT_REPO = "large-v3-turbo"
+#: Where the default OpenVINO export lives in the cache: its own directory, so a cache that holds
+#: the earlier default (large-v3, in "whisper-openvino") is never taken for turbo. That one stays
+#: usable with ASR_MODEL=<cache>/whisper-openvino.
+OV_CACHE_SUBDIR = "whisper-openvino-turbo"
 CPU_DEFAULT_CACHE_SUBDIR = "whisper-turbo"
 #: The default (non-CPU) weights' repository, downloaded into the default cache directory.
 DEFAULT_REPO = "Systran/faster-whisper-large-v3"
@@ -48,7 +52,7 @@ def resolve_model_paths(
     or the default HuggingFace id) are turned into real directories here.
     """
     ct2_cache_dir = os.path.join(ov_cache_dir, CPU_DEFAULT_CACHE_SUBDIR if turbo else "whisper")
-    ov_cache_model_dir = os.path.join(ov_cache_dir, "whisper-openvino")
+    ov_cache_model_dir = os.path.join(ov_cache_dir, OV_CACHE_SUBDIR)
     openai_cache_dir = os.path.join(ov_cache_dir, "openai-whisper")
 
     # OV_MODEL_LEGACY ("/models/whisper-openvino") is never mounted by compose.

@@ -124,7 +124,7 @@ class TestEngineSelection:
                     ov = config_module.model_id_for_engine("INTEL-WHISPER")
                     assert ct2 != ov
                     assert ct2.endswith("whisper")
-                    assert ov.endswith("whisper-openvino")
+                    assert ov.endswith("whisper-openvino-turbo")
 
     def test_hybrid_disabled_when_engine_is_explicit(self):
         """An explicit ASR_ENGINE is an instruction, not a hint; honour it on every unit."""
