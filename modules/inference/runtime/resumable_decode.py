@@ -184,12 +184,16 @@ class _CrashWatch:
         try:
             segment = next(self._segments)
         except worker_channel.WorkerError as exc:
-            if not (self._watch and self._words_seen and _crashed(exc)):
+            if not self._resumable(exc):
                 raise
             self.crash = exc
             raise StopIteration from exc
         self._words_seen = self._words_seen or _has_words(segment)
         return segment
+
+    def _resumable(self, exc: Exception) -> bool:
+        """A native crash on a word-timestamp stream that has returned words."""
+        return self._watch and self._words_seen and _crashed(exc)
 
 
 def _has_words(segment) -> bool:
