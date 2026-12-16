@@ -230,8 +230,9 @@ class IsolatedEngine(BaseASREngine):
         (intel_window_pad covers the one cause found so far). Phrase timings beat an HTTP
         500, so a crash before anything was returned retries the request once with word
         timestamps off (transcribe covers a crash before the info event the same way). A
-        crash after segments were returned is raised as before: the caller already has part
-        of the transcript. A timeout or an error the worker reported is never retried.
+        crash after segments were returned is raised: the caller already has part of the
+        transcript, and resumable_decode resumes it from the last kept segment with word
+        timestamps off for a while. A timeout or an error the worker reported is never retried.
         """
         started = False
         try:
