@@ -186,6 +186,8 @@ This can also be overridden per-request using the `initial_prompt` query paramet
 
 The `vad_filter` parameter (default: `true`) enables Voice Activity Detection to suppress silence and reduce hallucinations. You can disable it per-request with `vad_filter=false` if you need timestamps for silent segments.
 
+**faster-whisper's speech padding (`VAD_SPEECH_PAD_MS`).** faster-whisper pads each speech region by its own default, 400 ms, before decoding. It gets `VAD_SPEECH_PAD_MS` only when that is set; unset, nothing changes. The same setting also sets INTEL-WHISPER's padding (default 500 ms, see [Intel segment timing](#intel-segment-timing)), so setting it changes both engines. Not measured yet: a CPU test of 800 and 1200 ms is planned before any default changes.
+
 ### Intel VAD mode: mask or compact (`INTEL_VAD_MODE`)
 
 On `INTEL-WHISPER`, with `vad_filter` on, `compact` (the default) joins the speech regions with `INTEL_COMPACT_GAP_SEC` of silence between them, decodes that, and maps the times back. `mask` zeroes everything outside the speech regions and decodes the full timeline.
