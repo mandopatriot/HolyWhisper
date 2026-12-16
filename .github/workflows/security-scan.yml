@@ -20,14 +20,15 @@ permissions: {}
 
 concurrency:
   group: security-scan
-  cancel-in-progress: false
+  # A newer push's scan covers everything an older one would: let it take over.
+  cancel-in-progress: true
 
 jobs:
   scan:
     name: Scan and report
     if: github.repository == 'mandopatriot/Whisper-Pro-ASR'
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 120
     permissions:
       contents: read
       issues: write
@@ -40,6 +41,29 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Wait for this push's image
+        # On a push, scan the image all-fixes-image.yml builds from this commit (all-fixes-<sha7>), not the
+        # previous one: wait for its tag. A newer commit on all-fixes means this build was superseded, and that
+        # push's own scan covers it. Weekly and manual runs scan the current all-fixes tag.
+        if: github.event_name == 'push'
+        env:
+          SHA: ${{ github.sha }}
+        run: |
+          repo=mandopatriot/whisper-pro-asr
+          tag="all-fixes-${SHA::7}"
+          for _ in $(seq 1 60); do
+            token=$(curl -fsS "https://ghcr.io/token?scope=repository:${repo}:pull" | python3 -c 'import json,sys;print(json.load(sys.stdin)["token"])')
+            code=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $token" \
+              -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.v2+json, application/vnd.oci.image.manifest.v1+json' \
+              "https://ghcr.io/v2/${repo}/manifests/${tag}")
+            if [ "$code" = "200" ]; then echo "IMAGE=ghcr.io/${repo}:${tag}" >> "$GITHUB_ENV"; exit 0; fi
+            head=$(git ls-remote "https://github.com/${GITHUB_REPOSITORY}.git" refs/heads/all-fixes | cut -c1-40)
+            if [ -n "$head" ] && [ "$head" != "$SHA" ]; then echo "all-fixes moved on to ${head::7}; that push's scan covers this one."; exit 0; fi
+            sleep 60
+          done
+          echo "No image ${tag} after 60 min: the image build failed or is stuck." >&2
+          exit 1
 
       - name: Install pip-audit (hash-pinned)
         run: |
