@@ -132,20 +132,27 @@ def _path_end(text: str, after: int, extensions: tuple, stops: list) -> int:
     return token.end() if token else -1
 
 
-def redact_paths(text: str) -> str:
-    """Replace each absolute path (POSIX or Windows) with ``[path]``, in linear time."""
-    found = list(_EXTENSION_RE.finditer(text))
-    extensions = ([m.start() for m in found], [m.end() for m in found])
-    stops = [m.start() for m in _PATH_STOP_RE.finditer(text)]
-    parts, done, start = [], 0, _PATH_START_RE.search(text)
+def _path_spans(text: str, extensions: tuple, stops: list):
+    """``(start, end)`` of each absolute path in ``text``, left to right, without overlap."""
+    start = _PATH_START_RE.search(text)
     while start:
         end = _path_end(text, start.end(), extensions, stops)
         if end < 0:
             start = _PATH_START_RE.search(text, start.start() + 1)
             continue
-        parts += [text[done : start.start()], "[path]"]
-        done = end
+        yield start.start(), end
         start = _PATH_START_RE.search(text, end)
+
+
+def redact_paths(text: str) -> str:
+    """Replace each absolute path (POSIX or Windows) with ``[path]``, in linear time."""
+    found = list(_EXTENSION_RE.finditer(text))
+    extensions = ([m.start() for m in found], [m.end() for m in found])
+    stops = [m.start() for m in _PATH_STOP_RE.finditer(text)]
+    parts, done = [], 0
+    for start, end in _path_spans(text, extensions, stops):
+        parts += [text[done:start], "[path]"]
+        done = end
     return "".join(parts) + text[done:]
 
 
