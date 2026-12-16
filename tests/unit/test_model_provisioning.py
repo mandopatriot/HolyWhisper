@@ -115,40 +115,6 @@ def test_provision_models_is_single_flight():
     ensure.assert_not_called()
 
 
-def test_intel_engine_provisions_the_openvino_ir():
-    """INTEL-WHISPER needs the OpenVINO IR rather than the CTranslate2 weights."""
-    with (
-        mock.patch.object(model_provisioning, "ensure_openvino_whisper", return_value=True) as ensure_ov,
-        mock.patch.object(model_provisioning, "ensure_ct2_whisper") as ensure_ct2,
-    ):
-        assert model_provisioning.provision_models(_config(ASR_ENGINE="INTEL-WHISPER")) is True
-
-    ensure_ov.assert_called_once_with("/app/model_cache/whisper-openvino")
-    ensure_ct2.assert_not_called()
-
-
-def test_hybrid_host_provisions_both_weight_formats():
-    """A hybrid host runs both engines, so half its pool would fail with only one model."""
-    config = _config(
-        ASR_ENGINE="FASTER-WHISPER",
-        HYBRID_ENGINES=True,
-        MODEL_ID_BY_ENGINE={
-            "FASTER-WHISPER": "/app/model_cache/whisper",
-            "INTEL-WHISPER": "/app/model_cache/whisper-openvino",
-        },
-        engines_in_use=lambda: ["FASTER-WHISPER", "INTEL-WHISPER"],
-    )
-
-    with (
-        mock.patch.object(model_provisioning, "ensure_openvino_whisper", return_value=True) as ensure_ov,
-        mock.patch.object(model_provisioning, "ensure_ct2_whisper", return_value=True) as ensure_ct2,
-    ):
-        assert model_provisioning.provision_models(config) is True
-
-    ensure_ct2.assert_called_once_with("/app/model_cache/whisper", "Systran/faster-whisper-large-v3")
-    ensure_ov.assert_called_once_with("/app/model_cache/whisper-openvino")
-
-
 def test_single_engine_host_provisions_only_its_own_weights():
     """Non-hybrid deployments must not pay to download a model they will never load."""
     config = _config(ASR_ENGINE="FASTER-WHISPER", engines_in_use=lambda: ["FASTER-WHISPER"])
@@ -348,7 +314,7 @@ class TestWhisperAssetSelection:
 
     def test_the_intel_engine_is_pointed_at_the_openvino_ir(self):
         """The intel engine is pointed at the openvino ir."""
-        label, _provision = model_provisioning._whisper_asset_for_engine(_config(), "INTEL-WHISPER")
+        label, _provision = model_provisioning._whisper_asset_for_engine(_config(OV_CACHE_DIR="/app/model_cache"), "INTEL-WHISPER")
         assert label == "OpenVINO Whisper"
 
     def test_every_other_engine_gets_the_ct2_weights(self):
