@@ -5,17 +5,16 @@ from types import SimpleNamespace
 import pytest
 
 from modules.core import config_intel
-from modules.inference.engines import intel_engine, intel_tokens
-from modules.inference.engines import intel_token_guard as guard
+from modules.inference.engines import intel_engine, intel_token_guard, intel_tokens
 
 
 @pytest.fixture(name="readings")
 def _readings(monkeypatch):
     """A fake GPU reading sequence and a 5784 MiB discrete card (the A380), guard in ``speed`` mode."""
     values = []
-    monkeypatch.setattr(guard.gpu_memory, "own_gpu_memory_mb", lambda: values.pop(0) if values else None)
-    monkeypatch.setattr(guard.gpu_memory, "device_total_mb", lambda device: 5784.0)
-    monkeypatch.setattr(guard.gpu_memory, "device_is_integrated", lambda device: False)
+    monkeypatch.setattr(intel_token_guard.gpu_memory, "own_gpu_memory_mb", lambda: values.pop(0) if values else None)
+    monkeypatch.setattr(intel_token_guard.gpu_memory, "device_total_mb", lambda device: 5784.0)
+    monkeypatch.setattr(intel_token_guard.gpu_memory, "device_is_integrated", lambda device: False)
     monkeypatch.setattr(config_intel, "INTEL_TOKEN_GUARD", "speed")
     monkeypatch.setattr(config_intel, "INTEL_MAX_NEW_TOKENS_EN", None)
     monkeypatch.setattr(config_intel, "INTEL_WORKER_GPU_MEM_LIMIT_MB", None)
@@ -55,13 +54,13 @@ def test_when_the_guard_applies(monkeypatch, case):
     monkeypatch.setattr(config_intel, "INTEL_TOKEN_GUARD", mode)
     monkeypatch.setattr(config_intel, "INTEL_MAX_NEW_TOKENS_EN", env)
     engine = SimpleNamespace(device=device, requested_tokens=requested)
-    assert guard.applies(engine, SimpleNamespace(language=language, word_timestamps=words), words) is applies
+    assert intel_token_guard.applies(engine, SimpleNamespace(language=language, word_timestamps=words), words) is applies
 
 
 def test_word_timestamps_asked_for_but_not_decoded_leave_it_off(readings):
     """INTEL_WORD_TIMESTAMPS=false: the request asks for words, the config doesn't decode them, nothing is held."""
     engine = SimpleNamespace(device="GPU", requested_tokens=None)
-    assert guard.applies(engine, SimpleNamespace(language="<|en|>", word_timestamps=False), True) is False
+    assert intel_token_guard.applies(engine, SimpleNamespace(language="<|en|>", word_timestamps=False), True) is False
 
 
 @pytest.mark.parametrize(
@@ -77,13 +76,13 @@ def test_word_timestamps_asked_for_but_not_decoded_leave_it_off(readings):
 def test_the_cap_per_chunk(monkeypatch, mode, card, reading, cap):
     """``bounded`` keeps 448 only with room for a looping window."""
     monkeypatch.setattr(config_intel, "INTEL_TOKEN_GUARD", mode)
-    assert guard.chunk_cap(card, reading) == cap
+    assert intel_token_guard.chunk_cap(card, reading) == cap
 
 
 def test_a_chunk_ending_over_the_limit_rebuilds_before_the_next(readings):
     """5500 MiB is the A380's limit (card 5784 - 284 headroom): over it, the pipeline is rebuilt once."""
     engine, rebuilt = _engine()
-    request = guard.Guard(engine)
+    request = intel_token_guard.Guard(engine)
     config = SimpleNamespace(max_new_tokens=224, language="<|en|>")
     readings.extend([4800, 6670, 4300])  # before chunk 1, after it, after the rebuild
     request.before_chunk(config, (1, 3))
@@ -95,7 +94,7 @@ def test_a_chunk_ending_over_the_limit_rebuilds_before_the_next(readings):
 def test_a_worker_already_at_the_limit_is_not_rebuilt_every_chunk(readings):
     """The recycle's growth floor: 5600 after a chunk that started at 5500 is over the limit but not 256 MiB up."""
     engine, rebuilt = _engine()
-    request = guard.Guard(engine)
+    request = intel_token_guard.Guard(engine)
     readings.extend([5500, 5600])
     request.before_chunk(SimpleNamespace(max_new_tokens=224), (1, 3))
     request.after_chunk((1, 3))
@@ -106,7 +105,7 @@ def test_with_the_recycle_off_nothing_is_rebuilt(readings, monkeypatch):
     """INTEL_WORKER_GPU_MEM_LIMIT_MB=0 turns the recycle off, and the guard's rebuild with it."""
     monkeypatch.setattr(config_intel, "INTEL_WORKER_GPU_MEM_LIMIT_MB", 0)
     engine, rebuilt = _engine()
-    request = guard.Guard(engine)
+    request = intel_token_guard.Guard(engine)
     readings.extend([4300, 6670])
     request.before_chunk(SimpleNamespace(max_new_tokens=224), (1, 3))
     request.after_chunk((1, 3))
@@ -116,7 +115,7 @@ def test_with_the_recycle_off_nothing_is_rebuilt(readings, monkeypatch):
 def test_under_the_limit_or_after_the_last_chunk_nothing_is_rebuilt(readings):
     """A reading under the limit, or the last chunk (the request is ending), leaves the pipeline."""
     engine, rebuilt = _engine()
-    request = guard.Guard(engine)
+    request = intel_token_guard.Guard(engine)
     readings.extend([5151, 6670])
     request.after_chunk((1, 3))
     request.after_chunk((3, 3))
@@ -128,7 +127,7 @@ def test_each_chunk_logs_gpu_and_host_memory(readings, caplog):
     engine, _ = _engine()
     readings.append(4800)
     with caplog.at_level("INFO"):
-        guard.Guard(engine).before_chunk(SimpleNamespace(max_new_tokens=224), (2, 5))
+        intel_token_guard.Guard(engine).before_chunk(SimpleNamespace(max_new_tokens=224), (2, 5))
     line = [r.getMessage() for r in caplog.records if "Token guard" in r.getMessage()][0]
     assert "chunk 2/5: max_new_tokens 448, GPU 4800 MiB of 5784" in line
     assert "RSS " in line and "host available " in line and "swap used " in line
@@ -150,11 +149,11 @@ def test_host_memory_reads_proc_files(tmp_path, monkeypatch):
     status, meminfo = tmp_path / "status", tmp_path / "meminfo"
     status.write_text("Name: python\nVmRSS:\t 1572864 kB\n", encoding="ascii")
     meminfo.write_text("MemAvailable:   52428800 kB\nSwapTotal: 8388608 kB\nSwapFree: 2097152 kB\n", encoding="ascii")
-    monkeypatch.setattr(guard, "STATUS", str(status))
-    monkeypatch.setattr(guard, "MEMINFO", str(meminfo))
-    assert guard.host_memory() == "RSS 1536 MiB, host available 51200 MiB, swap used 6144 MiB"
-    monkeypatch.setattr(guard, "MEMINFO", str(tmp_path / "missing"))
-    assert guard.host_memory().endswith("host available ? MiB, swap used ? MiB")
+    monkeypatch.setattr(intel_token_guard, "STATUS", str(status))
+    monkeypatch.setattr(intel_token_guard, "MEMINFO", str(meminfo))
+    assert intel_token_guard.host_memory() == "RSS 1536 MiB, host available 51200 MiB, swap used 6144 MiB"
+    monkeypatch.setattr(intel_token_guard, "MEMINFO", str(tmp_path / "missing"))
+    assert intel_token_guard.host_memory().endswith("host available ? MiB, swap used ? MiB")
 
 
 def test_the_chunk_loop_calls_the_guard_around_each_chunk(monkeypatch):
@@ -192,7 +191,7 @@ def test_the_chunk_loop_calls_the_guard_around_each_chunk(monkeypatch):
 
 def test_a_failed_rebuild_in_the_api_process_raises(readings, monkeypatch):
     """Isolation off: the error is raised (the engine has no pipeline); nothing exits."""
-    monkeypatch.setattr(guard.config_helpers, "is_worker_context", lambda: False)
+    monkeypatch.setattr(intel_token_guard.config_helpers, "is_worker_context", lambda: False)
     engine, _ = _engine()
 
     def fail():
@@ -202,12 +201,12 @@ def test_a_failed_rebuild_in_the_api_process_raises(readings, monkeypatch):
     engine.rebuild_pipeline = fail
     readings.extend([6670])
     with pytest.raises(RuntimeError, match="could not be rebuilt between chunks: RuntimeError: CL_OUT_OF_RESOURCES"):
-        guard.Guard(engine).after_chunk((1, 3))
+        intel_token_guard.Guard(engine).after_chunk((1, 3))
 
 
 def test_a_load_that_leaves_no_pipeline_in_a_worker_ends_the_worker(readings, monkeypatch, caplog):
     """In a worker the process exits, so its parent restarts it and the request takes the died-worker path."""
-    monkeypatch.setattr(guard.config_helpers, "is_worker_context", lambda: True)
+    monkeypatch.setattr(intel_token_guard.config_helpers, "is_worker_context", lambda: True)
     exits = []
 
     def fake_exit(code):
@@ -215,11 +214,11 @@ def test_a_load_that_leaves_no_pipeline_in_a_worker_ends_the_worker(readings, mo
         exits.append(code)
         raise SystemExit(code)
 
-    monkeypatch.setattr(guard.os, "_exit", fake_exit)
+    monkeypatch.setattr(intel_token_guard.os, "_exit", fake_exit)
     engine, _ = _engine()
     engine.rebuild_pipeline = lambda: None  # a rebuild that returns without installing a pipeline
     readings.extend([6670])
     with caplog.at_level("ERROR"), pytest.raises(SystemExit):
-        guard.Guard(engine).after_chunk((1, 3))
-    assert exits == [guard.REBUILD_FAILED_EXIT]
+        intel_token_guard.Guard(engine).after_chunk((1, 3))
+    assert exits == [intel_token_guard.REBUILD_FAILED_EXIT]
     assert "the load left no pipeline" in caplog.text
