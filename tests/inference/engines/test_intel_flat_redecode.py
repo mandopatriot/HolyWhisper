@@ -195,6 +195,7 @@ def test_an_auto_language_request_is_repaired_from_its_second_chunk_on():
     assert flat._to_repair(list(STREAM), gen_config) == []
     engine = intel_engine.IntelWhisperEngine.__new__(intel_engine.IntelWhisperEngine)
     engine.requested_tokens = None
+    engine.device = "GPU"  # the English token cap follows the engine's device (#66)
     engine._lock_first_chunk_language("en", gen_config, SimpleNamespace(language=None))
     assert gen_config.language == "<|en|>"
     assert flat._to_repair(list(STREAM), gen_config) == [(0, 4)]
