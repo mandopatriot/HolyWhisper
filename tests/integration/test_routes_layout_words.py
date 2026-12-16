@@ -69,11 +69,18 @@ def test_whisperx_is_never_asked_for_words():
 
 
 @pytest.mark.parametrize(
-    ("engine", "intel_words", "expected"),
-    [("INTEL-WHISPER", True, True), ("INTEL-WHISPER", False, False), ("FASTER-WHISPER", True, False), ("PARAKEET", True, False)],
+    ("engine", "intel_words", "device", "expected"),
+    [
+        ("INTEL-WHISPER", True, "GPU", True),
+        ("INTEL-WHISPER", False, "GPU", False),
+        ("FASTER-WHISPER", True, "CPU", True),  # measured on the five CPU titles
+        ("FASTER-WHISPER", False, "CPU", True),
+        ("FASTER-WHISPER", True, "CUDA", False),  # not measured on a GPU
+        ("PARAKEET", True, "CPU", False),
+    ],
 )
-def test_layout_words_are_auto_by_default(monkeypatch, engine, intel_words, expected):
-    """The shipped default asks for words only on INTEL-WHISPER with INTEL_WORD_TIMESTAMPS on (the measured case)."""
+def test_layout_words_are_auto_by_default(monkeypatch, engine, intel_words, device, expected):
+    """The shipped default asks for words on INTEL-WHISPER with INTEL_WORD_TIMESTAMPS on and on FASTER-WHISPER on the CPU."""
     monkeypatch.delenv("SUBTITLE_LAYOUT_WORDS", raising=False)
     try:
         reloaded = importlib.reload(config_subtitles)
@@ -81,6 +88,8 @@ def test_layout_words_are_auto_by_default(monkeypatch, engine, intel_words, expe
         with (
             mock.patch("modules.core.config_subtitles.SUBTITLE_DEFAULT_LAYOUT", True),
             mock.patch("modules.core.config.ASR_ENGINE", engine),
+            mock.patch("modules.core.config.DEVICE", device),
+            mock.patch("modules.core.config.HYBRID_ENGINES", False, create=True),
             mock.patch("modules.core.config_intel.INTEL_WORD_TIMESTAMPS", intel_words),
         ):
             assert _params({"output": "srt", "encode": "false"})["word_timestamps"] is expected
@@ -105,6 +114,7 @@ def test_auto_does_not_ask_in_hybrid_mode():
     with (
         mock.patch.multiple("modules.core.config_subtitles", SUBTITLE_DEFAULT_LAYOUT=True, SUBTITLE_LAYOUT_WORDS=None),
         mock.patch("modules.core.config.ASR_ENGINE", "FASTER-WHISPER"),
+        mock.patch("modules.core.config.DEVICE", "CPU"),
         mock.patch("modules.core.config.HYBRID_ENGINES", True, create=True),
         mock.patch("modules.core.config_intel.INTEL_WORD_TIMESTAMPS", True),
     ):
