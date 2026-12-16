@@ -1,0 +1,9 @@
+# Trivy ignore list for the fork's weekly scan (.github/workflows/security-scan.yml). Each entry is scoped as
+# narrowly as Trivy allows and says why.
+vulnerabilities:
+  - id: CVE-2025-47273
+    purls:
+      - pkg:pypi/setuptools@70.3.0
+    statement: >-
+      Seen only in pip's vendored SBOM (pip/_vendor/bom.cdx.json): pip vendors pkg_resources from setuptools 70.3.0,
+      not the vulnerable package_index. The installed setuptools is 84.2.1, which this entry does not cover.
