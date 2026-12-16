@@ -9,7 +9,6 @@ import re
 from unittest import mock
 
 import pytest
-
 from fastapi import FastAPI
 
 from modules.api.routes import asr as routes_asr
@@ -514,6 +513,10 @@ class TestASREndpoint:
         assert params2["task"] == "translate"
 
 
+#: (exception, status, body prefix, log level) for the generic error bodies.
+_ERROR_CASES = [(RuntimeError, 500, "Service error", logging.ERROR), (FileNotFoundError, 404, "Not found", logging.WARNING)]
+
+
 class TestErrorBodiesNameNoInternals:
     """A 404 or 500 body has a generic message and an error id; the log line has the same id and the exception."""
 
@@ -529,12 +532,10 @@ class TestErrorBodiesNameNoInternals:
         assert len(logged) == 1 and self.SECRET_PATH in logged[0].getMessage() and logged[0].levelno == level
         return body
 
-    @pytest.mark.parametrize(
-        ("error", "status", "message", "level"),
-        [(RuntimeError, 500, "Service error", logging.ERROR), (FileNotFoundError, 404, "Not found", logging.WARNING)],
-    )
-    def test_asr(self, routes_client, tmp_path, caplog, error, status, message, level):
+    @pytest.mark.parametrize("case", _ERROR_CASES)
+    def test_asr(self, routes_client, tmp_path, caplog, case):
         """/asr: the exception's path stays in the log."""
+        error, status, message, level = case
         test_file = tmp_path / "test.mp3"
         test_file.write_bytes(b"fake audio data")
         with mock.patch("modules.api.routes.asr.model_manager") as mock_mm, caplog.at_level(logging.DEBUG):
@@ -545,12 +546,10 @@ class TestErrorBodiesNameNoInternals:
         assert response.status_code == status
         assert self._body_and_log(response, caplog, level).startswith(f"{message} (error id ")
 
-    @pytest.mark.parametrize(
-        ("error", "status", "message", "level"),
-        [(RuntimeError, 500, "Service error", logging.ERROR), (FileNotFoundError, 404, "Not found", logging.WARNING)],
-    )
-    def test_detect_language(self, routes_client, tmp_path, caplog, error, status, message, level):
+    @pytest.mark.parametrize("case", _ERROR_CASES)
+    def test_detect_language(self, routes_client, tmp_path, caplog, case):
         """/detect-language: the same."""
+        error, status, message, level = case
         test_file = tmp_path / "test.mp3"
         test_file.write_bytes(b"fake audio data")
         with mock.patch("modules.api.routes.detect.model_manager") as mock_mm, caplog.at_level(logging.DEBUG):
