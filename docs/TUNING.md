@@ -304,7 +304,7 @@ Beam search helps dialogue, but on the children's show it lost lines, its line s
 
 ### Intel window token cap (`INTEL_MAX_NEW_TOKENS_EN`)
 
-OpenVINO GenAI decodes long audio one 30 s window at a time, each its own generation, so `max_new_tokens` caps each window. Whisper's own limit is 448. A window that loops (the same phrase over and over, or an unclosed run of timestamp tokens) goes on to the cap, and with word timestamps the worker keeps the GPU memory that run needed ([openvino.genai#5263](https://github.com/openvinotoolkit/openvino.genai/issues/5263)). `INTEL_MAX_NEW_TOKENS_EN` caps English requests (since 2026-12-15 its default follows the engine's device: 448, no cap, on a GPU, an NPU or an unrecognised device, and 224 on the CPU; it was 224 everywhere); `INTEL_MAX_NEW_TOKENS` (default 448, no cap) caps every other language and requests whose language isn't known before decoding.
+OpenVINO GenAI decodes long audio one 30 s window at a time, each its own generation, so `max_new_tokens` caps each window. Whisper's own limit is 448. A window that loops (the same phrase over and over, or an unclosed run of timestamp tokens) goes on to the cap, and with word timestamps the worker keeps the GPU memory that run needed ([openvino.genai#5263](https://github.com/openvinotoolkit/openvino.genai/issues/5263)). `INTEL_MAX_NEW_TOKENS_EN` caps English requests (default 224 on every device; for one day, 2026-12-15, it was 448 on a GPU, until window 8 below); `INTEL_MAX_NEW_TOKENS` (default 448, no cap) caps every other language and requests whose language isn't known before decoding.
 
 Measured on CPU with a test script that drives the engine directly, since a server cannot be configured to run this engine on a CPU (dev01, 3 cores, whisper-large-v3 fp16, greedy with word timestamps and `INTEL_REPETITION_PENALTY` 1.15, image all-fixes-0cda60b), each cap in a fresh process, on 17 English film clips, a synthetic English clip, and synthetic Russian at twice normal speed (60 s of speech per window, a stress case):
 
@@ -328,7 +328,7 @@ These are CPU figures with one looping clip.
 | all-fixes-5bd2aab | 448 | 417.6 s |
 | all-fixes-5bd2aab | 224 | 453.1 s |
 
-At 224 every one of the 14 non-empty windows was 3–19% slower than at 448, in both passes, and the text was identical on 19 of the 20 windows. The 20th, Chernobyl 1100, is a window that crashed on the old build. Why a cap the windows never reach costs time isn't known. So since 2026-12-15 the English default is 448 on a GPU, an NPU or an unrecognised device. On the CPU, including the fallback when an NPU can't run the model, it stays 224, the measured win there. A value set in `INTEL_MAX_NEW_TOKENS_EN` wins on any device.
+At 224 every one of the 14 non-empty windows was 3–19% slower than at 448, in both passes, and the text was identical on 19 of the 20 windows. The 20th, Chernobyl 1100, is a window that crashed on the old build. Why a cap the windows never reach costs time isn't known. So the English default went to 448 on a GPU on 2026-12-15, under the rule below, and the rule tripped in its first run (window 8). It's back at 224 on every device. A value set in `INTEL_MAX_NEW_TOKENS_EN` wins on any device.
 
 **What covers the loop memory now:**
 
@@ -344,6 +344,17 @@ At 224 every one of the 14 non-empty windows was 3–19% slower than at 448, in 
 - more recycles than at 224.
 
 The readings are taken after each request; the service doesn't record a peak during one.
+
+**Window 8 (2026-12-15): the rule tripped, so the default is 224 again.** The same ten titles in the same order on all-fixes-0d43816 (448 on the GPU), against window 7's run at 224:
+
+| | at 224 (window 7) | at 448 (window 8) |
+| --- | --- | --- |
+| worker GPU memory after S01E05 / Chernobyl / Cars | 4784 / 5151 / 5677 MiB | 4784 / 5151 / **6670** MiB |
+| recycles | 1 (after Cars) | 1 (after Cars) |
+| spoken lines kept, WER | – | the same on all ten titles, WER within ±0.001 |
+| active time per title | – | 8–14% less (S01E05 168.6 s against 189.4 s, Cars 709.9 s against 770.8 s) |
+
+Cars left the worker at 6670 MiB, 993 MiB above its reading at 224 and past the card's 5784 MiB, so the rule (more than 300 MiB above) took the GPU default back to 224. The per-device default stays in the code (`intel_tokens.ENGLISH_CAP_GPU`), so a later GPU value is one constant. **Worth revisiting** once something limits a loop's memory while its own request runs, an in-request memory guard: 448 would then buy back the 8–14% with the same text.
 
 Both settings are read at startup, so other values can be tried with a restart.
 
