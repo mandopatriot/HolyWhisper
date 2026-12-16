@@ -519,39 +519,46 @@ class TestErrorBodiesNameNoInternals:
 
     SECRET_PATH = "/media/private/Show (2020)/episode.mkv"
 
-    def _body_and_log(self, response, caplog):
+    def _body_and_log(self, response, caplog, level):
+        """The body has no internals; one line at ``level`` has the id and the exception (404: WARNING, 500: ERROR)."""
         body = response.json()["error"]
         error_id = re.search(r"error id ([0-9a-f]{8})\)$", body).group(1)
         assert self.SECRET_PATH not in body and "Traceback" not in body
-        logged = [r.getMessage() for r in caplog.records if error_id in r.getMessage()]
-        assert len(logged) == 1 and self.SECRET_PATH in logged[0]
+        logged = [r for r in caplog.records if error_id in r.getMessage() and r.levelno >= logging.WARNING]
+        assert len(logged) == 1 and self.SECRET_PATH in logged[0].getMessage() and logged[0].levelno == level
         return body
 
-    @pytest.mark.parametrize(("error", "status", "message"), [(RuntimeError, 500, "Service error"), (FileNotFoundError, 404, "Not found")])
-    def test_asr(self, routes_client, tmp_path, caplog, error, status, message):
+    @pytest.mark.parametrize(
+        ("error", "status", "message", "level"),
+        [(RuntimeError, 500, "Service error", logging.ERROR), (FileNotFoundError, 404, "Not found", logging.WARNING)],
+    )
+    def test_asr(self, routes_client, tmp_path, caplog, error, status, message, level):
         """/asr: the exception's path stays in the log."""
         test_file = tmp_path / "test.mp3"
         test_file.write_bytes(b"fake audio data")
-        with mock.patch("modules.api.routes.asr.model_manager") as mock_mm, caplog.at_level(logging.ERROR):
+        with mock.patch("modules.api.routes.asr.model_manager") as mock_mm, caplog.at_level(logging.DEBUG):
             mock_mm.is_engine_initialized.return_value = True
             mock_mm.run_transcription.side_effect = error(f"cannot open {self.SECRET_PATH}")
             with mock.patch("modules.core.utils.convert_to_wav", return_value=str(test_file)):
                 response = routes_client.post(f"/asr?local_path={test_file}")
         assert response.status_code == status
-        assert self._body_and_log(response, caplog).startswith(f"{message} (error id ")
+        assert self._body_and_log(response, caplog, level).startswith(f"{message} (error id ")
 
-    @pytest.mark.parametrize(("error", "status", "message"), [(RuntimeError, 500, "Service error"), (FileNotFoundError, 404, "Not found")])
-    def test_detect_language(self, routes_client, tmp_path, caplog, error, status, message):
+    @pytest.mark.parametrize(
+        ("error", "status", "message", "level"),
+        [(RuntimeError, 500, "Service error", logging.ERROR), (FileNotFoundError, 404, "Not found", logging.WARNING)],
+    )
+    def test_detect_language(self, routes_client, tmp_path, caplog, error, status, message, level):
         """/detect-language: the same."""
         test_file = tmp_path / "test.mp3"
         test_file.write_bytes(b"fake audio data")
-        with mock.patch("modules.api.routes.detect.model_manager") as mock_mm, caplog.at_level(logging.ERROR):
+        with mock.patch("modules.api.routes.detect.model_manager") as mock_mm, caplog.at_level(logging.DEBUG):
             mock_mm.is_engine_initialized.return_value = True
             with mock.patch("modules.inference.pipeline.language_detection.run_voting_detection") as mock_ld:
                 mock_ld.side_effect = error(f"cannot open {self.SECRET_PATH}")
                 response = routes_client.post(f"/detect-language?local_path={test_file}")
         assert response.status_code == status
-        assert self._body_and_log(response, caplog).startswith(f"{message} (error id ")
+        assert self._body_and_log(response, caplog, level).startswith(f"{message} (error id ")
 
     def test_a_bad_parameter_keeps_its_message(self):
         """400 is the caller's mistake: its message says what to fix."""

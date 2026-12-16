@@ -238,7 +238,7 @@ Errors come back as JSON, `{"error": "<message>"}`, with the HTTP status:
 | `404` | a file the request named isn't there | `Not found (error id 1a2b3c4d)` |
 | `500` | anything else | `Service error (error id 1a2b3c4d)` |
 
-Since 2026-12-15, `404` and `500` bodies carry no exception text: it could name internal paths. The 8-character error id appears in the service log's ERROR line, which has the full exception and traceback. Quote it when reporting a problem. Before that change, those bodies were `Service Error: <exception>` and the bare exception text.
+Since 2026-12-15, `404` and `500` bodies carry no exception text: it could name internal paths. The 8-character error id appears in the service log: a `500` at ERROR with the full exception and traceback; a `404`, a client-side condition, at WARNING with the exception (its traceback at DEBUG). Quote it when reporting a problem. Before that change, those bodies were `Service Error: <exception>` and the bare exception text.
 
 ## System Management Endpoints
 
