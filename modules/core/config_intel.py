@@ -225,6 +225,11 @@ INTEL_FLAT_REDECODE = os.environ.get("INTEL_FLAT_REDECODE", "true").strip().lowe
 #: (intel_loop_redecode). On by default; measured in docs/TUNING.md ("Decoder loops").
 INTEL_LOOP_REDECODE = os.environ.get("INTEL_LOOP_REDECODE", "true").strip().lower() not in ("0", "false", "no", "off")
 
+#: Decode FASTER-WHISPER's lowercase streams again as their own clip (fw_flat_redecode), with
+#: INTEL_FLAT_REDECODE's tests plus at most 20% added words. On by default; ``false`` turns it off.
+#: Measured in docs/TUNING.md ("Lowercase streams on FASTER-WHISPER").
+FW_FLAT_REDECODE = os.environ.get("FW_FLAT_REDECODE", "true").strip().lower() not in ("0", "false", "no", "off")
+
 #: In-request GPU memory guard for English word-timestamp requests (intel_token_guard):
 #: ``off`` (default), ``speed`` or ``bounded``. Between chunks it reads the worker's GPU memory;
 #: a chunk ending at or over the recycle limit, and at least 256 MiB above the request's lowest

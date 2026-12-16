@@ -409,6 +409,32 @@ Otherwise the original stays. It also stays when the re-decode fails, when the s
   - The loop re-decode then left a 20-segment loop on Cars at the defaults, and its S01E05 run collapsed a new 13-segment one. Its guard against a re-decode that loops itself came after; it's on by default since window 7 (see "Decoder loops" below).
   - The skipped-window re-decode also wrote songs the decoder had skipped, and one repeated line, and still lacks a check that skips sung spans. It isn't on by default.
 
+### Lowercase streams on FASTER-WHISPER (`FW_FLAT_REDECODE`)
+
+faster-whisper on the CPU writes the same failure, less often: a run of segments in one lowercase stream. With `FW_FLAT_REDECODE` on (the default), three or more such segments in a row are decoded again as their own clip, as above. Each must have at least three words containing letters, at least one lowercase letter, no capitals, and none of `. , ! ? ; :`. The re-decode reads only that span of the audio, keeps the request's own prompt (the style text goes after it), and replaces the run only when it passes `INTEL_FLAT_REDECODE`'s tests and adds no more than 20% words. A run longer than 45 s stays as it is, and from that point it is passed on as it comes rather than held. A run that crosses a gap between the clips a call decoded (`clip_timestamps`) also stays as it is; that's known only when the run ends, so its segments are held until then, up to the same 45 s. An auto-language request uses faster-whisper's detected language when its probability is at least 0.5; below that the streams are left alone.
+
+Five titles on dev01's CPU (large-v3-turbo, SRT), off against on:
+
+| title | WER | spoken lines kept | lowercase streams | run-ons |
+| --- | --- | --- | --- | --- |
+| S01E05 | 0.113 → 0.113 | 307 → 307 | 4 → 4 | 9 → 9 |
+| The Office | 0.155 → 0.153 | 451 → 451 | 1 → 0 | 26 → 26 |
+| Derry Girls | 0.173 → 0.171 | 410 → 413 | 2 → 0 | 7 → 5 |
+| Kim's Convenience | 0.158 → 0.159 | 448 → 448 | 2 → 1 | 12 → 12 |
+| Ted Lasso | 0.142 → 0.142 | 509 → 509 | 1 → 0 | 21 → 19 |
+| total | | 2125 → 2128 | 10 → 5 | 75 → 71 |
+
+- **Re-decodes:** 6, all accepted. Nothing was dropped or added in silence, and there were no prompt echoes.
+- **Not reached:** S01E05's four streams don't meet the trigger, and its output is byte-identical.
+- **Time** (dev01, cores 4–7, nothing else running, the CPU defaults; off and on twice each, alternating):
+
+  | title | off | on | re-decodes | cost |
+  | --- | --- | --- | --- | --- |
+  | Secret Invasion S01E05 (36.8 min) | 132.2 / 129.9 s | 137.8 / 137.1 s | 1 (a 44 s stream) | +4.9% |
+  | Derry Girls (23.1 min) | 170.9 / 165.1 s | 177.6 / 178.1 s | 3 | +5.9% |
+
+  The cost is the re-decodes doing their job, about 3 s per stream, and they were the same in both rounds. The check's own overhead with nothing to re-decode is +1.5% (an earlier run with a trigger that never fires), under the 3% bar for a default.
+
 ### Decoder loops (`INTEL_LOOP_REDECODE`)
 
 OpenVINO GenAI sometimes loops inside a window: one short line written six or more times in a row ("I'm sorry." on S01E05, "Shaboom and on me doll" over Cars' Sh-Boom). The repeat filter keeps one copy, so whatever was said under the loop is lost.
