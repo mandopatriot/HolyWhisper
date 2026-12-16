@@ -357,7 +357,7 @@ At 448 tokens per window a looping window can take the worker past the card duri
 - **After each chunk** but the last: if the worker's GPU reading is at or over the recycle limit and at least 256 MiB above the lowest reading this request, the pipeline is rebuilt before the next chunk. That is the recycle's own rule between requests (5500 MiB on the A380), so a worker that loads at or over the limit isn't rebuilt after every chunk. A rebuild costs a model load, estimated at 13–25 s on the A380 and measured in window 10.
 - **Logged per chunk:** the cap, the GPU reading and the card, the worker's RSS, and the host's available memory and swap in use. Each rebuild logs the readings before and after.
 
-**On the A380, `bounded` is 224:** a freshly loaded worker holds about 4283 MiB of the card's 5784, leaving about 1500 MiB free, about 100 MiB short of the 1600 that `bounded` needs. So `speed` is the only mode that changes anything there; `bounded` matters on cards with more memory.
+**On the A380, `bounded` is 224:** a freshly loaded worker holds about 4283 MiB of the card's 5784, leaving about 1500 MiB free, about 100 MiB short of the 1600 that `bounded` needs. So on the A380 `bounded` decodes exactly as today's default does, at 224. Only `speed` changes anything there: 448 per window, plus the rebuild between chunks. `bounded` matters on cards with more memory.
 
 **A failed rebuild** (an error, or a load that leaves no pipeline) ends the worker, so its parent restarts it and the request takes the usual died-worker path. With isolation off, the error is raised instead.
 
