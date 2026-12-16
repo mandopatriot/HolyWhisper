@@ -320,7 +320,7 @@ The looping clip's runaway tokens never reached its text, so the cap only cut th
 
 These are CPU figures with one looping clip.
 
-**On the Arc A380 (window 7, 2026-12-15) 224 cost time on every English window**, not just looping ones. Item 7's 20 plugin-style windows (120 s, JSON, word timestamps), twice each, server active time on the 12 windows that neither crashed nor followed a worker restart on the old build:
+**On the Arc A380 (window 7, 2026-12-15) 224 cost time on most English windows**, not just looping ones. Item 7's 20 plugin-style windows (120 s, JSON, word timestamps), twice each, server active time on the 12 windows that neither crashed nor followed a worker restart on the old build:
 
 | image | English cap | active time |
 | --- | --- | --- |
@@ -351,8 +351,8 @@ The readings are taken after each request; the service doesn't record a peak dur
 | --- | --- | --- |
 | worker GPU memory after S01E05 / Chernobyl / Cars | 4784 / 5151 / 5677 MiB | 4784 / 5151 / **6670** MiB |
 | recycles | 1 (after Cars) | 1 (after Cars) |
-| spoken lines kept, WER | – | the same on all ten titles, WER within ±0.001 |
-| active time per title | – | 8–14% less (S01E05 168.6 s against 189.4 s, Cars 709.9 s against 770.8 s) |
+| spoken lines kept, WER | the same on all ten titles, WER within ±0.001 | (as at 224) |
+| active time, S01E05 / Cars | 189.4 / 770.8 s | 168.6 / 709.9 s (8–14% less per title) |
 
 Cars left the worker at 6670 MiB, 993 MiB above its reading at 224 and past the card's 5784 MiB, so the rule (more than 300 MiB above) took the GPU default back to 224. The per-device default stays in the code (`intel_tokens.ENGLISH_CAP_GPU`), so a later GPU value is one constant. **Worth revisiting** once something limits a loop's memory while its own request runs, an in-request memory guard: 448 would then buy back the 8–14% with the same text.
 
