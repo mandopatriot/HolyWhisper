@@ -524,7 +524,8 @@ class TestErrorBodiesNameNoInternals:
         body = response.json()["error"]
         error_id = re.search(r"error id ([0-9a-f]{8})\)$", body).group(1)
         assert self.SECRET_PATH not in body and "Traceback" not in body
-        logged = [r for r in caplog.records if error_id in r.getMessage() and r.levelno >= logging.WARNING]
+        # generic_error's own line ("Error <id> (HTTP ...)"); the detect path also records the task failure.
+        logged = [r for r in caplog.records if f"Error {error_id} (HTTP" in r.getMessage() and r.levelno >= logging.WARNING]
         assert len(logged) == 1 and self.SECRET_PATH in logged[0].getMessage() and logged[0].levelno == level
         return body
 

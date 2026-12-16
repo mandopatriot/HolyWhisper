@@ -320,7 +320,7 @@ def download_logs(request: Request):
         }
         return Response(content=content, media_type="text/plain", headers=headers)
     except (RuntimeError, OSError, ValueError, KeyError, AttributeError, TypeError) as e:
-        msg, code = routes_utils.generic_error(e, "System")
+        msg, code = routes_utils.generic_error(e, "System", 404 if isinstance(e, FileNotFoundError) else 500)
         return JSONResponse(content={"error": msg}, status_code=code)
 
 
