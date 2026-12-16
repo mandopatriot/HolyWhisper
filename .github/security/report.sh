@@ -23,9 +23,13 @@ failed=0
     fi
   done
 } > "$body"
-number=$(gh issue list --state open --search "in:title \"$title\"" --json number,title --jq ".[] | select(.title == \"$title\") | .number" | head -1)
+# Open or closed: one issue across runs, reopened when findings come back.
+issue=$(gh issue list --state all --search "in:title \"$title\"" --json number,title,state --jq "[.[] | select(.title == \"$title\")] | sort_by(.number) | last | select(. != null) | \"\(.number) \(.state)\"")
+number=${issue%% *}
+state=${issue#* }
 if [ "$failed" = "1" ]; then
   if [ -n "$number" ]; then
+    [ "$state" = "CLOSED" ] && gh issue reopen "$number"
     gh issue edit "$number" --body-file "$body"
     gh issue comment "$number" --body "Still failing on $(date -u +%F): $RUN_URL"
   else
@@ -34,7 +38,7 @@ if [ "$failed" = "1" ]; then
   cat "$body"
   exit 1
 fi
-if [ -n "$number" ]; then
+if [ -n "$number" ] && [ "$state" = "OPEN" ]; then
   gh issue comment "$number" --body "Clean on $(date -u +%F): $RUN_URL"
   gh issue close "$number"
 fi
