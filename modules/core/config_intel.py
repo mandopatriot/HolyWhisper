@@ -231,9 +231,12 @@ INTEL_LOOP_REDECODE = os.environ.get("INTEL_LOOP_REDECODE", "true").strip().lowe
 #: spill past the card lasts one chunk. ``speed`` decodes every chunk at 448 tokens per window;
 #: ``bounded`` only while the card has INTEL_TOKEN_GUARD_LOOP_MB free, else at
 #: INTEL_TOKEN_GUARD_SAFE_CAP. A set INTEL_MAX_NEW_TOKENS_EN, or a request's own max_new_tokens,
-#: turns it off for that request. Measured in docs/TUNING.md (window 8).
-INTEL_TOKEN_GUARD = os.environ.get("INTEL_TOKEN_GUARD", "off").strip().lower()
-INTEL_TOKEN_GUARD = INTEL_TOKEN_GUARD if INTEL_TOKEN_GUARD in ("off", "speed", "bounded") else "off"
+#: turns it off for that request. See docs/TUNING.md ("In-request memory guard").
+_GUARD_MODES = ("off", "speed", "bounded")
+INTEL_TOKEN_GUARD = os.environ.get("INTEL_TOKEN_GUARD", "").strip().lower() or _GUARD_MODES[0]
+if INTEL_TOKEN_GUARD not in _GUARD_MODES:
+    logger.warning("[Config] INTEL_TOKEN_GUARD=%s is not off, speed or bounded; the guard is off.", INTEL_TOKEN_GUARD)
+    INTEL_TOKEN_GUARD = _GUARD_MODES[0]
 #: GPU memory (MiB) a looping window at 448 tokens adds: about 1.5 GB on an Arc A380 (window 8, Cars).
 INTEL_TOKEN_GUARD_LOOP_MB = int(config_paths.float_env("INTEL_TOKEN_GUARD_LOOP_MB", 1600, minimum=0, maximum=65536))
 #: The cap ``bounded`` falls back to when the card lacks room for a looping window at 448.

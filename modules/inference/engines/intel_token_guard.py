@@ -7,15 +7,18 @@ request (window 8, Cars: 5151 -> 6670 MiB of 5784), which the recycle between re
 stop. 448 is also 8-14% faster than 224 with the same text. So, with ``INTEL_TOKEN_GUARD``:
 
 - **between chunks** (each ``generate()`` call covers about 300 s), a chunk that ended at or over
-  the recycle limit (worker_recycle.gpu_mem_limit, the same one) rebuilds the pipeline before the
-  next chunk, so a spill lasts at most one chunk;
+  the recycle limit, and at least worker_recycle.MIN_GROWTH_MB above the lowest reading this
+  request (the recycle's own rule), rebuilds the pipeline before the next chunk, so a spill lasts
+  at most one chunk;
 - **before each chunk**, ``speed`` decodes at 448; ``bounded`` decodes at 448 only while the
   card has ``INTEL_TOKEN_GUARD_LOOP_MB`` free, else at ``INTEL_TOKEN_GUARD_SAFE_CAP``.
 
 Each chunk logs the cap, the GPU reading, the worker's RSS and the host's available memory and
 swap, so a run shows whether memory grows beyond a request. It acts only on English requests
-whose cap came from the default: a set ``INTEL_MAX_NEW_TOKENS_EN`` or a request's own
-``max_new_tokens`` turns it off for that request. Off the GPU, or without a reading, it does nothing.
+that decode word timestamps (asked for, on a pipeline built for them) and whose cap came from the
+default: a set ``INTEL_MAX_NEW_TOKENS_EN`` or a request's own ``max_new_tokens`` turns it off for
+that request. Off the GPU it does nothing. Without a GPU reading nothing is rebuilt, ``speed``
+keeps 448 and ``bounded`` takes the safe cap.
 """
 
 from __future__ import annotations
@@ -47,11 +50,16 @@ STATUS = "/proc/self/status"
 def applies(engine: Any, gen_config: Any, word_timestamps: bool) -> bool:
     """Whether the guard acts on this request (see the module docstring)."""
     mode = config_intel.INTEL_TOKEN_GUARD
-    if mode == OFF or not word_timestamps:
+    if mode == OFF or not _decodes_words(gen_config, word_timestamps):
         return False
     if config_intel.INTEL_MAX_NEW_TOKENS_EN is not None or getattr(engine, "requested_tokens", None):
         return False
     return _english_on_gpu(engine, gen_config)
+
+
+def _decodes_words(gen_config: Any, requested: bool) -> bool:
+    """Asked for, and set on the generation config (only where the pipeline was built for words)."""
+    return bool(requested) and getattr(gen_config, "word_timestamps", False) is True
 
 
 def _english_on_gpu(engine: Any, gen_config: Any) -> bool:
@@ -91,8 +99,13 @@ def host_memory() -> str:
     """The worker's RSS, and the host's available memory and swap in use, as a log fragment."""
     own = _kib_fields(STATUS, ("VmRSS",))
     host = _kib_fields(MEMINFO, ("MemAvailable", "SwapTotal", "SwapFree"))
-    swap = host.get("SwapTotal", 0) - host.get("SwapFree", 0)
-    return f"RSS {own.get('VmRSS', 0):.0f} MiB, host available {host.get('MemAvailable', 0):.0f} MiB, swap used {swap:.0f} MiB"
+    swap = host["SwapTotal"] - host["SwapFree"] if "SwapTotal" in host and "SwapFree" in host else None
+    return f"RSS {_mib(own.get('VmRSS'))} MiB, host available {_mib(host.get('MemAvailable'))} MiB, swap used {_mib(swap)} MiB"
+
+
+def _mib(value: Optional[float]) -> str:
+    """A reading for the log: whole MiB, or ``?`` when it couldn't be read (never a misleading 0)."""
+    return "?" if value is None else f"{value:.0f}"
 
 
 class Guard:
@@ -103,10 +116,17 @@ class Guard:
         self.card = _card(engine)
         self.limit = worker_recycle.gpu_mem_limit(self.card)[0]
         self.rebuilds = 0
+        #: The lowest reading this request (before each chunk, and after each rebuild).
+        self.low: Optional[float] = None
+
+    def _note(self, reading: Optional[float]) -> None:
+        if reading is not None:
+            self.low = reading if self.low is None else min(self.low, reading)
 
     def before_chunk(self, gen_config: Any, chunk: tuple) -> None:
         """Set the chunk's cap from the card and the current reading; log it with host memory."""
         reading = gpu_memory.own_gpu_memory_mb()
+        self._note(reading)
         gen_config.max_new_tokens = chunk_cap(self.card.mb, reading)
         logger.info(
             "[Intel] Token guard (%s) chunk %d/%d: max_new_tokens %d, GPU %s MiB of %s, %s.",
@@ -120,23 +140,34 @@ class Guard:
         )
 
     def after_chunk(self, chunk: tuple) -> None:
-        """Rebuild the pipeline when the chunk left the worker at or over the limit (not after the last chunk)."""
+        """Rebuild the pipeline when the chunk left the worker at or over the limit and grown (not after the last chunk).
+
+        The growth floor is the recycle's (MIN_GROWTH_MB above the lowest reading this request):
+        a worker that loads at or over the limit would otherwise rebuild after every chunk.
+        """
         reading = gpu_memory.own_gpu_memory_mb()
-        if reading is None or reading < self.limit or chunk[0] >= chunk[1]:
+        if not self._over_limit(reading) or chunk[0] >= chunk[1]:
             return
         self.engine.pipeline = None
         gc.collect()
         self._rebuild(chunk)
         self.rebuilds += 1
+        after = gpu_memory.own_gpu_memory_mb()
+        self._note(after)
         logger.warning(
             "[Intel] Token guard rebuilt the pipeline after chunk %d/%d: GPU %.0f MiB >= limit %d, now %s MiB (rebuild %d this request).",
             chunk[0],
             chunk[1],
             reading,
             self.limit,
-            gpu_memory.own_gpu_memory_mb(),
+            _mib(after),
             self.rebuilds,
         )
+
+    def _over_limit(self, reading: Optional[float]) -> bool:
+        if reading is None or reading < self.limit:
+            return False
+        return self.low is None or reading - self.low >= worker_recycle.MIN_GROWTH_MB
 
     def _rebuild(self, chunk: tuple) -> None:
         """Load the pipeline again; a failure (raised, or a load that logged and left none) ends the worker.

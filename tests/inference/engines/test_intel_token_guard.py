@@ -36,8 +36,8 @@ def _engine():
 
 
 @pytest.mark.parametrize(
-    ("mode", "words", "language", "device", "env", "requested", "applies"),
-    [
+    "case",
+    [  # mode, word timestamps, language, device, INTEL_MAX_NEW_TOKENS_EN, the request's own cap, applies
         ("speed", True, "<|en|>", "GPU", None, None, True),
         ("bounded", True, "en", "GPU.0", None, None, True),
         ("off", True, "<|en|>", "GPU", None, None, False),
@@ -46,14 +46,22 @@ def _engine():
         ("speed", True, "<|en|>", "CPU", None, None, False),
         ("speed", True, "<|en|>", "GPU", 300, None, False),  # a set INTEL_MAX_NEW_TOKENS_EN wins
         ("speed", True, "<|en|>", "GPU", None, 300, False),  # so does a request's own value
+        ("speed", True, None, "GPU", None, None, False),  # auto-detected: no language at the start
     ],
 )
-def test_when_the_guard_applies(monkeypatch, mode, words, language, device, env, requested, applies):
+def test_when_the_guard_applies(monkeypatch, case):
     """Only English word-timestamp requests on a GPU whose cap comes from the default."""
+    mode, words, language, device, env, requested, applies = case
     monkeypatch.setattr(config_intel, "INTEL_TOKEN_GUARD", mode)
     monkeypatch.setattr(config_intel, "INTEL_MAX_NEW_TOKENS_EN", env)
     engine = SimpleNamespace(device=device, requested_tokens=requested)
-    assert guard.applies(engine, SimpleNamespace(language=language), words) is applies
+    assert guard.applies(engine, SimpleNamespace(language=language, word_timestamps=words), words) is applies
+
+
+def test_word_timestamps_asked_for_but_not_decoded_leave_it_off(readings):
+    """INTEL_WORD_TIMESTAMPS=false: the request asks for words, the config doesn't decode them, nothing is held."""
+    engine = SimpleNamespace(device="GPU", requested_tokens=None)
+    assert guard.applies(engine, SimpleNamespace(language="<|en|>", word_timestamps=False), True) is False
 
 
 @pytest.mark.parametrize(
@@ -81,6 +89,17 @@ def test_a_chunk_ending_over_the_limit_rebuilds_before_the_next(readings):
     request.before_chunk(config, (1, 3))
     request.after_chunk((1, 3))
     assert config.max_new_tokens == 448 and rebuilt == [True] and request.rebuilds == 1
+    assert request.low == 4300
+
+
+def test_a_worker_already_at_the_limit_is_not_rebuilt_every_chunk(readings):
+    """The recycle's growth floor: 5600 after a chunk that started at 5500 is over the limit but not 256 MiB up."""
+    engine, rebuilt = _engine()
+    request = guard.Guard(engine)
+    readings.extend([5500, 5600])
+    request.before_chunk(SimpleNamespace(max_new_tokens=224), (1, 3))
+    request.after_chunk((1, 3))
+    assert not rebuilt
 
 
 def test_under_the_limit_or_after_the_last_chunk_nothing_is_rebuilt(readings):
@@ -124,7 +143,7 @@ def test_host_memory_reads_proc_files(tmp_path, monkeypatch):
     monkeypatch.setattr(guard, "MEMINFO", str(meminfo))
     assert guard.host_memory() == "RSS 1536 MiB, host available 51200 MiB, swap used 6144 MiB"
     monkeypatch.setattr(guard, "MEMINFO", str(tmp_path / "missing"))
-    assert guard.host_memory().endswith("host available 0 MiB, swap used 0 MiB")
+    assert guard.host_memory().endswith("host available ? MiB, swap used ? MiB")
 
 
 def test_the_chunk_loop_calls_the_guard_around_each_chunk(monkeypatch):
@@ -187,7 +206,7 @@ def test_a_load_that_leaves_no_pipeline_in_a_worker_ends_the_worker(readings, mo
 
     monkeypatch.setattr(guard.os, "_exit", fake_exit)
     engine, _ = _engine()
-    engine.rebuild_pipeline = lambda: None  # _init_intel_pipeline logs a failure and leaves no pipeline
+    engine.rebuild_pipeline = lambda: None  # a rebuild that returns without installing a pipeline
     readings.extend([6670])
     with caplog.at_level("ERROR"), pytest.raises(SystemExit):
         guard.Guard(engine).after_chunk((1, 3))
