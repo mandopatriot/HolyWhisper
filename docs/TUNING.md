@@ -328,7 +328,7 @@ These are CPU figures with one looping clip.
 | all-fixes-5bd2aab | 448 | 417.6 s |
 | all-fixes-5bd2aab | 224 | 453.1 s |
 
-At 224 every one of the 14 non-empty windows was 3–19% slower than at 448, in both passes, and the text was identical on 19 of the 20 windows. The 20th, Chernobyl 1100, is a window that crashed on the old build. Why a cap the windows never reach costs time isn't known. So the English default went to 448 on a GPU on 2026-12-15, under the rule below, and the rule tripped in its first run (window 8). It's back at 224 on every device. A value set in `INTEL_MAX_NEW_TOKENS_EN` wins on any device.
+Between 448 and 224 alone (the same image, no crashes), all 20 windows compare: 702.4 s against 754.5 s over both passes (+7.4%). 16 of the 18 windows with speech were 4–25% slower at 224; the other two (Reacher 1400 −22%, Chernobyl 1100 −0.3%) are windows the old build crashed on. The text was identical on 19 of the 20; the 20th is Chernobyl 1100. Why a cap the windows never reach costs time isn't known. So the English default went to 448 on a GPU on 2026-12-15, under the rule below, and the rule tripped in its first run (window 8). It's back at 224 on every device. A value set in `INTEL_MAX_NEW_TOKENS_EN` wins on any device.
 
 **What covers the loop memory now:**
 
