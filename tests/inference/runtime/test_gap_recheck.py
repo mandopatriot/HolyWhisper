@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from modules.core import config_gap_recheck
-from modules.inference.runtime import gap_recheck, gap_recheck_accept, gap_recheck_pack, run_decoding
+from modules.inference.runtime import gap_recheck, gap_recheck_accept, gap_recheck_pack, model_segment_processing, run_decoding
 
 RATE = gap_recheck_pack.RATE
 
@@ -61,13 +61,21 @@ class TestPack:
         assert index == 1 and (moved["start"], moved["end"]) == (40.1, 40.9) and moved["words"][0]["start"] == 40.1
         assert gap_recheck_pack.to_file_time({"start": 2.1, "end": 2.4, "text": "x"}, clip) is None
 
+    def test_a_word_from_another_piece_is_left_out(self):
+        """A segment mapped to the first piece keeps only the words whose own midpoint is in it."""
+        clip = gap_recheck_pack.plan([(10, 12), (40, 42)], 0.0, 100.0)[0]
+        words = [{"start": 1.0, "end": 1.4, "word": "a"}, {"start": 2.6, "end": 3.0, "word": "b"}]
+        _, moved = gap_recheck_pack.to_file_time({"start": 0.5, "end": 2.2, "text": "a b", "words": words}, clip)
+        assert [w["word"] for w in moved["words"]] == ["a"]
+
     def test_samples_place_each_piece_and_write_a_wav(self, tmp_path):
         """Each piece's audio at its place, silence between; a 16 kHz mono 16-bit file."""
         audio = np.arange(100 * RATE, dtype=np.float32) / (100 * RATE)
         clip = gap_recheck_pack.plan([(10, 11), (20, 21)], 0.0, 100.0)[0]
         out = gap_recheck_pack.samples(clip, audio)
-        join_start, join_end = RATE + 10, int(1.5 * RATE)
+        join_start, join_end = RATE, int(1.5 * RATE)
         assert len(out) == int(2.5 * RATE) and out[0] == audio[10 * RATE] and not out[join_start:join_end].any()
+        assert out[join_end] == audio[20 * RATE] and out[-1] == audio[21 * RATE - 1]
         gap_recheck_pack.write_wav(str(tmp_path / "c.wav"), out)
         with wave.open(str(tmp_path / "c.wav")) as w:
             assert (w.getframerate(), w.getnchannels(), w.getsampwidth(), w.getnframes()) == (RATE, 1, 2, len(out))
@@ -132,7 +140,7 @@ def _pipeline(monkeypatch):
     """60 s of audio, Silero finding speech at 20.2-21.8 s, segment processing passed through."""
     monkeypatch.setattr(gap_recheck.vad, "decode_audio", lambda path: np.zeros(60 * RATE, dtype=np.float32))
     monkeypatch.setattr(gap_recheck.vad, "get_speech_timestamps", lambda audio, **kw: [{"start": 20.2, "end": 21.8}])
-    monkeypatch.setattr(gap_recheck, "consume_transcription_segments", lambda segments, info, task, **kw: [dict(s) for s in segments])
+    monkeypatch.setattr(gap_recheck.model_segment_processing, "segment_dicts", lambda segments: [dict(s) for s in segments])
 
 
 CONSUME = {"task": "transcribe", "unit_id": "CPU", "diarize": False}
@@ -245,3 +253,12 @@ def test_run_decoding_hands_its_result_to_the_recheck(monkeypatch):
     monkeypatch.setattr(run_decoding.gap_recheck, "apply", lambda model, path, segs, info, **kw: segs + [_seg(2, 3, "Added.")])
     results, _, _ = run_decoding.decode(None, "/a.wav", [], options={}, consume={"diarize": False})
     assert [s["text"] for s in results] == ["Some words here.", "Added."]
+
+
+def test_internal_segments_report_no_progress(monkeypatch):
+    """The packed clips' segments become dicts without touching the request's live text or progress."""
+    reported = []
+    monkeypatch.setattr(model_segment_processing.scheduler, "update_task_metadata", lambda **kw: reported.append(kw))
+    monkeypatch.setattr(model_segment_processing.scheduler, "update_task_progress", lambda *a, **kw: reported.append(a))
+    out = model_segment_processing.segment_dicts([SimpleNamespace(start=1.0, end=2.0, text=" Hi. ", words=None)])
+    assert out == [{"start": 1.0, "end": 2.0, "text": "Hi."}] and not reported

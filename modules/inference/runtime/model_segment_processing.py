@@ -81,6 +81,15 @@ def _consume(segments, info, task, *, diarize, before_each=None, stop_when=None,
     return raw_segments, False
 
 
+def segment_dicts(segments) -> list:
+    """The segments as the pipeline's dicts, with no live text or progress reported.
+
+    For an internal decode inside a request (the gap re-check's packed clips): its segments are
+    clip-relative, and reporting them would overwrite the request's own live transcript and progress.
+    """
+    return [_build_segment_dict(segment) for segment in segments]
+
+
 def _progress_bounds(diarize, progress_window) -> tuple[int, tuple]:
     """The ceiling this call climbs to and the share of the bar it owns."""
     return (80 if diarize else 95), (progress_window or (0, 1))

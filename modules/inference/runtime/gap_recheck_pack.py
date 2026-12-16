@@ -94,8 +94,14 @@ def to_file_time(segment: dict, clip: list):
     moved["start"] = round(max(piece.start, float(segment["start"]) + shift), 2)
     moved["end"] = round(min(piece.end, float(segment["end"]) + shift), 2)
     if segment.get("words"):
-        moved["words"] = [_word_in_file_time(word, shift, piece) for word in segment["words"]]
+        # A word whose own midpoint lies outside this piece (in a join, or the next piece) is left out
+        # rather than given a time it doesn't have.
+        moved["words"] = [_word_in_file_time(word, shift, piece) for word in segment["words"] if _piece_at(clip, _middle(word)) is piece]
     return piece.index, moved
+
+
+def _middle(item: dict) -> float:
+    return (float(item["start"]) + float(item["end"])) / 2.0
 
 
 def _piece_at(clip: list, moment: float):
