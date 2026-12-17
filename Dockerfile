@@ -10,11 +10,12 @@ ARG RUNTIME_BASE=openvino/ubuntu24_runtime:2026.5.1@sha256:10c6bdf111559f1022c50
 FROM swaggerapi/swagger-ui:v5.32.14@sha256:3d93169968848d371a6a56ca1ab18b47a8906ba461b8eba0688866354f5431d5 AS swagger-ui-source
 
 # The CA bundle a base without one reaches snapshot.ubuntu.com with, for ca-certificates
-# itself (scripts/docker/apt_snapshot.sh). Bind-mounted, never copied into an image. Taken from
-# the pinned Swagger UI image above (Alpine, which ships /etc/ssl/certs/ca-certificates.crt),
-# never from RUNTIME_BASE: CI builds the cpu and nvidia targets on bases (plain Ubuntu, CUDA)
-# that have no bundle, and the mount then failed the build.
-FROM swaggerapi/swagger-ui:v5.32.14@sha256:3d93169968848d371a6a56ca1ab18b47a8906ba461b8eba0688866354f5431d5 AS ca-source
+# itself (scripts/docker/apt_snapshot.sh). Bind-mounted, never copied into an image. Its own
+# pinned Alpine stage (Alpine ships /etc/ssl/certs/ca-certificates.crt), so the build's trust
+# store changes only when this pin does, which Dependabot keeps current. Not RUNTIME_BASE: CI
+# builds the cpu and nvidia targets on bases (plain Ubuntu, CUDA) that have no bundle, and the
+# mount then failed the build. Not the Swagger UI image either: its bumps would change it silently.
+FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS ca-source
 
 # Stage 1: Build FFmpeg 9.0.1 from source
 FROM ubuntu:24.04@sha256:33ceb71981b602c1a7443a53469e4dba065f7503eab3078a2d7a57a2ab987517 AS ffmpeg-builder
