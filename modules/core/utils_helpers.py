@@ -118,28 +118,34 @@ def _build_ffmpeg_standardization_cmd(
         input_args.extend(input_flags)
     input_args.extend(["-i", source_path])
     # -map is an output-side arg (associated with the -i just added), never an input_flag --
-    # only set for server-resolved local_path/video_file sources (see
-    # build_stream_alignment_directives), never for uploaded audio_file content.
+    # set for server-resolved local_path/video_file sources (see
+    # build_stream_alignment_directives), and for any encoded source the centre channel
+    # applies to, so the stream probed for its layout is the stream decoded (center_channel.plan).
+    centre, stream_index = _centre_plan(source_path, input_flags, stream_index, flags)
     output_args = ["-progress", "pipe:1"]
     if stream_index is not None:
         output_args.extend(["-map", f"0:{stream_index}"])
-    af_value = _with_centre(standard_normalization_filters, source_path, input_flags, stream_index, flags)
-    if delay_filter:
-        # Delay/trim correction must run before loudness normalization on audio that
-        # hasn't been time-shifted yet -- mirrors Bazarr's own encode_audio_stream()
-        # filter ordering (f"adelay=...,{their_downstream_filter}").
-        af_value = f"{delay_filter},{standard_normalization_filters}"
+    af_value = _audio_filters(delay_filter, centre, standard_normalization_filters)
     command.extend(input_args + output_args + flags + ["-af", af_value, output_path])
     return command
 
 
-def _with_centre(filters: str, source_path, input_flags, stream_index, flags) -> str:
-    """``filters`` behind the centre-channel pan when the source is surround with a centre (center_channel)."""
+def _audio_filters(delay_filter, centre, normalization) -> str:
+    """The -af chain: delay, then the centre pan, then normalization.
+
+    Delay/trim correction must run before loudness normalization on audio that hasn't been
+    time-shifted yet -- mirrors Bazarr's own encode_audio_stream() filter ordering
+    (f"adelay=...,{their_downstream_filter}").
+    """
+    return ",".join(part for part in (delay_filter, centre, normalization) if part)
+
+
+def _centre_plan(source_path, input_flags, stream_index, flags) -> tuple[Optional[str], Optional[int]]:
+    """The centre-channel pan (center_channel) and the stream to map, for a 1- or 2-channel output."""
     channels = _output_channels(flags)
     if channels not in (1, 2):
-        return filters
-    centre = center_channel.filter_for(source_path, input_flags, stream_index, stereo=channels == 2)
-    return f"{centre},{filters}" if centre else filters
+        return None, stream_index
+    return center_channel.plan(source_path, input_flags, stream_index, stereo=channels == 2)
 
 
 def _output_channels(flags) -> Optional[int]:

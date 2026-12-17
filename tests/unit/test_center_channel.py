@@ -123,3 +123,74 @@ def test_the_probe_follows_the_mapped_stream(tmp_path):
     )
     assert center_channel.filter_for(both, stream_index=0) is None
     assert center_channel.filter_for(both, stream_index=1) == center_channel.PAN_FILTER
+
+
+def _two_tracks(tmp_path, *, default_stereo):
+    """A stereo track (index 0) and a 5.1 track (index 1); the stereo one marked default or neither."""
+    stereo, surround = _tone(tmp_path, "stereo"), _tone(tmp_path, "5.1")
+    out = str(tmp_path / f"two-{default_stereo}.mka")
+    dispositions = ["-disposition:a:0", "default" if default_stereo else "0", "-disposition:a:1", "0"]
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-nostdin",
+            "-v",
+            "error",
+            "-i",
+            stereo,
+            "-i",
+            surround,
+            "-map",
+            "0:a",
+            "-map",
+            "1:a",
+            "-c:a",
+            "flac",
+            *dispositions,
+            "-y",
+            out,
+        ],
+        check=True,
+    )
+    return out
+
+
+def _ffmpeg_pick(path):
+    """The stream index ffmpeg decodes by itself, from its "Stream mapping" lines."""
+    log = subprocess.run(["ffmpeg", "-nostdin", "-i", path, "-f", "null", "-"], capture_output=True, text=True, check=True).stderr
+    return int(log.split("Stream mapping:")[1].split("Stream #0:")[1].split()[0])
+
+
+@pytest.mark.parametrize("default_stereo", [True, False])
+def test_with_no_mapping_the_probed_stream_is_the_one_ffmpeg_decodes(tmp_path, default_stereo):
+    """ffmpeg picks a default stream, else the widest; the plan probes and maps that same stream."""
+    path = _two_tracks(tmp_path, default_stereo=default_stereo)
+    picked = _ffmpeg_pick(path)
+    pan, mapped = center_channel.plan(path)
+    if default_stereo:
+        assert picked == 0 and (pan, mapped) == (None, None)
+    else:
+        assert picked == 1 and (pan, mapped) == (center_channel.PAN_FILTER, 1)
+
+
+def test_the_plan_is_mapped_in_the_command(tmp_path):
+    """With no mapping of its own, a surround source gets "-map 0:<the probed stream>" with the pan."""
+    path = _two_tracks(tmp_path, default_stereo=False)
+    cmd = utils_helpers._build_ffmpeg_standardization_cmd(path, "o.wav", ["-ar", "16000", "-ac", "1"], "anull")
+    assert cmd[cmd.index("-map") + 1] == "0:1"
+    assert cmd[cmd.index("-af") + 1] == f"{center_channel.PAN_FILTER},anull"
+
+
+def test_a_delay_keeps_the_centre_channel(tmp_path):
+    """A start-delay correction goes in front of the pan, not in place of it."""
+    source = _tone(tmp_path, "5.1")
+    cmd = utils_helpers._build_ffmpeg_standardization_cmd(
+        source, "o.wav", ["-ar", "16000", "-ac", "1"], "anull", delay_filter="adelay=120:all=1"
+    )
+    assert cmd[cmd.index("-af") + 1] == f"adelay=120:all=1,{center_channel.PAN_FILTER},anull"
+
+
+def test_without_a_centre_nothing_is_mapped(tmp_path):
+    """Stereo with no mapping: no pan and no -map, exactly as before."""
+    cmd = utils_helpers._build_ffmpeg_standardization_cmd(_tone(tmp_path, "stereo"), "o.wav", ["-ar", "16000", "-ac", "1"], "anull")
+    assert "-map" not in cmd
