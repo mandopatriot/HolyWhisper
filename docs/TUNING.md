@@ -247,6 +247,21 @@ Turbo is fetched into `whisper-openvino-turbo` on first start (about 1.6 GB). `A
 
 **Turbo can't translate.** It was trained to transcribe only; asked to translate, it returns the source language. While turbo weights are in use (here, or the faster-whisper CPU default), `task=translate` and `/v1/audio/translations` get HTTP 400 with a message saying so. Translating needs large-v3: `ASR_MODEL=Systran/faster-whisper-large-v3`.
 
+### Centre channel on surround audio (`CENTER_CHANNEL`)
+
+Film mixes put the dialogue in the centre channel (FC) and the score and effects around it, and the mono downmix mixes them back over the speech. So a surround track is decoded from FC alone: `pan=mono|c0=FC` for the decoder's 16 kHz input, and FC on both sides for vocal isolation's input (`modules/core/center_channel.py`). The layout is probed per file, and only one with FC and at least two other channels counts: 3.0 and up, 5.1, 7.1, and the 5.1 or 7.1 bed that TrueHD and E-AC-3 JOC (Atmos) decode to. With no stream mapped, it reads the stream ffmpeg would pick (a default one, else the widest) and maps that stream, so the stream probed is the stream decoded; a start-delay correction runs before the pan. Stereo has no FC, and `pan=mono|c0=FC` on it is silence with no error, so stereo is never touched, nor are mono, unknown layouts or a probe that fails. It needs the source file or an encoded upload. Bazarr with "Pass video filename to Whisper" on sends the file's path (`video_file`), and the server decodes the source itself, so it applies. Bazarr's default upload is raw mono PCM (`encode=false`), already downmixed, so it can't. The plugin's audio windows and local paths also qualify.
+
+These numbers come from audio with the centre channel extracted ahead of time, not from the in-pipeline decode this setting turns on; the shipped path hasn't been measured end to end yet. Against the downmix:
+
+| | WER | deletions | spoken lines kept | lines in silence | time |
+| --- | --- | --- | --- | --- | --- |
+| CPU, faster-whisper, 3 titles (2026-12-15) | 0.134 → 0.128 | 0.047 → 0.037 (−21%) | 1303 → 1315 of 1427 | 4 → 10 | – |
+| Arc A380, turbo, same 3 titles (2026-12-16) | 0.133 → 0.118 | 0.049 → 0.042 | 1335 → 1346 | 1 → 3 | +13% |
+
+Lines over silence went up a little (4 to 10 on the CPU, 1 to 3 on the A380), against 12 and 11 more spoken lines kept. It's on by default for those lines, and the silence count is one of the numbers to watch when the shipped path is measured.
+
+The titles are Ted Lasso S01E01 (E-AC-3 5.1(side)), Secret Invasion S01E05 (AAC 5.1) and Kim's Convenience S01E01 (AAC 5.1). Together with vocal isolation it hasn't been measured yet.
+
 ### Intel VAD mode: mask or compact (`INTEL_VAD_MODE`)
 
 On `INTEL-WHISPER`, with `vad_filter` on, `compact` (the default) joins the speech regions with `INTEL_COMPACT_GAP_SEC` of silence between them, decodes that, and maps the times back. `mask` zeroes everything outside the speech regions and decodes the full timeline.

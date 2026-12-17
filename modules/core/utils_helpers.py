@@ -8,8 +8,9 @@ import logging
 import os
 import shutil
 import time
+from typing import Optional
 
-from modules.core import config, process_exec
+from modules.core import center_channel, config, process_exec
 
 logger = logging.getLogger(__name__)
 
@@ -117,19 +118,45 @@ def _build_ffmpeg_standardization_cmd(
         input_args.extend(input_flags)
     input_args.extend(["-i", source_path])
     # -map is an output-side arg (associated with the -i just added), never an input_flag --
-    # only set for server-resolved local_path/video_file sources (see
-    # build_stream_alignment_directives), never for uploaded audio_file content.
+    # set for server-resolved local_path/video_file sources (see
+    # build_stream_alignment_directives), and for any encoded source the centre channel
+    # applies to, so the stream probed for its layout is the stream decoded (center_channel.plan).
+    centre, stream_index = _centre_plan(source_path, input_flags, stream_index, flags)
     output_args = ["-progress", "pipe:1"]
     if stream_index is not None:
         output_args.extend(["-map", f"0:{stream_index}"])
-    af_value = standard_normalization_filters
-    if delay_filter:
-        # Delay/trim correction must run before loudness normalization on audio that
-        # hasn't been time-shifted yet -- mirrors Bazarr's own encode_audio_stream()
-        # filter ordering (f"adelay=...,{their_downstream_filter}").
-        af_value = f"{delay_filter},{standard_normalization_filters}"
+    af_value = _audio_filters(delay_filter, centre, standard_normalization_filters)
     command.extend(input_args + output_args + flags + ["-af", af_value, output_path])
     return command
+
+
+def _audio_filters(delay_filter, centre, normalization) -> str:
+    """The -af chain: delay, then the centre pan, then normalization.
+
+    Delay/trim correction must run before loudness normalization on audio that hasn't been
+    time-shifted yet -- mirrors Bazarr's own encode_audio_stream() filter ordering
+    (f"adelay=...,{their_downstream_filter}").
+    """
+    return ",".join(part for part in (delay_filter, centre, normalization) if part)
+
+
+def _centre_plan(source_path, input_flags, stream_index, flags) -> tuple[Optional[str], Optional[int]]:
+    """The centre-channel pan (center_channel) and the stream to map, for a 1- or 2-channel output."""
+    channels = _output_channels(flags)
+    if channels not in (1, 2):
+        return None, stream_index
+    return center_channel.plan(source_path, input_flags, stream_index, stereo=channels == 2)
+
+
+def _output_channels(flags) -> Optional[int]:
+    """The ``-ac`` value in ``flags``, or None."""
+    flags = list(flags or [])
+    if "-ac" in flags and flags.index("-ac") + 1 < len(flags):
+        try:
+            return int(flags[flags.index("-ac") + 1])
+        except ValueError:
+            return None
+    return None
 
 
 def _probe_streams_and_packets(source_path: str) -> dict:
