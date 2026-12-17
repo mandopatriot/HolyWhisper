@@ -27,6 +27,11 @@ updates:
       interval: weekly
       day: monday
     labels: [dependencies, docker]
+    ignore:
+      # The test image's Python must stay inside pyproject's python range (>=3.12,<3.14).
+      # Raise this together with that range.
+      - dependency-name: python
+        versions: [">=3.14"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
