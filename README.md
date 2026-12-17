@@ -128,13 +128,13 @@ On an Intel Arc A380 (subgen's `vulkan` image, whisper.cpp)
 
 | | HolyWhisper | subgen, turbo | subgen, large-v3 |
 | --- | --- | --- | --- |
-| Time for all ten | **55 min** | 80 min | 116 min |
+| Time for all ten | **47 min** | 80 min | 116 min |
 | Words right | 82.1% | 82.8% | **83.3%** |
 | Spoken lines kept | 91.0% | **91.9%** | **91.9%** |
 | Sung lines kept | **173 of 254** | 148 | 172 |
 | Made-up spoken lines over silence | **33** | 144 | 92 |
 | Made-up sung lines over silence | **62** | 103 | 91 |
-| Lines starting within 0.2 s of the human line | **53%** | 41% | 45% |
+| Lines starting within 0.2 s of the human line | **54%** | 41% | 45% |
 | Lines in all lowercase, run together | **4** | 273 | 219 |
 
 On the CPU (four cores, five of the episodes, subgen's `cpu` image)
