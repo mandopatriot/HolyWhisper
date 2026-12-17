@@ -247,6 +247,19 @@ Turbo is fetched into `whisper-openvino-turbo` on first start (about 1.6 GB). `A
 
 **Turbo can't translate.** It was trained to transcribe only; asked to translate, it returns the source language. While turbo weights are in use (here, or the faster-whisper CPU default), `task=translate` and `/v1/audio/translations` get HTTP 400 with a message saying so. Translating needs large-v3: `ASR_MODEL=Systran/faster-whisper-large-v3`.
 
+### Centre channel on surround audio (`CENTER_CHANNEL`)
+
+Film mixes put the dialogue in the centre channel (FC) and the score and effects around it, and the mono downmix mixes them back over the speech. So a surround track is decoded from FC alone: `pan=mono|c0=FC` for the decoder's 16 kHz input, and FC on both sides for vocal isolation's input (`modules/core/center_channel.py`). The layout is probed per file, and only one with FC and at least two other channels counts: 3.0 and up, 5.1, 7.1, and the 5.1 or 7.1 bed that TrueHD and E-AC-3 JOC (Atmos) decode to. Stereo has no FC, and `pan=mono|c0=FC` on it is silence with no error, so stereo is never touched, nor are mono, unknown layouts or a probe that fails. Bazarr's raw PCM uploads (`encode=false`) are mono already, so they never reach it; it applies to files the server decodes itself, such as the plugin's audio windows and local paths.
+
+Measured with the centre channel extracted ahead of time, against the downmix:
+
+| | WER | deletions | spoken lines kept | lines in silence | time |
+| --- | --- | --- | --- | --- | --- |
+| CPU, faster-whisper, 3 titles (2026-12-15) | 0.134 → 0.128 | 0.047 → 0.037 (−21%) | 1303 → 1315 of 1427 | 4 → 10 | – |
+| Arc A380, turbo, same 3 titles (2026-12-16) | 0.133 → 0.118 | 0.049 → 0.042 | 1335 → 1346 | 1 → 3 | +13% |
+
+The titles are Ted Lasso S01E01 (E-AC-3 5.1(side)), Secret Invasion S01E05 (AAC 5.1) and Kim's Convenience S01E01 (AAC 5.1). Together with vocal isolation it hasn't been measured yet.
+
 ### Intel VAD mode: mask or compact (`INTEL_VAD_MODE`)
 
 On `INTEL-WHISPER`, with `vad_filter` on, `compact` (the default) joins the speech regions with `INTEL_COMPACT_GAP_SEC` of silence between them, decodes that, and maps the times back. `mask` zeroes everything outside the speech regions and decodes the full timeline.
