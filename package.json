@@ -18,7 +18,7 @@
     "quality:frontend": "npm run lint:html && npm run lint:js && npm run lint:js:complexity && npm run lint:css && npm run lint:toml && npm audit --audit-level=low && npm run test:js && npm run test:e2e && npm run test:e2e:real"
   },
   "devDependencies": {
-    "@playwright/mcp": "^0.0.85",
+    "@playwright/mcp": "^0.0.87",
     "@playwright/test": "^1.65.1",
     "@vitest/coverage-v8": "5.1.0",
     "braces": "file:vendor/npm/braces",
