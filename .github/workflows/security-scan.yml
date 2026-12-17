@@ -1,10 +1,11 @@
-name: Security scan (fork)
+name: Security scan
 
 # On every push to main, weekly (main is the default branch, where GitHub runs schedules), and on demand:
 # pip-audit of poetry.lock, npm audit of package-lock.json, Trivy (HIGH and CRITICAL) of the published main image,
 # and Trivy's secret scanner over the repository. Findings go to one rolling issue, "Weekly security scan", opened or
 # reopened and updated when something is found, closed when a run is clean. The run summary carries the report for
-# every run that reaches the report job, a superseded push included; a cancelled scan has none.
+# every run that reaches the report job. A superseded push (main moved on before its image was published) skips
+# the scan and the report, since the newer push's run covers it; a cancelled scan has no report either.
 # Every tool is pinned: pip-audit and its dependencies by hash, the Trivy release by sha256 (verified with
 # sigstore when it was pinned), actions by commit SHA.
 
