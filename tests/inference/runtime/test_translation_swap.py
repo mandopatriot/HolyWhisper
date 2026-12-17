@@ -131,29 +131,46 @@ def test_an_engine_without_a_swap_is_left_alone(monkeypatch):
 
 
 def test_for_unit_restores_only_the_engine(deployment, monkeypatch):
-    """The unit is found by id; turbo is rebuilt into MODEL_POOL and the preprocessor is left as it is."""
+    """The unit is found by id; the pooled turbo is unloaded, rebuilt into MODEL_POOL, and the preprocessor is left as it is."""
     monkeypatch.setattr(translation_swap.config, "HARDWARE_UNITS", [UNIT], raising=False)
     manager = mock.MagicMock()
     preprocessor = object()
-    manager.MODEL_POOL, manager.PREPROCESSOR_POOL = {"GPU.0": _Engine("turbo")}, {"GPU.0": preprocessor}
+    pooled = _Engine("turbo")
+    manager.MODEL_POOL, manager.PREPROCESSOR_POOL = {"GPU.0": pooled}, {"GPU.0": preprocessor}
     built = []
 
-    lock = mock.MagicMock()
-
     def build(engine, path, unit):
-        assert lock.__enter__.call_count == lock.__exit__.call_count + 1, "every build holds the pool lock"
         built.append((engine, path, unit))
         return _Engine(path)
 
     with mock.patch.object(translation_swap.importlib, "import_module", return_value=manager):
-        with translation_swap.for_unit(_Engine("turbo"), "GPU.0", "translate", build, lock) as engine:
+        with translation_swap.for_unit(manager.MODEL_POOL["GPU.0"], "GPU.0", "translate", build) as engine:
             assert engine.name.endswith("whisper-openvino")
-    assert [b[2] for b in built] == [UNIT, UNIT] and all(b[2] is UNIT for b in built), "the configured unit object is passed through"
+            assert pooled.unloaded == 1, "the pooled turbo engine itself is unloaded"
+    assert all(b[2] is UNIT for b in built), "the configured unit object is passed through"
     assert built[-1][:2] == ("INTEL-WHISPER", "/m/whisper-openvino-turbo")
-    assert lock.__enter__.call_count == 2
     assert manager.MODEL_POOL["GPU.0"].name == "/m/whisper-openvino-turbo"
     assert manager.PREPROCESSOR_POOL["GPU.0"] is preprocessor
     manager.init_unit.assert_not_called()
+
+
+def test_faster_whisper_large_v3_uses_its_own_speech_threshold(deployment, monkeypatch):
+    """Under the CPU turbo default (0.3), the swapped large-v3 request uses VAD_THRESHOLD, and 0.3 comes back after."""
+    monkeypatch.setattr(translation_swap.config, "engine_for_unit", lambda unit: "FASTER-WHISPER")
+    monkeypatch.setattr(translation_swap.config, "model_id_for_engine", lambda engine: "/m/whisper-turbo")
+    monkeypatch.setattr(translation_swap.config, "VAD_THRESHOLD", 0.5, raising=False)
+    monkeypatch.setattr(translation_swap.model_provisioning, "ensure_ct2_whisper", mock.Mock(return_value=True))
+    monkeypatch.setattr(translation_swap.utils.THREAD_CONTEXT, "vad_threshold", 0.3, raising=False)
+    with translation_swap.for_task(_Engine("turbo"), UNIT, "translate", build=lambda *a: _Engine("large-v3"), restore=mock.Mock()):
+        assert translation_swap.utils.THREAD_CONTEXT.vad_threshold == 0.5
+    assert translation_swap.utils.THREAD_CONTEXT.vad_threshold == 0.3
+
+
+def test_intel_keeps_its_speech_threshold(deployment, monkeypatch):
+    """INTEL_VAD_THRESHOLD applies to either model, so the swap leaves it."""
+    monkeypatch.setattr(translation_swap.utils.THREAD_CONTEXT, "vad_threshold", 0.3, raising=False)
+    with translation_swap.for_task(_Engine("turbo"), UNIT, "translate", build=lambda *a: _Engine("large-v3"), restore=mock.Mock()):
+        assert translation_swap.utils.THREAD_CONTEXT.vad_threshold == 0.3
 
 
 def test_a_failing_unload_still_restores(deployment):

@@ -25,7 +25,7 @@ import os
 import threading
 from typing import Any, Callable, Iterator, Optional
 
-from modules.core import config, config_model_paths, engine_registry, model_provisioning, whisper_family
+from modules.core import config, config_model_paths, engine_registry, model_provisioning, utils, whisper_family
 from modules.inference.runtime import init_failures
 
 logger = logging.getLogger(__name__)
@@ -66,33 +66,30 @@ def _provision(engine: str, path: str) -> bool:
         return bool(model_provisioning.ensure_ct2_whisper(path, config_model_paths.DEFAULT_REPO))
 
 
-def for_unit(model: Any, unit_id: str, task: str, build: Callable, load_lock: Any = None):
+def for_unit(model: Any, unit_id: str, task: str, build: Callable):
     """for_task for the hardware unit with this id, restoring turbo into model_manager's pool.
 
     Only the engine is rebuilt: the unit's preprocessor (vocal isolation, maybe loaded by this
     very request) stays as it is, where ``init_unit`` would replace it and strand the old one.
     The entry is dropped first, so a rebuild that fails leaves no unloaded engine behind; the
     next request then initialises the unit afresh, and the failure is recorded as a load failure.
-    ``load_lock`` is model_manager's pool lock: both builds take it, as ``init_unit``'s do, so
-    no two large models are constructed at once.
+
+    The builds don't take model_manager's pool lock. The request already holds its unit's slot
+    of the scheduler's model semaphore for the whole task, and ``unload_models`` takes the pool
+    lock before that semaphore, so taking the pool lock here would invert that order.
     """
     manager = importlib.import_module("modules.inference.runtime.model_manager")
     unit = next((unit for unit in config.HARDWARE_UNITS if unit.get("id") == unit_id), {"id": unit_id})
-    lock = load_lock if load_lock is not None else contextlib.nullcontext()
-
-    def _locked_build(engine, path, built_unit):
-        with lock:
-            return build(engine, path, built_unit)
 
     def _restore(restored_unit):
         manager.MODEL_POOL.pop(restored_unit.get("id"), None)
         engine = config.engine_for_unit(restored_unit)
         try:
-            manager.MODEL_POOL[restored_unit.get("id")] = _locked_build(engine, config.model_id_for_engine(engine), restored_unit)
+            manager.MODEL_POOL[restored_unit.get("id")] = build(engine, config.model_id_for_engine(engine), restored_unit)
         except _LOAD_ERRORS as exc:
             init_failures.record_init_failure(engine, restored_unit, exc)
 
-    return for_task(model, unit, task, build=_locked_build, restore=_restore)
+    return for_task(model, unit, task, build=build, restore=_restore)
 
 
 def _swap_target(unit: dict, task: str) -> Optional[tuple[str, str]]:
@@ -121,14 +118,27 @@ def for_task(model: Any, unit: dict, task: str, *, build: Callable, restore: Cal
     if not _provision(engine, path):
         raise RuntimeError("large-v3, needed to translate, could not be downloaded")
     swapped = None
+    threshold = getattr(utils.THREAD_CONTEXT, "vad_threshold", None)
     try:
         model.unload()
         swapped = build(engine, path, unit)
+        _use_large_v3_threshold(engine)
         yield swapped
     finally:
+        utils.THREAD_CONTEXT.vad_threshold = threshold
         try:
             if swapped is not None:
                 swapped.unload()
         finally:
             restore(unit)
             logger.info("[Translate] %s is back on large-v3-turbo.", unit.get("id"))
+
+
+def _use_large_v3_threshold(engine: str) -> None:
+    """The speech threshold large-v3 runs with, for this request.
+
+    The CPU turbo default lowers FASTER-WHISPER's threshold to 0.3 (vad_threshold); large-v3 keeps
+    ``VAD_THRESHOLD`` (0.5). INTEL-WHISPER's own threshold applies to either model, so it stays.
+    """
+    if engine == engine_registry.ENGINE_FASTER_WHISPER:
+        utils.THREAD_CONTEXT.vad_threshold = config.VAD_THRESHOLD
