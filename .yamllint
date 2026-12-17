@@ -12,6 +12,7 @@ ignore: |
   .fixture-tooling
   model_cache
   test_data
+  .*/worktrees
 
 rules:
   line-length:

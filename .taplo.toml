@@ -11,4 +11,5 @@ exclude = [
   "test_data/**",
   "node_modules/**",
   ".venv/**",
+  ".*/worktrees/**",
 ]
