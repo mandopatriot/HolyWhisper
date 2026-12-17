@@ -281,19 +281,19 @@ engine everywhere makes a deployment reproducible across a fleet.
 **Device.** The hardware still decides which *unit* runs the task, in this order:
 
 1. **NVIDIA CUDA**
-2. **AMD GPU** (UVR on native Linux AMD ROCm; WSL2 `/dev/dxg` is detection only)
+2. **AMD GPU** (detected and reported, but no HolyWhisper image drives it: on the `cpu` image everything runs on the CPU)
 3. **Intel GPU (Arc/iGPU)**
 4. **Intel NPU**
 5. **CPU (Fallback)**
 
 CTranslate2 has CUDA and CPU backends and nothing else. When the selected unit is one it
-cannot drive -- AMD, Intel GPU, Intel NPU -- the ASR device is reported as **CPU** rather
+cannot drive -- Intel GPU, Intel NPU -- the ASR device is reported as **CPU** rather
 than naming a device it cannot address, and that unit remains available for vocal
 isolation, which runs on ONNX Runtime and does reach it.
 
 An explicit `ASR_DEVICE` still constrains which tier is chosen.
 
-**To accelerate ASR on Intel or AMD, ask for the engine that can:**
+**To accelerate ASR on Intel, ask for the engine that can:**
 
 | Hardware | Engine to request |
 | :--- | :--- |
@@ -304,7 +304,7 @@ An explicit `ASR_DEVICE` still constrains which tier is chosen.
 **NVIDIA NeMo engines (opt-in).** `ASR_ENGINE=PARAKEET` (Parakeet-TDT-0.6B-v3) or
 `ASR_ENGINE=CANARY` (Canary-1B-v2) run NeMo models through onnx-asr on the ONNX Runtime build
 the image already carries -- no extra image target. They accelerate on CUDA and on an Intel
-GPU (OpenVINO execution provider); NPU and AMD units run them on the CPU. The default models
+GPU (OpenVINO execution provider); NPU units run them on the CPU. The default models
 cover 25 European languages (the optional `nemo-parakeet-tdt-0.6b-v2`, English only) and
 cannot identify a language, so each loads a Whisper companion
 (`ASR_MODEL`) that answers language detection and transcribes everything else; see the

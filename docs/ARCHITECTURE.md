@@ -1,6 +1,6 @@
 # Technical Architecture
 
-Whisper Pro ASR implements a **Heterogeneous Model Pool** architecture designed to extract maximum performance from modern hybrid silicon (Intel Meteor Lake, NVIDIA RTX, AMD Radeon), with integrated speaker diarization and configurable model lifecycle management.
+Whisper Pro ASR implements a **Heterogeneous Model Pool** architecture designed to extract maximum performance from modern hybrid silicon (Intel Meteor Lake, Intel Arc, NVIDIA RTX), with integrated speaker diarization and configurable model lifecycle management.
 
 ## Concurrency Priority Policy
 
@@ -36,18 +36,18 @@ All core runtime modules are consolidated under `modules/core/` for improved org
 
 ### 🧩 Hardware Compatibility Matrix
 
-| Pipeline Stage | CPU (Generic) | NVIDIA (CUDA) | AMD (ROCm/DirectML) | Intel iGPU / Arc | Intel NPU |
+| Pipeline Stage | CPU (Generic) | NVIDIA (CUDA) | AMD (`cpu` image) | Intel iGPU / Arc | Intel NPU |
 | :--- | :---: | :---: | :---: | :---: | :---: |
 | **Media Standardization** | ✅ | ✅ | ✅ | ✅ | ✅ |
-| **Vocal Isolation (UVR)** | ✅ | ✅ | ❔ (ONNX ROCm on native Linux `/dev/kfd`; DirectML on Windows host only — not inside Linux Docker/WSL2) | ✅ (OpenVINO) | ✅ (OpenVINO) |
-| **VAD Verification** | ✅ | ✅ | ❔ | ✅ | ✅ |
+| **Vocal Isolation (UVR)** | ✅ | ✅ | ⚠️ (CPU) | ✅ (OpenVINO) | ✅ (OpenVINO) |
+| **VAD Verification** | ✅ | ✅ | ⚠️ (CPU) | ✅ | ✅ |
 | **Whisper ASR Inference** | ✅ | ✅ | ⚠️ (CPU Fallback) | ✅ *with `ASR_ENGINE=INTEL-WHISPER`; otherwise CPU* | ⚠️ (CPU Fallback) |
-| **Speaker Diarization** | ✅ | ✅ | ❔ | ✅ | ✅ |
+| **Speaker Diarization** | ✅ | ✅ | ⚠️ (CPU) | ✅ | ✅ |
 
-✅ measured on real hardware &nbsp;·&nbsp; ⚠️ works, but on CPU &nbsp;·&nbsp; ❔ **implemented, never exercised on supported AMD silicon**
+✅ measured on real hardware &nbsp;·&nbsp; ⚠️ works, but on CPU
 
-The AMD column records what is implemented, not what has been measured -- see the AMD note
-in `README.md` and the architecture table in `docs/SETUP.md`, which must stay in step.
+HolyWhisper ships no AMD (ROCm) image for now, so an AMD host runs the `cpu` image and every
+stage runs on its CPU. See the AMD section of `docs/SETUP.md`, which must stay in step.
 
 ---
 
@@ -77,7 +77,7 @@ graph TD
     F --> G["Faster-Whisper Inference"]
     G -->|Heterogeneous Parallel| H{"Unit Pool"}
     H -->|NVIDIA| I["CUDA Acceleration"]
-    H -->|AMD| AMD["ONNX ROCm/DirectML (UVR) + CPU ASR"]
+    H -->|AMD host| AMD["CPU (the cpu image)"]
     H -->|Intel| J["OpenVINO/CPU Pipeline"]
     I --> K["Segment Assembly"]
     AMD --> K
