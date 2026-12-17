@@ -223,7 +223,16 @@ This can also be overridden per-request using the `initial_prompt` query paramet
 
 The `vad_filter` parameter (default: `true`) enables Voice Activity Detection to suppress silence and reduce hallucinations. You can disable it per-request with `vad_filter=false` if you need timestamps for silent segments.
 
-**faster-whisper's speech padding (`VAD_SPEECH_PAD_MS`).** faster-whisper pads each speech region by its own default, 400 ms, before decoding. It gets `VAD_SPEECH_PAD_MS` only when that is set; unset, nothing changes. The same setting also sets INTEL-WHISPER's padding (default 500 ms, see [Intel segment timing](#intel-segment-timing)), so setting it changes both engines. Not measured yet: a CPU test of 800 and 1200 ms is planned before any default changes.
+**faster-whisper's speech padding (`VAD_SPEECH_PAD_MS`).** faster-whisper pads each speech region by its own default, 400 ms, before decoding. It gets `VAD_SPEECH_PAD_MS` only when that is set; unset, nothing changes. The same setting also sets INTEL-WHISPER's padding (default 500 ms, see [Intel segment timing](#intel-segment-timing)), so setting it changes both engines. Measured on the CPU (five episodes, turbo at the CPU defaults, scored against human subtitles, 2026-12-15 and 16), and kept as an option rather than a default.
+
+**A CPU accuracy setting: `VAD_SPEECH_PAD_MS=1200`.** faster-whisper on the CPU drops more quiet speech than subgen does (its deletions run about twice subgen's). A wider pad keeps more of it. With the CPU's word-based layout on, as by default:
+
+| | WER (mean per title) | spoken lines kept, of 2400 | lines starting within 0.2 s | lines over silence |
+| --- | --- | --- | --- | --- |
+| default pad (400 ms) | 0.141 | 2246 | 51.7% | 3 |
+| `VAD_SPEECH_PAD_MS=1200` | 0.131 | 2260 | 48.1% | 2 |
+
+In the pad study without the word layout, 1200 ms lowered WER on every one of the five titles and cut deletions by about a sixth. The costs are slightly looser line starts, a few more loop cues, and time: those runs took about 1.6 to 1.9 times as long, measured with other work running, so the figure is indicative only. 800 and 900 ms are worse than either, with about twice as many lowercase streams. On INTEL-WHISPER this setting also replaces its own 500 ms padding, which hasn't been measured at 1200.
 
 ### large-v3-turbo on an Intel GPU
 

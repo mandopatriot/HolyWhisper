@@ -117,7 +117,41 @@ Every setting: [docs/SETTINGS.md](docs/SETTINGS.md) and [docs/REFERENCE.md](docs
 
 ## How it compares
 
-<!-- Filled from the final production check (readme-numbers plan, row 3) before this PR leaves draft. -->
+Against [subgen](https://github.com/McCloudS/subgen) 2026.12.7, the other self-hosted Whisper
+server for Bazarr, on the same hardware with the same audio. Each run is scored against the
+human subtitles of ten TV episodes and films, about 6.8 hours of audio. HolyWhisper runs its
+defaults. subgen runs its own defaults with each of its two models. The method and every
+per-title number are in [docs/COMPARISON.md](docs/COMPARISON.md).
+
+On an Intel Arc A380 (subgen's `vulkan` image, whisper.cpp)
+
+| | HolyWhisper | subgen, turbo | subgen, large-v3 |
+| --- | --- | --- | --- |
+| Time for all ten | **55 min** | 80 min | 116 min |
+| Words right | 82.1% | 82.8% | **83.3%** |
+| Spoken lines kept | 91.0% | **91.9%** | **91.9%** |
+| Sung lines kept | **173 of 254** | 148 | 172 |
+| Made-up spoken lines over silence | **33** | 144 | 92 |
+| Made-up sung lines over silence | **62** | 103 | 91 |
+| Lines starting within 0.2 s of the human line | **53%** | 41% | 45% |
+| Lines in all lowercase, run together | **4** | 273 | 219 |
+
+On the CPU (four cores, five of the episodes, subgen's `cpu` image)
+
+| | HolyWhisper | subgen, turbo | subgen, large-v3 |
+| --- | --- | --- | --- |
+| Words right | 85.7% | **87.5%** | 87.2% |
+| Spoken lines kept | 93.6% | 94.5% | **94.8%** |
+| Made-up spoken lines over silence | **0** | 48 | 30 |
+| Lines starting within 0.2 s of the human line | **53%** | 43% | 46% |
+
+In short, HolyWhisper is much faster on the A380 and puts far less text where nobody speaks.
+Its timing is tighter and its lines read like subtitles. subgen gets slightly more words
+right and keeps slightly more lines, most clearly on the CPU. There HolyWhisper drops more
+quiet speech, and a setting that trades time for those lines is described in
+[docs/TUNING.md](docs/TUNING.md#vad-filter).
+
+<!-- CPU speed: from a quiet-host pair, still to run. Non-English row: Apocalypse Z (Spanish), still to score. -->
 
 ## With the Whisper Subtitles plugin
 

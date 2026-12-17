@@ -149,7 +149,7 @@ By default `tests/run_suite.sh` always runs this real-backend project (`npm run 
 
 ### CI Parallelization & Caching
 
-`tests/run_suite.sh` is stage-selectable via the `PIPELINE_STAGE` environment variable (`all` by default — used by the local wrappers above — or one of `lint`, `python-tests`, `js-unit-tests`, `e2e-fixture`, `e2e-real`). `.github/workflows/ci.yml` uses this to run each stage as its own parallel job (all depending on a `build-image` job that populates a shared `type=gha` BuildKit cache), instead of one long sequential job — a `sonarqube` job then analyses the tree with the coverage both test stages produce, and a `publish` job gates release/production-image steps on every stage job succeeding, including that one. The `lint` stage's ~24 independent tools also run concurrently against each other (not just across jobs) via background shell jobs. A named Docker volume (`whisper-pro-asr-tool-cache`) persists ESLint/Stylelint/ruff/pytest run-time caches across separate local runs; local Docker builds use `docker buildx build --cache-from/--cache-to=type=local` (mirroring CI's `type=gha` cache) so repeat local builds are fast too.
+`tests/run_suite.sh` is stage-selectable via the `PIPELINE_STAGE` environment variable (`all` by default — used by the local wrappers above — or one of `lint`, `python-tests`, `js-unit-tests`, `e2e-fixture`, `e2e-real`, `real-audio`, `real-audio-stress`; the two real-audio stages need a live service and are never part of `all`). `.github/workflows/ci.yml` uses this to run each stage as its own parallel job (all depending on a `build-image` job that populates a shared `type=gha` BuildKit cache), instead of one long sequential job — a `sonarqube` job then analyses the tree with the coverage both test stages produce, and a `publish` job gates release/production-image steps on every stage job succeeding, including that one. The `lint` stage's ~24 independent tools also run concurrently against each other (not just across jobs) via background shell jobs. A named Docker volume (`whisper-pro-asr-tool-cache`) persists ESLint/Stylelint/ruff/pytest run-time caches across separate local runs; local Docker builds use `docker buildx build --cache-from/--cache-to=type=local` (mirroring CI's `type=gha` cache) so repeat local builds are fast too.
 
 ## Local Hardware Validation
 
@@ -360,16 +360,13 @@ The **NPU accelerates vocal isolation (UVR)**, not ASR: with `ASR_PREPROCESS_DEV
 UVR runs on `Intel(R) AI Boost` while ASR goes to the iGPU or CPU per the table above.
 
 > [!IMPORTANT]
-> **AMD is unverified.** The ROCm paths are implemented and reasoned through, but have
-> never been exercised on supported AMD silicon — the only Radeon available for testing
-> was a `gfx1036` integrated part, which is not in the shipped ROCm kernel set. Treat every
-> ❔ above as untested rather than working, and see
-> [docs/REMOTE_VALIDATION.md](REMOTE_VALIDATION.md) for how to validate it if you have
-> a supported card.
+> **AMD GPUs aren't supported for now.** HolyWhisper ships no ROCm image, so an AMD host runs
+> the `cpu` image and everything runs on its CPU. The detection and metrics code is still in
+> the service.
 
 ### System Architecture
 
-The service utilizes a **Heterogeneous Model Pool** to orchestrate tasks across NVIDIA GPUs, AMD GPUs, Intel NPUs, and CPUs simultaneously, with integrated WhisperX diarization and configurable model lifecycle management. For a deep dive into the processing pipelines, resource locking, and hardware acceleration logic, see the [Technical Architecture](ARCHITECTURE.md) documentation.
+The service utilizes a **Heterogeneous Model Pool** to orchestrate tasks across NVIDIA GPUs, Intel GPUs and NPUs, and CPUs simultaneously (AMD GPUs run the `cpu` image), with integrated WhisperX diarization and configurable model lifecycle management. For a deep dive into the processing pipelines, resource locking, and hardware acceleration logic, see the [Technical Architecture](ARCHITECTURE.md) documentation.
 
 > [!TIP]
 > View the [Concurrency & Resource Orchestration](CONCURRENCY.md) guide for details on parallel preprocessing and pre-emption.
@@ -474,7 +471,7 @@ The service is highly tunable via environment variables in `docker-compose.yml`.
 | `MAX_CUDA_UNITS` | `1` | Max NVIDIA GPUs to utilize (supports `ALL`, `AUTO`). |
 | `MAX_GPU_UNITS` | `1` | Max Intel GPUs to utilize (supports `ALL`, `AUTO`). |
 | `MAX_NPU_UNITS` | `1` | Max Intel NPUs to utilize (supports `ALL`, `AUTO`). |
-| `MAX_CPU_UNITS` | `1` | Max concurrent CPU scheduler units (supports `ALL`, `AUTO`). Caps CPU fallbacks including AMD ASR/WSL UVR. |
+| `MAX_CPU_UNITS` | `1` | Max concurrent CPU scheduler units (supports `ALL`, `AUTO`). Caps CPU fallbacks, including AMD hosts. |
 | `FFMPEG_HWACCEL` | `none` | FFmpeg hardware acceleration target (`cuda`, `vaapi`, `qsv`). |
 | `FFMPEG_FILTER` | `dynaudnorm` | Normalization filter: `dynaudnorm` (Standard) or `loudnorm` (Broadcast). |
 | **Segment-First Decoding** | | |
