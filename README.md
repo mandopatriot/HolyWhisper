@@ -42,7 +42,9 @@ the `render` group on most distributions, the same for every node). From a clone
 
 ```bash
 mkdir -p model_cache data
+export ADMIN_API_KEY="$(openssl rand -hex 32)"   # keep it, the settings page asks for it
 docker run -d --name holywhisper -p 9000:9000 --user "$(id -u):$(id -g)" -e HOME=/tmp \
+  -e ADMIN_API_KEY="${ADMIN_API_KEY:?set it first}" \
   --device /dev/dri:/dev/dri --group-add "$(stat -c '%g' /dev/dri/renderD* | head -1)" \
   -e ASR_ENGINE=INTEL-WHISPER -e INTEL_WORD_TIMESTAMPS=true -e ENABLE_VOCAL_SEPARATION=true \
   -v ./model_cache:/app/model_cache -v ./data:/app/data \
@@ -69,14 +71,19 @@ services:
       - ASR_ENGINE=INTEL-WHISPER
       - INTEL_WORD_TIMESTAMPS=true
       - ENABLE_VOCAL_SEPARATION=true
-      # Reachable from other machines? Set both keys.
-      - API_KEY=${API_KEY:-}
-      - ADMIN_API_KEY=${ADMIN_API_KEY:-}
+      # In .env: echo "ADMIN_API_KEY=$(openssl rand -hex 32)" >> .env
+      - ADMIN_API_KEY=${ADMIN_API_KEY:?set ADMIN_API_KEY in .env}
+      - API_KEY=${API_KEY:-}  # see below before setting it
     volumes:
       - ./model_cache:/app/model_cache
       - ./data:/app/data
     restart: unless-stopped
 ```
+
+`ADMIN_API_KEY` guards the settings, log and purge routes. `API_KEY` would also guard
+transcription, but neither Bazarr's Whisper provider nor the Whisper Subtitles plugin can send a
+key yet. So with either of them leave `API_KEY` empty and keep port 9000 on your own network,
+never forwarded from the internet. OpenAI-style clients that send a key work with it set.
 
 For the CPU, use the `cpu` tag and leave out `devices`, `group_add` and the `INTEL_` line. In
 Bazarr, add the Whisper provider with the address `http://<host>:9000`. The status page is at

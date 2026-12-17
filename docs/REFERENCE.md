@@ -543,7 +543,7 @@ Sizes are uncompressed on disk; the registry reports a smaller compressed number
 **Prefer the purpose-built target for your hardware.** `nvidia-whisperx` is the supported
 choice for diarization on an NVIDIA host: same capability, ~11 GB smaller. `full` exists for
 one case -- a host whose hardware is not known ahead of time, or one image serving a mixed
-fleet -- because it carries every vendor's ONNX Runtime (CPU, NVIDIA, Intel, AMD) so
+fleet -- because it carries every shipped vendor's ONNX Runtime (CPU, NVIDIA, Intel) so
 `ASR_ENGINE`/`ASR_DEVICE` are the only things to change. That is also why `full` claims the
 unsuffixed `latest` tag: a bare `docker pull` should work on an unknown host rather than be
 the smallest image for the most likely one.
