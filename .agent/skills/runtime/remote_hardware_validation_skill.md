@@ -6,7 +6,7 @@ this one covers executing that validation elsewhere without producing a false gr
 
 ## When To Use
 
-- The target accelerator does not exist locally (Intel NPU, Intel Arc, AMD Radeon).
+- The target accelerator does not exist locally (Intel NPU, Intel Arc, an NVIDIA card).
 - A defect reproduces only on other silicon.
 - Before marking any image or device hardware-validated when its accelerator is absent
   from the working machine.
@@ -35,7 +35,7 @@ this one covers executing that validation elsewhere without producing a false gr
    `Resource Pool`, `OpenVINO devices` and the image edition establish what actually
    loaded. A 200 response is compatible with a full CPU fallback.
 3. **Sample the accelerator during inference.** `intel_gpu_top -J`, `nvidia-smi
-   --query-compute-apps`, `rocm-smi --showuse`. An idle device during a passing test means
+   --query-compute-apps`. An idle device during a passing test means
    the accelerator was not exercised.
 4. **Attribute work to the right process.** Engines run in isolated worker processes, so
    the device holder is normally a `multiprocessing` spawn child. Map container PID to host

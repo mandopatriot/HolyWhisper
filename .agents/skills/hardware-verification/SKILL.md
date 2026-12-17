@@ -42,7 +42,7 @@ BUILD_TARGET=nvidia   # the target you are actually validating
 docker compose -f docker-compose.yml -f "docker-compose.${BUILD_TARGET}.yml" up -d
 ```
 
-Overrides available: `nvidia`, `intel`, `nvidia-intel`, `cpu`, `full`, `wsl`.
+Overrides available: `nvidia`, `nvidia-whisperx`, `intel`, `nvidia-intel`, `cpu`, `full`, `wsl`.
 One target needs a second overlay (`intel-xpu`) -- see `docs/SETUP.md`.
 Wait for health before testing — the container reports healthy immediately while the model
 downloads in the background, and tasks submitted meanwhile queue at stage
@@ -117,13 +117,6 @@ such), and confirm the device is present and claimed:
 ```bash
 docker exec whisper-pro-asr python3 -c "import openvino; print(openvino.Core().available_devices)"
 ls -l /dev/accel/
-```
-
-On AMD, use `rocm-smi` — the container
-ships it, so it works from inside:
-
-```bash
-docker exec whisper-pro-asr rocm-smi --showuse --showmemuse
 ```
 
 Pair the evidence with the transcript result when reporting; neither alone is a hardware

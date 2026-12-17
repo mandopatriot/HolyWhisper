@@ -179,7 +179,7 @@ jobs:
           cache-from: type=gha,scope=whisper-pro-asr-${{ matrix.target }}
           # mode=min, not max: this job only proves the target builds, and its output is
           # discarded (load: false, no push). mode=max additionally exports every
-          # intermediate stage's layers for nine targets, which is a large multiple of the
+          # intermediate stage's layers for seven targets, which is a large multiple of the
           # GHA cache budget spent on layers no later job restores from.
           cache-to: type=gha,mode=min,scope=whisper-pro-asr-${{ matrix.target }}
 

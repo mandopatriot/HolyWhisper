@@ -131,41 +131,20 @@ Map the audit to what you may run:
 
 | Audit result | Build target / override | Validation you may claim |
 | --- | --- | --- |
-| NVIDIA **and** AMD both present | `full` on native Linux; otherwise `nvidia` or `amd`, one at a time | Both, but each needs its own evidence. See below |
 | `nvidia-smi` works **and** Docker GPU probe succeeds | `nvidia` | CUDA transcription + `nvidia-smi` VRAM evidence |
 | `/dev/dri/renderD*` present, vendor `8086` | `intel` | Intel transcription + `intel_gpu_top` evidence |
 | NVIDIA **and** Intel both present | `nvidia-intel` | Both, plus hybrid `/dev/dri/by-path` enumeration |
-| `/dev/kfd` present, vendor `1002` | `amd` | ROCm transcription + `rocm-smi` evidence |
+| `/dev/kfd` present, vendor `1002` | `cpu` (no AMD image) | CPU transcription only |
 | `/dev/accel` **absent** | -- | **Do not** claim NPU validation; it is untestable here |
 | No accelerator, or Docker GPU probe fails | `cpu` | CPU transcription only |
 
 **The audit tool's emitted `BUILD_TARGET` wins over this table's order.** The rows are a
-reading aid, not a precedence list, and reading them top-down gets two hosts wrong: a
-NVIDIA+Intel machine matches the `nvidia` row before reaching `nvidia-intel`, and a
-NVIDIA+AMD one matches `nvidia` before its AMD card is ever considered. `audit_hardware.sh`
-resolves the combinations first (it checks NVIDIA+Intel and NVIDIA+AMD before either
-single-vendor case); take the target it prints and use this table to see what that target
-then entitles you to claim.
+reading aid, not a precedence list: a NVIDIA+Intel machine matches the `nvidia` row before
+reaching `nvidia-intel`. `audit_hardware.sh` resolves that combination first; take the target
+it prints and use this table to see what that target then entitles you to claim.
 
-**`full` is the supported hybrid target, on native Linux only.** It carries both vendors'
-ONNX Runtimes, and `bootstrap._check_dual_gpu_path` deliberately loads `/app/libs/amd` when
-both vendors are present and `ASR_DEVICE`/`ASR_PREPROCESS_DEVICE` are both `AUTO`: ASR runs
-on CUDA (CTranslate2 binds CUDA directly and has no ROCm backend), while UVR vocal isolation
-runs on the AMD GPU through onnxruntime-rocm. That split is the reason both stages must be
-validated **separately**, each with its own evidence: `rocm-smi --showuse` sampled during
-vocal separation for the AMD/UVR half, and `nvidia-smi --query-compute-apps` sampled during
-inference for the NVIDIA/ASR half. One green suite covers both only if both samples were
-taken; otherwise say which half was proven.
-
-Note that an explicit `ASR_DEVICE` or `ASR_PREPROCESS_DEVICE` disables that path -- it is
-gated on the AUTO/AUTO pair -- so setting either forces the normal single-vendor resolution.
-
-**The WSL2 limitation is unchanged.** ROCm needs `/dev/kfd`, which WSL2 does not expose;
-`/dev/dxg` detects the AMD adapter and UVR then falls back to CPU. So on Windows the hybrid
-arrangement proves nothing about AMD, whatever the machine contains.
-
-`amd` and `nvidia` remain the right targets for validating one vendor in isolation -- a
-smaller build, and no ambiguity about which device did the work.
+**AMD.** HolyWhisper ships no AMD (ROCm) image: an AMD host runs `cpu`, and there is no AMD
+acceleration to validate.
 
 If a target's hardware is absent, the honest check is that the image **boots and falls
 back to CPU cleanly** -- state that explicitly rather than reporting the target as
