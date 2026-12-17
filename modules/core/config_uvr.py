@@ -97,3 +97,12 @@ def openvino_options() -> dict:
 def with_openvino_options(options: dict) -> dict:
     """``options`` (a resolved provider config) with the tuning applied, its device kept."""
     return {**options, **openvino_options(), "device_type": options.get("device_type")}
+
+
+#: Selective isolation (``modules/inference/pipeline/selective_isolation.py``): isolate only the
+#: stretches where the sound tagger hears music at or above this probability, and decode the rest
+#: from the mix. 0 (the default) isolates the whole file as before. A request's
+#: ``selective_isolation`` overrides it. On nine titles (window 9, a splice of runs with and
+#: without isolation, 2026-12-17), 0.5 isolated 41% of the audio and kept about 80% of full
+#: isolation's WER gain and 70% of its extra lines; measured end to end, not yet.
+SELECTIVE_ISOLATION_MUSIC = config_paths.float_env("SELECTIVE_ISOLATION_MUSIC", 0.0, minimum=0.0, maximum=1.0)

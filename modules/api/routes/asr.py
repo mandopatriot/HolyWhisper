@@ -18,7 +18,7 @@ from modules.api.support import request_utils as routes_utils
 from modules.api.support.local_path import normalize_bazarr_request_params
 from modules.api.support.translation_guard import checked_for_translation
 from modules.core import config, languages, utils
-from modules.inference.pipeline import language_detection
+from modules.inference.pipeline import language_detection, selective_isolation
 from modules.inference.runtime import model_manager
 from modules.inference.runtime.concurrency import _check_preemption
 
@@ -50,6 +50,7 @@ class RequestParams(TypedDict, total=False):
     word_timestamps: bool
     force_transcription: Optional[bool]
     clean_audio: Optional[bool]
+    selective_isolation: Optional[float]
     sung_lines: Optional[str]
     max_line_width: Optional[int]
     max_line_count: Optional[int]
@@ -154,6 +155,7 @@ def _build_worker_context(
         "request_json": sanitized_params,
         "endpoint": request.url.path,
         "clean_audio": params.get("clean_audio"),
+        "selective_isolation": params.get("selective_isolation"),
         "input_flags": getattr(utils.THREAD_CONTEXT, "input_flags", None),
         "audio_source_mode": getattr(utils.THREAD_CONTEXT, "audio_source_mode", None),
     }
@@ -164,6 +166,7 @@ def _apply_worker_context(worker_context: dict[str, Any]) -> None:
     utils.THREAD_CONTEXT.request_json = worker_context["request_json"]
     utils.THREAD_CONTEXT.endpoint = worker_context["endpoint"]
     utils.THREAD_CONTEXT.clean_audio = worker_context["clean_audio"]
+    utils.THREAD_CONTEXT.selective_isolation = worker_context.get("selective_isolation")
     utils.THREAD_CONTEXT.input_flags = worker_context.get("input_flags")
     utils.THREAD_CONTEXT.audio_source_mode = worker_context.get("audio_source_mode")
 
@@ -378,6 +381,7 @@ def _apply_prompt_and_format_flags(
     if clean_audio is None:
         clean_audio = _parse_bool_param(query_params, form_data, "enable_vocal_separation", None)
     params["clean_audio"] = clean_audio
+    params["selective_isolation"] = selective_isolation.from_request(_pick_first(query_params, form_data, ["selective_isolation"]))
     params["sung_lines"] = _pick_first(query_params, form_data, ["sung_lines"])
     if params["subtitle_highlight_words"]:
         params["word_timestamps"] = True

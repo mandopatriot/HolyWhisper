@@ -643,6 +643,21 @@ The tagger hears a shout over music as singing often enough that spoken lines go
 | Bubble, WL, Derry, Reacher, Encanto, Cars | 114 → 37 | 537 → 525 |
 | Descendants, Hercules, Charlie's Angels | 85 → 19 | 117 → 107 |
 
+### Selective isolation (`SELECTIVE_ISOLATION_MUSIC`)
+
+Vocal isolation (UVR) is the slowest stage on the A380: about 0.2 times the audio's length, most of the time a decode with isolation takes. It earns that where music sits under the dialogue, and does little in quiet scenes. With `SELECTIVE_ISOLATION_MUSIC` set (or a request's `selective_isolation`), a request that isolates vocals is tagged first, with the same sound tagger the sung lines use, now also reading AudioSet's Music class. Seconds where Music reaches the threshold are padded 2 s each side and joined across gaps of 5 s or less. Those stretches alone are cut from the isolation input, joined end to end, and isolated in one UVR call, so there's no start-up cost per stretch. The vocal stem is laid back into the 16 kHz mix at its stretches with 50 ms crossfades, and that file is decoded. No music skips UVR. Music over 90% of the file isolates it whole. Any failure falls back to full isolation. The sung-lines pass reuses the tags. Each phase is timed in the log (`[SelectiveIso]`: tagging, cut, UVR, splice).
+
+Estimated so far from a splice of two existing A380 runs (window 9, nine titles, turbo at 224 tokens, the same build with and without isolation): the isolated run's lines inside the music stretches, the plain run's lines elsewhere.
+
+| | audio isolated | WER (mean per title) | spoken lines kept, of 5266 | sung lines kept, of 174 | lines over silence |
+| --- | --- | --- | --- | --- | --- |
+| no isolation | 0% | 0.187 | 4543 | 71 | 17 |
+| Music ≥ 0.30 | 48% | 0.167 | 4689 | 136 | 75 |
+| Music ≥ 0.50 | 41% | 0.167 | 4680 | 136 | 73 |
+| full isolation | 100% | 0.162 | 4738 | 136 | 86 |
+
+At 0.5 that keeps about 80% of isolation's WER gain, 70% of its extra lines and all of its sung lines, for 41% of the audio. These titles are chosen to be hard, with songs and scores throughout. A splice isn't a real run, and UVR on joined stretches has less context, so it's off by default until an end-to-end run on the A380 measures it.
+
 ### Gap re-check (`GAP_RECHECK`)
 
 Most of the spoken lines the CPU and A380 runs lose against the human subtitles sit in gaps between our lines. On the five CPU titles (turbo, VAD 0.3), 178 human cues overlap none of ours, in 95 of 559 gaps of 0.5 s or more. The gap filler can't reach them: it counts every span the decoder was handed as covered, even when nothing came back, because its looser scan invented "Thank you very much." in pauses.
