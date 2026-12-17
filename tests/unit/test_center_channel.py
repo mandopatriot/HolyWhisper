@@ -211,3 +211,32 @@ def test_a_failed_layout_read_is_tried_again(monkeypatch):
     assert center_channel.has_centre("5.1") is True
     assert center_channel.has_centre("7.1") is True
     assert calls == ["ffmpeg", "ffmpeg"]
+
+
+@pytest.mark.parametrize(("channel", "kept"), [("FC", True), ("FL", False), ("FR", False), ("LFE", False), ("BL", False), ("BR", False)])
+def test_the_pan_keeps_only_the_centre(tmp_path, channel, kept):
+    """A 5.1 tone in one channel: through the pan it survives only when that channel is FC."""
+    source = str(tmp_path / f"only-{channel}.wav")
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-nostdin",
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:duration=1",
+            "-af",
+            f"pan=5.1|{channel}=c0",
+            "-y",
+            source,
+        ],
+        check=True,
+    )
+    out = str(tmp_path / f"pan-{channel}.wav")
+    subprocess.run(
+        ["ffmpeg", "-nostdin", "-v", "error", "-i", source, "-af", center_channel.PAN_FILTER, "-ar", "16000", "-ac", "1", "-y", out],
+        check=True,
+    )
+    assert (_rms(out) > 1000) is kept
