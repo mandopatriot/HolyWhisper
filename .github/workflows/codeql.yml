@@ -1,16 +1,16 @@
-name: CodeQL (fork)
+name: CodeQL
 
-# Python and JavaScript analysis on pull requests into all-fixes, pushes to it, and weekly (new queries reach unchanged
-# code). all-fixes is the fork's default branch, where GitHub runs schedules. Tests are left out
+# Python and JavaScript analysis on pull requests into main, pushes to it, and weekly (new queries reach unchanged
+# code). main is the default branch, where GitHub runs schedules. Tests are left out
 # (.github/codeql/codeql-config.yml): their URL and path assertions are not sanitisers.
 
 on:
   pull_request:
     branches:
-      - all-fixes
+      - main
   push:
     branches:
-      - all-fixes
+      - main
   schedule:
     - cron: "41 5 * * 1"
   workflow_dispatch:
@@ -25,7 +25,7 @@ concurrency:
 jobs:
   analyze:
     name: Analyze (${{ matrix.language }})
-    if: github.repository == 'mandopatriot/Whisper-Pro-ASR'
+    if: github.repository == 'mandopatriot/HolyWhisper'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:

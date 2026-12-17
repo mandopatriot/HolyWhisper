@@ -11,16 +11,20 @@ on:
   pull_request:
     branches:
       - main
-      - all-fixes
     paths-ignore:
       - 'docs/**'
       - '*.md'
       - '.gitignore'
       - 'LICENSE'
+  # Weekly, so the targets pull requests skip (full) are still built from main.
+  schedule:
+    - cron: "17 4 * * 0"
   workflow_dispatch:
 
+# Keyed on the event too, so the weekly run never cancels a push to main that is still
+# publishing its images (or the other way round).
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -111,7 +115,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [cpu, intel, intel-xpu, nvidia, nvidia-whisperx, full, nvidia-intel]
+        # Pull requests and pushes to feature/* build every target but full (the slowest by
+        # far); a push to main or release/*, a tag and the weekly run build them all.
+        target: >-
+          ${{ fromJSON((github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/feature/'))
+          && '["cpu","intel","intel-xpu","nvidia","nvidia-whisperx","nvidia-intel"]'
+          || '["cpu","intel","intel-xpu","nvidia","nvidia-whisperx","full","nvidia-intel"]') }}
     permissions:
       contents: read
       actions: write
@@ -276,17 +285,6 @@ jobs:
               [ -f pytest.xml ] && cp pytest.xml /reports/pytest.xml || true; \
               exit \$TEST_EXIT_CODE"
 
-      - name: Upload Coverage Report (SonarQube)
-        if: success() || failure()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
-        with:
-          name: python-coverage
-          path: |
-            reports/coverage.xml
-            reports/pytest.xml
-          if-no-files-found: error
-          retention-days: 1
-
       - name: Export Coverage Summary
         if: success() || failure()
         run: |
@@ -360,15 +358,6 @@ jobs:
               [ -f coverage-js/lcov.info ] && cp coverage-js/lcov.info /reports/lcov.info || true; \
               exit \$TEST_EXIT_CODE"
 
-      - name: Upload JS Coverage Report (SonarQube)
-        if: success() || failure()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a  # v7.0.1
-        with:
-          name: js-coverage
-          path: reports/lcov.info
-          if-no-files-found: error
-          retention-days: 1
-
   e2e-fixture:
     name: E2E (Fixture Backend)
     needs: [build-image, lint-and-security]
@@ -433,199 +422,6 @@ jobs:
             -v whisper-pro-asr-tool-cache:/var/cache/whisper-pro-asr-tools \
             whisper-pro-asr-test /bin/bash -c "tests/run_suite.sh"
 
-  sonar-token:
-    name: SonarQube token present
-    # A job-level `if` cannot read `secrets`, so this says, as an output, only whether
-    # SONAR_TOKEN is set (never its value). A repository without one (a fork, or a copy with no
-    # SonarCloud project) then skips the analysis instead of failing it on every run.
-    runs-on: ubuntu-latest
-    permissions: {}
-    outputs:
-      present: ${{ steps.check.outputs.present }}
-    steps:
-      - id: check
-        env:
-          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-        run: |
-          if [ -n "$SONAR_TOKEN" ]; then echo "present=true" >> "$GITHUB_OUTPUT"; else
-            echo "present=false" >> "$GITHUB_OUTPUT"
-            echo "No SONAR_TOKEN in this repository: SonarQube Cloud Analysis is skipped." >> "$GITHUB_STEP_SUMMARY"
-          fi
-
-  sonarqube:
-    name: SonarQube Cloud Analysis
-    # Runs after the two coverage-producing stages so the analysis carries real coverage
-    # rather than reporting every line as uncovered. `always()` so that a failing test
-    # stage still gets analysed -- that is when the findings matter most; the download
-    # steps tolerate a missing report from a stage that never produced one.
-    needs: [python-tests, js-unit-tests, sonar-token]
-    # Three conditions beyond the test-stage guard. Without SONAR_TOKEN (sonar-token above)
-    # there is nothing to analyse with, so the job is skipped rather than failed.
-    #
-    # A fork pull request cannot read SONAR_TOKEN, so the scan could only ever fail there
-    # and block the gate on a contribution nobody can fix from the fork side.
-    #
-    # And every commit fires this workflow twice -- once for `pull_request`, once for the
-    # branch `push`. The PR run analyses the pull request; the push run analyses the branch,
-    # and analysing a non-main branch is not available on this plan, so that job failed on
-    # every push with no gate to report while the PR run beside it passed. Restricted to the
-    # pull request and to the refs whose branch analysis does exist. Nothing is lost: both
-    # publish jobs run only on main, a release branch or a tag, where this still runs.
-    if: >-
-      always() && needs.python-tests.result != 'cancelled' &&
-      needs.sonar-token.outputs.present == 'true' &&
-      (github.event_name != 'pull_request' ||
-       github.event.pull_request.head.repo.full_name == github.repository) &&
-      (github.event_name == 'pull_request' ||
-       github.ref == 'refs/heads/main' ||
-       startsWith(github.ref, 'refs/heads/release/') ||
-       startsWith(github.ref, 'refs/tags/v'))
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          persist-credentials: false
-          # A shallow clone leaves SonarQube unable to assign blame, which is what
-          # drives new-code detection and the quality gate on a pull request.
-          fetch-depth: 0
-
-      - name: Download Python Coverage Report
-        # Tolerated only when the producer did not succeed. A blanket `true` would also
-        # swallow a failed download after a green python-tests, and the scan would then
-        # report 0% coverage as though that were the measurement.
-        continue-on-error: ${{ needs.python-tests.result != 'success' }}
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v8.0.1
-        with:
-          name: python-coverage
-
-      - name: Download JS Coverage Report
-        continue-on-error: ${{ needs.js-unit-tests.result != 'success' }}
-        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c  # v8.0.1
-        with:
-          name: js-coverage
-          path: coverage-js
-
-      - name: Normalize Coverage Paths
-        # coverage.py records the roots it measured from, and the suite runs inside the
-        # container at /app -- so the report arrives saying <source>/app</source>. The
-        # scanner resolves each filename against those roots, none of which exist in the
-        # runner workspace, so every file silently fails to match and the analysis reports
-        # 0.0% coverage on a report that actually measured 96.9%.
-        #
-        # Rewritten to the workspace as an ABSOLUTE path, not ".". A relative root worked
-        # for modules/ -- whose entries resolve through the "/app/modules" root, rewritten
-        # to "./modules" -- and silently failed for scripts/, whose filenames are relative
-        # to the bare "/app" root and so depended on "." resolving. The result was a
-        # scripts/ tree the scanner reported at 0% coverage while the report it was reading
-        # recorded 100%. An absolute root removes the ambiguity for every entry at once.
-        run: |
-          if [ -f coverage.xml ]; then
-            sed -i "s#<source>/app#<source>${GITHUB_WORKSPACE}#g" coverage.xml
-            echo "coverage.xml source roots:"
-            grep -o '<source>[^<]*</source>' coverage.xml
-          else
-            echo "coverage.xml absent; nothing to normalize"
-          fi
-
-      - name: SonarQube Scan
-        # Not on a tag. The scanner analyses a tag push as a branch named "refs/tags/vX",
-        # and non-main branch analysis is not available on this plan: the upload succeeds,
-        # then the gate's status poll gets HTTP 403 ("Organization is not allowed to access
-        # data from non main branches"), and both publish jobs are skipped. That is why the
-        # v1.4.1 and v1.4.2 tags produced no images and no GitHub Release. A tag is cut from
-        # a commit main has already analysed, so the tag step below gates on that analysis.
-        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
-        uses: SonarSource/sonarqube-scan-action@ba9859eae8dd6bd29e412f25ddbbef3d032000f4  # v8.2.2
-        env:
-          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-
-      - name: SonarQube Quality Gate
-        # Only when both coverage-producing stages actually ran. The scan above is
-        # deliberately `always()`, because findings matter most when something failed --
-        # but a stage that never ran uploads no coverage report, and the gate then reads
-        # the resulting absence as 0.0% coverage on new code and fails on that. That
-        # reported a coverage regression three times on this branch when the real failure
-        # was a lint error upstream, which is noise standing exactly where the signal
-        # should be. Skipping the gate here does not let anything through: every publish
-        # job already depends on python-tests in its own right.
-        if: >-
-          needs.python-tests.result == 'success' && needs.js-unit-tests.result == 'success' &&
-          !startsWith(github.ref, 'refs/tags/v')
-        # Its own repository, not a sub-action of sonarqube-scan-action: that path does
-        # not exist and the step failed to load in 4s, taking the job -- and with it both
-        # publish jobs -- down with it.
-        uses: SonarSource/sonarqube-quality-gate-action@7a5fffe8e523c40e0c740b6bc2712ab503e52efa  # v1.2.1
-        timeout-minutes: 10
-        env:
-          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-
-      - name: SonarQube Quality Gate (main analysis of the tagged commit)
-        # The release gate for a tag: main must have an analysis OF this exact commit, and
-        # that analysis's quality gate must be OK. A tag on a commit main never analysed --
-        # or analysed and failed -- therefore still blocks publishing. The analysis is looked
-        # up by revision in main's history rather than read off main's latest analysis, so a
-        # tag cut after main has moved on still finds its own commit's result. The main push
-        # run for the same commit usually starts alongside this one, so poll while it lands.
-        # The token goes in a header built inside Python, never on a curl command line.
-        if: startsWith(github.ref, 'refs/tags/v')
-        timeout-minutes: 45
-        env:
-          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-          PROJECT_KEY: ventura8_Whisper-Pro-ASR
-        run: |
-          python3 - <<'PYEOF'
-          import json, os, sys, time, urllib.parse, urllib.request
-
-          API = "https://sonarcloud.io/api"
-          project, sha = os.environ["PROJECT_KEY"], os.environ["GITHUB_SHA"]
-          headers = {"Authorization": "Bearer " + os.environ["SONAR_TOKEN"]} if os.environ.get("SONAR_TOKEN") else {}
-
-          def get(path, **params):
-              url = f"{API}/{path}?{urllib.parse.urlencode(params)}"
-              with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=30) as resp:
-                  return json.load(resp)
-
-          def analysis_of_sha():
-              # Every page of main's history, not just the first: the tagged commit may be
-              # older than the most recent analyses. Capped so a runaway paging answer ends.
-              for page in range(1, 21):
-                  body = get("project_analyses/search", project=project, branch="main", ps=500, p=page)
-                  if not isinstance(body, dict) or not isinstance(body.get("analyses"), list):
-                      raise ValueError("malformed project_analyses/search response")
-                  for analysis in body["analyses"]:
-                      if isinstance(analysis, dict) and analysis.get("revision") == sha:
-                          return analysis.get("key")
-                  paging = body.get("paging") if isinstance(body.get("paging"), dict) else {}
-                  if page * int(paging.get("pageSize", 500)) >= int(paging.get("total", 0)):
-                      return None
-              return None
-
-          def gate_of(key):
-              body = get("qualitygates/project_status", analysisId=key)
-              status = body.get("projectStatus") if isinstance(body, dict) else None
-              if not isinstance(status, dict) or not status.get("status"):
-                  raise ValueError("malformed qualitygates/project_status response")
-              return status["status"]
-
-          for attempt in range(1, 81):
-              # A proxy or error page can answer 200 with a body that is not the JSON asked
-              # for; that is retried like a network error rather than crashing the step.
-              try:
-                  key = analysis_of_sha()
-                  gate = gate_of(key) if key else None
-              except (OSError, ValueError, KeyError, TypeError) as exc:
-                  key = gate = None
-                  print(f"attempt {attempt}: SonarCloud lookup failed: {exc}")
-              if gate:
-                  print(f"main analysis {key} of {sha}: quality gate {gate}")
-                  sys.exit(0 if gate == "OK" else f"Error: quality gate for the tagged commit is {gate}, not OK.")
-              print(f"attempt {attempt}: no main analysis of {sha} yet")
-              time.sleep(30)
-          sys.exit(f"Error: main never reported an analysis of {sha}; tag a commit main has analysed.")
-          PYEOF
-
   release-description-validation:
     name: Validate Release Metadata
     needs:
@@ -687,11 +483,8 @@ jobs:
 
   publish-images:
     name: Push ${{ matrix.target }} Image
-    # Docker Hub credentials live in the `release` environment, which only main,
-    # release/* and v* tags can deploy to (tag/branch creation for those refs is
-    # admin-only via repository rulesets). A collaborator's feature branch therefore
-    # never sees DOCKERHUB_TOKEN, even with an edited workflow.
-    environment: release
+    # Images go to GHCR with the workflow's own token (packages: write), only from main,
+    # release/* and v* tags, which only the owner can push (the ruleset).
     needs:
       - build-image
       - build-targets
@@ -700,12 +493,12 @@ jobs:
       - js-unit-tests
       - e2e-fixture
       - e2e-real
-      - sonarqube
       - release-description-validation
     if: >
+      github.event_name != 'schedule' && (
       github.ref == 'refs/heads/main' ||
       startsWith(github.ref, 'refs/heads/release/') ||
-      startsWith(github.ref, 'refs/tags/v')
+      startsWith(github.ref, 'refs/tags/v'))
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -713,6 +506,7 @@ jobs:
         target: [cpu, intel, intel-xpu, nvidia, nvidia-whisperx, full, nvidia-intel]
     permissions:
       contents: read
+      packages: write
     env:
       # Moving per-target tags (e.g. ":nvidia") only advance on main or a release tag.
       PUBLISH_MOVING_TAG: ${{ github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v') }}
@@ -755,16 +549,17 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@37fe631027851001ddb9b187196cc803df7f5f0e  # v4.3.0
 
-      - name: Login to Docker Hub
+      - name: Login to GHCR
         uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f  # v4.6.0
         with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
 
       # `full` claims the unsuffixed tags (latest / {{version}}), so a bare
-      # `docker pull ventura8/whisper-pro-asr` resolves to an image that runs on whatever
-      # hardware the host turns out to have: every vendor's ONNX Runtime (CPU, NVIDIA,
-      # Intel, AMD) plus WhisperX for diarization.
+      # `docker pull ghcr.io/mandopatriot/holywhisper` resolves to an image that runs on whatever
+      # hardware the host turns out to have: NVIDIA's and Intel's ONNX Runtime plus the CPU's,
+      # and WhisperX for diarization.
       #
       # This reverses an earlier decision that gave the tag to `nvidia-whisperx`, on the
       # grounds that a `latest` puller on an NVIDIA box never uses the Intel and ROCm
@@ -777,7 +572,7 @@ jobs:
         id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302  # v6.2.0
         with:
-          images: ventura8/whisper-pro-asr
+          images: ghcr.io/mandopatriot/holywhisper
           # latest=auto (the action's default) appends `latest` for EVERY matrix target on a
           # semver tag push, and the `type=raw` rule below can only add tags, never suppress
           # it. On v1.3.0 all nine targets therefore raced for `latest` and the last to finish
@@ -795,6 +590,7 @@ jobs:
             type=semver,pattern={{version}},enable=${{ matrix.target == 'full' }}
             type=semver,pattern={{major}}.{{minor}},enable=${{ matrix.target == 'full' }}
             type=sha,format=long,enable=${{ matrix.target == 'full' }}
+            type=sha,prefix=${{ matrix.target }}-
             type=raw,value=latest,enable=${{ matrix.target == 'full' && env.PUBLISH_MOVING_TAG == 'true' }}
 
       - name: Resolve Base Image For Target
@@ -827,11 +623,7 @@ jobs:
 
   publish:
     name: Publish & Release
-    # Docker Hub credentials live in the `release` environment, which only main,
-    # release/* and v* tags can deploy to (tag/branch creation for those refs is
-    # admin-only via repository rulesets). A collaborator's feature branch therefore
-    # never sees DOCKERHUB_TOKEN, even with an edited workflow.
-    environment: release
+    # Creates the GitHub Release on a v* tag; nothing is pushed here.
     needs:
       - build-image
       - lint-and-security
@@ -839,9 +631,8 @@ jobs:
       - js-unit-tests
       - e2e-fixture
       - e2e-real
-      - sonarqube
       - release-description-validation
-      # The GitHub Release and the Docker Hub description must not go out ahead of the
+      # The GitHub Release must not go out ahead of the
       # images they describe: a release announcing tags that are still being pushed sends
       # every early puller to a manifest that does not exist yet. On refs where
       # publish-images is skipped by its own `if`, this job's implicit `success()` condition
@@ -858,10 +649,7 @@ jobs:
           persist-credentials: false
 
 
-      # No disk cleanup, Buildx or Docker Hub login here: this job builds and pushes
-      # nothing. It creates the GitHub Release and updates the Docker Hub description, and
-      # the dockerhub-description action authenticates itself from its own username/password
-      # inputs rather than from the daemon's credential store.
+      # No disk cleanup, Buildx or registry login here: this job builds and pushes nothing.
       - name: Create GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
         env:
@@ -880,15 +668,3 @@ jobs:
               --title "${RELEASE_NAME}" \
               --notes-file "${RELEASE_NOTES_PATH}"
           fi
-
-      - name: Update Docker Hub Description
-        if: >
-          github.ref == 'refs/heads/main' ||
-          startsWith(github.ref, 'refs/heads/release/') ||
-          startsWith(github.ref, 'refs/tags/v')
-        uses: peter-evans/dockerhub-description@1b9a80c056b620d92cedb9d9b5a223409c68ddfa  # v5.0.0
-        with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
-          repository: ventura8/whisper-pro-asr
-          readme-filepath: ./docs/DOCKERHUB_DESCRIPTION.md
