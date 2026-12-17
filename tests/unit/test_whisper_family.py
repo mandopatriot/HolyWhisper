@@ -1,5 +1,6 @@
 """Tests for modules/core/whisper_family.py: telling large-v3-turbo from large-v3."""
 
+import importlib
 import json
 
 import pytest
@@ -49,3 +50,20 @@ def test_a_config_without_the_depth_falls_back_to_the_name(tmp_path, name, turbo
 def test_before_provisioning_the_id_answers(model, turbo):
     """No files yet: the hub id or directory name decides."""
     assert whisper_family.is_turbo(model) is turbo
+
+
+@pytest.mark.parametrize(
+    ("models", "expected"),
+    [
+        ({"INTEL-WHISPER": "/m/whisper-openvino-turbo"}, "/m/whisper-openvino-turbo"),
+        ({"INTEL-WHISPER": "/m/whisper-openvino"}, None),
+        ({"INTEL-WHISPER": "/m/whisper-openvino", "FASTER-WHISPER": "/m/whisper-turbo"}, "/m/whisper-turbo"),
+        ({}, None),
+    ],
+)
+def test_turbo_model_in_use_names_the_first_turbo_weights(monkeypatch, models, expected):
+    """Every engine this deployment loads is checked; the first one on turbo weights is named, else None."""
+    config = importlib.import_module("modules.core.config")
+    monkeypatch.setattr(config, "engines_in_use", lambda: list(models))
+    monkeypatch.setattr(config, "model_id_for_engine", lambda engine: models[engine])
+    assert whisper_family.turbo_model_in_use() == expected

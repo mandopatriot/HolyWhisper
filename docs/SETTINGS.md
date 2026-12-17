@@ -147,6 +147,7 @@ Every environment variable the service reads, one row each. A setting already de
 | `SUBTITLE_MAX_LINE_WIDTH` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `SUBTITLE_MIN_DURATION` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `SUBTITLE_MIN_GAP` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
+| `TRANSLATE_WITH_LARGE_V3` | `true` | A translate request on a unit running large-v3-turbo, which can't translate, runs on large-v3 instead: the unit's engine is swapped for the request and back afterwards, and large-v3's weights are fetched once, pinned. `false` refuses such requests with HTTP 400. |
 
 ## Sung lines
 

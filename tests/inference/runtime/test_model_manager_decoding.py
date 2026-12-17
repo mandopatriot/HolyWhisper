@@ -11,6 +11,13 @@ import pytest
 
 from modules.inference.runtime import model_manager
 
+
+@pytest.fixture(autouse=True)
+def _no_translation_swap(monkeypatch):
+    """These tests are about the pipeline, not the large-v3 swap (tests/inference/runtime/test_translation_swap.py)."""
+    monkeypatch.setenv("TRANSLATE_WITH_LARGE_V3", "false")
+
+
 #: The settings the clip timestamps and run grouping asserted below are computed from. Pinned
 #: so an operator's environment (a different pad, a longer switch bar, the feature off) cannot
 #: change what these tests measure.

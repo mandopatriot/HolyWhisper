@@ -13,6 +13,12 @@ from modules.inference import scheduler
 from modules.inference.runtime import model_manager, model_segment_processing, preprocessor_pool
 
 
+@pytest.fixture(autouse=True)
+def _no_translation_swap(monkeypatch):
+    """These tests are about the pipeline, not the large-v3 swap (tests/inference/runtime/test_translation_swap.py)."""
+    monkeypatch.setenv("TRANSLATE_WITH_LARGE_V3", "false")
+
+
 def test_model_lock_ctx_success():
     """Test successful hardware unit acquisition."""
     mock_model = mock.MagicMock()

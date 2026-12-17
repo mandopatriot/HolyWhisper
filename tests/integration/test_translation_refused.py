@@ -3,15 +3,19 @@
 from unittest import mock
 
 from modules.api.routes import asr as routes_asr
+from modules.api.support import translation_guard
 from modules.core import whisper_family
 
-#: The integration conftest replaces this for every other test; this one restores the real check.
+#: The integration conftest replaces these for every other test; this one restores the real checks.
 real_turbo_model_in_use = whisper_family.turbo_model_in_use
+real_unserved_turbo = translation_guard._unserved_turbo
 
 
 def test_translate_on_turbo_is_a_400_with_the_reason(bazarr_client, monkeypatch, bazarr_wav):
-    """POST /asr?task=translate on a turbo deployment: 400, the message, and the engine never called."""
+    """POST /asr?task=translate on a turbo deployment with the swap off: 400, the message, and the engine never called."""
     monkeypatch.setattr(whisper_family, "turbo_model_in_use", real_turbo_model_in_use)
+    monkeypatch.setattr(translation_guard, "_unserved_turbo", real_unserved_turbo)
+    monkeypatch.setenv("TRANSLATE_WITH_LARGE_V3", "false")
     whisper_family.is_turbo.cache_clear()
     with (
         mock.patch.multiple(
