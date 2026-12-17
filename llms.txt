@@ -14,7 +14,7 @@
 
 ## Notes
 
-- Translation: large-v3-turbo (the Intel GPU and CPU default) can't translate, so `task=translate` returns HTTP 400 while turbo is loaded; set `ASR_MODEL=Systran/faster-whisper-large-v3` to translate. NVIDIA's default, large-v3, translated in earlier runs, though translation hasn't been re-measured.
+- Translation: large-v3-turbo (the Intel GPU and CPU default) can't translate, so a `task=translate` request swaps the unit to large-v3 for that request and back afterwards (`TRANSLATE_WITH_LARGE_V3`, on by default; with it off the request gets HTTP 400). NVIDIA's default, large-v3, translates directly.
 - AMD GPUs aren't supported for now; use the `cpu` image.
 
 ## Optional
