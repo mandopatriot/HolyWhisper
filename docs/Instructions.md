@@ -105,7 +105,7 @@ docker run -d \
   --device /dev/accel/accel0 \
   --device /dev/dri \
   -v ./model_cache:/app/model_cache \
-  ventura8/whisper-pro-asr:latest
+  ghcr.io/mandopatriot/holywhisper:latest
 ```
 
 > [!TIP]
