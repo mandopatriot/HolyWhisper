@@ -17,7 +17,6 @@ which the server decodes from the source, so it applies there.
 
 from __future__ import annotations
 
-import functools
 import logging
 import os
 from typing import Optional
@@ -116,13 +115,22 @@ def _default_stream(streams: list) -> Optional[tuple]:
     return max(streams, key=lambda row: (row[2], row[1], -row[0]))
 
 
-@functools.lru_cache(maxsize=1)
+#: ffmpeg's standard layouts once read; empty until a read succeeds.
+_LAYOUTS: dict[str, tuple[str, ...]] = {}
+
+
 def _layouts() -> dict[str, tuple[str, ...]]:
-    """ffmpeg's standard layouts, name -> channels, read once from ``ffmpeg -layouts``."""
-    lines = _run(["ffmpeg", "-hide_banner", "-layouts"])
-    start = _table_start(lines)
-    rows = [line.split() for line in lines[start:]]
-    return {parts[0].lower(): tuple(parts[1].split("+")) for parts in rows if len(parts) == 2}
+    """ffmpeg's standard layouts, name -> channels, from ``ffmpeg -layouts``.
+
+    Kept once read. A read that fails (a timeout, an error) isn't kept, so the next call tries
+    again instead of skipping the centre channel until a restart.
+    """
+    if not _LAYOUTS:
+        lines = _run(["ffmpeg", "-hide_banner", "-layouts"])
+        start = _table_start(lines)
+        rows = [line.split() for line in lines[start:]]
+        _LAYOUTS.update({parts[0].lower(): tuple(parts[1].split("+")) for parts in rows if len(parts) == 2})
+    return _LAYOUTS
 
 
 def _table_start(lines: list[str]) -> int:
