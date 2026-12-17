@@ -215,10 +215,37 @@ def test_large_v3_is_fetched_one_request_at_a_time(deployment):
     inside = []
 
     def provision(path):
-        assert not translation_swap._PROVISION_LOCK.acquire(blocking=False), "the download must hold the lock"
+        acquired = translation_swap._PROVISION_LOCK.acquire(blocking=False)
+        if acquired:  # release before failing, so a broken lock can't hang later tests
+            translation_swap._PROVISION_LOCK.release()
+        assert not acquired, "the download must hold the lock"
         inside.append(path)
         return True
 
     deployment["provision"].side_effect = provision
     assert translation_swap._provision("INTEL-WHISPER", "/cache/whisper-openvino")
     assert inside == ["/cache/whisper-openvino"]
+
+
+def test_swap_builds_take_the_build_lock(deployment):
+    """Both the large-v3 build and turbo's rebuild run under _BUILD_LOCK, released afterwards."""
+    held = []
+
+    def build(engine, path, unit):
+        acquired = translation_swap._BUILD_LOCK.acquire(blocking=False)
+        if acquired:
+            translation_swap._BUILD_LOCK.release()
+        held.append(not acquired)
+        return _Engine(path)
+
+    with translation_swap.for_task(
+        _Engine("turbo"),
+        UNIT,
+        "translate",
+        build=build,
+        restore=lambda unit: translation_swap._built(build, "INTEL-WHISPER", "/m/turbo", unit),
+    ):
+        pass
+    assert held == [True, True]
+    assert translation_swap._BUILD_LOCK.acquire(blocking=False)
+    translation_swap._BUILD_LOCK.release()
