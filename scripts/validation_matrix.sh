@@ -190,13 +190,8 @@ preprocess_is_reachable() {
 		*) ;; # This image does not carry that provider: rejected below.
 		esac
 		;;
-	AMD)
-		case "$target" in
-		amd | amd-rocm-torch | full) return 0 ;;
-		*) ;; # This image does not carry that provider: rejected below.
-		esac
-		;;
-	*) ;; # Unknown preprocessing device: rejected below.
+	AMD) ;; # No HolyWhisper image carries an AMD (ROCm) provider: rejected below.
+	*) ;;   # Unknown preprocessing device: rejected below.
 	esac
 	return 1
 }

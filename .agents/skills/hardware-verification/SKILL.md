@@ -1,6 +1,6 @@
 ---
 name: hardware-verification
-description: Verify that Whisper Pro ASR actually works on real accelerator hardware — driving a live container over HTTP with real speech instead of mocks. Use this whenever the user wants to validate a machine, a build target, or an accelerator path (NVIDIA/CUDA, Intel GPU/NPU, AMD, CPU fallback); whenever they ask "does the GPU actually work", "is it using the accelerator", "validate this build", "test on real hardware", "run the real ASR tests", or "check multilingual/language support"; and before claiming any release, image, or device is hardware-validated. Also use it when triaging a failure from tests/real_audio or tests/integration/test_transcription_accuracy.py, or when regenerating the audio-matrix fixtures. Every other test in this repo mocks the ASR engine, so a broken accelerator path passes them all — reach for this skill rather than trusting a green suite.
+description: Verify that Whisper Pro ASR actually works on real accelerator hardware — driving a live container over HTTP with real speech instead of mocks. Use this whenever the user wants to validate a machine, a build target, or an accelerator path (NVIDIA/CUDA, Intel GPU/NPU, CPU; AMD hosts run the cpu image); whenever they ask "does the GPU actually work", "is it using the accelerator", "validate this build", "test on real hardware", "run the real ASR tests", or "check multilingual/language support"; and before claiming any release, image, or device is hardware-validated. Also use it when triaging a failure from tests/real_audio or tests/integration/test_transcription_accuracy.py, or when regenerating the audio-matrix fixtures. Every other test in this repo mocks the ASR engine, so a broken accelerator path passes them all — reach for this skill rather than trusting a green suite.
 ---
 
 # Hardware verification
@@ -34,7 +34,7 @@ letting a green run imply more than it showed.
 ### 2. Bring up the stack for the target
 
 The override must match the target under test. Hardcoding the NVIDIA one is how a run
-"validates" an Intel or AMD target on a CUDA-less overlay and then reports a clean CPU
+"validates" an Intel target on a CUDA-less overlay and then reports a clean CPU
 fallback as a pass:
 
 ```bash
@@ -42,8 +42,8 @@ BUILD_TARGET=nvidia   # the target you are actually validating
 docker compose -f docker-compose.yml -f "docker-compose.${BUILD_TARGET}.yml" up -d
 ```
 
-Overrides available: `nvidia`, `intel`, `nvidia-intel`, `amd`, `cpu`, `full`, `wsl`.
-Two targets need a second overlay (`intel-xpu`, `amd-rocm-torch`) -- see `docs/SETUP.md`.
+Overrides available: `nvidia`, `nvidia-whisperx`, `intel`, `nvidia-intel`, `cpu`, `full`, `wsl`.
+One target needs a second overlay (`intel-xpu`) -- see `docs/SETUP.md`.
 Wait for health before testing — the container reports healthy immediately while the model
 downloads in the background, and tasks submitted meanwhile queue at stage
 `Downloading Model (xx%)`:
@@ -119,38 +119,12 @@ docker exec whisper-pro-asr python3 -c "import openvino; print(openvino.Core().a
 ls -l /dev/accel/
 ```
 
-On AMD, use `rocm-smi` — the container
-ships it, so it works from inside:
-
-```bash
-docker exec whisper-pro-asr rocm-smi --showuse --showmemuse
-```
-
 Pair the evidence with the transcript result when reporting; neither alone is a hardware
 validation.
 
-### AMD specifically: check the kernel architecture is shipped
+### AMD
 
-AMD has a failure mode the other vendors do not. The images carry pre-compiled ROCm kernels
-for a fixed list of consumer Radeon GPU architectures (see `scripts/docker/prune_rocm.sh`).
-A card whose architecture is absent still initialises and still transcribes — silently on the
-CPU. So a passing transcript on AMD proves even less than usual.
-
-Identify the card's architecture, then confirm the image carries kernels for it:
-
-```bash
-docker exec whisper-pro-asr rocm-smi --showhw
-```
-
-```bash
-docker exec whisper-pro-asr bash -c 'ls /opt/rocm/lib/rocblas/library/ | grep -o "gfx[0-9a-z]*" | sort -u'
-```
-
-If the architecture is missing, the published image does not support that card. Do not claim
-hardware validation from a CPU-fallback transcript; data-center and legacy kernels are excluded.
-
-Two architectures never appear in that listing and are still supported: `gfx1031`
-and `gfx1150` use `gfx1030` and `gfx1100` respectively via `HSA_OVERRIDE_GFX_VERSION`.
+HolyWhisper ships no AMD (ROCm) image: AMD GPUs run the `cpu` image, so there is no AMD path to validate.
 
 ### 6. Long-form stress, NVIDIA only
 

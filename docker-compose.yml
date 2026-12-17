@@ -34,8 +34,8 @@ services:
       dockerfile: Dockerfile
       # Hardware target. Models are downloaded at startup, not baked in.
       #   cpu (~4.9GB) | intel (~5.2GB) | intel-xpu (~11.2GB) | nvidia (~17.5GB)
-      #   nvidia-intel (~17.9GB) | nvidia-whisperx (~18.4GB) | amd (~14.1GB)
-      #   amd-rocm-torch (~21.8GB) | full (~29.8GB locally, adds WhisperX diarization)
+      #   nvidia-intel (~17.9GB) | nvidia-whisperx (~18.4GB) | full (adds WhisperX diarization)
+      #   No AMD image: AMD GPUs aren't supported for now; use cpu.
       #
       # intel, intel-xpu, nvidia-intel and full need /opt/intel/openvino, which the default
       # RUNTIME_BASE below does NOT provide -- the base file deliberately defaults to Ubuntu
@@ -83,7 +83,6 @@ services:
     #   docker compose -f docker-compose.yml -f docker-compose.cpu.yml          up -d
     #   docker compose -f docker-compose.yml -f docker-compose.intel.yml        up -d
     #   docker compose -f docker-compose.yml -f docker-compose.nvidia.yml       up -d
-    #   docker compose -f docker-compose.yml -f docker-compose.amd.yml          up -d
     #   docker compose -f docker-compose.yml -f docker-compose.nvidia-intel.yml up -d
     #
     # Set BUILD_TARGET in .env to the matching target. WSL2 hosts also merge
@@ -111,11 +110,6 @@ services:
       - ONEAPI_DEVICE_SELECTOR
       - ZE_AFFINITY_MASK=${ZE_AFFINITY_MASK:-}
       - OCL_ICD_VENDORS=${OCL_ICD_VENDORS:-}
-
-      # --- [AMD ROCM / WSL2 RUNTIME HINTS] ---
-      - HSA_ENABLE_DXG_DETECTION=1
-      # Optional: For AMD RDNA/ROCm APU systems, set override if required:
-      # - HSA_OVERRIDE_GFX_VERSION=10.3.0
 
       # Speaker diarization token (Hugging Face). Required for PyAnnote speaker segmentation.
       - DIARIZATION_HF_TOKEN=${DIARIZATION_HF_TOKEN:-}
@@ -147,9 +141,8 @@ services:
       # ASR engine backend: AUTO, FASTER-WHISPER, INTEL-WHISPER, OPENAI-WHISPER, WHISPERX,
       # PARAKEET, CANARY.
       # AUTO resolves to FASTER-WHISPER on every host, whatever accelerators are present.
-      # For accelerated ASR on Intel set INTEL-WHISPER; on AMD set OPENAI-WHISPER with the
-      # amd-rocm-torch image. CTranslate2 has no OpenVINO or ROCm backend, so AUTO decodes
-      # on the CPU there and the startup banner says so.
+      # For accelerated ASR on Intel set INTEL-WHISPER. CTranslate2 has no OpenVINO backend, so
+      # AUTO decodes on the CPU there and the startup banner says so.
       # PARAKEET / CANARY run NVIDIA NeMo models (onnx-asr) for 25 European languages, with
       # a Whisper companion for language detection and everything else -- see README.
       - ASR_ENGINE=${ASR_ENGINE:-AUTO}
