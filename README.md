@@ -98,6 +98,7 @@ Bazarr, add the Whisper provider with the address `http://<host>:9000`. The stat
 | --- | --- | --- |
 | `ASR_ENGINE` | `AUTO` (faster-whisper) | `INTEL-WHISPER` to transcribe on an Intel GPU. |
 | `ENABLE_VOCAL_SEPARATION` | `false` | Isolates the voices before decoding. About 0.1 s per second of audio extra, for more lines kept and fewer errors under music. |
+| `CENTER_CHANNEL` | `true` | Decodes a 5.1, 7.1 or Atmos track from its centre channel, where films put the dialogue. It needs the source file, so in Bazarr turn on "Pass video filename to Whisper". Bazarr's default upload is already mixed down to mono, and stereo is never touched. |
 | `INTEL_WORD_TIMESTAMPS` | `false` | Word timings on Intel. Needed for word-timed cues there. |
 | `ASR_MODEL` | large-v3-turbo on an Intel GPU and the CPU; large-v3 on NVIDIA | Other Whisper weights. Turbo can't translate: a `task=translate` request gets HTTP 400 while it's loaded. |
 | `API_KEY`, `ADMIN_API_KEY` | (empty) | Set both when the port is reachable from other machines. |
