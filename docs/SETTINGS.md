@@ -139,6 +139,7 @@ Every environment variable the service reads, one row each. A setting already de
 | --- | --- | --- |
 | `SUBTITLE_DEFAULT_LAYOUT` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `SUBTITLE_HIGHLIGHT_WORDS` | `false` | Default for the `subtitle_highlight_words` request parameter (cues that highlight word by word). A request's own value wins. While it's on, the server's default line layout isn't applied. |
+| `CENTER_CHANNEL` | `true` | A surround track (3.0 and up, 5.1, 7.1, an Atmos bed) is decoded from its centre channel, where films put the dialogue, for both the decoder and vocal isolation. Stereo, mono, raw PCM uploads and unknown layouts keep the downmix. `false` always downmixes. |
 | `SUBTITLE_LAYOUT_WORDS` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `SUBTITLE_MAX_CPS` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `SUBTITLE_MAX_DURATION` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |

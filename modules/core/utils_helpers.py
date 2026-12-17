@@ -8,8 +8,9 @@ import logging
 import os
 import shutil
 import time
+from typing import Optional
 
-from modules.core import config, process_exec
+from modules.core import center_channel, config, process_exec
 
 logger = logging.getLogger(__name__)
 
@@ -122,7 +123,7 @@ def _build_ffmpeg_standardization_cmd(
     output_args = ["-progress", "pipe:1"]
     if stream_index is not None:
         output_args.extend(["-map", f"0:{stream_index}"])
-    af_value = standard_normalization_filters
+    af_value = _with_centre(standard_normalization_filters, source_path, input_flags, stream_index, flags)
     if delay_filter:
         # Delay/trim correction must run before loudness normalization on audio that
         # hasn't been time-shifted yet -- mirrors Bazarr's own encode_audio_stream()
@@ -130,6 +131,26 @@ def _build_ffmpeg_standardization_cmd(
         af_value = f"{delay_filter},{standard_normalization_filters}"
     command.extend(input_args + output_args + flags + ["-af", af_value, output_path])
     return command
+
+
+def _with_centre(filters: str, source_path, input_flags, stream_index, flags) -> str:
+    """``filters`` behind the centre-channel pan when the source is surround with a centre (center_channel)."""
+    channels = _output_channels(flags)
+    if channels not in (1, 2):
+        return filters
+    centre = center_channel.filter_for(source_path, input_flags, stream_index, stereo=channels == 2)
+    return f"{centre},{filters}" if centre else filters
+
+
+def _output_channels(flags) -> Optional[int]:
+    """The ``-ac`` value in ``flags``, or None."""
+    flags = list(flags or [])
+    if "-ac" in flags and flags.index("-ac") + 1 < len(flags):
+        try:
+            return int(flags[flags.index("-ac") + 1])
+        except ValueError:
+            return None
+    return None
 
 
 def _probe_streams_and_packets(source_path: str) -> dict:
