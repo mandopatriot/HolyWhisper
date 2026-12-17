@@ -6,12 +6,12 @@ body:
     attributes:
       value: |
         Thanks for the report. Before posting logs, take out anything private: addresses, API keys and paths to your media.
-        To report a security problem, use [private vulnerability reporting](https://github.com/mandopatriot/HolyWhisper/security/advisories/new) instead, as SECURITY.md says.
+        To report a security problem, use [private vulnerability reporting](https://github.com/mandopatriot/HolyWhisper/security/advisories/new) instead.
   - type: input
     id: image
     attributes:
       label: Image tag
-      description: Such as ghcr.io/mandopatriot/holywhisper:intel-<sha>, and the build shown on the status page.
+      description: Such as ghcr.io/mandopatriot/holywhisper:intel, and the build shown on the status page.
     validations:
       required: true
   - type: dropdown

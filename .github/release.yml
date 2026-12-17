@@ -8,14 +8,14 @@ changelog:
       labels: [enhancement]
     - title: Bug fixes
       labels: [bug]
+    - title: Dependencies
+      labels: [dependencies]
     - title: Server
       labels: [server]
     - title: Images
       labels: [docker]
     - title: Status page
       labels: [web]
-    - title: Dependencies
-      labels: [dependencies]
     - title: Documentation
       labels: [documentation]
     - title: Tests

@@ -13,11 +13,11 @@ tests:
 
 docker:
   - changed-files:
-      - any-glob-to-any-file: ['Dockerfile', 'docker-compose*.yml', 'scripts/docker/**']
+      - any-glob-to-any-file: ['Dockerfile*', 'docker-compose*.yml', 'scripts/docker/**']
 
 server:
   - changed-files:
-      - any-glob-to-any-file: ['modules/**', 'whisper_pro_asr.py', 'pyproject.toml', 'poetry.lock']
+      - any-glob-to-any-file: ['modules/**', 'whisper_pro_asr.py', 'pyproject.toml', 'poetry.lock', 'requirements/**', 'pip.conf']
 
 web:
   - changed-files:
