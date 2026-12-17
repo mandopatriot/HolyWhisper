@@ -115,7 +115,10 @@ jobs:
       matrix:
         # Pull requests build every target but full (the slowest by far); a push to main, a tag
         # and the weekly run build them all.
-        target: ${{ fromJSON(github.event_name == 'pull_request' && '["cpu","intel","intel-xpu","nvidia","nvidia-whisperx","nvidia-intel"]' || '["cpu","intel","intel-xpu","nvidia","nvidia-whisperx","full","nvidia-intel"]') }}
+        target: >-
+          ${{ fromJSON(github.event_name == 'pull_request'
+          && '["cpu","intel","intel-xpu","nvidia","nvidia-whisperx","nvidia-intel"]'
+          || '["cpu","intel","intel-xpu","nvidia","nvidia-whisperx","full","nvidia-intel"]') }}
     permissions:
       contents: read
       actions: write

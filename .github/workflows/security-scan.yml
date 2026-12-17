@@ -27,7 +27,7 @@ concurrency:
 jobs:
   scan:
     name: Scan
-    if: github.repository == 'mandopatriot/Whisper-Pro-ASR'
+    if: github.repository == 'mandopatriot/HolyWhisper'
     runs-on: ubuntu-24.04
     timeout-minutes: 170
     permissions:
@@ -35,6 +35,7 @@ jobs:
     outputs:
       body_b64: ${{ steps.build.outputs.body_b64 }}
       failed: ${{ steps.build.outputs.failed }}
+      superseded: ${{ steps.wait.outputs.superseded }}
     env:
       IMAGE: ghcr.io/mandopatriot/holywhisper:intel
       TRIVY_VERSION: "0.76.2"
@@ -48,7 +49,9 @@ jobs:
       - name: Wait for this push's image
         # On a push, scan the image CI publishes from this commit (intel-<sha7>), not the
         # previous one: wait for its tag. A newer commit on main means this build was superseded, and that
-        # push's own scan covers it. Weekly and manual runs scan the current main tag.
+        # push's own scan covers it: every later step and the report are skipped. Weekly and manual runs scan
+        # the current `intel` tag.
+        id: wait
         if: github.event_name == 'push'
         env:
           SHA: ${{ github.sha }}
@@ -66,6 +69,7 @@ jobs:
             head=$(git ls-remote "https://github.com/${GITHUB_REPOSITORY}.git" refs/heads/main | cut -f1)
             if [ -n "$head" ] && [ "$head" != "$SHA" ]; then
               echo "main moved on to ${head::7}; that push's scan covers this one."
+              echo "superseded=true" >> "$GITHUB_OUTPUT"
               exit 0
             fi
             sleep 60
@@ -74,12 +78,14 @@ jobs:
           exit 1
 
       - name: Install pip-audit (hash-pinned)
+        if: steps.wait.outputs.superseded != 'true'
         run: |
           python3 -m venv /tmp/pip-audit
           /tmp/pip-audit/bin/pip install --quiet --disable-pip-version-check --require-hashes --no-deps \
             -r .github/security/pip-audit-requirements.txt
 
       - name: pip-audit (poetry.lock)
+        if: steps.wait.outputs.superseded != 'true'
         run: |
           # The lock can name a package twice at different versions (platform-specific CUDA wheels), and
           # pip-audit refuses duplicate names in one file, so each name's further versions go to a second file.
@@ -103,12 +109,14 @@ jobs:
           echo "$rc" > /tmp/pip-audit.rc
 
       - name: npm audit (package-lock.json)
+        if: steps.wait.outputs.superseded != 'true'
         run: |
           rc=0
           npm audit --package-lock-only --audit-level=low > /tmp/npm-audit.txt 2>&1 || rc=$?
           echo "$rc" > /tmp/npm-audit.rc
 
       - name: Install Trivy (sha256-pinned release)
+        if: steps.wait.outputs.superseded != 'true'
         run: |
           base="https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}"
           tarball="trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
@@ -118,6 +126,7 @@ jobs:
           echo "${TRIVY_BINARY_SHA256}  /tmp/trivy/trivy" | sha256sum -c -
 
       - name: Trivy (image, HIGH and CRITICAL)
+        if: steps.wait.outputs.superseded != 'true'
         run: |
           rc=0
           /tmp/trivy/trivy image --quiet --image-src remote --scanners vuln --severity HIGH,CRITICAL \
@@ -137,6 +146,7 @@ jobs:
           PY
 
       - name: Trivy (secrets in the repository)
+        if: steps.wait.outputs.superseded != 'true'
         run: |
           rc=0
           /tmp/trivy/trivy fs --quiet --scanners secret --exit-code 1 --format json --output /tmp/trivy-secrets.json . || rc=$?
@@ -153,7 +163,7 @@ jobs:
       - name: Build the report
         # Also when a setup step failed: a scan that couldn't run is reported, not left stale.
         id: build
-        if: always()
+        if: always() && steps.wait.outputs.superseded != 'true'
         env:
           SHA: ${{ github.sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -170,8 +180,9 @@ jobs:
     # turns, and a push result that is no longer the head of main is dropped as stale (report.sh).
     needs: scan
     if: >-
-      always() && github.repository == 'mandopatriot/Whisper-Pro-ASR' &&
-      needs.scan.result != 'cancelled' && needs.scan.result != 'skipped'
+      always() && github.repository == 'mandopatriot/HolyWhisper' &&
+      needs.scan.result != 'cancelled' && needs.scan.result != 'skipped' &&
+      needs.scan.outputs.superseded != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     concurrency:
