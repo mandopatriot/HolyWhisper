@@ -191,7 +191,7 @@ preprocess_is_reachable() {
 		esac
 		;;
 	AMD) ;; # No HolyWhisper image carries an AMD (ROCm) provider: rejected below.
-	*) ;; # Unknown preprocessing device: rejected below.
+	*) ;;   # Unknown preprocessing device: rejected below.
 	esac
 	return 1
 }
