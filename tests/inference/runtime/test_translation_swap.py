@@ -53,8 +53,14 @@ def test_a_transcription_keeps_the_units_engine(task):
 
 
 def test_a_translation_on_turbo_runs_on_large_v3_and_comes_back(deployment):
-    """Turbo unloads first, large-v3 serves the request, then turbo is restored."""
-    model, seen, build, restore = _run(" Translate ")
+    """Turbo unloads first (before large-v3 is built), large-v3 serves the request, then turbo is restored."""
+    model = _Engine("turbo")
+
+    def build_after_unload(engine, path, unit):
+        assert model.unloaded == 1, "turbo must be unloaded before large-v3 is built"
+        return _Engine("large-v3")
+
+    model, seen, build, restore = _run(" Translate ", build=mock.Mock(side_effect=build_after_unload), model=model)
     large_v3 = str(deployment["cache"] / "whisper-openvino")
     deployment["provision"].assert_called_once_with(large_v3)
     build.assert_called_once_with("INTEL-WHISPER", large_v3, UNIT)
@@ -125,8 +131,45 @@ def test_an_engine_without_a_swap_is_left_alone(monkeypatch):
 
 
 def test_for_unit_finds_the_unit_by_id(monkeypatch):
-    """model_manager's lock hands out ids; for_unit looks the unit up."""
+    """model_manager's lock hands out ids; for_unit looks the unit up and restores through init_unit."""
     monkeypatch.setattr(translation_swap.config, "HARDWARE_UNITS", [UNIT], raising=False)
-    with mock.patch.object(translation_swap, "for_task") as for_task:
-        translation_swap.for_unit("m", "GPU.0", "translate", "b", "r")
-    for_task.assert_called_once_with("m", UNIT, "translate", build="b", restore="r")
+    manager = mock.MagicMock()
+    manager.MODEL_POOL = {}
+    with (
+        mock.patch.object(translation_swap.importlib, "import_module", return_value=manager),
+        mock.patch.object(translation_swap, "for_task") as for_task,
+    ):
+        translation_swap.for_unit("m", "GPU.0", "translate", "b")
+    args, kwargs = for_task.call_args
+    assert args == ("m", UNIT, "translate") and kwargs["build"] == "b"
+    kwargs["restore"](UNIT)
+    manager.init_unit.assert_called_once_with(UNIT)
+
+
+def test_a_failing_unload_still_restores(deployment):
+    """An exception while unloading large-v3 doesn't skip the restore."""
+    restore = mock.Mock()
+
+    class _Broken(_Engine):
+        def unload(self):
+            raise RuntimeError("unload failed")
+
+    with pytest.raises(RuntimeError, match="unload failed"):
+        with translation_swap.for_task(_Engine("turbo"), UNIT, "translate", build=lambda *a: _Broken("large-v3"), restore=restore):
+            pass
+    restore.assert_called_once_with(UNIT)
+    assert deployment["provision"].called
+
+
+def test_the_pool_entry_is_dropped_before_the_restore(deployment, monkeypatch):
+    """A restore that fails leaves no unloaded engine in the pool for the next request."""
+    monkeypatch.setattr(translation_swap.config, "HARDWARE_UNITS", [UNIT], raising=False)
+    manager = mock.MagicMock()
+    manager.MODEL_POOL = {"GPU.0": "turbo-engine"}
+    seen = {}
+    manager.init_unit.side_effect = lambda unit: seen.setdefault("entry", manager.MODEL_POOL.get(unit["id"], "dropped"))
+    with mock.patch.object(translation_swap.importlib, "import_module", return_value=manager):
+        with translation_swap.for_unit(_Engine("turbo"), "GPU.0", "translate", lambda *a: _Engine("large-v3")):
+            pass
+    assert seen["entry"] == "dropped"
+    assert deployment["provision"].called

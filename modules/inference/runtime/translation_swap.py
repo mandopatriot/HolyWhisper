@@ -19,6 +19,7 @@ from translation_guard.
 from __future__ import annotations
 
 import contextlib
+import importlib
 import logging
 import os
 from typing import Any, Callable, Iterator, Optional
@@ -56,10 +57,20 @@ def _provision(engine: str, path: str) -> bool:
     return bool(model_provisioning.ensure_ct2_whisper(path, config_model_paths.DEFAULT_REPO))
 
 
-def for_unit(model: Any, unit_id: str, task: str, build: Callable, restore: Callable):
-    """for_task for the hardware unit with this id (model_manager's lock hands out ids)."""
+def for_unit(model: Any, unit_id: str, task: str, build: Callable):
+    """for_task for the hardware unit with this id, restoring into model_manager's pool.
+
+    The unit's pool entry is dropped before ``init_unit`` reloads it, so a restore that fails
+    leaves no unloaded engine behind for the next request to pick up: it initialises afresh.
+    """
+    manager = importlib.import_module("modules.inference.runtime.model_manager")
     unit = next((unit for unit in config.HARDWARE_UNITS if unit.get("id") == unit_id), {"id": unit_id})
-    return for_task(model, unit, task, build=build, restore=restore)
+
+    def _restore(restored_unit):
+        manager.MODEL_POOL.pop(restored_unit.get("id"), None)
+        manager.init_unit(restored_unit)
+
+    return for_task(model, unit, task, build=build, restore=_restore)
 
 
 def _swap_target(unit: dict, task: str) -> Optional[tuple[str, str]]:
@@ -88,12 +99,14 @@ def for_task(model: Any, unit: dict, task: str, *, build: Callable, restore: Cal
     if not _provision(engine, path):
         raise RuntimeError("large-v3, needed to translate, could not be downloaded")
     swapped = None
-    model.unload()
     try:
+        model.unload()
         swapped = build(engine, path, unit)
         yield swapped
     finally:
-        if swapped is not None:
-            swapped.unload()
-        restore(unit)
-        logger.info("[Translate] %s is back on large-v3-turbo.", unit.get("id"))
+        try:
+            if swapped is not None:
+                swapped.unload()
+        finally:
+            restore(unit)
+            logger.info("[Translate] %s is back on large-v3-turbo.", unit.get("id"))
