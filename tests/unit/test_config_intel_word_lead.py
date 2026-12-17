@@ -31,12 +31,26 @@ def test_lead_parses_and_refuses_meaningless_values(raw, expected):
     assert reloaded.INTEL_WORD_LEAD_SEC == pytest.approx(expected)
 
 
-def test_compose_forwards_the_lead_with_the_code_default():
-    """docker-compose.yml forwards the setting, defaulting to what config_intel defaults to."""
+def test_compose_forwards_the_lead_empty_by_default():
+    """docker-compose.yml forwards the setting empty by default, so each model keeps its own lead.
+
+    A default of 0.17 there would set it for every deployment and give turbo large-v3's lead.
+    """
     text = (Path(__file__).resolve().parents[2] / "docker-compose.yml").read_text(encoding="utf-8")
     match = re.search(r"- INTEL_WORD_LEAD_SEC=\$\{INTEL_WORD_LEAD_SEC:-([^}]*)\}", text)
     assert match is not None
-    assert float(match.group(1)) == pytest.approx(0.17)
+    assert match.group(1) == ""
+
+
+@pytest.mark.parametrize(("raw", "is_set"), [(None, False), ("", False), ("  ", False), ("0.17", True), ("0", True)])
+def test_only_a_value_counts_as_set(raw, is_set):
+    """Unset or empty leaves each model its own lead; any value, 0 included, applies to every model."""
+    env = {key: value for key, value in os.environ.items() if key != "INTEL_WORD_LEAD_SEC"}
+    if raw is not None:
+        env["INTEL_WORD_LEAD_SEC"] = raw
+    with mock.patch.dict(os.environ, env, clear=True):
+        reloaded = importlib.reload(config_intel)
+    assert reloaded.INTEL_WORD_LEAD_SET is is_set
 
 
 @pytest.mark.parametrize(("raw", "expected"), [(None, False), ("", False), ("false", False), ("true", True), ("1", True)])

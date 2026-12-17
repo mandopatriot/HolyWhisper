@@ -31,13 +31,23 @@ def _flag(name: str, default: str) -> bool:
 INTEL_WORD_TIMESTAMPS = _flag("INTEL_WORD_TIMESTAMPS", "false")
 
 #: Seconds added to every INTEL word time, start and end. OpenVINO GenAI's DTW follows
-#: openai-whisper's exactly and, like it, puts words early by a steady amount: 0.17 s at the
-#: start and 0.19 s at the end against Parakeet on Cars (2006), Arc A380, inside phrases as
-#: well as after pauses, while Parakeet sat within 0.03 s of the film's human subtitle. 0.17 s
-#: cut the mean absolute start error from 0.20 s to 0.12 s (held out on a 37-minute episode:
-#: 0.19 s to 0.13 s). Measured on two titles, so it is a setting: 0 turns it off, and values
-#: outside 0-0.5 s fall back to the default.
+#: openai-whisper's exactly and, like it, puts words early by a steady amount. For large-v3:
+#: 0.17 s at the start and 0.19 s at the end against Parakeet on Cars (2006), Arc A380, inside
+#: phrases as well as after pauses, while Parakeet sat within 0.03 s of the film's human
+#: subtitle. 0.17 s cut the mean absolute start error from 0.20 s to 0.12 s (held out on a
+#: 37-minute episode: 0.19 s to 0.13 s). large-v3-turbo leads by less (INTEL_WORD_LEAD_TURBO_SEC).
+#: Set, this one value applies to every model: 0 turns the correction off, and values outside
+#: 0-0.5 s fall back to the default. Unset, each model gets its own measured lead.
 INTEL_WORD_LEAD_SEC = config_paths.float_env("INTEL_WORD_LEAD_SEC", 0.17, minimum=0.0, maximum=0.5)
+INTEL_WORD_LEAD_SET = bool(os.environ.get("INTEL_WORD_LEAD_SEC", "").strip())
+
+#: large-v3-turbo's word lead. On 20 plugin-style windows (Chernobyl, The Office, Reacher; Arc
+#: A380, 2026-12-17), with 0.17 s already added, turbo's word starts sat 0.090 s after Parakeet's
+#: (median of 6786 words; ends 0.066 s) where large-v3's sat 0.018 s after (6734 words; ends
+#: 0.002 s), on every title alike (0.054-0.095 s against -0.022-0.030 s). So turbo's DTW leads
+#: by about 0.08 s, not 0.17 s, and 0.17 s moved its words late enough to trip a client's sync
+#: threshold on a correct subtitle.
+INTEL_WORD_LEAD_TURBO_SEC = 0.08
 
 #: Keep the words of a drifted grid run (intel_words.drop_far_segments) instead of taking
 #: them off as if it were a hallucination, so INTEL_SEGMENT_TIMING can move the run back onto
