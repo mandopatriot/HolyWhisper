@@ -7,7 +7,7 @@ ARG UBUNTU_SNAPSHOT=20261217T000000Z
 ARG RUNTIME_BASE=openvino/ubuntu24_runtime:2026.5.1@sha256:10c6bdf111559f1022c50e1cce245e33cda9364433fdddfdb1d7f971425a71b0
 
 # Stage 0: Swagger UI Assets
-FROM swaggerapi/swagger-ui:v5.32.14@sha256:3d93169968848d371a6a56ca1ab18b47a8906ba461b8eba0688866354f5431d5 AS swagger-ui-source
+FROM swaggerapi/swagger-ui:v5.36.0@sha256:a6c9dae9b7bf7aa691ad8cf76574d0a9c3c8ce6e0d3946d6bb55acc36f24c4e5 AS swagger-ui-source
 
 # The CA bundle a base without one reaches snapshot.ubuntu.com with, for ca-certificates
 # itself (scripts/docker/apt_snapshot.sh). Bind-mounted, never copied into an image. Its own
