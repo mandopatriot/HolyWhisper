@@ -1,6 +1,6 @@
 # Stage 1: Base - Install system dependencies
 # hadolint/hadolint:v2.15.1-debian
-FROM hadolint/hadolint@sha256:9a3944b7fddcb947d1ffd90829ac1a6e5c30479223358f249d8b96c7d0019e27 AS hadolint-bin
+FROM hadolint/hadolint@sha256:e34c5043282e5d76212d5aff8e0cf002fb9348d6ccf19bd487b4a4675a16ff6d AS hadolint-bin
 # koalaman/shellcheck:v0.11.0
 FROM koalaman/shellcheck@sha256:61862eba1fcf09a484ebcc6feea46f1782532571a34ed51fedf90dd25f925a8d AS shellcheck-bin
 # rhysd/actionlint:1.7.12
