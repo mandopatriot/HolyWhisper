@@ -10,7 +10,8 @@ one UVR call, so there is no per-stretch start-up cost. The vocal stem is then l
 
 No music at all skips UVR; music over nearly all of the file isolates it whole, as before. Any
 failure (no tagger weights, ffmpeg, UVR) falls back to full isolation, with a warning. Each phase
-is timed in the log (``[SelectiveIso]``) so its cost can be set against the UVR time it saves.
+is timed in the log (``[SelectiveIso]``) and in the task's ``selective_isolation`` record, which
+/history returns, so its cost can be set against the UVR time it saves.
 
 The tags are kept for the request, so the sung-lines pass (sung_lines._steps) reuses them instead
 of tagging the same audio again.
@@ -33,6 +34,7 @@ from typing import Any, Callable, Optional
 import numpy as np
 
 from modules.core import config, config_sung, config_uvr, process_exec, utils
+from modules.inference import scheduler
 from modules.inference.pipeline import full_band_isolation, sound_tagger, sung_models, vad
 
 logger = logging.getLogger(__name__)
@@ -69,6 +71,7 @@ def from_request(value: Any) -> Optional[float]:
 def isolate(audio_path: str, unit_id: Any, run_isolation: Callable, pause: Optional[Callable[[], Any]] = None) -> str:
     """The path to decode: the whole file isolated, or only its music stretches, by :func:`threshold`."""
     _TAGS.set(None)
+    _RECORD.set(None)
     level = threshold()
     if level <= 0:
         return _whole(audio_path, unit_id, run_isolation)
@@ -80,22 +83,45 @@ def isolate(audio_path: str, unit_id: Any, run_isolation: Callable, pause: Optio
         return _whole(audio_path, unit_id, run_isolation)
     spans = stretches(steps[:, 2], level, config_sung.SUNG_LINES_TAGGER_STEP_SEC, len(mix) / _RATE)
     share = _report(spans, level, len(mix) / _RATE, time.monotonic() - started)
+    _record(threshold=level, total_sec=round(len(mix) / _RATE, 1), tag_sec=round(time.monotonic() - started, 1))
     return _isolate_by_share(audio_path, mix, spans, share, (unit_id, run_isolation))
 
 
 def _isolate_by_share(audio_path: str, mix: np.ndarray, spans: list, share: float, isolation: tuple) -> str:
     """No music: the mix as it is. Music nearly throughout: the whole file. Otherwise the stretches alone."""
+    _record(stretches=len(spans), isolated_sec=round(sum(e - s for s, e in spans), 1), share=round(share, 3))
     if not spans:
         logger.info("[SelectiveIso] No music: vocal isolation skipped.")
+        _record(outcome="no music")
         return audio_path
     if share >= WHOLE_FILE_SHARE:
         logger.info("[SelectiveIso] Music over %.0f%% of the file: isolating it whole.", 100 * share)
+        _record(outcome="whole file")
         return _whole(audio_path, *isolation)
     try:
-        return _isolate_stretches(audio_path, mix, spans, *isolation)
+        path = _isolate_stretches(audio_path, mix, spans, *isolation)
     except _LOAD_ERRORS as exc:
         logger.warning("[SelectiveIso] Stretch isolation failed (%s: %s); isolating the whole file.", type(exc).__name__, exc)
+        _record(outcome=f"fallback: {type(exc).__name__}")
         return _whole(audio_path, *isolation)
+    _record(outcome="stretches")
+    return path
+
+
+#: This request's record, also written to its task (``selective_isolation`` in /history).
+_RECORD: contextvars.ContextVar[Optional[dict]] = contextvars.ContextVar("selective_isolation_record", default=None)
+
+
+def _record(**fields: Any) -> None:
+    """Add ``fields`` to this request's record and write it to the task, for /history."""
+    record = dict(_RECORD.get() or {}, **fields)
+    _RECORD.set(record)
+    scheduler.update_task_metadata(selective_isolation=record)
+
+
+def _record_times(times: dict) -> None:
+    """Each phase's seconds, as ``<phase>_sec`` in the record."""
+    _record(**{f"{phase}_sec": round(sec, 1) for phase, sec in times.items()})
 
 
 def _whole(audio_path: str, unit_id: Any, run_isolation: Callable) -> str:
@@ -197,6 +223,7 @@ def _isolate_stretches(audio_path: str, mix: np.ndarray, spans: list, unit_id: A
         utils.secure_remove(joined)
         if stem_path != joined:
             utils.secure_remove(stem_path)
+    _record_times(times)
     logger.info(
         "[SelectiveIso] %d stretch(es), %.0f s isolated in one UVR call: cut %.1f s, UVR %.1f s, splice %.1f s.",
         len(spans),

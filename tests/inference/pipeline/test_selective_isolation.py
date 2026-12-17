@@ -17,6 +17,7 @@ RATE = 16000
 
 @pytest.fixture(autouse=True)
 def _clean_context(monkeypatch):
+    monkeypatch.setattr(si.scheduler, "update_task_metadata", mock.Mock())
     monkeypatch.setattr(utils.THREAD_CONTEXT, "selective_isolation", None, raising=False)
     monkeypatch.setattr(si.config_uvr, "SELECTIVE_ISOLATION_MUSIC", 0.0)
     monkeypatch.setattr(si.config_sung, "SUNG_LINES_TAGGER_STEP_SEC", 1.0)
@@ -173,3 +174,38 @@ def test_end_to_end_only_the_music_stretches_are_isolated(on, monkeypatch, tmp_p
     assert np.allclose(spliced[: 8 * RATE], 0.4, atol=1e-3) and np.allclose(spliced[14 * RATE : 28 * RATE], 0.4, atol=1e-3)
     assert np.allclose(spliced[9 * RATE : 13 * RATE], -0.2, atol=1e-3) and np.allclose(spliced[29 * RATE : 32 * RATE], -0.2, atol=1e-3)
     assert sorted(p.name for p in tmp_path.iterdir()) == ["mix.wav", out.rsplit("/", 1)[-1]], "the cut and the stem are removed"
+
+
+@needs_ffmpeg
+def test_the_task_record_carries_the_share_and_the_phase_times(on, monkeypatch, tmp_path):
+    """/history gets selective_isolation: threshold, stretches, share, and tagging, cut, UVR and splice times."""
+    monkeypatch.setattr(si.config, "TEMP_DIR", str(tmp_path))
+    monkeypatch.setattr(si.full_band_isolation, "isolation_input", lambda path: path)
+    monkeypatch.setattr(si.vad, "decode_audio", _read)
+    source = tmp_path / "mix.wav"
+    _write(source, np.full(40 * RATE, 0.4, dtype=np.float32))
+    monkeypatch.setattr(si.sound_tagger, "tags", lambda *a, **k: _steps([10], 40))
+
+    def fake_uvr(path, unit_id, force):
+        stem = tmp_path / "stem.wav"
+        _write(stem, np.zeros(len(_read(path)), dtype=np.float32))
+        return str(stem)
+
+    recorder = mock.Mock()
+    monkeypatch.setattr(si.scheduler, "update_task_metadata", recorder)
+    si.isolate(str(source), "GPU.0", fake_uvr)
+    record = recorder.call_args.kwargs["selective_isolation"]
+    assert record["threshold"] == 0.5 and record["stretches"] == 1 and record["isolated_sec"] == 5.0
+    assert record["total_sec"] == 40.0 and record["share"] == 0.125 and record["outcome"] == "stretches"
+    assert {"tag_sec", "cut_sec", "uvr_sec", "splice_sec"} <= set(record)
+
+
+def test_no_music_is_recorded_too(on, monkeypatch):
+    """A request that skipped UVR says so in its record."""
+    monkeypatch.setattr(si.vad, "decode_audio", lambda path: np.zeros(30 * RATE, dtype=np.float32))
+    monkeypatch.setattr(si.sound_tagger, "tags", lambda *a, **k: _steps([], 30))
+    recorder = mock.Mock()
+    monkeypatch.setattr(si.scheduler, "update_task_metadata", recorder)
+    si.isolate("/a.wav", "GPU.0", mock.Mock())
+    record = recorder.call_args.kwargs["selective_isolation"]
+    assert record["outcome"] == "no music" and record["stretches"] == 0 and record["share"] == 0.0
