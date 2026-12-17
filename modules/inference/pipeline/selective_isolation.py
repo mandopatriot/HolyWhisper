@@ -48,7 +48,7 @@ WHOLE_FILE_SHARE = 0.9
 FADE_SEC = 0.05
 _LOAD_ERRORS = (OSError, RuntimeError, ValueError, KeyError, ImportError)
 
-#: This request's tags: (mix path, step seconds, (steps, 3) Speech/Singing/Music).
+#: This request's tags: (mix path, step seconds, (steps, 3) Speech/Singing/Music, audio seconds).
 _TAGS: contextvars.ContextVar[Optional[tuple]] = contextvars.ContextVar("selective_isolation_tags", default=None)
 
 
@@ -80,6 +80,7 @@ def isolate(audio_path: str, unit_id: Any, run_isolation: Callable, pause: Optio
         mix, steps = _tag(audio_path, pause)
     except _LOAD_ERRORS as exc:
         logger.warning("[SelectiveIso] Tagging failed (%s: %s); isolating the whole file.", type(exc).__name__, exc)
+        _record(threshold=level, outcome=f"fallback: tagging {type(exc).__name__}", tag_sec=round(time.monotonic() - started, 1))
         return _whole(audio_path, unit_id, run_isolation)
     spans = stretches(steps[:, 2], level, config_sung.SUNG_LINES_TAGGER_STEP_SEC, len(mix) / _RATE)
     share = _report(spans, level, len(mix) / _RATE, time.monotonic() - started)
@@ -144,6 +145,12 @@ def _report(spans: list, level: float, total_sec: float, tagged_sec: float) -> f
     return share
 
 
+def cached_seconds(mix_path: str) -> Optional[float]:
+    """The length of the audio this request tagged, when it tagged ``mix_path``, else None."""
+    cached = _TAGS.get()
+    return cached[3] if cached is not None and cached[0] == mix_path else None
+
+
 def cached_steps(mix_path: str, step_sec: float) -> Optional[np.ndarray]:
     """The Speech/Singing tags this request already computed for ``mix_path`` at ``step_sec``, or None."""
     cached = _TAGS.get()
@@ -193,37 +200,26 @@ def _tag(audio_path: str, pause: Optional[Callable[[], Any]]) -> tuple[np.ndarra
     mix = np.asarray(vad.decode_audio(audio_path), dtype=np.float32)
     step_sec = config_sung.SUNG_LINES_TAGGER_STEP_SEC
     steps = sound_tagger.tags(mix, sung_models.tagger_weights(), pause, step_sec, music=True)
-    _TAGS.set((audio_path, step_sec, steps))
+    _TAGS.set((audio_path, step_sec, steps, len(mix) / _RATE))
     return mix, steps
 
 
 def _isolate_stretches(audio_path: str, mix: np.ndarray, spans: list, unit_id: Any, run_isolation: Callable) -> str:
-    times = {}
-    started = time.monotonic()
-    source = full_band_isolation.isolation_input(audio_path)
+    times: dict = {}
     joined = _temp_path("music")
     try:
-        _cut(source, spans, joined)
-    finally:
-        if source != audio_path:
-            utils.secure_remove(source)
-    times["cut"] = time.monotonic() - started
-    started = time.monotonic()
-    stem_path = run_isolation(joined, unit_id, force=True)
-    times["uvr"] = time.monotonic() - started
-    try:
-        if stem_path == joined:
-            raise RuntimeError("UVR returned its input")
-        started = time.monotonic()
-        spliced = splice(mix, np.asarray(vad.decode_audio(stem_path), dtype=np.float32), spans)
-        out = _temp_path("spliced")
-        _write_wav(out, spliced)
-        times["splice"] = time.monotonic() - started
+        _timed(times, "cut", lambda: _cut_from_input(audio_path, spans, joined))
+        stem_path = _timed(times, "uvr", lambda: run_isolation(joined, unit_id, force=True))
+        try:
+            if stem_path == joined:
+                raise RuntimeError("UVR returned its input")
+            out = _timed(times, "splice", lambda: _splice_to_file(mix, stem_path, spans))
+        finally:
+            if stem_path != joined:
+                utils.secure_remove(stem_path)
     finally:
         utils.secure_remove(joined)
-        if stem_path != joined:
-            utils.secure_remove(stem_path)
-    _record_times(times)
+        _record_times(times)
     logger.info(
         "[SelectiveIso] %d stretch(es), %.0f s isolated in one UVR call: cut %.1f s, UVR %.1f s, splice %.1f s.",
         len(spans),
@@ -232,6 +228,31 @@ def _isolate_stretches(audio_path: str, mix: np.ndarray, spans: list, unit_id: A
         times["uvr"],
         times["splice"],
     )
+    return out
+
+
+def _timed(times: dict, phase: str, step: Callable[[], Any]) -> Any:
+    """Run ``step``, recording its seconds under ``phase`` whether it succeeds or not."""
+    started = time.monotonic()
+    try:
+        return step()
+    finally:
+        times[phase] = time.monotonic() - started
+
+
+def _cut_from_input(audio_path: str, spans: list, joined: str) -> None:
+    """Cut the spans from the isolation input (the full-band source when one was prepared), then drop it."""
+    source = full_band_isolation.isolation_input(audio_path)
+    try:
+        _cut(source, spans, joined)
+    finally:
+        if source != audio_path:
+            utils.secure_remove(source)
+
+
+def _splice_to_file(mix: np.ndarray, stem_path: str, spans: list) -> str:
+    out = _temp_path("spliced")
+    _write_wav(out, splice(mix, np.asarray(vad.decode_audio(stem_path), dtype=np.float32), spans))
     return out
 
 

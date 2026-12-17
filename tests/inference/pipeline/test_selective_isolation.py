@@ -1,5 +1,6 @@
 """selective_isolation: UVR only on the music stretches, spliced back into the mix; off by default."""
 
+import importlib
 import shutil
 import subprocess
 import wave
@@ -19,7 +20,6 @@ RATE = 16000
 def _clean_context(monkeypatch):
     monkeypatch.setattr(si.scheduler, "update_task_metadata", mock.Mock())
     monkeypatch.setattr(utils.THREAD_CONTEXT, "selective_isolation", None, raising=False)
-    monkeypatch.setattr(si.config_uvr, "SELECTIVE_ISOLATION_MUSIC", 0.0)
     monkeypatch.setattr(si.config_sung, "SUNG_LINES_TAGGER_STEP_SEC", 1.0)
     si._TAGS.set(None)
 
@@ -39,10 +39,16 @@ def test_a_request_value_becomes_a_threshold(value, expected):
 
 
 def test_off_by_default_and_a_request_can_turn_it_on(monkeypatch):
-    """SELECTIVE_ISOLATION_MUSIC is 0 (off) by default; a request's value takes over."""
-    assert si.threshold() == 0.0
-    monkeypatch.setattr(utils.THREAD_CONTEXT, "selective_isolation", 0.3, raising=False)
-    assert si.threshold() == 0.3
+    """SELECTIVE_ISOLATION_MUSIC defaults to 0 (off), read fresh from an empty environment; a request's value takes over."""
+    monkeypatch.delenv("SELECTIVE_ISOLATION_MUSIC", raising=False)
+    fresh = importlib.reload(si.config_uvr)
+    try:
+        assert fresh.SELECTIVE_ISOLATION_MUSIC == 0.0
+        assert si.threshold() == 0.0
+        monkeypatch.setattr(utils.THREAD_CONTEXT, "selective_isolation", 0.3, raising=False)
+        assert si.threshold() == 0.3
+    finally:
+        importlib.reload(si.config_uvr)
 
 
 def test_music_seconds_are_padded_and_joined():
@@ -66,8 +72,9 @@ def test_the_stem_is_laid_back_at_its_stretches():
     assert -0.25 < out[RATE + fade // 2] < 0.5, "the edge is a crossfade, not a jump"
 
 
-def test_off_isolates_the_whole_file_as_before():
+def test_off_isolates_the_whole_file_as_before(monkeypatch):
     """Off, the whole file is isolated through the existing path, unchanged."""
+    monkeypatch.setattr(si.config_uvr, "SELECTIVE_ISOLATION_MUSIC", 0.0)
     with mock.patch.object(si.full_band_isolation, "isolate_from_best_input", return_value="/iso.wav") as whole:
         assert si.isolate("/a.wav", "GPU.0", "run") == "/iso.wav"
     whole.assert_called_once_with("/a.wav", "GPU.0", "run")
@@ -107,14 +114,60 @@ def test_a_tagging_failure_isolates_the_whole_file(on, monkeypatch):
 
 
 def test_sung_lines_reuse_the_tags(on, monkeypatch):
-    """The sung-lines pass reads this request's tags instead of tagging the same audio again."""
+    """_tag publishes the tags it computes, and the sung-lines pass reads them instead of tagging the same audio again."""
     steps = _steps([3], 700)
-    si._TAGS.set(("/mix.wav", 1.0, steps))
+    monkeypatch.setattr(si.vad, "decode_audio", lambda path: np.zeros(700 * RATE - RATE // 2, dtype=np.float32))
+    monkeypatch.setattr(si.sound_tagger, "tags", lambda *a, **k: steps)
+    si._tag("/mix.wav", None)
     with mock.patch.object(sung_lines.sound_tagger, "tags") as tagged:
         reused = sung_lines._steps("/mix.wav", False, None)
     tagged.assert_not_called()
     assert reused.shape == (700, 2) and np.array_equal(reused, steps[:, :2])
     assert si.cached_steps("/other.wav", 1.0) is None and si.cached_steps("/mix.wav", 0.5) is None
+    assert si.cached_seconds("/mix.wav") == pytest.approx(699.5)
+
+
+def test_the_short_audio_guard_uses_the_real_length(on, monkeypatch):
+    """699.5 s of audio gives 700 one-second tags; with a 700 s minimum, auto still leaves it alone."""
+    monkeypatch.setattr(sung_lines.config_sung, "SUNG_LINES_MIN_AUDIO_SEC", 700)
+    monkeypatch.setattr(si.vad, "decode_audio", lambda path: np.zeros(700 * RATE - RATE // 2, dtype=np.float32))
+    monkeypatch.setattr(si.sound_tagger, "tags", lambda *a, **k: _steps([], 700))
+    si._tag("/mix.wav", None)
+    assert sung_lines._steps("/mix.wav", True, None) is None
+
+
+def test_a_tagging_failure_is_recorded(on, monkeypatch):
+    """/history says the request fell back, and why."""
+    recorder = mock.Mock()
+    monkeypatch.setattr(si.scheduler, "update_task_metadata", recorder)
+    monkeypatch.setattr(si.vad, "decode_audio", mock.Mock(side_effect=OSError("no audio")))
+    with mock.patch.object(si.full_band_isolation, "isolate_from_best_input", return_value="/iso.wav"):
+        si.isolate("/a.wav", "GPU.0", "run")
+    record = recorder.call_args.kwargs["selective_isolation"]
+    assert record["outcome"] == "fallback: tagging OSError" and record["threshold"] == 0.5 and "tag_sec" in record
+
+
+def test_a_failed_cut_leaves_no_file_and_keeps_its_time(on, monkeypatch, tmp_path):
+    """ffmpeg failing on the cut: the joined file is removed, the cut's seconds are recorded, and the whole file is isolated."""
+    monkeypatch.setattr(si.config, "TEMP_DIR", str(tmp_path))
+    monkeypatch.setattr(si.full_band_isolation, "isolation_input", lambda path: path)
+    monkeypatch.setattr(si.vad, "decode_audio", lambda path: np.zeros(40 * RATE, dtype=np.float32))
+    monkeypatch.setattr(si.sound_tagger, "tags", lambda *a, **k: _steps([10], 40))
+
+    def failing_cut(source, spans, out):
+        open(out, "wb").close()
+        raise RuntimeError("ffmpeg failed")
+
+    monkeypatch.setattr(si, "_cut", failing_cut)
+    recorder = mock.Mock()
+    monkeypatch.setattr(si.scheduler, "update_task_metadata", recorder)
+    run = mock.Mock()
+    with mock.patch.object(si.full_band_isolation, "isolate_from_best_input", return_value="/iso.wav"):
+        assert si.isolate("/a.wav", "GPU.0", run) == "/iso.wav"
+    run.assert_not_called()
+    assert not list(tmp_path.iterdir()), "the joined file is removed"
+    records = [c.kwargs["selective_isolation"] for c in recorder.call_args_list]
+    assert "cut_sec" in records[-1] and records[-1]["outcome"] == "fallback: RuntimeError"
 
 
 def test_the_tagger_reads_music_from_the_same_pass(monkeypatch):
