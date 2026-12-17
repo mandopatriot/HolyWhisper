@@ -73,9 +73,16 @@ The design is detailed in `docs/ARCHITECTURE.md` under "NVIDIA NeMo Engines". In
   There is no NeMo/PyTorch stack and no new image target.
 - **Weights.** The istupakov ONNX exports, pinned by revision in
   `modules/core/nemo_catalog.py`.
-  - `nemo-parakeet-tdt-0.6b-v3` @ `8f23f0c0`
-  - `nemo-parakeet-tdt-0.6b-v2` @ `0bbb45a3` (English only)
-  - `nemo-canary-1b-v2` @ `5ebc1520`
+  - `nemo-parakeet-tdt-0.6b-v3` @ `52f237ef`
+  - `nemo-parakeet-tdt-0.6b-v2` @ `b76cc1db` (English only)
+  - `nemo-canary-1b-v2` @ `dde2d9c2`
+
+  Re-pinned on 2026-12-17. The earlier pins (`8f23f0c0`, `0bbb45a3`, `5ebc1520`) no longer
+  exist on Hugging Face (HTTP 404, and absent from each repository's commit list), so a fresh
+  install couldn't download any of the three. The measurements in this document were made on the
+  earlier exports. On S01E05, Parakeet v3 at the new revision (int8, CPU) and the earlier
+  export (fp32, Arc A380) disagree by a WER of 0.024 (the new revision's transcript scored against the earlier export's, taken as the reference), with word starts unchanged. That comparison
+  mixes the quantization and the device with the export, so it doesn't isolate the re-export. Parakeet v2 and Canary at their new revisions have only passed the known-text fixture on the CPU, with no comparison against their earlier exports and no accelerator run yet.
 - **Routing.** This happens per decode call (`nemo_routing`). A call with no language, a
   language outside the 25, or a translation Parakeet cannot do goes to the Whisper
   companion. Everything else goes to the NeMo model.
