@@ -111,3 +111,15 @@ def test_surround_takes_the_centre_for_both_the_decoder_and_isolation(tmp_path):
     stereo = utils_helpers._build_ffmpeg_standardization_cmd(source, "o.wav", ["-ar", "44100", "-ac", "2"], "anull")
     assert mono[mono.index("-af") + 1] == f"{center_channel.PAN_FILTER},anull"
     assert stereo[stereo.index("-af") + 1] == f"{center_channel.PAN_FILTER_STEREO},anull"
+
+
+def test_the_probe_follows_the_mapped_stream(tmp_path):
+    """A video_file or local path with a stereo track first and a 5.1 track second: the stream ffmpeg maps decides."""
+    stereo, surround = _tone(tmp_path, "stereo"), _tone(tmp_path, "5.1")
+    both = str(tmp_path / "both.mka")
+    subprocess.run(
+        ["ffmpeg", "-nostdin", "-v", "error", "-i", stereo, "-i", surround, "-map", "0:a", "-map", "1:a", "-c:a", "pcm_s16le", "-y", both],
+        check=True,
+    )
+    assert center_channel.filter_for(both, stream_index=0) is None
+    assert center_channel.filter_for(both, stream_index=1) == center_channel.PAN_FILTER
