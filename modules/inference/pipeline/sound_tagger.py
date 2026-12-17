@@ -35,6 +35,8 @@ _N_FFT, _HOP = 1024, 320
 _BATCH = 64
 #: AudioSet class indexes: Speech; Singing, Choir, Male/Female/Child singing, Rapping.
 _SPEECH, _SINGING = 0, (27, 28, 32, 33, 34, 36)
+#: AudioSet's Music class, which selective isolation reads (selective_isolation.py).
+_MUSIC = 137
 #: Expansion, blocks and first stride of each stage: the published MobileNetV2 table.
 _STAGES = ((1, 1, 1), (6, 2, 2), (6, 3, 2), (6, 4, 2), (6, 3, 2), (6, 3, 1), (6, 1, 1))
 _HANN = (0.5 - 0.5 * np.cos(2 * np.pi * np.arange(_N_FFT) / _N_FFT)).astype(np.float32)
@@ -54,20 +56,24 @@ def _is_used(name: str, value: Any) -> bool:
     return bool(value.dtype.is_floating_point) and not name.startswith("spectrogram_extractor")
 
 
-def tags(audio: np.ndarray, weights: dict, pause: Optional[Callable[[], Any]] = None, step_sec: float = STEP_SEC) -> np.ndarray:
+def tags(
+    audio: np.ndarray, weights: dict, pause: Optional[Callable[[], Any]] = None, step_sec: float = STEP_SEC, *, music: bool = False
+) -> np.ndarray:
     """``(steps, 2)``: Speech and Singing probability for every ``step_sec`` of 16 kHz mono ``audio``.
 
-    ``pause`` is called after every batch of 64 windows, so a film's worth of tagging can
-    yield to a priority request the way decoding does.
+    ``music`` adds a third column, AudioSet's Music, from the same forward pass. ``pause`` is
+    called after every batch of 64 windows, so a film's worth of tagging can yield to a priority
+    request the way decoding does.
     """
+    pick, width = _PICKS[bool(music)]
     step = int(round(step_sec * _RATE))
     steps = int(np.ceil(len(audio) / (step // 2)))
     rows = []
     for clips in _clip_batches(np.asarray(audio, dtype=np.float32), steps, step):
-        rows.append(_clip_tags(weights, clips))
+        rows.append(pick(weights, clips))
         if pause is not None:
             pause()
-    return np.concatenate(rows) if rows else np.zeros((0, 2), dtype=np.float32)
+    return np.concatenate(rows) if rows else np.zeros((0, width), dtype=np.float32)
 
 
 def segment_tags(step_tags: np.ndarray, segments: Sequence[Any], step_sec: float = STEP_SEC) -> np.ndarray:
@@ -128,6 +134,15 @@ def _upsample(audio: np.ndarray) -> np.ndarray:
 def _clip_tags(weights: dict, clips: np.ndarray) -> np.ndarray:
     probabilities = _forward(weights, clips)
     return np.stack([probabilities[:, _SPEECH], probabilities[:, _SINGING].max(axis=1)], axis=1)
+
+
+def _clip_tags_with_music(weights: dict, clips: np.ndarray) -> np.ndarray:
+    probabilities = _forward(weights, clips)
+    return np.stack([probabilities[:, _SPEECH], probabilities[:, _SINGING].max(axis=1), probabilities[:, _MUSIC]], axis=1)
+
+
+#: tags(music=...) -> (the per-batch reader, its column count).
+_PICKS = {False: (_clip_tags, 2), True: (_clip_tags_with_music, 3)}
 
 
 # --- the model ----------------------------------------------------------------------------

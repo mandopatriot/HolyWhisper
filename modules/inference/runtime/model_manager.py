@@ -14,13 +14,13 @@ from modules.core import config, engine_registry, logging_setup, utils
 from modules.inference import scheduler
 from modules.inference.engines import engine_factory
 from modules.inference.pipeline import diarization, language_detection, post_processing, preprocessing, speech_check, sung_lines, vad
-from modules.inference.pipeline.full_band_isolation import isolate_from_best_input
 from modules.inference.pipeline.language_detection_core import (
     run_batch_language_detection,
     run_batch_language_detection_direct,
     run_language_detection,
     run_language_detection_core,
 )
+from modules.inference.pipeline.selective_isolation import isolate as isolate_vocals
 from modules.inference.runtime import (
     decode_options,
     gap_filling,
@@ -340,7 +340,7 @@ def _isolate_vocals_if_needed(audio_path, unit_id, perf):
         # force: the request asked for it (clean_audio=true). Without it the preprocessor
         # checks ENABLE_VOCAL_SEPARATION again, and with that off (the default) it returned
         # the original audio, so a per-request clean_audio=true did nothing.
-        processed_path = isolate_from_best_input(audio_path, unit_id, run_vocal_isolation_direct)
+        processed_path = isolate_vocals(audio_path, unit_id, run_vocal_isolation_direct, check_preemption)
         check_preemption()
         perf["dur_iso"] = time.time() - perf["start_iso"]
     return processed_path
