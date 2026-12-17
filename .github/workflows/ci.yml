@@ -316,7 +316,7 @@ jobs:
         if: >-
           (success() || failure()) && github.event_name == 'pull_request' &&
           github.event.pull_request.head.repo.full_name == github.repository
-        uses: MishaKav/pytest-coverage-comment@d46d9d594f3e1d11008ed19939deb7a139b18751  # v1.11.1
+        uses: MishaKav/pytest-coverage-comment@4cfb48edc8f875ac019afdcfd97c48d78ad2b723  # v1.13.1
         with:
           pytest-coverage-path: ./reports/coverage_output.txt
           junitxml-path: ./reports/pytest.xml
