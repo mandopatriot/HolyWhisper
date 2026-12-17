@@ -197,7 +197,7 @@ Every environment variable the service reads, one row each. A setting already de
 | `DEVICE` | `cpu` | Older name for `ASR_DEVICE`, read only at startup to choose library paths, and only when `ASR_DEVICE` is unset. |
 | `HIP_VISIBLE_DEVICES` | *(unset)* | ROCm's counterpart of `CUDA_VISIBLE_DEVICES`. The service sets it to empty in its GPU, NPU and CUDA worker processes (engine and separation), and reads it the same way. |
 | `INTEL_DEEP_OV_PROBE` | `false` | At startup, also ask OpenVINO for each GPU/NPU's full device name and log it. Off by default because the probe opens each device. |
-| `INTEL_OPENVINO_DIR` | `/opt/intel/openvino` (set by the Intel images) | Where the OpenVINO runtime lives. The images set it, together with `LD_LIBRARY_PATH`; see [SETUP.md](SETUP.md#method-2-local-build), the Intel runtime env note. |
+| `INTEL_OPENVINO_DIR` | `/opt/intel/openvino` (set by the Intel images) | Where the OpenVINO runtime lives. The images set it, together with `LD_LIBRARY_PATH`; see the OpenVINO runtime env note in [SETUP.md](SETUP.md#runtime-notes). |
 | `LD_LIBRARY_PATH` | set by the images | Library search path; the Intel images extend it with OpenVINO's runtime libraries. See `INTEL_OPENVINO_DIR`. |
 | `LIBVA_DRIVER_NAME` | *(unset)* | Logged at startup with the other Intel runtime variables, for support. The service doesn't otherwise read it. |
 | `OCL_ICD_VENDORS` | *(unset)* | Logged at startup with the other Intel runtime variables, for support. The service doesn't otherwise read it. |
