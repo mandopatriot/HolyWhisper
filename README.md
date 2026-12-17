@@ -161,23 +161,28 @@ belongs there, and one is planned.
 ## With the Whisper Subtitles plugin
 
 The plugin syncs existing subtitles to the audio using HolyWhisper's word timings. It was given
-the human subtitles of eleven titles in three languages, as they are and with damage added. They
-were moved later or earlier by 2.5 s and 1.2 s, moved by 0.6 s, retimed for the wrong frame rate,
-and given two jumps partway through. Everything ran against HolyWhisper's defaults on the A380,
-with the plugin's 2.0 development build (main at 9ba9915).
+the human subtitles of 42 films and episodes, as they are and with damage added. They were moved
+later or earlier by 2.5 s and 1.2 s, moved by 0.6 s, retimed for the wrong frame rate, and given
+two jumps partway through. Everything ran against HolyWhisper's defaults on the A380, with the
+plugin's 2.0 development build (main at 9ba9915).
 
 | | timed by words | timed by phrases |
 | --- | --- | --- |
-| Moved 2.5 s or 1.2 s, fixed | 20 of 22 | 20 of 22 |
-| Moved 0.6 s, fixed | 9 of 11 | 0 of 11 |
-| Wrong frame rate, fixed | 10 of 11 | 10 of 11 |
-| Two jumps, fixed | 8 of 11 | 0 of 11 |
-| Correct subtitle left alone | 9 of 11 | 11 of 11 |
-| Made worse | 0 | 0 |
+| Moved 2.5 s or 1.2 s, fixed | 73 of 84 | 76 of 84 |
+| Moved 0.6 s, fixed | 32 of 42 | 1 of 42 |
+| Wrong frame rate, fixed | 39 of 42 | 40 of 42 |
+| Two jumps, fixed | 28 of 42 | 0 of 42 |
+| Correct subtitle left alone | 34 of 42 | 42 of 42 |
+| Made worse | 3 | 0 |
 
-Word timing is what lets the plugin fix the small offsets and the jumps. The two correct
-subtitles it moved (Reacher and The Pitt, by 0.6 s and 0.3 s) are ones whose lines appear
-well before the words are spoken.
+With word timings, 3 of the two-jump subtitles were only partly fixed (Edge of Tomorrow,
+Whiplash and an X-Files episode). The plugin found the first jump, missed the second and synced
+anyway, so about the last quarter of the lines ended up about 2 s early instead of 1.5 s late.
+
+Word timing is what lets the plugin fix the small offsets and the jumps. Timing by phrases
+never moves a subtitle for a jump. Most of the correct subtitles it moved are ones whose lines
+appear well before the words are spoken. One, the Saving Private Ryan subtitle file, was really
+0.96 s off against the subtitle embedded in the film, and the plugin brought it within 0.03 s.
 
 ## More
 
