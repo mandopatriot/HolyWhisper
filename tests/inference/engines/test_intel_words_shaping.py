@@ -13,7 +13,7 @@ from unittest import mock
 import numpy as np
 import pytest
 
-from modules.core import config_intel
+from modules.core import config_intel, whisper_family
 from modules.inference.engines import intel_words
 from modules.inference.engines.intel_words import IntelWord
 from modules.inference.runtime import model_segment_processing
@@ -263,8 +263,13 @@ class TestLeadPerModel:
     def test_a_turbo_directory_is_judged_by_its_layers(self, monkeypatch, tmp_path):
         """A directory without "turbo" in its name is still turbo when its config.json says 4 decoder layers."""
         monkeypatch.setattr(config_intel, "INTEL_WORD_LEAD_SET", False)
-        (tmp_path / "config.json").write_text('{"encoder_layers": 32, "decoder_layers": 4}', encoding="utf-8")
-        assert intel_words.lead_for(str(tmp_path)) == config_intel.INTEL_WORD_LEAD_TURBO_SEC
+        model = tmp_path / "model"  # a neutral name: pytest's own directory name can contain "turbo"
+        model.mkdir()
+        (model / "config.json").write_text('{"encoder_layers": 32, "decoder_layers": 4}', encoding="utf-8")
+        assert intel_words.lead_for(str(model)) == config_intel.INTEL_WORD_LEAD_TURBO_SEC
+        (model / "config.json").write_text('{"encoder_layers": 32, "decoder_layers": 32}', encoding="utf-8")
+        whisper_family.is_turbo.cache_clear()
+        assert intel_words.lead_for(str(model)) == config_intel.INTEL_WORD_LEAD_SEC
 
     @pytest.mark.parametrize("value", [0.0, 0.12])
     def test_a_set_value_applies_to_every_model(self, monkeypatch, value):
