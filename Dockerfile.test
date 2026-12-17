@@ -2,7 +2,7 @@
 # hadolint/hadolint:v2.15.1-debian
 FROM hadolint/hadolint@sha256:9a3944b7fddcb947d1ffd90829ac1a6e5c30479223358f249d8b96c7d0019e27 AS hadolint-bin
 # koalaman/shellcheck:v0.11.0
-FROM koalaman/shellcheck@sha256:61862eba1fcf09a484ebcc6feea46f1782532571a34ed51fedf90dd25f925a8d AS shellcheck-bin
+FROM koalaman/shellcheck@sha256:7b6d3068c0064eb294fc25f7ed390b6d8908b310a24a2c92ae1c9baa3757c49b AS shellcheck-bin
 # rhysd/actionlint:1.7.12
 FROM rhysd/actionlint@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 AS actionlint-bin
 # mvdan/shfmt:v3.13.1
