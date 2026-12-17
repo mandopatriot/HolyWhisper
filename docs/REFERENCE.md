@@ -2,7 +2,6 @@
 
 The full reference from the original Whisper Pro ASR README: features, configuration, the complete `docker-compose.yml`, the API, Bazarr setup and project structure. For a short start, see the [README](../README.md).
 
-
 Engineered for seamless integration with **Bazarr** and the broader media automation stack, it offloads computationally intensive AI tasks from your primary system resources, providing industrial-strength transcription with speaker identification and rapid hardware context switching.
 
 ## Concurrency-First Priority
