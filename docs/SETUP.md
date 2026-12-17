@@ -11,7 +11,7 @@
 
 ## Installation
 
-### Method 1: Docker Hub (Recommended)
+### Method 1: GitHub Container Registry (Recommended)
 
 Create persistent host directories first, and make them writable by the container's runtime UID/GID up front, so task history, telemetry, and model downloads survive container restarts/updates. The image runs as the `nobody` user (UID/GID `65534:65534`) by default — both the CPU-only and Intel commands below run as `65534:65534` (the Intel one just sets `--user` explicitly to the same identity):
 
@@ -38,7 +38,7 @@ docker run -d --name whisper-pro-asr -p 9000:9000 \
   -e API_KEY="${API_KEY:?set it first}" -e ADMIN_API_KEY="${ADMIN_API_KEY:?set it first}" \
   --tmpfs /tmp/whisper:size=2G --tmpfs /tmp/numba-cache:size=128M \
   -v "$(pwd)/data:/app/data" -v "$(pwd)/model_cache:/app/model_cache" \
-  ghcr.io/mandopatriot/holywhisper
+  ghcr.io/mandopatriot/holywhisper:cpu
 ```
 
 If the container still reports permission errors writing to `data`/`model_cache` (e.g. you skipped the setup step above), re-run `sudo chown -R 65534:65534 data model_cache && sudo chmod -R u+rwX data model_cache`. `docker compose` (Method 2 below) automates this via its `init-permissions` service.
@@ -51,7 +51,7 @@ docker run -d --name whisper-pro-asr -p 9000:9000 --device /dev/dri --user 65534
   --group-add "$(stat -c '%g' /dev/dri/renderD* 2>/dev/null | head -n 1)" \
   --tmpfs /tmp/whisper:size=2G --tmpfs /tmp/numba-cache:size=128M \
   -v "$(pwd)/data:/app/data" -v "$(pwd)/model_cache:/app/model_cache" \
-  ghcr.io/mandopatriot/holywhisper
+  ghcr.io/mandopatriot/holywhisper:intel
 ```
 
 Intel NPU hosts — only if `/dev/dri`, `/dev/accel`, and at least one `/dev/dri/renderD*` render node exist on the host:
@@ -62,7 +62,7 @@ docker run -d --name whisper-pro-asr -p 9000:9000 --device /dev/accel --device /
   --group-add "$(stat -c '%g' /dev/dri/renderD* 2>/dev/null | head -n 1)" \
   --tmpfs /tmp/whisper:size=2G --tmpfs /tmp/numba-cache:size=128M \
   -v "$(pwd)/data:/app/data" -v "$(pwd)/model_cache:/app/model_cache" \
-  ghcr.io/mandopatriot/holywhisper
+  ghcr.io/mandopatriot/holywhisper:intel
 ```
 
 The two Intel commands above explicitly set `--user 65534:65534`; the CPU-only command relies on the image's built-in default user (also `65534:65534`, the `nobody` identity). In all cases the `data`/`model_cache` ownership from the setup step above already covers the required write access.
@@ -237,7 +237,7 @@ docker run -d \
   -v /sys:/sys:ro \
   -v /sys/class/accel:/sys/class/accel:ro \
   -v /sys/bus/pci/drivers/intel_vpu:/sys/bus/pci/drivers/intel_vpu:ro \
-  ghcr.io/mandopatriot/holywhisper
+  ghcr.io/mandopatriot/holywhisper:intel
 ```
 
 **Production persistence note**: The runtime writes history/telemetry to `/app/data` by default. Keep `./data:/app/data` mounted so tasks survive restarts and image updates. The `init-permissions` init container guarantees the directory is writable by the configured UID/GID on every deployment.
