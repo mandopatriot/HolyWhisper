@@ -1,0 +1,23 @@
+# HolyWhisper
+
+> A self-hosted Whisper server (Python, Docker) that writes subtitles from a video's audio, for Bazarr's Whisper provider and the Whisper Subtitles plugin for HolyArrs, with an OpenAI-compatible transcription API. It runs large-v3-turbo on an Intel GPU (OpenVINO), an NVIDIA GPU (CUDA) or the CPU. It builds on ventura8/Whisper-Pro-ASR; the work was done in the mandopatriot/Whisper-Pro-ASR fork. Image: ghcr.io/mandopatriot/holywhisper. Licence MIT.
+
+## Docs
+
+- [README](https://github.com/mandopatriot/HolyWhisper/blob/main/README.md): what it is, quick start (docker run and Compose), hardware and tags, the main settings, how it compares with subgen, the Whisper Subtitles plugin.
+- [Reference](https://github.com/mandopatriot/HolyWhisper/blob/main/docs/REFERENCE.md): features, every setting, the full Compose file, the API, Bazarr setup, project structure.
+- [Tuning](https://github.com/mandopatriot/HolyWhisper/blob/main/docs/TUNING.md): every default and the measurements behind it (Arc A380 and CPU runs scored against human subtitles).
+- [Settings](https://github.com/mandopatriot/HolyWhisper/blob/main/docs/SETTINGS.md): every environment setting.
+- [API](https://github.com/mandopatriot/HolyWhisper/blob/main/docs/API.md): the endpoints.
+- [Architecture](https://github.com/mandopatriot/HolyWhisper/blob/main/docs/ARCHITECTURE.md): the pipeline, engines, workers and scheduling.
+- [Setup](https://github.com/mandopatriot/HolyWhisper/blob/main/docs/SETUP.md): building the images and validating on hardware.
+
+## Notes
+
+- Translation: large-v3-turbo can't translate, so `task=translate` returns HTTP 400 while turbo is loaded; set `ASR_MODEL=Systran/faster-whisper-large-v3` to translate.
+- AMD GPUs aren't supported for now; use the `cpu` image.
+
+## Optional
+
+- [Notice](https://github.com/mandopatriot/HolyWhisper/blob/main/NOTICE.md): the models it downloads and their licences.
+- [Releases](https://github.com/mandopatriot/HolyWhisper/releases): changes per version.

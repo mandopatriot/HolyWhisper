@@ -1,6 +1,10 @@
+# Notice
+
+HolyWhisper is © 2026 mandopatriot and builds on Whisper Pro ASR, © 2026 Sergiu Alexandrescu; both are MIT-licensed (see [LICENSE](LICENSE)).
+
 # Third-party models
 
-Whisper Pro ASR downloads the models below at run time; none is part of this repository or of the container image. Each download is pinned to one file by its sha256 (`modules/core/model_provisioning.py`), and a file that does not match is refused. The sung-lines models are downloaded at startup when every request would use them: the tagger under `SUNG_LINES=always`, and both under `auto` on a server with `ENABLE_VOCAL_SEPARATION=true`; otherwise each is downloaded by the first request that needs it, and `SUNG_LINES=never` downloads neither.
+HolyWhisper downloads the models below at run time; none is part of this repository or of the container image. Each download is pinned to one file by its sha256 (`modules/core/model_provisioning.py`), and a file that does not match is refused. The sung-lines models are downloaded at startup when every request would use them: the tagger under `SUNG_LINES=always`, and both under `auto` on a server with `ENABLE_VOCAL_SEPARATION=true`; otherwise each is downloaded by the first request that needs it, and `SUNG_LINES=never` downloads neither.
 
 ## Sung lines (`SUNG_LINES`)
 
