@@ -279,7 +279,7 @@ if stage_active lint; then
 		run_bg "Ruff Format" ruff format --check .
 		run_bg "ShellCheck" shellcheck -x "${strict_shell_files[@]}"
 		run_bg "ShellCheck (remote)" shellcheck -x -e SC2016 -e SC2088 "${remote_shell_files[@]}"
-		run_bg "Hadolint" hadolint --failure-threshold warning --disable-ignore-pragma Dockerfile Dockerfile.test
+		run_bg "Hadolint" hadolint --failure-threshold warning --disable-ignore-pragma Dockerfile Dockerfile.test docker/base.Dockerfile
 		run_bg "ESLint" npm run lint:js
 		run_bg "ESLint (complexity)" npm run lint:js:complexity
 		run_bg "Stylelint" npm run lint:css

@@ -32,6 +32,12 @@ updates:
       # Raise this together with that range.
       - dependency-name: python
         versions: [">=3.14"]
+  - package-ecosystem: docker  # docker/base.Dockerfile: the weekly base images' own FROM pins
+    directory: /docker
+    schedule:
+      interval: weekly
+      day: monday
+    labels: [dependencies, docker]
   - package-ecosystem: github-actions
     directory: /
     schedule:
