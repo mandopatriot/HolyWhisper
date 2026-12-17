@@ -21,8 +21,10 @@ on:
     - cron: "17 4 * * 0"
   workflow_dispatch:
 
+# Keyed on the event too, so the weekly run never cancels a push to main that is still
+# publishing its images (or the other way round).
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -113,10 +115,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Pull requests build every target but full (the slowest by far); a push to main, a tag
-        # and the weekly run build them all.
+        # Pull requests and pushes to feature/* build every target but full (the slowest by
+        # far); a push to main or release/*, a tag and the weekly run build them all.
         target: >-
-          ${{ fromJSON(github.event_name == 'pull_request'
+          ${{ fromJSON((github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/feature/'))
           && '["cpu","intel","intel-xpu","nvidia","nvidia-whisperx","nvidia-intel"]'
           || '["cpu","intel","intel-xpu","nvidia","nvidia-whisperx","full","nvidia-intel"]') }}
     permissions:
