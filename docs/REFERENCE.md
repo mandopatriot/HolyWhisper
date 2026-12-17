@@ -491,7 +491,7 @@ The service is highly tunable via environment variables in `docker-compose.yml`.
 | `ALLOWED_MODELS` | *(empty)* | Comma-separated list of additional allowed Hugging Face models for dynamic runtime loading. |
 | **Crash reporting (opt-in)** | | |
 | `SENTRY_DSN` | *(unset)* | Your own Sentry project's DSN. Off by default in this build: unset, nothing is sent, sentry-sdk isn't loaded and the dashboard switch is locked. Set, crashes, dashboard JS errors and a fixed catalog of product events are reported, with media paths, file names, `key=value` secrets and client IPs redacted from messages, exception values, breadcrumbs, tags and the request URL. Stack frames keep the service's own source file names ([docs/OBSERVABILITY.md](OBSERVABILITY.md)). |
-| `SENTRY_ENABLED` | *(unset)* | `false` turns reporting off even with `SENTRY_DSN` set, and locks the dashboard switch. Without `SENTRY_DSN`, `true` changes nothing. |
+| `SENTRY_ENABLED` | *(unset)* | `false` turns reporting off even with `SENTRY_DSN` set, and locks the dashboard switch. Unset with `SENTRY_DSN` set, the dashboard's switch turns reporting on or off, and the choice is saved in the data directory (`sentry_preference.json`). Without `SENTRY_DSN`, `true` changes nothing. |
 | `SENTRY_ENVIRONMENT` | `production` | Sentry environment tag. Only with `SENTRY_DSN`. |
 | `SENTRY_TRACES_SAMPLE_RATE` | `0.0` | Performance-tracing sample rate, 0–1. Only with `SENTRY_DSN`. |
 | `SENTRY_PROFILES_SAMPLE_RATE` | `0.0` | Profile session sample rate, 0–1. Only with `SENTRY_DSN`. |
