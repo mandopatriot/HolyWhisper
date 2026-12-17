@@ -118,7 +118,7 @@ def test_the_probe_follows_the_mapped_stream(tmp_path):
     stereo, surround = _tone(tmp_path, "stereo"), _tone(tmp_path, "5.1")
     both = str(tmp_path / "both.mka")
     subprocess.run(
-        ["ffmpeg", "-nostdin", "-v", "error", "-i", stereo, "-i", surround, "-map", "0:a", "-map", "1:a", "-c:a", "pcm_s16le", "-y", both],
+        ["ffmpeg", "-nostdin", "-v", "error", "-i", stereo, "-i", surround, "-map", "0:a", "-map", "1:a", "-c:a", "flac", "-y", both],
         check=True,
     )
     assert center_channel.filter_for(both, stream_index=0) is None
