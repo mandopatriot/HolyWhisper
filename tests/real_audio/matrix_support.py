@@ -32,7 +32,7 @@ MANIFEST_PATH = MATRIX_DIR / "manifest.json"
 
 # The service may prepend a promotional subtitle card to generated output. It is not
 # spoken audio, so every content assertion strips it before comparing.
-PROMO_TEXT = "Made with Whisper Pro ASR"
+PROMO_TEXT = "Made with HolyWhisper"
 
 # When a response carries no segments, its flat `text` field is an SRT document, not a
 # plain transcript: cue numbers, timestamp lines, and bracketed markers such as
