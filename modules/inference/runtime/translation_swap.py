@@ -66,26 +66,33 @@ def _provision(engine: str, path: str) -> bool:
         return bool(model_provisioning.ensure_ct2_whisper(path, config_model_paths.DEFAULT_REPO))
 
 
-def for_unit(model: Any, unit_id: str, task: str, build: Callable):
+def for_unit(model: Any, unit_id: str, task: str, build: Callable, load_lock: Any = None):
     """for_task for the hardware unit with this id, restoring turbo into model_manager's pool.
 
     Only the engine is rebuilt: the unit's preprocessor (vocal isolation, maybe loaded by this
     very request) stays as it is, where ``init_unit`` would replace it and strand the old one.
     The entry is dropped first, so a rebuild that fails leaves no unloaded engine behind; the
     next request then initialises the unit afresh, and the failure is recorded as a load failure.
+    ``load_lock`` is model_manager's pool lock: both builds take it, as ``init_unit``'s do, so
+    no two large models are constructed at once.
     """
     manager = importlib.import_module("modules.inference.runtime.model_manager")
     unit = next((unit for unit in config.HARDWARE_UNITS if unit.get("id") == unit_id), {"id": unit_id})
+    lock = load_lock if load_lock is not None else contextlib.nullcontext()
+
+    def _locked_build(engine, path, built_unit):
+        with lock:
+            return build(engine, path, built_unit)
 
     def _restore(restored_unit):
         manager.MODEL_POOL.pop(restored_unit.get("id"), None)
         engine = config.engine_for_unit(restored_unit)
         try:
-            manager.MODEL_POOL[restored_unit.get("id")] = build(engine, config.model_id_for_engine(engine), restored_unit)
+            manager.MODEL_POOL[restored_unit.get("id")] = _locked_build(engine, config.model_id_for_engine(engine), restored_unit)
         except _LOAD_ERRORS as exc:
             init_failures.record_init_failure(engine, restored_unit, exc)
 
-    return for_task(model, unit, task, build=build, restore=_restore)
+    return for_task(model, unit, task, build=_locked_build, restore=_restore)
 
 
 def _swap_target(unit: dict, task: str) -> Optional[tuple[str, str]]:

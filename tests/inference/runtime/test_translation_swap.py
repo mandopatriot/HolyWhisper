@@ -138,14 +138,19 @@ def test_for_unit_restores_only_the_engine(deployment, monkeypatch):
     manager.MODEL_POOL, manager.PREPROCESSOR_POOL = {"GPU.0": _Engine("turbo")}, {"GPU.0": preprocessor}
     built = []
 
+    lock = mock.MagicMock()
+
     def build(engine, path, unit):
-        built.append((engine, path, unit["id"]))
+        assert lock.__enter__.call_count == lock.__exit__.call_count + 1, "every build holds the pool lock"
+        built.append((engine, path, unit))
         return _Engine(path)
 
     with mock.patch.object(translation_swap.importlib, "import_module", return_value=manager):
-        with translation_swap.for_unit(_Engine("turbo"), "GPU.0", "translate", build) as engine:
+        with translation_swap.for_unit(_Engine("turbo"), "GPU.0", "translate", build, lock) as engine:
             assert engine.name.endswith("whisper-openvino")
-    assert built[-1] == ("INTEL-WHISPER", "/m/whisper-openvino-turbo", "GPU.0")
+    assert [b[2] for b in built] == [UNIT, UNIT] and all(b[2] is UNIT for b in built), "the configured unit object is passed through"
+    assert built[-1][:2] == ("INTEL-WHISPER", "/m/whisper-openvino-turbo")
+    assert lock.__enter__.call_count == 2
     assert manager.MODEL_POOL["GPU.0"].name == "/m/whisper-openvino-turbo"
     assert manager.PREPROCESSOR_POOL["GPU.0"] is preprocessor
     manager.init_unit.assert_not_called()
