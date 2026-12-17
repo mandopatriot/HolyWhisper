@@ -175,7 +175,7 @@ services:
       # Word-level timestamps on INTEL-WHISPER (word_timestamps=true). Off by default: the
       # word-timing pipeline decodes a little slower on every request, not only word requests.
       - INTEL_WORD_TIMESTAMPS=${INTEL_WORD_TIMESTAMPS:-false}
-      - INTEL_WORD_LEAD_SEC=${INTEL_WORD_LEAD_SEC:-0.17}
+      - INTEL_WORD_LEAD_SEC=${INTEL_WORD_LEAD_SEC:-}  # empty: each model its own lead (large-v3 0.17 s, turbo 0.08 s)
       - INTEL_KEEP_DRIFTED_GRID_WORDS=${INTEL_KEEP_DRIFTED_GRID_WORDS:-false}
       # Recycle the INTEL worker past this much GPU memory. Empty = the card's reported memory
       # minus the headroom (5500 MiB on an Arc A380); a number here wins; 0 = off.

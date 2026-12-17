@@ -133,6 +133,7 @@ class IntelWhisperEngine:
     def __init__(self, model_path: str, device: str = "NPU"):
         self.device = device
         self.model_path = model_path
+        self.word_lead = intel_words.lead_for(model_path)  # turbo's DTW leads by less than large-v3's
         self.pipeline = None
         self.greedy_penalty = config_intel.INTEL_REPETITION_PENALTY  # the request's, set per decode
         self.requested_tokens: Optional[int] = None  # the request's own max_new_tokens, set per decode
@@ -357,7 +358,7 @@ class IntelWhisperEngine:
             if lock_language:
                 self._lock_first_chunk_language(res_info.language, gen_config, info)
 
-            words = intel_words.words_from_result(result, ends=words_ctx.ends)
+            words = intel_words.words_from_result(result, ends=words_ctx.ends, lead=getattr(self, "word_lead", None))
             yield from intel_words.on_timeline(res_segments, words, chunk_start, words_ctx)
         except (RuntimeError, ValueError) as e:
             logger.exception("[Intel] Chunk transcription failed: %s", e)

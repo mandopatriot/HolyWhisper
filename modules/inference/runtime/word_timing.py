@@ -27,7 +27,7 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
-from modules.core import engine_registry
+from modules.core import config, engine_registry
 from modules.inference.engines import intel_words
 
 WORD_TIMING = "word_timing"
@@ -59,7 +59,7 @@ def markers(engine: str, segments: list[Any]) -> dict[str, Any]:
     else:
         _untag(segments)
     if kind in ("dtw", "asr"):
-        return {WORD_TIMING: kind, **intel_words.lead_marker(engine, segments)}
+        return {WORD_TIMING: kind, **intel_words.lead_marker(engine, segments, intel_words.lead_for(config.model_id_for_engine(engine)))}
     return {WORD_TIMING: kind} if kind else {}
 
 

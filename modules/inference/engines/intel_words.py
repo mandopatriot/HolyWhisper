@@ -31,7 +31,7 @@ from collections import Counter
 from dataclasses import dataclass, replace
 from typing import Any, Callable, Iterator, Optional
 
-from modules.core import config_intel
+from modules.core import config_intel, whisper_family
 from modules.inference.engines import intel_drift
 from modules.inference.engines.base import SegmentWrapper
 
@@ -144,17 +144,33 @@ class ChunkWords:
 LEAD_MARKER = "word_lead_corrected_sec"
 
 
-def lead_marker(engine: str, segments: list[Any]) -> dict[str, float]:
+def lead_for(model: Any) -> float:
+    """The word lead for ``model`` (a directory or hub id): ``INTEL_WORD_LEAD_SEC`` when it is set,
+    else turbo's measured lead for large-v3-turbo and ``INTEL_WORD_LEAD_SEC``'s 0.17 s for the rest."""
+    if config_intel.INTEL_WORD_LEAD_SET:
+        return config_intel.INTEL_WORD_LEAD_SEC
+    if whisper_family.is_turbo(str(model or "")):
+        return config_intel.INTEL_WORD_LEAD_TURBO_SEC
+    return config_intel.INTEL_WORD_LEAD_SEC
+
+
+def _or_configured(lead: Optional[float]) -> float:
+    """``lead``, or ``INTEL_WORD_LEAD_SEC`` when a caller gave none."""
+    return config_intel.INTEL_WORD_LEAD_SEC if lead is None else lead
+
+
+def lead_marker(engine: str, segments: list[Any], lead: Optional[float] = None) -> dict[str, float]:
     """``{LEAD_MARKER: lead}`` for an INTEL-WHISPER answer that carries words, else empty.
 
     ``engine`` is the engine that served the request (with HYBRID_ENGINES a unit's engine can
     differ from ASR_ENGINE). Only answers with words get the marker: a segment-only answer has
-    nothing the lead applies to, and another engine's words were never corrected. The value is
-    the configured lead, the most any word moved; a word near the end of its audio moved less.
+    nothing the lead applies to, and another engine's words were never corrected. ``lead`` is
+    the lead for the model that answered (:func:`lead_for`; ``INTEL_WORD_LEAD_SEC`` when not
+    given), the most any word moved; a word near the end of its audio moved less.
     """
     if engine != "INTEL-WHISPER" or not any(isinstance(seg, dict) and seg.get("words") for seg in segments):
         return {}
-    return {LEAD_MARKER: config_intel.INTEL_WORD_LEAD_SEC}
+    return {LEAD_MARKER: _or_configured(lead)}
 
 
 # --- per request --------------------------------------------------------------------------
@@ -194,10 +210,11 @@ def _warn_unavailable_once() -> None:
 # --- shaping the result -------------------------------------------------------------------
 
 
-def words_from_result(result: Any, ends: tuple[float, ...] = (math.inf,)) -> list[IntelWord]:
+def words_from_result(result: Any, ends: tuple[float, ...] = (math.inf,), lead: Optional[float] = None) -> list[IntelWord]:
     """The result's words, in order, with any window's abandoned tail removed, then moved later.
 
-    Each word moves INTEL_WORD_LEAD_SEC later, but never past the end of the audio it was
+    Each word moves ``lead`` later (the model's, :func:`lead_for`; INTEL_WORD_LEAD_SEC when not
+    given), but never past the end of the audio it was
     spoken in: ``ends`` are where that audio ends, ascending, on the chunk's own timeline --
     the chunk's length, and on the compact timeline each joined region's end too. A word
     closer than the lead to its end moves only as far as that end, so every word keeps its
@@ -208,7 +225,7 @@ def words_from_result(result: Any, ends: tuple[float, ...] = (math.inf,)) -> lis
     if not isinstance(raw, (list, tuple)):
         return []
     words = drop_redecoded_tails([IntelWord(start=float(w.start_ts), end=float(w.end_ts), word=str(w.word)) for w in raw])
-    lead = config_intel.INTEL_WORD_LEAD_SEC
+    lead = _or_configured(lead)
     shifts = _ordered_shifts(words, [_capped_shift(word, lead, ends) for word in words])
     return [replace(word, start=word.start + shift, end=word.end + shift) for word, shift in zip(words, shifts)]
 
