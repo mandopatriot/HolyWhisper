@@ -140,22 +140,42 @@ On the CPU (four cores, five of the episodes, subgen's `cpu` image)
 
 | | HolyWhisper | subgen, turbo | subgen, large-v3 |
 | --- | --- | --- | --- |
+| Time for all five | **14 min** | 33 min | 56 min |
 | Words right | 85.7% | **87.5%** | 87.2% |
 | Spoken lines kept | 93.6% | 94.5% | **94.8%** |
 | Made-up spoken lines over silence | **0** | 48 | 30 |
 | Lines starting within 0.2 s of the human line | **53%** | 43% | 46% |
 
-In short, HolyWhisper is much faster on the A380 and puts far less text where nobody speaks.
+In short, HolyWhisper is much faster on both and puts far less text where nobody speaks.
 Its timing is tighter and its lines read like subtitles. subgen gets slightly more words
 right and keeps slightly more lines, most clearly on the CPU. There HolyWhisper drops more
 quiet speech, and a setting that trades time for those lines is described in
 [docs/TUNING.md](docs/TUNING.md#vad-filter).
 
-<!-- CPU speed: from a quiet-host pair, still to run. Non-English row: Apocalypse Z (Spanish), still to score. -->
+One known limit is non-English speech that's quiet in the mix. On a Spanish film (Apocalypse Z)
+HolyWhisper kept 59% of the spoken lines, and most of the rest were long stretches where the
+speech detector heard silence. With the detector off those stretches came back, so the fix
+belongs there, and one is planned.
 
 ## With the Whisper Subtitles plugin
 
-<!-- Filled from the plugin sync rerun on the final defaults (plan, row 6) before this PR leaves draft. -->
+The plugin syncs existing subtitles to the audio using HolyWhisper's word timings. It was given
+the human subtitles of eleven titles in three languages, as they are and with damage added. They
+were moved later or earlier by 2.5 s and 1.2 s, moved by 0.6 s, retimed for the wrong frame rate,
+and given two jumps partway through. Everything ran against HolyWhisper's defaults on the A380.
+
+| | timed by words | timed by phrases |
+| --- | --- | --- |
+| Moved 2.5 s or 1.2 s, fixed | 20 of 22 | 20 of 22 |
+| Moved 0.6 s, fixed | 9 of 11 | 0 of 11 |
+| Wrong frame rate, fixed | 10 of 11 | 10 of 11 |
+| Two jumps, fixed | 8 of 11 | 0 of 11 |
+| Correct subtitle left alone | 9 of 11 | 11 of 11 |
+| Made worse | 0 | 0 |
+
+Word timing is what lets the plugin fix the small offsets and the jumps. The two correct
+subtitles it moved (Reacher and The Pitt, by 0.6 s and 0.3 s) are ones whose lines appear
+well before the words are spoken.
 
 ## More
 

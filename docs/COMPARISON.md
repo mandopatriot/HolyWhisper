@@ -69,7 +69,7 @@ Bubble Guppies' captions are roll-up broadcast captions, so its timing numbers m
 
 On the CPU, HolyWhisper's deletions run about twice subgen's, so it leaves out more quiet speech. `VAD_SPEECH_PAD_MS=1200` trades time for some of those lines ([TUNING.md](TUNING.md#vad-filter)).
 
-<!-- CPU time: from a quiet-machine pair, still to run. subgen's quiet runs took 33.1 min (turbo) and 56.1 min (large-v3) for the five episodes. -->
+Time for the five episodes (2.27 h of audio) on a quiet machine, four cores each: HolyWhisper 14.0 min (0.103× real time), subgen turbo 33.1 min, subgen large-v3 56.1 min. HolyWhisper per title: S01E05 138 s, Office 164, Derry 175, Kim 155, Ted 207. Its subtitles from this run were byte-identical to the scored run's.
 
 ## Per title
 
