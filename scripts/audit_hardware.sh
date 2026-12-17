@@ -105,9 +105,9 @@ hdr "PCI display devices"
 if have lspci; then
 	gpus=$(lspci -nn 2>/dev/null | grep -iE 'vga|3d|display')
 	note "${gpus:-<none reported>}"
-	echo "$gpus" | grep -qi '\[8086:' && has_intel_gpu=true
-	echo "$gpus" | grep -qi '\[10de:' && has_nvidia=true
-	echo "$gpus" | grep -qi '\[1002:' && has_amd=true
+	grep -qi '\[8086:' <<<"$gpus" && has_intel_gpu=true
+	grep -qi '\[10de:' <<<"$gpus" && has_nvidia=true
+	grep -qi '\[1002:' <<<"$gpus" && has_amd=true
 else
 	note "lspci not available -- inferring from device nodes only"
 	# Only an Intel-vendor render node counts. Inferring Intel from any render node made an
