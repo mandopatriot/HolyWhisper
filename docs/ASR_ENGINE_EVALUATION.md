@@ -82,7 +82,7 @@ The design is detailed in `docs/ARCHITECTURE.md` under "NVIDIA NeMo Engines". In
   install couldn't download any of the three. The measurements in this document were made on the
   earlier exports. On S01E05, Parakeet v3 at the new revision (int8, CPU) and the earlier
   export (fp32, Arc A380) differ by a WER of 0.024, with word starts unchanged. That comparison
-  mixes the quantization and the device with the export, so it doesn't isolate the re-export.
+  mixes the quantization and the device with the export, so it doesn't isolate the re-export. Parakeet v2 and Canary at their new revisions have only passed the known-text fixture on the CPU, with no comparison against their earlier exports and no accelerator run yet.
 - **Routing.** This happens per decode call (`nemo_routing`). A call with no language, a
   language outside the 25, or a translation Parakeet cannot do goes to the Whisper
   companion. Everything else goes to the NeMo model.
