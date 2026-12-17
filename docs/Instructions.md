@@ -99,14 +99,20 @@ Powered by **ONNX Runtime (patched for OpenVINO)**. Supports **CPU**, **NVIDIA C
 ## Quick Start
 
 ```bash
+mkdir -p model_cache data
 docker run -d \
   --name whisper-pro-asr \
   -p 9000:9000 \
-  --device /dev/accel/accel0 \
+  --user "$(id -u):$(id -g)" -e HOME=/tmp \
+  --device /dev/accel \
   --device /dev/dri \
-  -v ./model_cache:/app/model_cache \
+  --group-add "$(stat -c '%g' /dev/dri/renderD* 2>/dev/null | head -n 1)" \
+  -v ./model_cache:/app/model_cache -v ./data:/app/data \
   ghcr.io/mandopatriot/holywhisper:intel
 ```
+
+This is for an Intel host with an NPU. Without one, leave out `--device /dev/accel`. On a host with
+no Intel GPU, use the `cpu` tag with no `--device` and no `--group-add`.
 
 > [!TIP]
 > **Autonomous Detection**: The service automatically identifies and utilizes NVIDIA GPUs, Intel NPUs, or Intel iGPUs. Manual device configuration is optional.
