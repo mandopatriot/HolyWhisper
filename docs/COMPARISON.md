@@ -4,7 +4,7 @@ The numbers behind the README's "How it compares", with the method. Everything h
 
 ## What ran
 
-- **HolyWhisper** at commit caee2bb with its defaults. On the Arc A380 that means INTEL-WHISPER with large-v3-turbo, vocal isolation on, a 448-token cap per window and word-based subtitle layout. On the CPU it means FASTER-WHISPER with large-v3-turbo, a 0.3 speech threshold and word-based layout.
+- **HolyWhisper** at commit caee2bb. On the Arc A380 it ran INTEL-WHISPER with large-v3-turbo, a 448-token cap per window and word-based subtitle layout, with vocal isolation and Intel word timestamps turned on (`ENABLE_VOCAL_SEPARATION=true`, `INTEL_WORD_TIMESTAMPS=true`). Those two become the GPU images' defaults in 2.0.0; at caee2bb they're off unless set. On the CPU it means FASTER-WHISPER with large-v3-turbo, a 0.3 speech threshold and word-based layout.
 - **[subgen](https://github.com/McCloudS/subgen) 2026.12.7** with its defaults, once with each of its two models (large-v3-turbo and large-v3). On the A380 it ran its `vulkan` image (whisper.cpp on Vulkan), on the CPU its `cpu` image (whisper.cpp 1.9.5). Version 2026.12.11, current when these were scored, changed only cue output, language codes, the folder watcher and docs, so the runs stand. One of those output changes stops a cue that ends at or before its start, which could remove the odd zero-length cue.
 - **The same requests for both**, shaped like Bazarr's. The audio goes as raw 16 kHz mono PCM with the language given, and an SRT comes back.
 - **Hardware.** The A380 is one Arc A380 (6 GB) in a dedicated server, with no other requests running. The CPU runs used four cores of a desktop machine.

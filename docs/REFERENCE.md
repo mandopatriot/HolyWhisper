@@ -341,7 +341,7 @@ CodeRabbit review guidance is stored in [.coderabbit.yaml](../.coderabbit.yaml) 
 | **Vocal Isolation (UVR)** | ✅ | ✅ | ✅ (OpenVINO) | ✅ (OpenVINO) |
 | **VAD Verification** | ✅ | ✅ | ✅ | ✅ |
 | **Whisper ASR Inference** | ✅ | ✅ | ✅ *engine-dependent, see below* | ⚠️ (CPU unless the model runs on the NPU, see below) |
-| **Speaker Diarization** | ✅ | ✅ | ✅ | ✅ |
+| **Speaker Diarization** | ✅ `full` image | ✅ `full`, `nvidia-whisperx` | ✅ `full` image | ✅ `full` image |
 
 ✅ measured on real hardware (by upstream; HolyWhisper itself is tested on an Arc A380 and the CPU) &nbsp;·&nbsp; ⚠️ works, but on CPU. AMD GPUs run the `cpu` image.
 
@@ -398,7 +398,7 @@ The service is highly tunable via environment variables in `docker-compose.yml`.
 | `NEMO_BATCH_SIZE` | `4` | Chunks per model call (1-32). More is faster and needs more device memory. |
 | `NEMO_COMPANION_DEVICE` | `AUTO` | Where the Whisper companion runs: `AUTO` = the same unit; `CPU` keeps it off a card too small for both models. |
 | `NEMO_GPU_MEM_LIMIT_MB` | `0` | Cap on ONNX Runtime's CUDA arena (0 = unbounded). On an 8 GB card set e.g. `3072` together with `NEMO_COMPANION_DEVICE=CPU`. |
-| `HYBRID_ENGINES` | `false` | Off by default. On a host with both a CUDA/AMD GPU **and** an Intel GPU/NPU, `true` lets each unit run its native engine in its own worker so both accelerators stay busy -- at the cost of the engine depending on which unit serves a request. Ignored on single-vendor hosts. |
+| `HYBRID_ENGINES` | `false` | Off by default. On a host with both an NVIDIA GPU **and** an Intel GPU/NPU, `true` lets each unit run its native engine in its own worker so both accelerators stay busy -- at the cost of the engine depending on which unit serves a request. Ignored on single-vendor hosts. |
 | `VOCAL_SEPARATION_MODEL` | `UVR-MDX-NET-Inst_HQ_3.onnx` | audio-separator model filename. A name the library doesn't list loads as an MDX model from a `.onnx` of that name in the UVR model folder (`<model cache>/preprocessing_models`), for example an INT8 copy of HQ_3. Such a file has no checksum to verify against, and a name containing `UVR-MDX-NET-Inst_HQ_3` gets HQ_3's parameters. |
 | `ASR_BATCH_SIZE` | `1` | Number of segments processed per pass. |
 | `ASR_BEAM_SIZE` | `5` | Decoding beam width (Search depth). |
@@ -618,7 +618,7 @@ services:
       - ADMIN_API_KEY=${ADMIN_API_KEY:-}
  
       # --- [ENGINE CONFIGURATION] ---
-      # Hardware Target: AUTO (Automated detection), CUDA (NVIDIA), CPU
+      # Hardware Target: AUTO (Automated detection), CUDA (NVIDIA), GPU (Intel GPU), NPU (Intel NPU), CPU
       - ASR_DEVICE=AUTO
       # Computation Precision: AUTO, int8, float16 (default: AUTO)
       - ASR_COMPUTE_TYPE=AUTO
