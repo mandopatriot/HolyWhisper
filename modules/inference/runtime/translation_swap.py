@@ -22,11 +22,18 @@ import contextlib
 import importlib
 import logging
 import os
+import threading
 from typing import Any, Callable, Iterator, Optional
 
 from modules.core import config, config_model_paths, engine_registry, model_provisioning, whisper_family
+from modules.inference.runtime import init_failures
 
 logger = logging.getLogger(__name__)
+
+#: What an engine build can raise; the same set model_manager.init_unit records as a load failure.
+_LOAD_ERRORS = (ValueError, RuntimeError, ImportError, AttributeError, KeyError, OSError, TypeError)
+#: One large-v3 download at a time: two units translating at once share its cache directory.
+_PROVISION_LOCK = threading.Lock()
 
 
 def enabled() -> bool:
@@ -52,23 +59,31 @@ def swappable(engine: str, model_id: str) -> bool:
 
 
 def _provision(engine: str, path: str) -> bool:
-    if engine == engine_registry.ENGINE_INTEL_WHISPER:
-        return bool(model_provisioning.ensure_openvino_whisper(path))
-    return bool(model_provisioning.ensure_ct2_whisper(path, config_model_paths.DEFAULT_REPO))
+    """Fetch large-v3 for ``engine`` into ``path`` if it isn't there, one download at a time."""
+    with _PROVISION_LOCK:
+        if engine == engine_registry.ENGINE_INTEL_WHISPER:
+            return bool(model_provisioning.ensure_openvino_whisper(path))
+        return bool(model_provisioning.ensure_ct2_whisper(path, config_model_paths.DEFAULT_REPO))
 
 
 def for_unit(model: Any, unit_id: str, task: str, build: Callable):
-    """for_task for the hardware unit with this id, restoring into model_manager's pool.
+    """for_task for the hardware unit with this id, restoring turbo into model_manager's pool.
 
-    The unit's pool entry is dropped before ``init_unit`` reloads it, so a restore that fails
-    leaves no unloaded engine behind for the next request to pick up: it initialises afresh.
+    Only the engine is rebuilt: the unit's preprocessor (vocal isolation, maybe loaded by this
+    very request) stays as it is, where ``init_unit`` would replace it and strand the old one.
+    The entry is dropped first, so a rebuild that fails leaves no unloaded engine behind; the
+    next request then initialises the unit afresh, and the failure is recorded as a load failure.
     """
     manager = importlib.import_module("modules.inference.runtime.model_manager")
     unit = next((unit for unit in config.HARDWARE_UNITS if unit.get("id") == unit_id), {"id": unit_id})
 
     def _restore(restored_unit):
         manager.MODEL_POOL.pop(restored_unit.get("id"), None)
-        manager.init_unit(restored_unit)
+        engine = config.engine_for_unit(restored_unit)
+        try:
+            manager.MODEL_POOL[restored_unit.get("id")] = build(engine, config.model_id_for_engine(engine), restored_unit)
+        except _LOAD_ERRORS as exc:
+            init_failures.record_init_failure(engine, restored_unit, exc)
 
     return for_task(model, unit, task, build=build, restore=_restore)
 
