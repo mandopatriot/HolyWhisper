@@ -40,8 +40,12 @@ def test_runs_split_between_the_model_and_its_companion_are_mixed_and_each_segme
     assert [seg.get("word_timing") for seg in segments] == ["asr", "dtw", None]
 
 
-def test_intel_words_are_dtw_with_the_lead_it_added():
-    assert word_timing.markers("INTEL-WHISPER", WORDS) == {"word_timing": "dtw", "word_lead_corrected_sec": 0.17}
+@pytest.mark.parametrize(("model", "lead"), [("/models/whisper-openvino", 0.17), ("/models/whisper-openvino-turbo", 0.08)])
+def test_intel_words_are_dtw_with_the_lead_its_model_got(monkeypatch, model, lead):
+    """The marker reports the lead for the model the INTEL unit runs: turbo's is smaller."""
+    monkeypatch.setattr(config_intel, "INTEL_WORD_LEAD_SET", False)
+    monkeypatch.setattr(word_timing.config, "model_id_for_engine", lambda engine: model)
+    assert word_timing.markers("INTEL-WHISPER", WORDS) == {"word_timing": "dtw", "word_lead_corrected_sec": lead}
 
 
 def test_words_diarization_aligned_are_align_and_were_never_corrected():

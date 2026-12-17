@@ -239,3 +239,67 @@ class TestLeadMarker:
         """Only INTEL words were corrected; a faster-whisper answer says nothing."""
         segments = [{"start": 0.0, "end": 1.0, "text": "a", "words": [{"start": 0.2, "end": 0.5, "word": " a"}]}]
         assert not intel_words.lead_marker("FASTER-WHISPER", segments)
+
+
+class TestLeadPerModel:
+    """Turbo's DTW leads by about 0.08 s, large-v3's by 0.17 s (config_intel); a set INTEL_WORD_LEAD_SEC applies to both."""
+
+    @pytest.mark.parametrize(
+        ("model", "lead"),
+        [
+            ("/app/model_cache/whisper-openvino-turbo", 0.08),
+            ("OpenVINO/whisper-large-v3-turbo-fp16-ov", 0.08),
+            ("/app/model_cache/whisper-openvino", 0.17),
+            ("OpenVINO/whisper-large-v3-fp16-ov", 0.17),
+            ("", 0.17),
+        ],
+    )
+    def test_unset_each_model_gets_its_own(self, monkeypatch, model, lead):
+        """Unset, turbo gets 0.08 s and everything else large-v3's 0.17 s."""
+        monkeypatch.setattr(config_intel, "INTEL_WORD_LEAD_SET", False)
+        monkeypatch.setattr(config_intel, "INTEL_WORD_LEAD_SEC", 0.17)
+        assert intel_words.lead_for(model) == lead
+
+    def test_a_turbo_directory_is_judged_by_its_layers(self, monkeypatch, tmp_path):
+        """A directory without "turbo" in its name is still turbo when its config.json says 4 decoder layers."""
+        monkeypatch.setattr(config_intel, "INTEL_WORD_LEAD_SET", False)
+        (tmp_path / "config.json").write_text('{"encoder_layers": 32, "decoder_layers": 4}', encoding="utf-8")
+        assert intel_words.lead_for(str(tmp_path)) == config_intel.INTEL_WORD_LEAD_TURBO_SEC
+
+    @pytest.mark.parametrize("value", [0.0, 0.12])
+    def test_a_set_value_applies_to_every_model(self, monkeypatch, value):
+        """A set INTEL_WORD_LEAD_SEC, 0 included, overrides both models' own leads."""
+        monkeypatch.setattr(config_intel, "INTEL_WORD_LEAD_SET", True)
+        monkeypatch.setattr(config_intel, "INTEL_WORD_LEAD_SEC", value)
+        assert intel_words.lead_for("/m/whisper-openvino-turbo") == value
+        assert intel_words.lead_for("/m/whisper-openvino") == value
+
+    def test_the_words_move_by_the_lead_given(self, monkeypatch):
+        """Words move by the lead passed in; with none, by INTEL_WORD_LEAD_SEC."""
+        monkeypatch.setattr(config_intel, "INTEL_WORD_LEAD_SEC", 0.17)
+        result = SimpleNamespace(words=[_ov_word(1.0, 1.4, " hi"), _ov_word(1.5, 2.0, " there")])
+        moved = intel_words.words_from_result(result, lead=0.08)
+        assert [(round(w.start, 3), round(w.end, 3)) for w in moved] == [(1.08, 1.48), (1.58, 2.08)]
+        assert [round(w.start, 3) for w in intel_words.words_from_result(result)] == [1.17, 1.67]
+
+    @pytest.mark.parametrize(("model", "lead"), [("/m/whisper-openvino-turbo", 0.08), ("/m/whisper-openvino", 0.17)])
+    def test_the_engine_moves_its_words_by_its_models_lead(self, monkeypatch, model, lead):
+        """IntelWhisperEngine takes its lead from its model path and applies it to the words it returns."""
+        monkeypatch.setattr(config_intel, "INTEL_WORD_LEAD_SET", False)
+        monkeypatch.setitem(sys.modules, "openvino_genai", mock.MagicMock())
+        module = importlib.reload(importlib.import_module("modules.inference.engines.intel_engine"))
+        monkeypatch.setattr(module.config, "INTEL_ASR_CHUNK_DURATION", 300)
+        engine = module.IntelWhisperEngine(model, device="GPU")
+        assert engine.word_lead == lead
+        engine.pipeline = mock.MagicMock()
+        engine.pipeline.get_generation_config.return_value = SimpleNamespace(
+            word_timestamps=True, lang_to_id={"<|en|>": 1}, task_to_id={"transcribe": 1}
+        )
+        engine.pipeline.generate.return_value = SimpleNamespace(
+            chunks=[SimpleNamespace(start_ts=0.0, end_ts=1.0, text=" Hi there.")],
+            words=[_ov_word(0.1, 0.4, " Hi"), _ov_word(0.5, 0.8, " there.")],
+            language="<|en|>",
+        )
+        segments, _ = engine.transcribe(np.zeros(16000, dtype=np.float32), language="en", word_timestamps=True)
+        words = [w for seg in segments for w in (seg.words or [])]
+        assert round(words[0].start, 3) == round(0.1 + lead, 3)
