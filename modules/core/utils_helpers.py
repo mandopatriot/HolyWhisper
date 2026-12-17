@@ -395,11 +395,21 @@ def get_pretty_model_name(model_path):
     if not model_path:
         return "Unknown Engine"
 
-    name = str(model_path).rsplit("/", maxsplit=1)[-1]
+    name = str(model_path).rstrip("/").rsplit("/", maxsplit=1)[-1]
+    if name == "whisper":
+        # The default large-v3's CTranslate2 folder: the cache's or the image's system_models.
+        return "Whisper Large v3"
 
-    # Common mappings (Sorted by specificity to avoid partial matches)
+    # Common mappings (Sorted by specificity to avoid partial matches). Turbo comes first:
+    # its ids contain "large-v3", and its OpenVINO and CTranslate2 cache folders
+    # (whisper-openvino-turbo, whisper-turbo) would otherwise fall through to "whisper".
     mappings = {
+        "large-v3-turbo": "Whisper Large v3 Turbo",
+        "whisper-openvino-turbo": "Whisper Large v3 Turbo",
+        "whisper-turbo": "Whisper Large v3 Turbo",
         "faster-whisper-large-v3": "Whisper Large v3",
+        "whisper-large-v3": "Whisper Large v3",
+        "whisper-openvino": "Whisper Large v3",
         "faster-whisper-medium": "Whisper Medium",
         "faster-whisper-small": "Whisper Small",
         "faster-whisper-base": "Whisper Base",

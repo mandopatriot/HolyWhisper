@@ -120,6 +120,27 @@ def test_get_pretty_model_name():
     assert utils.get_pretty_model_name("unknown-model") == "Unknown Model"
 
 
+@pytest.mark.parametrize(
+    ("model", "pretty"),
+    [
+        ("/app/model_cache/whisper-openvino-turbo", "Whisper Large v3 Turbo"),
+        ("OpenVINO/whisper-large-v3-turbo-fp16-ov", "Whisper Large v3 Turbo"),
+        ("mobiuslabsgmbh/faster-whisper-large-v3-turbo", "Whisper Large v3 Turbo"),
+        ("large-v3-turbo", "Whisper Large v3 Turbo"),
+        ("/app/model_cache/whisper-turbo", "Whisper Large v3 Turbo"),
+        ("/app/model_cache/whisper-openvino", "Whisper Large v3"),
+        ("/app/model_cache/whisper", "Whisper Large v3"),
+        ("/app/system_models/whisper/", "Whisper Large v3"),
+        ("OpenVINO/whisper-large-v3-fp16-ov", "Whisper Large v3"),
+        ("Systran/faster-whisper-large-v3", "Whisper Large v3"),
+        ("distil-whisper/distil-large-v3", "Distil Large v3"),
+    ],
+)
+def test_status_names_the_default_models(model, pretty):
+    """/status shows the CPU and Intel defaults by name, turbo included, not "Whisper Engine"."""
+    assert utils.get_pretty_model_name(model) == pretty
+
+
 def test_cleanup_old_files(tmp_path):
     """Test cleaning up old files based on retention."""
     test_dir = tmp_path / "cleanup_test"
