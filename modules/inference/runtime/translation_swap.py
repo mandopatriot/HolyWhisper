@@ -34,6 +34,11 @@ logger = logging.getLogger(__name__)
 _LOAD_ERRORS = (ValueError, RuntimeError, ImportError, AttributeError, KeyError, OSError, TypeError)
 #: One large-v3 download at a time: two units translating at once share its cache directory.
 _PROVISION_LOCK = threading.Lock()
+#: One swap build at a time, so two units translating at once never construct two large-v3 engines
+#: together. Its own lock, not model_manager's pool lock: the request already holds its unit's
+#: model slot, and unload_models takes the pool lock before that slot, so the pool lock here would
+#: invert that order. Nothing else is acquired while it is held.
+_BUILD_LOCK = threading.Lock()
 
 
 def enabled() -> bool:
@@ -85,7 +90,7 @@ def for_unit(model: Any, unit_id: str, task: str, build: Callable):
         manager.MODEL_POOL.pop(restored_unit.get("id"), None)
         engine = config.engine_for_unit(restored_unit)
         try:
-            manager.MODEL_POOL[restored_unit.get("id")] = build(engine, config.model_id_for_engine(engine), restored_unit)
+            manager.MODEL_POOL[restored_unit.get("id")] = _built(build, engine, config.model_id_for_engine(engine), restored_unit)
         except _LOAD_ERRORS as exc:
             init_failures.record_init_failure(engine, restored_unit, exc)
 
@@ -121,7 +126,7 @@ def for_task(model: Any, unit: dict, task: str, *, build: Callable, restore: Cal
     threshold = getattr(utils.THREAD_CONTEXT, "vad_threshold", None)
     try:
         model.unload()
-        swapped = build(engine, path, unit)
+        swapped = _built(build, engine, path, unit)
         _use_large_v3_threshold(engine)
         yield swapped
     finally:
@@ -132,6 +137,12 @@ def for_task(model: Any, unit: dict, task: str, *, build: Callable, restore: Cal
         finally:
             restore(unit)
             logger.info("[Translate] %s is back on large-v3-turbo.", unit.get("id"))
+
+
+def _built(build: Callable, engine: str, path: str, unit: dict) -> Any:
+    """``build(engine, path, unit)`` under _BUILD_LOCK, one swap build at a time."""
+    with _BUILD_LOCK:
+        return build(engine, path, unit)
 
 
 def _use_large_v3_threshold(engine: str) -> None:
