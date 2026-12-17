@@ -48,14 +48,14 @@ done
 	exit 1
 }
 
-# snapshot.ubuntu.com can answer 503 when several builds fetch from it at once (seen in CI with
-# three targets building together). Retry each download with exponential backoff, capped at a
-# minute, for every apt call from here on: this file stays in the image, so later stages built
-# on it retry too.
+# snapshot.ubuntu.com answers 502 or 503 for stretches of several minutes (seen in CI on
+# 2026-12-17, three times in one day). Retry each download up to 10 times with exponential
+# backoff capped at two minutes, about 8 minutes in all, for every apt call from here on: this
+# file stays in the image, so later stages built on it retry too.
 cat >/etc/apt/apt.conf.d/80snapshot-retries <<'APT'
-Acquire::Retries "5";
+Acquire::Retries "10";
 Acquire::Retries::Delay "true";
-Acquire::Retries::Delay::Maximum "60";
+Acquire::Retries::Delay::Maximum "120";
 APT
 
 if ! [ -s /etc/ssl/certs/ca-certificates.crt ]; then
