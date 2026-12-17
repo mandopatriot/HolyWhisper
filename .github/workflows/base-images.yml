@@ -91,6 +91,21 @@ jobs:
           push: false
           cache-from: type=gha,scope=holywhisper-base-${{ matrix.flavour }}
 
+      # The fallback path, so its first run isn't a weekly publish during a snapshot outage.
+      # One flavour is enough (the fastest): the archive build differs only in its build args.
+      - name: Build from the live archive (fallback path)
+        if: matrix.flavour == 'ubuntu'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
+        with:
+          context: .
+          file: docker/base.Dockerfile
+          target: ${{ matrix.target }}
+          build-args: |
+            RUNTIME_BASE=${{ matrix.runtime_base }}
+            UBUNTU_SNAPSHOT=
+            APT_SOURCE=archive
+          push: false
+
   # The schedule, a manual run and a push to main: build and publish, with the archive fallback.
   build:
     name: Base ${{ matrix.flavour }}
