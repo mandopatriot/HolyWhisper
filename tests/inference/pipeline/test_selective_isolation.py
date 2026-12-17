@@ -1,6 +1,7 @@
 """selective_isolation: UVR only on the music stretches, spliced back into the mix; off by default."""
 
 import importlib
+import os
 import shutil
 import subprocess
 import wave
@@ -45,14 +46,17 @@ def test_a_request_value_becomes_a_threshold(value, expected):
 
 def test_off_by_default_and_a_request_can_turn_it_on(monkeypatch):
     """SELECTIVE_ISOLATION_MUSIC defaults to 0 (off), read fresh from an empty environment; a request's value takes over."""
-    monkeypatch.delenv("SELECTIVE_ISOLATION_MUSIC", raising=False)
-    fresh = importlib.reload(si.config_uvr)
+    saved = os.environ.pop("SELECTIVE_ISOLATION_MUSIC", None)
     try:
+        fresh = importlib.reload(si.config_uvr)
         assert fresh.SELECTIVE_ISOLATION_MUSIC == 0.0
         assert si.threshold() == 0.0
         monkeypatch.setattr(utils.THREAD_CONTEXT, "selective_isolation", 0.3, raising=False)
         assert si.threshold() == 0.3
     finally:
+        # The environment first, then the reload, so config_uvr ends up matching what the run started with.
+        if saved is not None:
+            os.environ["SELECTIVE_ISOLATION_MUSIC"] = saved
         importlib.reload(si.config_uvr)
 
 
@@ -267,3 +271,13 @@ def test_no_music_is_recorded_too(on, monkeypatch):
     si.isolate("/a.wav", "GPU.0", mock.Mock())
     record = recorder.call_args.kwargs["selective_isolation"]
     assert record["outcome"] == "no music" and record["stretches"] == 0 and record["share"] == 0.0
+
+
+def test_a_failed_splice_leaves_no_output_file(monkeypatch, tmp_path):
+    """Decoding the stem fails: the half-made spliced file is removed before the error goes on to the fallback."""
+    monkeypatch.setattr(si.config, "TEMP_DIR", str(tmp_path))
+    monkeypatch.setattr(si.vad, "decode_audio", mock.Mock(side_effect=OSError("bad stem")))
+    monkeypatch.setattr(si, "_write_wav", lambda path, audio: open(path, "wb").close())
+    with pytest.raises(OSError):
+        si._splice_to_file(np.zeros(RATE, dtype=np.float32), "/stem.wav", [(0.0, 0.5)])
+    assert not list(tmp_path.iterdir())

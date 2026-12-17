@@ -251,8 +251,13 @@ def _cut_from_input(audio_path: str, spans: list, joined: str) -> None:
 
 
 def _splice_to_file(mix: np.ndarray, stem_path: str, spans: list) -> str:
+    """Write the spliced audio to a new temp WAV; on any failure the half-made file is removed."""
     out = _temp_path("spliced")
-    _write_wav(out, splice(mix, np.asarray(vad.decode_audio(stem_path), dtype=np.float32), spans))
+    try:
+        _write_wav(out, splice(mix, np.asarray(vad.decode_audio(stem_path), dtype=np.float32), spans))
+    except BaseException:
+        utils.secure_remove(out)
+        raise
     return out
 
 
