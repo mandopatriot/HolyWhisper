@@ -1,7 +1,7 @@
 name: Security scan (fork)
 
-# On every push to all-fixes, weekly (all-fixes is the fork's default branch, where GitHub runs schedules), and on demand:
-# pip-audit of poetry.lock, npm audit of package-lock.json, Trivy (HIGH and CRITICAL) of the published all-fixes image,
+# On every push to main, weekly (main is the default branch, where GitHub runs schedules), and on demand:
+# pip-audit of poetry.lock, npm audit of package-lock.json, Trivy (HIGH and CRITICAL) of the published main image,
 # and Trivy's secret scanner over the repository. Findings go to one rolling issue, "Weekly security scan", opened or
 # reopened and updated when something is found, closed when a run is clean. The run summary carries the report for
 # every run that reaches the report job, a superseded push included; a cancelled scan has none.
@@ -11,7 +11,7 @@ name: Security scan (fork)
 on:
   push:
     branches:
-      - all-fixes
+      - main
   schedule:
     - cron: "17 5 * * 1"
   workflow_dispatch:
@@ -36,7 +36,7 @@ jobs:
       body_b64: ${{ steps.build.outputs.body_b64 }}
       failed: ${{ steps.build.outputs.failed }}
     env:
-      IMAGE: ghcr.io/mandopatriot/whisper-pro-asr:all-fixes
+      IMAGE: ghcr.io/mandopatriot/holywhisper:intel
       TRIVY_VERSION: "0.76.2"
       TRIVY_TARBALL_SHA256: bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf
       TRIVY_BINARY_SHA256: 6a972c69606c7b3ea4c6bdcc6fc9332ea9ad38381624310c1e85cc77345909f3
@@ -46,26 +46,26 @@ jobs:
           persist-credentials: false
 
       - name: Wait for this push's image
-        # On a push, scan the image all-fixes-image.yml builds from this commit (all-fixes-<sha7>), not the
-        # previous one: wait for its tag. A newer commit on all-fixes means this build was superseded, and that
-        # push's own scan covers it. Weekly and manual runs scan the current all-fixes tag.
+        # On a push, scan the image CI publishes from this commit (intel-<sha7>), not the
+        # previous one: wait for its tag. A newer commit on main means this build was superseded, and that
+        # push's own scan covers it. Weekly and manual runs scan the current main tag.
         if: github.event_name == 'push'
         env:
           SHA: ${{ github.sha }}
         run: |
-          repo=mandopatriot/whisper-pro-asr
-          tag="all-fixes-${SHA::7}"
+          repo=mandopatriot/holywhisper
+          tag="intel-${SHA::7}"
           accept='application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json'
           accept="$accept, application/vnd.docker.distribution.manifest.v2+json"
           read_token='import json, sys; print(json.load(sys.stdin)["token"])'
-          for _ in $(seq 1 60); do
+          for _ in $(seq 1 150); do
             token=$(curl -fsS "https://ghcr.io/token?scope=repository:${repo}:pull" | python3 -c "$read_token")
             code=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $token" -H "Accept: $accept" \
               "https://ghcr.io/v2/${repo}/manifests/${tag}")
             if [ "$code" = "200" ]; then echo "IMAGE=ghcr.io/${repo}:${tag}" >> "$GITHUB_ENV"; exit 0; fi
-            head=$(git ls-remote "https://github.com/${GITHUB_REPOSITORY}.git" refs/heads/all-fixes | cut -f1)
+            head=$(git ls-remote "https://github.com/${GITHUB_REPOSITORY}.git" refs/heads/main | cut -f1)
             if [ -n "$head" ] && [ "$head" != "$SHA" ]; then
-              echo "all-fixes moved on to ${head::7}; that push's scan covers this one."
+              echo "main moved on to ${head::7}; that push's scan covers this one."
               exit 0
             fi
             sleep 60
@@ -167,7 +167,7 @@ jobs:
   report:
     name: Report to the rolling issue
     # One report at a time, never cancelled: push, weekly and manual runs all write the same issue, so they take
-    # turns, and a push result that is no longer the head of all-fixes is dropped as stale (report.sh).
+    # turns, and a push result that is no longer the head of main is dropped as stale (report.sh).
     needs: scan
     if: >-
       always() && github.repository == 'mandopatriot/Whisper-Pro-ASR' &&
