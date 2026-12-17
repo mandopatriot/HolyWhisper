@@ -24,6 +24,11 @@ def _clean_context(monkeypatch):
     si._TAGS.set(None)
 
 
+def _sec(start, end):
+    """The samples from ``start`` to ``end`` seconds, as a slice."""
+    return slice(start * RATE, end * RATE)
+
+
 def _steps(music_seconds, total):
     """(total, 3) tags with Music 0.9 on ``music_seconds`` and 0 elsewhere."""
     steps = np.zeros((total, 3), dtype=np.float32)
@@ -66,9 +71,9 @@ def test_the_stem_is_laid_back_at_its_stretches():
     stem = np.concatenate([np.full(2 * RATE, -0.25), np.full(RATE, 0.25)]).astype(np.float32)
     out = si.splice(mix, stem, spans)
     fade = int(si.FADE_SEC * RATE)
-    assert np.allclose(out[:RATE], 0.5) and np.allclose(out[3 * RATE : 6 * RATE], 0.5) and np.allclose(out[7 * RATE :], 0.5)
-    assert np.allclose(out[RATE + fade : 3 * RATE - fade], -0.25)
-    assert np.allclose(out[6 * RATE + fade : 7 * RATE - fade], 0.25)
+    assert np.allclose(out[_sec(0, 1)], 0.5) and np.allclose(out[_sec(3, 6)], 0.5) and np.allclose(out[_sec(7, 10)], 0.5)
+    assert np.allclose(out[slice(RATE + fade, 3 * RATE - fade)], -0.25)
+    assert np.allclose(out[slice(6 * RATE + fade, 7 * RATE - fade)], 0.25)
     assert -0.25 < out[RATE + fade // 2] < 0.5, "the edge is a crossfade, not a jump"
 
 
@@ -224,8 +229,8 @@ def test_end_to_end_only_the_music_stretches_are_isolated(on, monkeypatch, tmp_p
     assert spans == [(8.0, 14.0), (28.0, 33.0)]
     assert calls == [11 * RATE], "one UVR call, the two stretches end to end, to the sample"
     assert len(spliced) == len(mix)
-    assert np.allclose(spliced[: 8 * RATE], 0.4, atol=1e-3) and np.allclose(spliced[14 * RATE : 28 * RATE], 0.4, atol=1e-3)
-    assert np.allclose(spliced[9 * RATE : 13 * RATE], -0.2, atol=1e-3) and np.allclose(spliced[29 * RATE : 32 * RATE], -0.2, atol=1e-3)
+    assert np.allclose(spliced[_sec(0, 8)], 0.4, atol=1e-3) and np.allclose(spliced[_sec(14, 28)], 0.4, atol=1e-3)
+    assert np.allclose(spliced[_sec(9, 13)], -0.2, atol=1e-3) and np.allclose(spliced[_sec(29, 32)], -0.2, atol=1e-3)
     assert sorted(p.name for p in tmp_path.iterdir()) == ["mix.wav", out.rsplit("/", 1)[-1]], "the cut and the stem are removed"
 
 
