@@ -741,7 +741,7 @@ else
 	rsync_path_args
 	rsync -az --delete ${RSYNC_PATH_ARGS[@]+"${RSYNC_PATH_ARGS[@]}"} \
 		--exclude '.git' --exclude 'model_cache' --exclude 'test_data' --exclude 'data' \
-		--exclude '__pycache__' --exclude '.claude/worktrees' \
+		--exclude '__pycache__' \
 		--exclude '.buildx-cache' --exclude '.cache' --exclude '*.log' \
 		--exclude '.venv' --exclude 'node_modules' --exclude '.pytest_cache' --exclude '.ruff_cache' \
 		--exclude '.env' --exclude 'reports' \

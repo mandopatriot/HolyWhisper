@@ -12,9 +12,7 @@
     // model_cache holds the README shipped inside a downloaded model repository.
     "!.fixture-tooling/**",
     "!model_cache/**",
-    "!test_data/**",
-    // Stale copies of this repo's own markdown; linting them reports the same findings twice.
-    "!.claude/worktrees/**"
+    "!test_data/**"
   ],
   "config": {
     "default": true,
