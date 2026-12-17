@@ -128,7 +128,7 @@ On an Intel Arc A380 (subgen's `vulkan` image, whisper.cpp)
 
 | | HolyWhisper | subgen, turbo | subgen, large-v3 |
 | --- | --- | --- | --- |
-| Time for all ten | **47 min** | 80 min | 116 min |
+| Time for all ten | **55 min** | 80 min | 116 min |
 | Words right | 82.1% | 82.8% | **83.3%** |
 | Spoken lines kept | 91.0% | **91.9%** | **91.9%** |
 | Sung lines kept | **173 of 254** | 148 | 172 |
