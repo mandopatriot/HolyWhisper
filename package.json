@@ -19,7 +19,7 @@
   },
   "devDependencies": {
     "@playwright/mcp": "^0.0.85",
-    "@playwright/test": "^1.65.1",
+    "@playwright/test": "^1.66.0",
     "@vitest/coverage-v8": "5.1.0",
     "braces": "file:vendor/npm/braces",
     "esbuild": "0.28.2",
