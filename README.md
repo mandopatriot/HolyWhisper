@@ -4,7 +4,7 @@ A self-hosted Whisper server that writes subtitles from a video's audio. It's bu
 [Bazarr](https://www.bazarr.media/)'s Whisper provider and the
 [Whisper Subtitles](https://github.com/mandopatriot/whisper-subtitles) plugin for HolyArrs,
 and it also speaks the OpenAI `/v1/audio/transcriptions` API. It runs on an Intel Arc GPU,
-an NVIDIA GPU or the CPU.
+an NVIDIA GPU or the CPU: large-v3-turbo on an Intel GPU and the CPU, large-v3 on NVIDIA.
 
 HolyWhisper builds on [Whisper Pro ASR](https://github.com/ventura8/Whisper-Pro-ASR) by
 Sergiu Alexandrescu. The work was done in the
@@ -24,8 +24,9 @@ full history of both is kept here.
   decode resumes from the last line it wrote; it doesn't return an error.
 - **Bazarr-compatible.** The same `/asr` endpoint Bazarr's Whisper provider uses, plus
   language detection.
-- **Private by default.** Nothing leaves your server. Error reporting sends nothing unless you
-  set `SENTRY_DSN` to your own Sentry project.
+- **Private by default.** Your audio and transcripts stay on your server; the only outside
+  traffic is the model download on first start. Error reporting sends nothing unless you set
+  `SENTRY_DSN` to your own Sentry project.
 
 ## Quick start
 
@@ -34,10 +35,12 @@ it's `holywhisper` there, though the project is HolyWhisper. Pick the tag for yo
 from the table below. Models download on first start into `./model_cache` (about 3 GB for an
 Intel GPU).
 
-Intel Arc or iGPU, with `docker run`:
+Intel Arc or iGPU, with `docker run`. The container runs as your user, so it can write the
+two folders it keeps:
 
 ```bash
-docker run -d --name holywhisper -p 9000:9000 \
+mkdir -p model_cache data
+docker run -d --name holywhisper -p 9000:9000 --user "$(id -u):$(id -g)" -e HOME=/tmp \
   --device /dev/dri:/dev/dri --group-add "$(stat -c '%g' /dev/dri/renderD128)" \
   -e ASR_ENGINE=INTEL-WHISPER -e INTEL_WORD_TIMESTAMPS=true -e ENABLE_VOCAL_SEPARATION=true \
   -v ./model_cache:/app/model_cache -v ./data:/app/data \
@@ -51,13 +54,16 @@ services:
   holywhisper:
     image: ghcr.io/mandopatriot/holywhisper:intel
     container_name: holywhisper
+    user: "1000:1000" # your user (id -u, id -g), so it can write model_cache and data
     ports:
       - "9000:9000"
     devices:
       - /dev/dri:/dev/dri
     group_add:
-      - "991" # your render group: stat -c '%g' /dev/dri/renderD128
+      # In .env: echo "HOST_INTEL_RENDER_GID=$(stat -c '%g' /dev/dri/renderD128)" >> .env
+      - "${HOST_INTEL_RENDER_GID:?set HOST_INTEL_RENDER_GID in .env}"
     environment:
+      - HOME=/tmp
       - ASR_ENGINE=INTEL-WHISPER
       - INTEL_WORD_TIMESTAMPS=true
       - ENABLE_VOCAL_SEPARATION=true
@@ -93,9 +99,9 @@ Bazarr, add the Whisper provider with the address `http://<host>:9000`. The stat
 | `ASR_ENGINE` | `AUTO` (faster-whisper) | `INTEL-WHISPER` to transcribe on an Intel GPU. |
 | `ENABLE_VOCAL_SEPARATION` | `false` | Isolates the voices before decoding. About 0.1 s per second of audio extra, for more lines kept and fewer errors under music. |
 | `INTEL_WORD_TIMESTAMPS` | `false` | Word timings on Intel. Needed for word-timed cues there. |
-| `ASR_MODEL` | large-v3-turbo | Other Whisper weights. Turbo can't translate: a `task=translate` request gets HTTP 400 while it's loaded. |
+| `ASR_MODEL` | large-v3-turbo on an Intel GPU and the CPU; large-v3 on NVIDIA | Other Whisper weights. Turbo can't translate: a `task=translate` request gets HTTP 400 while it's loaded. |
 | `API_KEY`, `ADMIN_API_KEY` | (empty) | Set both when the port is reachable from other machines. |
-| `VAD_SPEECH_PAD_MS` | (engine default) | `1200` on a CPU host keeps more short lines, for about 1.6–1.9× the time ([TUNING](docs/TUNING.md)). |
+| `VAD_SPEECH_PAD_MS` | 400 ms (faster-whisper), 500 ms (Intel) | Silence kept around each stretch of speech. More keeps more short lines and costs time ([TUNING](docs/TUNING.md)). |
 
 Every setting: [docs/SETTINGS.md](docs/SETTINGS.md) and [docs/REFERENCE.md](docs/REFERENCE.md#configuration-reference).
 

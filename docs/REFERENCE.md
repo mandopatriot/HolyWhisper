@@ -23,8 +23,9 @@ Deploy instantly using standard `docker-compose.yml`:
 ```yaml
 services:
   whisper-pro-asr:
-    # Choose the edition matching your hardware. Models are downloaded on first start
-    # into ./model_cache, so images ship without weights:
+    # Choose the edition matching your hardware (the README's Hardware table) and uncomment
+    # its devices below; latest is `full`. Models are downloaded on first start into
+    # ./model_cache, so images ship without weights:
     #   cpu | intel | intel-xpu | nvidia | nvidia-whisperx | full
     #   nvidia-intel      (see the image table below)
     image: ghcr.io/mandopatriot/holywhisper:latest
@@ -94,7 +95,7 @@ services:
 > then prints the recommended `BUILD_TARGET` and `docker compose` command. Add `--env`
 > (`-Env` in PowerShell) to write `BUILD_TARGET`/`HOST_INTEL_RENDER_GID` straight into `.env`.
 >
-> **Autonomous Hardware Resolution**: The engine automatically detects and adapts to your specific hardware (NVIDIA CUDA, native Linux AMD ROCm, Intel NPU, or Integrated GPU), optimizing the processing pipeline without requiring manual intervention. On WSL2 `/dev/dxg`, AMD detection still works, but UVR falls back to CPU in this Linux container.
+> **Autonomous Hardware Resolution**: The engine automatically detects and adapts to your specific hardware (NVIDIA CUDA, Intel NPU, or Integrated GPU), optimizing the processing pipeline without requiring manual intervention. On WSL2 `/dev/dxg`, AMD detection still works, but UVR falls back to CPU in this Linux container.
 
 ## First Start
 
@@ -185,8 +186,8 @@ Skipped unless `RUN_REAL_ASR=1`, so it never slows CI. Override the target with
 
 That fixture is English only. `tests/real_audio/` extends the same live-service checks
 across the multilingual audio matrix -- real neural speech per language, code-switched
-clips, degraded and malformed audio, and a 20-minute long-form stress clip gated to NVIDIA
-hosts.
+clips, degraded and malformed audio, and a 20-minute long-form stress clip gated to hosts
+with an accelerator (its opt-in gate covers NVIDIA and Intel).
 
 That is what `PIPELINE_STAGE=real-audio` selects above -- a representative subset
 finishing in under 20 minutes. `real-audio-stress` runs the full matrix (~2 hours) and the
@@ -386,7 +387,7 @@ The service is highly tunable via environment variables in `docker-compose.yml`.
 | :--- | :--- | :--- |
 | **Runtime Control** | | |
 | `ASR_DEVICE` | `AUTO` | Inference target: `AUTO`, `CUDA`, or `CPU`. |
-| `ASR_PREPROCESS_DEVICE` | `AUTO` | Inference target: `AUTO`, `NPU`, `GPU`, or `CPU`. AUTO uses the next available Intel accelerator reported by OpenVINO and falls back to CPU when needed. |
+| `ASR_PREPROCESS_DEVICE` | `AUTO` | Inference target: `AUTO`, `NPU`, `GPU`, or `CPU`. AUTO uses the next available accelerator (CUDA, then an Intel NPU or GPU reported by OpenVINO) and falls back to CPU when needed. |
 | `ASR_MODEL` | `Systran/faster-whisper-large-v3`; `large-v3-turbo` when it's unset (or empty) and `FASTER-WHISPER` runs on the CPU; `OpenVINO/whisper-large-v3-turbo-fp16-ov` for `INTEL-WHISPER` when unset | Model ID (HuggingFace) or local path. Left unset or empty on a host whose ASR runs with `FASTER-WHISPER` on the CPU, the default is large-v3-turbo. Two `INTEL-WHISPER` cases differ: (1) on a host with no Intel GPU or NPU, `INTEL-WHISPER` falls back to `FASTER-WHISPER` on the CPU and gets turbo; (2) `INTEL-WHISPER` itself uses OpenVINO weights: by default large-v3-turbo's fp16 export (`OpenVINO/whisper-large-v3-turbo-fp16-ov`, pinned to one revision, cached in `whisper-openvino-turbo`), on an Intel GPU, an NPU, or the CPU after an NPU that can't run the model. Setting `ASR_MODEL=Systran/faster-whisper-large-v3` keeps `INTEL-WHISPER` on the earlier default, large-v3 (`OpenVINO/whisper-large-v3-fp16-ov`, pinned, in `whisper-openvino`, where an existing cache already has it). On the Arc A380, turbo decoded nine titles about 3.2× faster than large-v3 with its worker at about 2 GB instead of 5–6.7 GB, at WER 0.187 against 0.178 ([docs/TUNING.md](TUNING.md#large-v3-turbo-on-an-intel-gpu)). The `PARAKEET`/`CANARY` Whisper companion keeps large-v3. **Turbo can't translate**: it was trained to transcribe only, and asked to translate it returns the source language. So while turbo is in use (the CPU or INTEL default), `task=translate` and `/v1/audio/translations` are refused with HTTP 400 and a message saying so, never answered in the wrong language; to translate, set `ASR_MODEL=Systran/faster-whisper-large-v3`: large-v3, the earlier default, which translated before this change (translation itself has not been re-measured). On `FASTER-WHISPER` (CPU), turbo is kept in its own CTranslate2 cache directory (`whisper-turbo`) and runs with a 0.3 speech threshold unless `VAD_THRESHOLD` is set: on five CPU titles, 2189 spoken lines of 2400 kept against large-v3's 2153 at WER 0.142 against 0.148. Turbo was about 3x faster than large-v3 (measured at 0.5; 0.3 decodes more speech) ([docs/TUNING.md](TUNING.md#large-v3-turbo-on-the-cpu)). Set `ASR_MODEL` to any value, `Systran/faster-whisper-large-v3` included, to choose the weights yourself. With `PARAKEET`/`CANARY` this is the **Whisper companion** that answers language detection and every language the NeMo model does not cover. |
 | `ASR_ENGINE` | `AUTO` | Selects ASR backend engine. Options: `AUTO`, `FASTER-WHISPER`, `INTEL-WHISPER`, `OPENAI-WHISPER`, `WHISPERX`, `PARAKEET`, `CANARY`. `AUTO` resolves to `FASTER-WHISPER` on every host. Invalid values fail startup. |
 | **NVIDIA NeMo engines** (`PARAKEET` / `CANARY` only) | | |
@@ -464,7 +465,7 @@ The service is highly tunable via environment variables in `docker-compose.yml`.
 | `UVR_FULL_BAND` | `false` | Isolate vocals from the request's original media (44.1 kHz stereo), when it has some (a container upload, or a mapped `local_path` or `video_file`), instead of the 16 kHz mono WAV. It keeps more of every voice: in our tests that helped where the subtitles include songs, but added background lyrics and non-dialogue speech elsewhere, with dialogue accuracy about equal. Raw-PCM uploads always use the 16 kHz path. |
 | `ENABLE_LD_PREPROCESSING` | `true` | Toggles UVR background removal engine for language detection. |
 | `LD_VAD_THRESHOLD` | `0.3` | Aggressiveness of VAD during language identification (0.0 to 1.0). |
-| `SMART_SAMPLING_SEARCH` | `true` | Enables localized entropy-based signal searching in sparse audio. |
+| `SMART_SAMPLING_SEARCH` | `false` | Enables localized entropy-based signal searching in sparse audio. |
 | `MAX_CUDA_UNITS` | `1` | Max NVIDIA GPUs to utilize (supports `ALL`, `AUTO`). |
 | `MAX_GPU_UNITS` | `1` | Max Intel GPUs to utilize (supports `ALL`, `AUTO`). |
 | `MAX_NPU_UNITS` | `1` | Max Intel NPUs to utilize (supports `ALL`, `AUTO`). |
@@ -553,10 +554,7 @@ the smallest image for the most likely one.
 The service supports multiple ASR backend engines to run inference. You can configure this using the `ASR_ENGINE` environment variable. The following options are available:
 
 - **`AUTO`** (default): Always resolves to **`FASTER-WHISPER`**, on every host. The engine no longer varies with the accelerators present, so the same deployment decodes identically across the fleet. Hardware still selects which *unit* the task runs on, in the order `CUDA` -> `AMD` -> `Intel GPU` -> `Intel NPU` -> `CPU`; when the chosen unit is one CTranslate2 cannot drive (AMD, Intel GPU/NPU), ASR reports and runs on the CPU while that unit stays available for vocal isolation. To use an accelerator-specific engine, ask for it explicitly.
-  - `CUDA` -> `FASTER-WHISPER`
-  - `Intel GPU` -> `INTEL-WHISPER`
-  - `Intel NPU` -> CPU fallback (NPU remains available for vocal isolation)
-  - `CPU` -> `FASTER-WHISPER`
+  - On every device, including an Intel GPU, AUTO picks `FASTER-WHISPER`; set `INTEL-WHISPER` to decode on the Intel GPU. An Intel NPU stays free for vocal isolation.
   - An explicit `ASR_DEVICE` constrains this choice. For example,
     `ASR_DEVICE=CPU` always resolves `AUTO` to `FASTER-WHISPER`, even when
     Intel hardware is visible to the container.
@@ -614,6 +612,9 @@ services:
  
     environment:
       - DEBUG=false
+      # Reachable from other machines? Set both, in .env.
+      - API_KEY=${API_KEY:-}
+      - ADMIN_API_KEY=${ADMIN_API_KEY:-}
  
       # --- [ENGINE CONFIGURATION] ---
       # Hardware Target: AUTO (Automated detection), CUDA (NVIDIA), CPU
@@ -665,7 +666,7 @@ services:
       - ENABLE_VOCAL_SEPARATION=false   # see the table below; on costs 76% for little gain
       - ENABLE_LD_PREPROCESSING=true
       - LD_VAD_THRESHOLD=0.3
-      - LD_MIN_CONFIDENCE_THRESHOLD=0.8
+      - LD_MIN_CONFIDENCE=0.8
       - SMART_SAMPLING_SEARCH=false
  
       # --- [RESOURCE ALLOCATION] ---
@@ -676,7 +677,7 @@ services:
       # Core limit for Media Normalization (0 = auto-detect system-wide)
       - FFMPEG_THREADS=4
       # Max number of physical accelerators to use (default: all)
-      - ASR_MAX_ACCEL_UNITS=1
+      - MAX_GPU_UNITS=1    # per vendor: MAX_CUDA_UNITS, MAX_GPU_UNITS, MAX_NPU_UNITS, MAX_CPU_UNITS
 
       # --- [SSD WRITE PROTECTION] ---
       - WHISPER_TEMP_DIR=/tmp/whisper
@@ -687,6 +688,8 @@ services:
     volumes:
       # Persistent cache for AI models and pre-compiled hardware binaries (NPU)
       - ./model_cache:/app/model_cache
+      # Persistent storage for task history, settings, telemetry and logs
+      - ./data:/app/data
       # Recommended: Map your media volumes to enable instant (0-copy) local processing
       # The service will prioritize reading these files directly over network uploads.
       - /path/to/my/media:/media
