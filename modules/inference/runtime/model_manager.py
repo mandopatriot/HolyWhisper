@@ -244,7 +244,7 @@ def run_transcription(
     task = str(task or "transcribe").strip().lower()
     _LIFECYCLE_STATE["last_activity"] = time.time()
     perf = {"dur_iso": 0}
-    with model_lock_ctx() as (model, unit_id), translation_swap.for_unit(model, unit_id, task, _build_engine, _POOL_LOCK) as model:
+    with model_lock_ctx() as (model, unit_id), translation_swap.for_unit(model, unit_id, task, _build_engine) as model:
         _update_audio_duration_metadata(audio_path)
 
         processed_path = _isolate_vocals_if_needed(audio_path, unit_id, perf)
