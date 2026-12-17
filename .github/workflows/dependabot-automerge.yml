@@ -1,0 +1,43 @@
+name: dependabot auto-merge
+
+# Turns on auto-merge for Dependabot's patch and minor updates, so they merge once the required
+# checks pass (the ruleset). Majors wait for a person, and so does the GPU stack (OpenVINO,
+# GenAI, the tokenizers, Level Zero, torch and ONNX Runtime) whatever the update type: those
+# change what runs on the Arc A380 and are checked there first. pull_request, not
+# pull_request_target; nothing from the pull request is checked out or run.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions: {}
+
+jobs:
+  automerge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: github.event.pull_request.user.login == 'dependabot[bot]' && github.event.pull_request.head.repo.full_name == github.repository
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - id: meta
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98  # v3.1.0
+      - name: Auto-merge patch and minor, outside the GPU stack
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          UPDATE: ${{ steps.meta.outputs.update-type }}
+          NAMES: ${{ steps.meta.outputs.dependency-names }}
+        run: |
+          # The GPU stack first, so its majors are labelled too.
+          if printf '%s' "$NAMES" | grep -Eiq 'openvino|genai|tokenizers|level-zero|level_zero|torch|onnxruntime'; then
+            gh pr edit "$PR" --add-label "needs-a380-check"
+            echo "GPU stack ($NAMES): waits for an Arc A380 check."
+            exit 0
+          fi
+          case "$UPDATE" in
+            version-update:semver-patch|version-update:semver-minor) ;;
+            *) echo "A $UPDATE update waits for a person."; exit 0 ;;
+          esac
+          gh pr merge "$PR" --auto --merge
