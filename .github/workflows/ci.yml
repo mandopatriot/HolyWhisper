@@ -111,7 +111,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [cpu, intel, intel-xpu, nvidia, nvidia-whisperx, full, nvidia-intel, amd, amd-rocm-torch]
+        target: [cpu, intel, intel-xpu, nvidia, nvidia-whisperx, full, nvidia-intel]
     permissions:
       contents: read
       actions: write
@@ -710,7 +710,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [cpu, intel, intel-xpu, nvidia, nvidia-whisperx, full, nvidia-intel, amd, amd-rocm-torch]
+        target: [cpu, intel, intel-xpu, nvidia, nvidia-whisperx, full, nvidia-intel]
     permissions:
       contents: read
     env:

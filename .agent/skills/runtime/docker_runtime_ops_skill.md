@@ -81,10 +81,8 @@ Ensure stable containerized operation across CPU, Intel, NVIDIA, and AMD hosts.
        the Intel GPU. **Requires Arc (Alchemist) or newer** -- on older iGPUs torch reports
        XPU as available and then fails to execute, so those fall back to CPU.
      - `nvidia-whisperx` (~18.4 GB): `nvidia` plus WhisperX, i.e. speaker diarization
-       without `full`'s Intel and AMD stacks. Needs an NVIDIA GPU; degrades to CPU without one.
-     - `amd-rocm-torch` (~21.8 GB): `amd` plus the ROCm PyTorch build, so OPENAI-WHISPER runs
-       on the AMD GPU. CTranslate2 still has no ROCm backend, so FASTER-WHISPER stays on CPU.
-     - `full` (`target: full`, default, ~29.8 GB uncompressed on disk, measured locally): all vendors + CPU-optimized WhisperX diarization stack.
+       without `full`'s Intel stack. Needs an NVIDIA GPU; degrades to CPU without one.
+     - `full` (`target: full`, default, ~29.8 GB uncompressed on disk, measured locally): NVIDIA + Intel + CPU-optimized WhisperX diarization stack.
        The isolated WhisperX runtime is installed during the image build as root, then the
        final image returns to the non-root `nobody` runtime user. Its installation layer
        runs the shared artifact stripper, as do the AMD/ROCm layers, so `__pycache__` and

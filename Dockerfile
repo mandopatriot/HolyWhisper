@@ -52,7 +52,7 @@ RUN ./configure --prefix=/usr/local --disable-debug --disable-doc --disable-stat
 #   - Intel-bearing targets (intel, nvidia-intel, full) keep the OpenVINO runtime, which
 #     supplies /opt/intel/openvino, the Level Zero + NPU drivers, Python and
 #     VIRTUAL_ENV=/opt/venv.
-#   - Non-Intel targets (cpu, nvidia, amd) build on plain ubuntu:24.04, dropping ~860MB of
+#   - Non-Intel targets (cpu, nvidia) build on plain ubuntu:24.04, dropping ~860MB of
 #     Intel driver stack. Python and the venv are reconstructed explicitly below.
 # Non-Intel targets must pass:
 #   --build-arg RUNTIME_BASE=ubuntu:24.04@sha256:33ceb71981b602c1a7443a53469e4dba065f7503eab3078a2d7a57a2ab987517
@@ -220,7 +220,7 @@ RUN --mount=type=cache,target=/root/.cache \
   apt-get install -y --no-install-recommends build-essential=* python3-dev=* && \
   PYTHONDONTWRITEBYTECODE=1 python3 -m pip install --no-cache-dir "poetry==${POETRY_VERSION}" && \
   # 2, not 4. BuildKit runs the independent stages of a target concurrently, so on the
-  # heaviest one (amd-rocm-torch: the ROCm stack plus a forced torch reinstall) this resolve
+  # heaviest one (then amd-rocm-torch: the ROCm stack plus a forced torch reinstall) this resolve
   # overlaps ort-builder's four ONNX Runtime wheels and the apt fetches. Cold-built on
   # 2026-09-08 that combination exhausted the link and poetry died with ReadTimeoutError on
   # five consecutive attempts, a different package each time and never a resolution error --
@@ -250,7 +250,7 @@ RUN --mount=type=cache,target=/root/.cache \
   apt-get install -y --no-install-recommends build-essential=* python3-dev=* && \
   PYTHONDONTWRITEBYTECODE=1 python3 -m pip install --no-cache-dir "poetry==${POETRY_VERSION}" && \
   # 2, not 4. BuildKit runs the independent stages of a target concurrently, so on the
-  # heaviest one (amd-rocm-torch: the ROCm stack plus a forced torch reinstall) this resolve
+  # heaviest one (then amd-rocm-torch: the ROCm stack plus a forced torch reinstall) this resolve
   # overlaps ort-builder's four ONNX Runtime wheels and the apt fetches. Cold-built on
   # 2026-09-08 that combination exhausted the link and poetry died with ReadTimeoutError on
   # five consecutive attempts, a different package each time and never a resolution error --
@@ -289,18 +289,17 @@ RUN --mount=type=cache,target=/root/.cache \
 # Keeping these in a discarded builder means no target carries another vendor's runtime.
 USER nobody
 
-# base, not deps-cuda: this stage only pip-installs four ONNX Runtime wheels into /out and
-# every target then COPYs from it. Inheriting deps-cuda made CPU, Intel, Intel-XPU and AMD
+# base, not deps-cuda: this stage only pip-installs three ONNX Runtime wheels into /out and
+# every target then COPYs from it. Inheriting deps-cuda made CPU, Intel and Intel-XPU
 # builds materialize the ~3.3GB CUDA dependency layer purely as a build-graph dependency of
 # a stage whose output does not use it.
 FROM base AS ort-builder
 USER root
 RUN --mount=type=cache,target=/root/.cache \
-  mkdir -p /out/cpu /out/nvidia /out/intel /out/amd && \
+  mkdir -p /out/cpu /out/nvidia /out/intel && \
   python3 -m pip install --no-cache-dir "onnxruntime~=1.27.0" --target /out/cpu --no-dependencies && \
   python3 -m pip install --no-cache-dir "onnxruntime-gpu~=1.29.0" --target /out/nvidia --no-dependencies && \
   python3 -m pip install --no-cache-dir "onnxruntime-openvino~=1.24.0" --target /out/intel --no-dependencies && \
-  python3 -m pip install --no-cache-dir "onnxruntime-rocm==1.22.2.post3" --target /out/amd --no-dependencies && \
   { find /out -type d -name __pycache__ -prune -exec rm -rf {} + 2>/dev/null || true; }
 # The `|| true` is braced around the find alone. Unbraced it applied to the whole && chain,
 # because `||` binds looser than `&&`: a failed onnxruntime install then produced a
@@ -334,24 +333,6 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
 RUN python3 /usr/local/build/verify_openvino_versions.py
 USER nobody
 
-FROM deps-cpu AS sys-amd
-USER root
-RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
-  --mount=type=cache,target=/var/lib/apt,sharing=locked \
-  /usr/local/build/install_rocm.sh && \
-  /usr/local/build/prune_rocm.sh && \
-  /usr/local/build/strip_build_artifacts.sh
-ENV PATH=/opt/rocm/bin:${PATH}
-# Appended, not prepended, for the same reason as sys-full below: the base image's path
-# puts the system OpenCL ICD loader first, and putting /opt/rocm/lib in front overrides it
-# with ROCm's own. sys-amd inherits deps-cpu and has no Intel plugin of its own, so the
-# ordering matters less here than in sys-full -- it is kept identical so the two stages
-# cannot drift into disagreeing about which loader wins.
-ENV LD_LIBRARY_PATH=${LD_LIBRARY_PATH}:/opt/rocm/lib
-ENV ROCBLAS_TENSILE_LIBPATH=/usr/lib/x86_64-linux-gnu/rocblas/current/library
-ENV HSA_ENABLE_DXG_DETECTION=1
-USER nobody
-
 FROM sys-cuda AS sys-nvidia-intel
 USER root
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
@@ -360,22 +341,9 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
 RUN python3 /usr/local/build/verify_openvino_versions.py
 USER nobody
 
+# NVIDIA plus Intel, the base of the full target. HolyWhisper ships no AMD (ROCm) build: no AMD
+# host has been available to validate one, so AMD GPUs use the cpu image for now.
 FROM sys-nvidia-intel AS sys-full
-USER root
-RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
-  --mount=type=cache,target=/var/lib/apt,sharing=locked \
-  /usr/local/build/install_rocm.sh && \
-  /usr/local/build/prune_rocm.sh && \
-  /usr/local/build/strip_build_artifacts.sh
-ENV PATH=/opt/rocm/bin:${PATH}
-# Appended, not prepended. sys-full inherits sys-nvidia-intel, whose base path puts the
-# system OpenCL ICD loader first so the OpenVINO GPU plugin can enumerate
-# /etc/OpenCL/vendors/intel.icd. Putting /opt/rocm/lib in front overrode that loader
-# with ROCm's own, and the Intel GPU disappeared from a target that exists to have both.
-ENV LD_LIBRARY_PATH=${LD_LIBRARY_PATH}:/opt/rocm/lib
-ENV ROCBLAS_TENSILE_LIBPATH=/usr/lib/x86_64-linux-gnu/rocblas/current/library
-ENV HSA_ENABLE_DXG_DETECTION=1
-USER nobody
 
 # Stage 5: Shippable targets. /app/libs/cpu is present in every one -- it is the
 # fallback modules/core/bootstrap.py resolves to when a vendor runtime is absent.
@@ -449,21 +417,6 @@ ARG WHISPER_BUILD=""
 ENV WHISPER_BUILD=${WHISPER_BUILD}
 CMD ["python3", "whisper_pro_asr.py"]
 
-FROM sys-amd AS amd
-ENV WHISPER_IMAGE_EDITION=amd
-COPY --from=ort-builder /out/cpu /app/libs/cpu
-COPY --from=ort-builder /out/amd /app/libs/amd
-USER root
-RUN /usr/local/build/verify_ort_provider_links.sh
-RUN /usr/local/build/strip_build_artifacts.sh
-USER nobody
-EXPOSE 9000
-# The commit this image was built from (shown as "build" in / and /status). Last, so a new
-# commit rebuilds only this layer.
-ARG WHISPER_BUILD=""
-ENV WHISPER_BUILD=${WHISPER_BUILD}
-CMD ["python3", "whisper_pro_asr.py"]
-
 FROM sys-nvidia-intel AS nvidia-intel
 ENV WHISPER_IMAGE_EDITION=nvidia-intel
 COPY --from=ort-builder /out/cpu /app/libs/cpu
@@ -501,22 +454,6 @@ ARG WHISPER_BUILD=""
 ENV WHISPER_BUILD=${WHISPER_BUILD}
 CMD ["python3", "whisper_pro_asr.py"]
 
-# Stage 8: AMD with ROCm PyTorch -- opt-in, because the ROCm torch wheel adds ~7.7GB even
-# after pruning (14.1GB -> ~21.8GB) and only accelerates the torch-based engines.
-# CTranslate2 has no ROCm backend and UVR already uses onnxruntime-rocm, so the plain
-# `amd` target stays lean for everyone who does not need GPU openai-whisper.
-FROM amd AS amd-rocm-torch
-ENV WHISPER_IMAGE_EDITION=amd-rocm-torch
-USER root
-RUN --mount=type=cache,target=/root/.cache /usr/local/build/install_rocm_torch.sh
-USER nobody
-EXPOSE 9000
-# The commit this image was built from (shown as "build" in / and /status). Last, so a new
-# commit rebuilds only this layer.
-ARG WHISPER_BUILD=""
-ENV WHISPER_BUILD=${WHISPER_BUILD}
-CMD ["python3", "whisper_pro_asr.py"]
-
 # Stage 9: Intel with XPU PyTorch -- opt-in, because the XPU torch build plus Intel's
 # oneAPI/SYCL runtime adds ~6GB (5.2GB -> ~11.2GB) and only accelerates the torch-based
 # engines. INTEL-WHISPER (OpenVINO) and UVR (onnxruntime-openvino) do not use torch, so
@@ -546,7 +483,6 @@ ENV WHISPER_IMAGE_EDITION=full
 COPY --from=ort-builder /out/cpu /app/libs/cpu
 COPY --from=ort-builder /out/nvidia /app/libs/nvidia
 COPY --from=ort-builder /out/intel /app/libs/intel
-COPY --from=ort-builder /out/amd /app/libs/amd
 COPY --from=whisperx-libs /out/whisperx /app/libs/whisperx
 ENV WHISPERX_LIB_PATH=/app/libs/whisperx
 USER root

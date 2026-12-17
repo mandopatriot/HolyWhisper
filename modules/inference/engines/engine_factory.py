@@ -72,8 +72,8 @@ def _resolve_torch_device(unit: dict) -> str:
 
     Wider than :func:`_resolve_device_str` because torch reaches hardware CTranslate2
     cannot. Which build is installed is per-image, so this asks torch rather than
-    assuming: the intel target ships an XPU build, the opt-in amd-rocm-torch target a
-    ROCm one, and everything else CUDA or CPU.
+    assuming: the intel-xpu target ships an XPU build, a host-built image may carry a ROCm one,
+    and everything else CUDA or CPU.
 
     ROCm torch deliberately reports ``cuda`` as its device string (and sets
     ``torch.version.hip``), so an AMD unit maps to "cuda" rather than anything ROCm-named.

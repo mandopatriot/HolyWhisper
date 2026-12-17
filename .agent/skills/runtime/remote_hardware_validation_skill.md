@@ -1,8 +1,7 @@
 # Remote Hardware Validation Skill
 
 This skill documents how to validate accelerator paths on a host other than the working
-machine, over SSH. It complements `runtime/intel_hardware_inference_skill.md` and
-`runtime/amd_hardware_inference_skill.md`, which describe the runtime behaviour itself;
+machine, over SSH. It complements `runtime/intel_hardware_inference_skill.md`, which describes the runtime behaviour itself;
 this one covers executing that validation elsewhere without producing a false green.
 
 ## When To Use
