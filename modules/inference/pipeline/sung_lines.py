@@ -32,7 +32,7 @@ import numpy as np
 
 from modules.core import config_sung, engine_registry, utils
 from modules.inference.engines import extra_speech
-from modules.inference.pipeline import sound_tagger, sung_models, sung_rule, vad, voice_embedder
+from modules.inference.pipeline import selective_isolation, sound_tagger, sung_models, sung_rule, vad, voice_embedder
 
 logger = logging.getLogger(__name__)
 
@@ -194,10 +194,18 @@ def _given_or_tagged(steps: Any, mix_path: str, checked: bool, pause: Optional[C
 
 def _steps(mix_path: str, checked: bool, pause: Optional[Callable[[], Any]]) -> Any:
     """The tagger's Speech and Singing per step over the request's audio; None when ``auto`` (``checked``) leaves it alone."""
+    cached = selective_isolation.cached_steps(mix_path, config_sung.SUNG_LINES_TAGGER_STEP_SEC)
+    if cached is not None:
+        return _long_enough(cached, checked)
     mix = _audio_to_judge(mix_path, checked)
     if mix is None:
         return None
     return sound_tagger.tags(mix, sung_models.tagger_weights(), pause, config_sung.SUNG_LINES_TAGGER_STEP_SEC)
+
+
+def _long_enough(steps: Any, checked: bool) -> Any:
+    """Tags selective isolation already computed, or None when ``auto`` (``checked``) leaves audio this short alone."""
+    return None if checked and _too_short(len(steps) * config_sung.SUNG_LINES_TAGGER_STEP_SEC) else steps
 
 
 def _audio_to_judge(mix_path: str, checked: bool) -> Any:
