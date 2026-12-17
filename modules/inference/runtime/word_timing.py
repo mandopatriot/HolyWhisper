@@ -6,10 +6,11 @@ each leans differently:
 - ``"dtw"``: Whisper's cross-attention alignment (the openai-whisper DTW method), used by
   INTEL-WHISPER, FASTER-WHISPER and OPENAI-WHISPER, and by the Whisper companion that serves
   PARAKEET and CANARY requests their own model can't take (nemo_routing). Its words run early
-  by a steady amount (about 0.17 s against Parakeet on a full film). INTEL-WHISPER already
-  moves its words later by up to INTEL_WORD_LEAD_SEC and says so in
-  ``word_lead_corrected_sec``: that is the configured lead, the most any word moved, since a
-  word near the end of its audio moves only as far as that end.
+  by a steady amount that depends on the model (about 0.17 s for large-v3 and 0.08 s for
+  large-v3-turbo against Parakeet). INTEL-WHISPER already moves its words later by its model's
+  lead (intel_words.lead_for: INTEL_WORD_LEAD_SEC when that is set, else the model's own) and
+  says so in ``word_lead_corrected_sec``: that lead is the most any word moved, since a word
+  near the end of its audio moves only as far as that end.
 - ``"asr"``: the model's own token timestamps (PARAKEET on its own model, which tags those
   segments; base.SegmentWrapper.word_timing). CANARY's export has no token timestamps, so its
   own segments carry no words, and only its companion's words are ever timed.
@@ -27,7 +28,7 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
-from modules.core import engine_registry
+from modules.core import config, engine_registry
 from modules.inference.engines import intel_words
 
 WORD_TIMING = "word_timing"
@@ -59,7 +60,7 @@ def markers(engine: str, segments: list[Any]) -> dict[str, Any]:
     else:
         _untag(segments)
     if kind in ("dtw", "asr"):
-        return {WORD_TIMING: kind, **intel_words.lead_marker(engine, segments)}
+        return {WORD_TIMING: kind, **intel_words.lead_marker(engine, segments, intel_words.lead_for(config.model_id_for_engine(engine)))}
     return {WORD_TIMING: kind} if kind else {}
 
 
