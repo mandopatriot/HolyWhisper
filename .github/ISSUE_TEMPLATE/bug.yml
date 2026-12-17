@@ -6,7 +6,8 @@ body:
     attributes:
       value: |
         Thanks for the report. Before posting logs, take out anything private: addresses, API keys and paths to your media.
-        To report a security problem, use [private vulnerability reporting](https://github.com/mandopatriot/HolyWhisper/security/advisories/new) instead.
+        To report a security problem, use
+        [private vulnerability reporting](https://github.com/mandopatriot/HolyWhisper/security/advisories/new) instead.
   - type: input
     id: image
     attributes:
@@ -24,6 +25,7 @@ body:
         - Intel NPU
         - NVIDIA GPU
         - CPU only
+        - AMD GPU host (running the cpu image)
         - Other
     validations:
       required: true
