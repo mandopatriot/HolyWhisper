@@ -87,6 +87,15 @@ ARG UBUNTU_SNAPSHOT
 COPY --chmod=755 scripts/docker/apt_snapshot.sh /usr/local/bin/apt-snapshot
 RUN --mount=type=bind,from=ca-source,source=/etc/ssl/certs/ca-certificates.crt,target=/run/ca-bootstrap.crt \
     apt-snapshot "${UBUNTU_SNAPSHOT}" && rm /usr/local/bin/apt-snapshot
+# The pin above changes where apt looks, not what's installed: the base image's own packages are as
+# old as the base. Upgrading them from the same snapshot brings in Ubuntu's security fixes (the
+# OpenVINO base shipped login/passwd 1:4.13+dfsg1-4ubuntu3.2, CVE-2026-150246), and stays
+# repeatable because the snapshot is fixed. It runs before the purge and the flatten below, so
+# the old versions never ship.
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+  --mount=type=cache,target=/var/lib/apt,sharing=locked \
+  apt-get update && \
+  apt-get upgrade -y --no-install-recommends -o Dpkg::Options::=--force-confold
 # The OpenVINO base installs Ubuntu's python3-pip, which pulls in setuptools 68.1.2, wheel 0.42.0
 # and pkg_resources (Trivy: CVE-2024-6345, CVE-2025-47273, CVE-2026-24049). Nothing uses them: every
 # pip call runs the /opt/venv pip, and a venv needs python3-venv, not python3-pip. Purged here,
