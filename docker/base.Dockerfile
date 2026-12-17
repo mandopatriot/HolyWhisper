@@ -13,15 +13,22 @@
 # The install steps bind-mount scripts/docker at /usr/local/build, where the app Dockerfile copies
 # it, because the install scripts call their helpers (prune_os_docs.sh) by that path.
 
-# Ubuntu packages come from this snapshot.ubuntu.com date (scripts/docker/apt_snapshot.sh).
-# Empty: the live archive (the weekly job's fallback when the snapshot keeps failing).
-ARG UBUNTU_SNAPSHOT=
-ARG RUNTIME_BASE=ubuntu:24.04@sha256:33ceb71981b602c1a7443a53469e4dba065f7503eab3078a2d7a57a2ab987517
+# Ubuntu packages come from this snapshot.ubuntu.com date (scripts/docker/apt_snapshot.sh); the
+# weekly job passes that day's date. Empty: the live archive, which the job uses only as its
+# fallback and then also passes APT_SOURCE=archive, so the labels stay true.
+ARG UBUNTU_SNAPSHOT=20261217T000000Z
+# Which runtime base the os targets start from: one of the two named stages below, whose FROM
+# pins Dependabot keeps current.
+ARG RUNTIME_BASE=ubuntu-runtime
 # Recorded as image labels: where the packages came from (snapshot or archive) and which date.
 ARG APT_SOURCE=snapshot
 
 # The CA bundle a base without one reaches snapshot.ubuntu.com with. Bind-mounted, never copied.
 FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS ca-source
+
+# The two runtime bases, as stages so Dependabot sees and updates their digests.
+FROM ubuntu:24.04@sha256:33ceb71981b602c1a7443a53469e4dba065f7503eab3078a2d7a57a2ab987517 AS ubuntu-runtime
+FROM openvino/ubuntu24_runtime:2026.5.1@sha256:10c6bdf111559f1022c50e1cce245e33cda9364433fdddfdb1d7f971425a71b0 AS openvino-runtime
 
 # --- ffmpeg ---------------------------------------------------------------------------------
 FROM ubuntu:24.04@sha256:33ceb71981b602c1a7443a53469e4dba065f7503eab3078a2d7a57a2ab987517 AS ffmpeg-build
@@ -85,6 +92,7 @@ LABEL org.opencontainers.image.title="holywhisper-base ffmpeg" \
 # nothing).
 FROM ${RUNTIME_BASE} AS os-unflattened
 USER root
+ENV DEBIAN_FRONTEND=noninteractive
 ARG UBUNTU_SNAPSHOT
 COPY --chmod=755 scripts/docker/apt_snapshot.sh /usr/local/bin/apt-snapshot
 RUN --mount=type=bind,from=ca-source,source=/etc/ssl/certs/ca-certificates.crt,target=/run/ca-bootstrap.crt \
@@ -94,7 +102,7 @@ RUN --mount=type=bind,from=ca-source,source=/etc/ssl/certs/ca-certificates.crt,t
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
   --mount=type=cache,target=/var/lib/apt,sharing=locked \
   apt-get update && \
-  apt-get upgrade -y --no-install-recommends -o Dpkg::Options::=--force-confold
+  apt-get upgrade -y --with-new-pkgs --no-install-recommends -o Dpkg::Options::=--force-confold
 # The OpenVINO base's python3-pip pulls in setuptools, wheel and pkg_resources with known CVEs;
 # nothing uses them (every pip call runs /opt/venv's pip). Purged before the flatten.
 RUN rm -rf /opt/intel/openvino/samples /opt/intel/openvino/docs \

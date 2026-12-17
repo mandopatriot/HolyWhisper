@@ -19,12 +19,12 @@ These are build inputs for HolyWhisper's own images, not images to run. Use `ghc
 | `openvino-2026.5.1-cuda-<snapshot>` | the line above | CUDA runtime libraries | nvidia-intel, full |
 | `ffmpeg-9.0.2-<snapshot>` | FFmpeg's signed release tarball | `/usr/local` FFmpeg binaries, libraries and headers | all |
 
-- `<snapshot>` is the `snapshot.ubuntu.com` date the packages came from, like `20261220T000000Z`.
+- `<snapshot>` is the build day, like `20261220T000000Z`. Normally that's also the `snapshot.ubuntu.com` date the packages came from. An image built by the archive fallback (below) carries the same day in its tag, but its packages are the live archive's.
 - Each flavour also has a `<flavour>-latest` tag that moves with each build.
 - Labels on every image:
 
   - `holywhisper.apt-source`: `snapshot`, or `archive` when the fallback below was used;
-  - `holywhisper.snapshot`: the date.
+  - `holywhisper.snapshot`: the snapshot date, empty on an `archive` image.
 
 ## When they're built
 
@@ -34,7 +34,7 @@ These are build inputs for HolyWhisper's own images, not images to run. Use `ghc
 - when run by hand;
 - on a push to `main` that changes `docker/base.Dockerfile`, the install scripts it uses, or the workflow itself.
 
-Packages come from that day's snapshot. A pull request that changes one of those files builds every flavour without pushing, and that build is its test.
+Packages come from that day's snapshot. A pull request that changes one of those files builds every flavour without pushing, in a job with read-only permissions, and that build is its test.
 
 If a flavour's build still fails after apt's retries (`snapshot.ubuntu.com` answering 5xx for a
 long stretch), the job rebuilds it from the live Ubuntu archive. It then marks the run with a
@@ -50,4 +50,4 @@ docker buildx build -f docker/base.Dockerfile --target os \
 
 For the other flavours, use `--target os-cuda`, `os-intel`, `os-intel-cuda` or `ffmpeg`. The two
 `os-intel` targets also need
-`--build-arg RUNTIME_BASE=openvino/ubuntu24_runtime:2026.5.1@sha256:10c6bdf111559f1022c50e1cce245e33cda9364433fdddfdb1d7f971425a71b0`.
+`--build-arg RUNTIME_BASE=openvino-runtime`, the stage that pins the OpenVINO runtime image. Without `UBUNTU_SNAPSHOT`, the build uses the snapshot date pinned in the Dockerfile.
