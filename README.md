@@ -120,7 +120,8 @@ Every setting: [docs/SETTINGS.md](docs/SETTINGS.md) and [docs/REFERENCE.md](docs
 Against [subgen](https://github.com/McCloudS/subgen) 2026.12.7, the other self-hosted Whisper
 server for Bazarr, on the same hardware with the same audio. Each run is scored against the
 human subtitles of ten TV episodes and films, about 6.8 hours of audio. HolyWhisper runs its
-defaults. subgen runs its own defaults with each of its two models. The method and every
+defaults, with vocal isolation and word timing on for the A380 (on by default in the GPU
+images from 2.0.0). subgen runs its own defaults with each of its two models. The method and every
 per-title number are in [docs/COMPARISON.md](docs/COMPARISON.md).
 
 On an Intel Arc A380 (subgen's `vulkan` image, whisper.cpp)

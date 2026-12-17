@@ -232,7 +232,7 @@ The `vad_filter` parameter (default: `true`) enables Voice Activity Detection to
 | default pad (400 ms) | 0.141 | 2246 | 51.7% | 3 |
 | `VAD_SPEECH_PAD_MS=1200` | 0.131 | 2260 | 48.1% | 2 |
 
-In the pad study without the word layout, 1200 ms lowered WER on every one of the five titles and cut deletions by about a sixth. The costs are slightly looser line starts, a few more loop cues, and time: those runs took about 1.6 to 1.9 times as long, measured with other work running, so the figure is indicative only. 800 and 900 ms are worse than either, with about twice as many lowercase streams. On INTEL-WHISPER this setting also replaces its own 500 ms padding, which hasn't been measured at 1200.
+In the pad study without the word layout, 1200 ms lowered WER on every one of the five titles and cut deletions by about a sixth. The costs are line starts (within 0.2 s of the human line, 51.7% falls to 48.1% in the table above) and time: those runs took about 1.6 to 1.9 times as long, measured with other work running, so the figure is indicative only. 800 and 900 ms are worse than either, with about twice as many lowercase streams. On INTEL-WHISPER this setting also replaces its own 500 ms padding, which hasn't been measured at 1200.
 
 ### large-v3-turbo on an Intel GPU
 
