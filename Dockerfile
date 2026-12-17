@@ -472,7 +472,7 @@ ARG WHISPER_BUILD=""
 ENV WHISPER_BUILD=${WHISPER_BUILD}
 CMD ["python3", "whisper_pro_asr.py"]
 
-# Stage 10: Every vendor in one image, plus WhisperX. Supported, but the wrong default for a
+# Stage 10: NVIDIA and Intel in one image, plus WhisperX. Supported, but the wrong default for a
 # host whose hardware IS known: every capability it offers is available from a smaller,
 # purpose-built target above, and it is by far the largest. Its reason to exist is a host
 # whose hardware is not known ahead of time, or one image serving a mixed fleet -- which is

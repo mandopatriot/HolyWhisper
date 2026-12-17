@@ -1,11 +1,10 @@
 ---
-# Full target: NVIDIA + Intel + AMD, with WhisperX speaker diarization.
+# Full target: NVIDIA + Intel, with WhisperX speaker diarization.
 # Usage: docker compose -f docker-compose.yml -f docker-compose.full.yml up -d
 # Set BUILD_TARGET=full in .env.
 #
-# Passes through every vendor's devices, including /dev/kfd for AMD. On a host missing one
-# of them, prefer the narrower override file instead -- Compose fails if a listed device
-# does not exist, so a machine with no AMD GPU should use docker-compose.nvidia-intel.yml.
+# Passes through both vendors' devices. On a host missing one of them, prefer the narrower
+# override file instead -- Compose fails if a listed device does not exist.
 services:
   whisper-pro-asr:
     build:
