@@ -39,7 +39,7 @@ services:
     # 1. Intel Silicon (NPU/GPU)
     # Linux Intel hosts:
     # group_add:
-    #   - "991"  # Intel render/accel group on Linux hosts
+    #   - "${HOST_INTEL_RENDER_GID:?set it in .env}"  # the render nodes' group: stat -c '%g' /dev/dri/renderD* | head -1
     # devices:
     #   - /dev/dri:/dev/dri # Intel iGPU / Arc (all render nodes)
     #   - /dev/accel:/dev/accel # Intel NPU (all accel nodes)
@@ -236,11 +236,12 @@ disable` anywhere in the tree. Where a check genuinely does not apply, the exemp
 reviewable line in a config file rather than an invisible comment:
 
 - Production code is linted with `.pylintrc`, which disables nothing.
-- Tests are linted with `.pylintrc-tests`, which relaxes exactly five checks that make a
+- Tests are linted with `.pylintrc-tests`, which relaxes exactly six checks that make a
   test suite unwritable otherwise (`protected-access` — reaching into internals is the
   unit under test; `attribute-defined-outside-init` — pytest sets state in fixtures;
-  `too-few-public-methods`; `duplicate-code`; and `unused-argument`, because a test double
-  must mirror the real callee's keyword names even for parameters it ignores).
+  `too-few-public-methods`; `duplicate-code`; `unused-argument`, because a test double
+  must mirror the real callee's keyword names even for parameters it ignores; and
+  `consider-using-with`, because a stand-in for `open` must return a live handle).
 - A deferred import uses `importlib.import_module(...)` rather than a function-level
   `import` statement, which neither ruff nor pylint flags.
 - A deliberately broad handler catches through a module constant,
@@ -386,7 +387,7 @@ The service is highly tunable via environment variables in `docker-compose.yml`.
 | Variable | Default | Purpose |
 | :--- | :--- | :--- |
 | **Runtime Control** | | |
-| `ASR_DEVICE` | `AUTO` | Inference target: `AUTO`, `CUDA`, or `CPU`. |
+| `ASR_DEVICE` | `AUTO` | Inference target: `AUTO`, `CUDA`, `GPU` (an Intel GPU), `NPU` (an Intel NPU) or `CPU`. `AMD` is accepted too, but no HolyWhisper image drives an AMD GPU. The settings API refuses any other value. |
 | `ASR_PREPROCESS_DEVICE` | `AUTO` | Inference target: `AUTO`, `NPU`, `GPU`, or `CPU`. AUTO uses the next available accelerator (CUDA, then an Intel NPU or GPU reported by OpenVINO) and falls back to CPU when needed. |
 | `ASR_MODEL` | `Systran/faster-whisper-large-v3`; `large-v3-turbo` when it's unset (or empty) and `FASTER-WHISPER` runs on the CPU; `OpenVINO/whisper-large-v3-turbo-fp16-ov` for `INTEL-WHISPER` when unset | Model ID (HuggingFace) or local path. Left unset or empty on a host whose ASR runs with `FASTER-WHISPER` on the CPU, the default is large-v3-turbo. Two `INTEL-WHISPER` cases differ: (1) on a host with no Intel GPU or NPU, `INTEL-WHISPER` falls back to `FASTER-WHISPER` on the CPU and gets turbo; (2) `INTEL-WHISPER` itself uses OpenVINO weights: by default large-v3-turbo's fp16 export (`OpenVINO/whisper-large-v3-turbo-fp16-ov`, pinned to one revision, cached in `whisper-openvino-turbo`), on an Intel GPU, an NPU, or the CPU after an NPU that can't run the model. Setting `ASR_MODEL=Systran/faster-whisper-large-v3` keeps `INTEL-WHISPER` on the earlier default, large-v3 (`OpenVINO/whisper-large-v3-fp16-ov`, pinned, in `whisper-openvino`, where an existing cache already has it). On the Arc A380, turbo decoded nine titles about 3.2× faster than large-v3 with its worker at about 2 GB instead of 5–6.7 GB, at WER 0.187 against 0.178 ([docs/TUNING.md](TUNING.md#large-v3-turbo-on-an-intel-gpu)). The `PARAKEET`/`CANARY` Whisper companion keeps large-v3. **Turbo can't translate**: it was trained to transcribe only, and asked to translate it returns the source language. So while turbo is in use (the CPU or INTEL default), `task=translate` and `/v1/audio/translations` are refused with HTTP 400 and a message saying so, never answered in the wrong language; to translate, set `ASR_MODEL=Systran/faster-whisper-large-v3`: large-v3, the earlier default, which translated before this change (translation itself has not been re-measured). On `FASTER-WHISPER` (CPU), turbo is kept in its own CTranslate2 cache directory (`whisper-turbo`) and runs with a 0.3 speech threshold unless `VAD_THRESHOLD` is set: on five CPU titles, 2189 spoken lines of 2400 kept against large-v3's 2153 at WER 0.142 against 0.148. Turbo was about 3x faster than large-v3 (measured at 0.5; 0.3 decodes more speech) ([docs/TUNING.md](TUNING.md#large-v3-turbo-on-the-cpu)). Set `ASR_MODEL` to any value, `Systran/faster-whisper-large-v3` included, to choose the weights yourself. With `PARAKEET`/`CANARY` this is the **Whisper companion** that answers language detection and every language the NeMo model does not cover. |
 | `ASR_ENGINE` | `AUTO` | Selects ASR backend engine. Options: `AUTO`, `FASTER-WHISPER`, `INTEL-WHISPER`, `OPENAI-WHISPER`, `WHISPERX`, `PARAKEET`, `CANARY`. `AUTO` resolves to `FASTER-WHISPER` on every host. Invalid values fail startup. |
@@ -676,7 +677,7 @@ services:
       - ASR_PREPROCESS_THREADS=4
       # Core limit for Media Normalization (0 = auto-detect system-wide)
       - FFMPEG_THREADS=4
-      # Max number of physical accelerators to use (default: all)
+      # Max number of physical accelerators to use (default: 1)
       - MAX_GPU_UNITS=1    # per vendor: MAX_CUDA_UNITS, MAX_GPU_UNITS, MAX_NPU_UNITS, MAX_CPU_UNITS
 
       # --- [SSD WRITE PROTECTION] ---

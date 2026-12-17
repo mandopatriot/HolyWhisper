@@ -36,12 +36,14 @@ from the table below. Models download on first start into `./model_cache` (about
 Intel GPU).
 
 Intel Arc or iGPU, with `docker run`. The container runs as your user, so it can write the
-two folders it keeps:
+two folders it keeps. It joins the group that owns the GPU's render nodes (`/dev/dri/renderD*`,
+the `render` group on most distributions, the same for every node). From a clone of the repo,
+`scripts/audit_hardware.sh --env` writes that group to `.env` for you:
 
 ```bash
 mkdir -p model_cache data
 docker run -d --name holywhisper -p 9000:9000 --user "$(id -u):$(id -g)" -e HOME=/tmp \
-  --device /dev/dri:/dev/dri --group-add "$(stat -c '%g' /dev/dri/renderD128)" \
+  --device /dev/dri:/dev/dri --group-add "$(stat -c '%g' /dev/dri/renderD* | head -1)" \
   -e ASR_ENGINE=INTEL-WHISPER -e INTEL_WORD_TIMESTAMPS=true -e ENABLE_VOCAL_SEPARATION=true \
   -v ./model_cache:/app/model_cache -v ./data:/app/data \
   ghcr.io/mandopatriot/holywhisper:intel
@@ -60,7 +62,7 @@ services:
     devices:
       - /dev/dri:/dev/dri
     group_add:
-      # In .env: echo "HOST_INTEL_RENDER_GID=$(stat -c '%g' /dev/dri/renderD128)" >> .env
+      # In .env: echo "HOST_INTEL_RENDER_GID=$(stat -c '%g' /dev/dri/renderD* | head -1)" >> .env
       - "${HOST_INTEL_RENDER_GID:?set HOST_INTEL_RENDER_GID in .env}"
     environment:
       - HOME=/tmp
