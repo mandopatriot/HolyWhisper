@@ -42,12 +42,12 @@ All core runtime modules are consolidated under `modules/core/` for improved org
 | **Vocal Isolation (UVR)** | ✅ | ✅ | ⚠️ (CPU) | ✅ (OpenVINO) | ✅ (OpenVINO) |
 | **VAD Verification** | ✅ | ✅ | ⚠️ (CPU) | ✅ | ✅ |
 | **Whisper ASR Inference** | ✅ | ✅ | ⚠️ (CPU Fallback) | ✅ *with `ASR_ENGINE=INTEL-WHISPER`; otherwise CPU* | ⚠️ (CPU Fallback) |
-| **Speaker Diarization** | ✅ | ✅ | ⚠️ (CPU) | ✅ | ✅ |
+| **Speaker Diarization** | ✅ | ✅ | ➖ (the `cpu` image has no WhisperX: unlabeled segments) | ✅ | ✅ |
 
-✅ measured on real hardware &nbsp;·&nbsp; ⚠️ works, but on CPU
+✅ measured on real hardware &nbsp;·&nbsp; ⚠️ works, but on CPU &nbsp;·&nbsp; ➖ not available
 
 HolyWhisper ships no AMD (ROCm) image for now, so an AMD host runs the `cpu` image and every
-stage runs on its CPU. See the AMD section of `docs/SETUP.md`, which must stay in step.
+stage runs on its CPU, except speaker diarization, which that image doesn't include. See the AMD section of `docs/SETUP.md`, which must stay in step.
 
 ---
 

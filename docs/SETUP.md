@@ -265,8 +265,198 @@ If nodes are visible but `OpenVINO target probe` reports GPU/NPU unavailable, th
 ## AMD GPUs
 
 HolyWhisper ships no AMD (ROCm) image for now: no AMD host has been available to validate
-one. On an AMD host, run the `cpu` image. The service still detects an AMD GPU and reports it
-on the status page, but nothing runs on it.
+one. On an AMD host, run the `cpu` image. The detection code is still in the service: with
+`/dev/kfd` and `/dev/dri` mapped into the container it can report the AMD GPU on the status page,
+but nothing runs on it. Without those mappings it isn't seen at all.
+
+## Runtime notes
+
+**Intel telemetry note**: Real Intel GPU/NPU utilization in dashboard hardware charts uses native Linux sysfs counters first, then Intel-native CLI probes (`intel_gpu_top` and `nputop`), then Windows performance counters, and only then compatibility inference values. Runtime resolves Intel sysfs metric nodes dynamically (instead of assuming `card0`/`accel0`) and accepts decimal/percent-style utilization payloads, reducing false `0%` GPU readings and `0/100` NPU oscillation. Synthetic fallback activity is stage-gated and only reports busy during actual UVR or inference/language-detection accelerator stages; initialization, standardization, uploads, and other non-accelerator stages stay at `0%`.
+
+Runtime now performs an automatic telemetry self-check during startup and logs `[intel-telemetry] Runtime diagnostics` with:
+
+- Device-node visibility (`/dev/dri`, `/dev/accel`, `/dev/dxg`)
+- Sysfs visibility (`/sys/class/drm`, `/sys/class/accel`, `/sys/bus/pci/drivers/intel_vpu`)
+- Intel telemetry tool availability (`intel_gpu_top`, `nputop`/`npu-top`, `timeout`)
+
+These diagnostics are generated automatically after update with no host-side setup steps.
+
+`intel_gpu_top` integration details:
+
+- Probe execution is bounded: runtime wraps `intel_gpu_top` with GNU `timeout` (when available) so JSON sampling exits cleanly instead of hanging indefinitely.
+- Non-zero timeout exits with stdout payload are treated as valid samples (for example `timeout` exit `124` with parseable JSON output).
+- Parser now accepts JSON numeric utilization keys (`busy`, `util`, `utilization`, `load`, `active`) even when `%` is omitted, plus nested `{"value": ...}` payloads.
+- Runtime also probes DRM engine busy counters (`/sys/class/drm/card*/engine/*/busy`) and derives utilization from deltas, which keeps Intel GPU telemetry working when PMU/perf-counter access for `intel_gpu_top` is restricted.
+
+Linux NPU integration details:
+
+- Runtime now probes `intel_vpu` cumulative busy-time counters (`npu_busy_time` and `npu_busy_time_us`) from sysfs paths (for example `/sys/bus/pci/drivers/intel_vpu/*/npu_busy_time_us`) and computes utilization from consecutive deltas.
+- This delta-based path is consulted before synthetic activity fallback, which helps avoid persistent `0%` chart values when direct `utilization` nodes are absent.
+
+Enable detailed telemetry trace logs when debugging chart mismatches:
+
+```bash
+INTEL_TELEMETRY_DEBUG=true docker compose up -d --build --force-recreate
+```
+
+This emits `[intel-telemetry]` log lines showing discovered sysfs paths, vendor filtering decisions, raw source values (`sysfs` / `intel_native_cli` / windows counters), and final selected source/value per GPU/NPU sample.
+
+**UVR OpenVINO device note**: For vocal separation, generic preprocess targets like `ASR_PREPROCESS_DEVICE=NPU` are resolved against OpenVINO runtime-reported device IDs. GPU slot selection is passed directly in OpenVINO `device_type` (for example `GPU.0`, `GPU.1`). NPU slot selection uses OpenVINO `load_config` with `DEVICE_ID` while keeping provider `device_type=NPU`, because the ORT OpenVINO provider in this runtime rejects dotted NPU `device_type` values such as `NPU.0`. When `ASR_PREPROCESS_DEVICE=AUTO`, the runtime selects the next available Intel accelerator in OpenVINO discovery order and falls back to CPU if no Intel accelerator is available.
+
+**OpenVINO compatibility note**: The runtime image pins OpenVINO 2026.5.1. The base image (`openvino/ubuntu24_runtime`) puts its own OpenVINO Python packages first on `PYTHONPATH`, so its tag and the `openvino`/`openvino-genai`/`openvino-tokenizers` pins in `pyproject.toml` must always move together; the Intel image build runs `scripts/docker/verify_openvino_versions.py` and fails if Python would import a different version than the one installed. Intel startup logs include ONNX Runtime/OpenVINO versions, provider paths, available devices, and Linux node visibility to distinguish device-mapping failures from provider compatibility failures. Hardware validation must confirm provider/device metadata identifies `GPU`; CPU fallback is not accepted as acceleration evidence.
+
+**OpenVINO runtime env note**: The container exports `INTEL_OPENVINO_DIR=/opt/intel/openvino` and extends `LD_LIBRARY_PATH` with OpenVINO runtime library paths so `onnxruntime-openvino` can load provider dependencies in non-interactive startup paths. In hybrid images, the system OpenCL ICD loader remains ahead of CUDA's bundled OpenCL library so Intel GPU discovery can use `intel.icd`; CUDA libraries remain available later in the path. `LD_LIBRARY_PATH` is composed per build target inside the image and must **not** be restated in `docker-compose.yml`.
+
+**Intel compose note**: `docker-compose.yml` exposes `LIBVA_DRIVER_NAME`, `ONEAPI_DEVICE_SELECTOR`, `ZE_AFFINITY_MASK`, and `OCL_ICD_VENDORS` as optional pass-through variables so the banner can show the exact container runtime environment when OpenVINO reports `devices=['CPU']`. Intel device passthrough lives in `docker-compose.intel.yml` (or `docker-compose.nvidia-intel.yml`), merged onto the base file.
+
+**ONNX Runtime policy note**: The container uses deterministic ONNX runtime paths under `/app/libs/*` (`/app/libs/cpu`, `/app/libs/nvidia`, `/app/libs/intel`) instead of relying on ambiguous site-packages resolution. This avoids accidental CPU-only runtime selection on Intel preprocessing targets. Per-vendor images ship only their own runtime plus `/app/libs/cpu`; `modules/core/bootstrap.py` existence-checks every candidate, including explicit `ASR_DEVICE` selections, and degrades to the CPU runtime when the requested vendor library is absent.
+
+## Local hardware validation
+
+Every other test mocks the ASR engine, so a broken accelerator path still passes them.
+**Always run the real-engine accuracy test when validating on a local machine:**
+
+```bash
+# 1. Bring up the stack for the target the audit recommended (BUILD_TARGET in .env):
+#    cpu | intel | intel-xpu | nvidia | nvidia-intel | nvidia-whisperx | full
+# Same overlay resolution as the Method 2 build above: intel-xpu requires
+# docker-compose.intel.yml as its parent, and Intel targets add docker-compose.intel-npu.yml
+# when the host has an NPU. BUILD_TARGET is read without executing .env, exactly as there.
+BUILD_TARGET="$(sed -n 's/^[[:space:]]*BUILD_TARGET[[:space:]]*=[[:space:]]*//p' .env | tail -n1 | tr -d '"'"'"'\r')"
+case "$BUILD_TARGET" in
+  cpu|intel|intel-xpu|nvidia|nvidia-intel|nvidia-whisperx|full) ;;
+  *) echo "BUILD_TARGET in .env is missing or unsupported: '$BUILD_TARGET'" >&2; exit 1 ;;
+esac
+case "$BUILD_TARGET" in
+  intel-xpu) OVERLAYS="-f docker-compose.intel.yml -f docker-compose.intel-xpu.yml" ;;
+  *)         OVERLAYS="-f docker-compose.${BUILD_TARGET}.yml" ;;
+esac
+case "$BUILD_TARGET" in
+  intel*|nvidia-intel|full)
+    [ -e /dev/accel ] && OVERLAYS="$OVERLAYS -f docker-compose.intel-npu.yml" ;;
+esac
+docker compose -f docker-compose.yml $OVERLAYS up -d
+
+# 2. Run the real-engine checks through the Docker test image, never on the host.
+RUN_REAL_ASR=1 PIPELINE_STAGE=real-audio scripts/ci/build-and-test.sh          # smoke, <20 min
+RUN_REAL_ASR=1 PIPELINE_STAGE=real-audio-stress scripts/ci/build-and-test.sh   # full matrix, ~2h
+```
+
+The override must match `BUILD_TARGET`; `docker-compose.nvidia.yml` is an example, not a
+default. `pytest` runs inside the test image because the real engine needs the per-vendor
+ONNX Runtime under `/app/libs`, which a host interpreter does not have -- and because this
+project runs every quality gate through `Dockerfile.test` rather than on the host.
+
+It posts `tests/e2e/fixtures/speech_known_text.wav` to the running service and asserts the
+transcript contains both known sentences -- *"The quick brown fox jumps over the lazy
+dog."* and *"Whisper Pro ASR is running a hardware acceleration test on this machine."* --
+each in order and within one word of itself (the decoder is not deterministic on the
+article of a sentence decoded in its own 3-second window; a missing or invented sentence
+still fails), plus that segment timings span the full ~8.3s clip rather than stopping after the first
+sentence.
+
+The test is skipped unless `RUN_REAL_ASR=1`, so it never slows CI. It drives a live
+container over HTTP (override with `WHISPER_BASE_URL`) because the real engine needs the
+per-vendor ONNX Runtime under `/app/libs` and a provisioned `model_cache`, neither of which
+exists in the test image. On a cold cache the request waits in the queue while the model
+downloads; raise `REAL_ASR_TIMEOUT` if your connection is slow.
+
+A passing transcript proves decoding works, **not** that the accelerator was used -- CPU
+fallback also transcribes correctly. Pair it with `nvidia-smi --query-compute-apps` (CUDA)
+or `intel_gpu_top` (Intel) as required above.
+
+### Multilingual real-audio matrix
+
+The single English fixture proves the engine decodes; it says nothing about the other
+languages the service advertises. `tests/real_audio/` drives the same live service with
+real neural speech in each language, plus degraded and malformed audio.
+
+Run the **smoke set** by default -- a representative subset (4 languages across Latin,
+Cyrillic and CJK, one code-switched clip, five degraded/malformed cases, and the request
+contract checks) budgeted to finish in under 20 minutes:
+
+```bash
+RUN_REAL_ASR=1 PIPELINE_STAGE=real-audio scripts/ci/build-and-test.sh
+```
+
+The **full matrix** is opt-in stress testing. It takes about two hours, dominated by UVR
+Vocal Separation preprocessing (~30-40s per request) rather than decoding, and adds the
+20-minute long-form clip:
+
+```bash
+RUN_REAL_ASR=1 PIPELINE_STAGE=real-audio-stress scripts/ci/build-and-test.sh
+```
+
+The marker expressions those stages select (`real_audio and smoke`, and the whole matrix)
+live in `tests/run_suite.sh`; the table further down maps each stage to its budget.
+
+The rendered clips in `test_data/` stay out of the test image (`.dockerignore`); both
+stages mount `test_data/` read-only from the checkout, so render them on the host first.
+`scripts/generate_fixtures_docker.sh` renders inside the local `whisper-pro-asr-test`
+image and never pulls it, so on a fresh checkout build that image first, then render, then
+run the stage:
+
+```bash
+scripts/ci/build-and-test.sh                                # builds whisper-pro-asr-test
+scripts/generate_fixtures_docker.sh                         # renders into test_data/
+RUN_REAL_ASR=1 PIPELINE_STAGE=real-audio scripts/ci/build-and-test.sh
+```
+
+The committed core tier (`tests/e2e/fixtures/audio_matrix/core/*.flac`) needs no tooling.
+To generate the rest -- the long tail, code-switched clips, adversarial audio and the
+long-form stress clip -- install the fixture generator and run it once:
+
+```bash
+poetry install --with tools
+python3 scripts/generate_audio_matrix.py all
+```
+
+Generation is idempotent and content-addressed; see
+`tests/e2e/fixtures/audio_matrix/README.md`. `python3 scripts/generate_audio_matrix.py
+verify` prints language coverage, including the languages Piper has no voice for.
+
+Expectations are **data, not code**: each clip's manifest entry carries its tier, its
+expected words, its acceptable detection codes and an optional `xfail_reason`. Tier A
+asserts both transcript content and detected language; tier B (the long tail) asserts the
+weaker "detected correctly, or at least transcribed to something". Tune a language by
+editing `manifest.json`, never by editing a test.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `WHISPER_BASE_URL` | `http://127.0.0.1:9000` | Service under test |
+| `REAL_ASR_TIMEOUT` | `900` | Per-request timeout (a cold cache downloads the model) |
+| `REAL_ASR_ADVERSARIAL_TIMEOUT` | `120` | Tighter budget for malformed input; a timeout is a failure |
+| `ASR_AUDIO_MATRIX_DIR` | `test_data/audio_matrix` | Generation cache and voice models |
+| `RUN_GPU_LONG_ASR` | unset | Set to `1` to run the 20-minute long-form clip (NVIDIA only) |
+| `LONG_ASR_MAX_RTF` | `1.0` | Wall-clock budget for the long-form clip, as a fraction of real time |
+
+The long-form test additionally requires `nvidia-smi` on the host and is marked `slow`, so
+it is excluded from the CI test stage by construction as well as by its skip guard.
+
+Inside the Docker test image there are two stages, both opt-in and never part of `all`:
+
+| Stage | Selection | Budget |
+| --- | --- | --- |
+| `PIPELINE_STAGE=real-audio` | `real_audio and smoke` | under 20 min |
+| `PIPELINE_STAGE=real-audio-stress` | the whole matrix, then the long-form clip | ~2 h + 20 min |
+
+Neither is referenced by `.github/workflows/ci.yml`. GitHub-hosted runners have no GPU, no
+provisioned `model_cache` and no running service, so no real-engine test can execute there;
+wiring the smoke stage into CI requires a self-hosted runner with the stack already up.
+
+**Runtime model provisioning note**: Images no longer bake model weights. `modules/core/model_provisioning.py` downloads the models the active configuration needs at startup into `/app/model_cache`, reusing them when already present and valid. The container reports healthy immediately, and tasks submitted during the download wait in the scheduler queue with stage `Downloading Model (xx%)` rather than being rejected; `GET /status` reports `engines.whisper.status: "downloading"`. A failed download releases the queue gate so tasks surface a real engine error instead of waiting forever.
+
+The UVR preload download stages temporary output inside the build cache (falling back to the configured persistent temp directory), so production builds do not depend on the retired `CACHE_DIR` configuration setting.
+
+**Numba cache note**: Runtime now sets `NUMBA_CACHE_DIR=/tmp/numba-cache` by default so libraries like `librosa` can write JIT caches, preventing `no locator available` cache failures during preprocessing.
+
+**UVR accelerator fallback note**: When vocal separation explicitly targets Intel preprocessing (`ASR_PREPROCESS_DEVICE=NPU` or `GPU`) and OpenVINO cannot initialize the requested device, runtime retries other available Intel OpenVINO devices first, logs any ONNX Runtime CPU provider fallback, and then falls back to CPU preprocessing. `AUTO` may choose CPU immediately when OpenVINO reports no Intel accelerators.
+
+**Dashboard hardware graph note**: The Hardware Acceleration chart now uses a hybrid distinction model for overlapping series with custom legend badges: explicit labels (`TYPE UNIT_ID - Name`) plus per-type line pattern and marker shape. Defaults are CUDA = solid/circle, Intel GPU = dashed/square, NPU = short-dashed/triangle. Marker spacing is also unit-specific so symbol cadence differs between series for easier visual separation.
+
+Legacy telemetry fallback remains multi-unit aware: when `hardware_util` is missing, per-unit values are resolved by unit ID/index from legacy NVIDIA arrays and Intel GPU/NPU keyed/indexed telemetry fields.
+
+First build exports model to INT8 (~5-10 min, ~4GB RAM).
 
 ## 3. Configuration & Device Selection
 
