@@ -30,13 +30,14 @@ jobs:
           UPDATE: ${{ steps.meta.outputs.update-type }}
           NAMES: ${{ steps.meta.outputs.dependency-names }}
         run: |
-          case "$UPDATE" in
-            version-update:semver-patch|version-update:semver-minor) ;;
-            *) echo "A $UPDATE update waits for a person."; exit 0 ;;
-          esac
-          if printf '%s' "$NAMES" | grep -Eiq 'openvino|genai|level-zero|level_zero|torch|onnxruntime'; then
+          # The GPU stack first, so its majors are labelled too.
+          if printf '%s' "$NAMES" | grep -Eiq 'openvino|genai|tokenizers|level-zero|level_zero|torch|onnxruntime'; then
             gh pr edit "$PR" --add-label "needs-a380-check"
             echo "GPU stack ($NAMES): waits for an Arc A380 check."
             exit 0
           fi
+          case "$UPDATE" in
+            version-update:semver-patch|version-update:semver-minor) ;;
+            *) echo "A $UPDATE update waits for a person."; exit 0 ;;
+          esac
           gh pr merge "$PR" --auto --merge
