@@ -41,14 +41,19 @@ updates:
     labels: [dependencies, docker]
     groups:
       docker:
+        update-types: [minor, patch]
         patterns: ["*"]
     ignore:
       # The test image's Python must stay inside pyproject's python range (>=3.12,<3.14).
       # Raise this together with that range.
       - dependency-name: python
         versions: [">=3.14"]
-      # A new Ubuntu release changes every image's base: after 2.0.0, with its own hardware checks.
+      # Ubuntu stays on 24.04 LTS: any newer release (24.10 counts as a minor bump) changes every
+      # image's base, so it waits until after 2.0.0, with its own hardware checks.
       - dependency-name: ubuntu
+        versions: [">24.04"]
+      # Node stays on its LTS line (24); odd majors like 25 are short-lived.
+      - dependency-name: node
         update-types: [version-update:semver-major]
   - package-ecosystem: docker  # docker/base.Dockerfile: the weekly base images' own FROM pins
     directory: /docker
@@ -58,10 +63,11 @@ updates:
     labels: [dependencies, docker]
     groups:
       base-images:
+        update-types: [minor, patch]
         patterns: ["*"]
     ignore:
       - dependency-name: ubuntu
-        update-types: [version-update:semver-major]
+        versions: [">24.04"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
