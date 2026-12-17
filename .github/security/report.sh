@@ -2,7 +2,7 @@
 # The rolling issue for security-scan.yml, in two steps:
 #   report.sh build   (scan job)   fold /tmp/<scan>.rc and outputs into /tmp/issue.md and /tmp/failed
 #   report.sh post    (report job) write BODY_B64 / FAILED to the one rolling issue
-# The report job runs in one serialized group; a push run whose commit is no longer the head of all-fixes is stale,
+# The report job runs in one serialized group; a push run whose commit is no longer the head of main is stale,
 # and leaves the issue to the newer push's scan. post fails the run when a scan found something or couldn't run.
 set -euo pipefail
 title="Weekly security scan"
@@ -43,14 +43,14 @@ post() {
   if [ "$EVENT" = "push" ]; then
     local head="" try
     for try in 1 2 3; do
-      head=$(git ls-remote "https://github.com/${GITHUB_REPOSITORY}.git" refs/heads/all-fixes | cut -f1) || head=""
+      head=$(git ls-remote "https://github.com/${GITHUB_REPOSITORY}.git" refs/heads/main | cut -f1) || head=""
       [ -n "$head" ] && break
       [ "$try" -lt 3 ] && sleep 10
     done
     # Unknown after three tries: report rather than drop a result that may be the newest.
-    [ -n "$head" ] || echo "Couldn't read the head of all-fixes; reporting this result."
+    [ -n "$head" ] || echo "Couldn't read the head of main; reporting this result."
     if [ -n "$head" ] && [ "$head" != "$SHA" ]; then
-      echo "all-fixes is at ${head::7} now, past ${SHA::7}: this result is stale, so the newer scan reports."
+      echo "main is at ${head::7} now, past ${SHA::7}: this result is stale, so the newer scan reports."
       return 0
     fi
   fi
