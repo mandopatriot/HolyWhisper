@@ -2,8 +2,10 @@
 # (dependabot-automerge.yml); majors and the GPU stack wait for a person and an Arc A380 check.
 version: 2
 updates:
-  - package-ecosystem: pip # poetry.lock and pyproject.toml
-    directory: /
+  - package-ecosystem: pip # poetry.lock and pyproject.toml, and the pinned files the images install from
+    directories:
+      - /
+      - /requirements
     schedule:
       interval: weekly
       day: monday
