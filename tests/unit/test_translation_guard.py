@@ -14,7 +14,9 @@ LARGE = "/app/model_cache/whisper-openvino"
 
 
 @pytest.fixture(autouse=True)
-def _fresh():
+def _fresh(monkeypatch):
+    """No swap to large-v3 unless a test turns it on: these tests are about the refusal."""
+    monkeypatch.setenv("TRANSLATE_WITH_LARGE_V3", "false")
     whisper_family.is_turbo.cache_clear()
     yield
     whisper_family.is_turbo.cache_clear()
@@ -92,3 +94,21 @@ def test_the_route_params_builder_refuses(path, query):
         routes_asr.get_request_params(request, {})
     message, status = request_utils.handle_error(raised.value)
     assert status == 400 and "can only transcribe" in message
+
+
+@pytest.mark.parametrize("engine", ["INTEL-WHISPER", "FASTER-WHISPER"])
+def test_with_the_swap_on_turbo_translates_instead_of_refusing(monkeypatch, engine):
+    """TRANSLATE_WITH_LARGE_V3 (on by default): the unit swaps to large-v3, so the request is served."""
+    monkeypatch.setenv("TRANSLATE_WITH_LARGE_V3", "true")
+    monkeypatch.setattr("modules.core.config.OV_CACHE_DIR", "/app/model_cache", raising=False)
+    with _deployment({engine: TURBO}):
+        assert translation_guard.refusal({"task": "translate"}) is None
+
+
+@pytest.mark.parametrize("engine", ["PARAKEET", "CANARY"])
+def test_with_the_swap_on_a_turbo_companion_still_refuses(monkeypatch, engine):
+    """The NeMo engines have no swap, so a turbo companion is still refused."""
+    monkeypatch.setenv("TRANSLATE_WITH_LARGE_V3", "true")
+    monkeypatch.setattr("modules.core.config.OV_CACHE_DIR", "/app/model_cache", raising=False)
+    with _deployment({engine: "large-v3-turbo"}):
+        assert translation_guard.refusal({"task": "translate"})
