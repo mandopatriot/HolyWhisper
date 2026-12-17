@@ -1,0 +1,30 @@
+# Weekly dependency updates. Patch and minor updates merge on their own once CI is green
+# (dependabot-automerge.yml); majors and the GPU stack wait for a person and an Arc A380 check.
+version: 2
+updates:
+  - package-ecosystem: pip # poetry.lock and pyproject.toml
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 10
+    labels: [dependencies, python]
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    labels: [dependencies, javascript]
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    labels: [dependencies, docker]
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    labels: [dependencies, ci]
