@@ -537,7 +537,7 @@ jobs:
         # v1.4.1 and v1.4.2 tags produced no images and no GitHub Release. A tag is cut from
         # a commit main has already analysed, so the tag step below gates on that analysis.
         if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
-        uses: SonarSource/sonarqube-scan-action@ba9859eae8dd6bd29e412f25ddbbef3d032000f4  # v8.2.2
+        uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16  # v8.5.1
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
 
