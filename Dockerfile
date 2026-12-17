@@ -9,6 +9,10 @@ ARG RUNTIME_BASE=openvino/ubuntu24_runtime:2026.5.1@sha256:10c6bdf111559f1022c50
 # Stage 0: Swagger UI Assets
 FROM swaggerapi/swagger-ui:v5.32.14@sha256:3d93169968848d371a6a56ca1ab18b47a8906ba461b8eba0688866354f5431d5 AS swagger-ui-source
 
+# The CA bundle a base without one reaches snapshot.ubuntu.com with, for ca-certificates
+# itself (scripts/docker/apt_snapshot.sh). Bind-mounted, never copied into an image.
+FROM ${RUNTIME_BASE} AS ca-source
+
 # Stage 1: Build FFmpeg 9.0.1 from source
 FROM ubuntu:24.04@sha256:33ceb71981b602c1a7443a53469e4dba065f7503eab3078a2d7a57a2ab987517 AS ffmpeg-builder
 
@@ -16,7 +20,8 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 ENV DEBIAN_FRONTEND=noninteractive
 ARG UBUNTU_SNAPSHOT
 COPY --chmod=755 scripts/docker/apt_snapshot.sh /usr/local/bin/apt-snapshot
-RUN apt-snapshot "${UBUNTU_SNAPSHOT}"
+RUN --mount=type=bind,from=ca-source,source=/etc/ssl/certs/ca-certificates.crt,target=/run/ca-bootstrap.crt \
+    apt-snapshot "${UBUNTU_SNAPSHOT}"
 
 ARG FFMPEG_VERSION=9.0.2
 ARG FFMPEG_TARBALL=ffmpeg-${FFMPEG_VERSION}.tar.xz
