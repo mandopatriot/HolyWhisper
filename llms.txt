@@ -5,9 +5,9 @@
 ## Docs
 
 - [README](https://github.com/mandopatriot/HolyWhisper/blob/main/README.md): what it is, quick start (docker run and Compose), hardware and tags, the main settings, how it compares with subgen, the Whisper Subtitles plugin.
-- [Reference](https://github.com/mandopatriot/HolyWhisper/blob/main/docs/REFERENCE.md): features, every setting, the full Compose file, the API, Bazarr setup, project structure.
-- [Tuning](https://github.com/mandopatriot/HolyWhisper/blob/main/docs/TUNING.md): every default and the measurements behind it (Arc A380 and CPU runs scored against human subtitles).
-- [Settings](https://github.com/mandopatriot/HolyWhisper/blob/main/docs/SETTINGS.md): every environment setting.
+- [Reference](https://github.com/mandopatriot/HolyWhisper/blob/main/docs/REFERENCE.md): features, the main settings, the full Compose file, the API, Bazarr setup, project structure. The complete settings list is docs/SETTINGS.md.
+- [Tuning](https://github.com/mandopatriot/HolyWhisper/blob/main/docs/TUNING.md): the tuned defaults and the measurements behind them (Arc A380 and CPU runs scored against human subtitles).
+- [Settings](https://github.com/mandopatriot/HolyWhisper/blob/main/docs/SETTINGS.md): every environment setting, with its default and where it is described.
 - [API](https://github.com/mandopatriot/HolyWhisper/blob/main/docs/API.md): the endpoints.
 - [Architecture](https://github.com/mandopatriot/HolyWhisper/blob/main/docs/ARCHITECTURE.md): the pipeline, engines, workers and scheduling.
 - [Setup](https://github.com/mandopatriot/HolyWhisper/blob/main/docs/SETUP.md): building the images and validating on hardware.
