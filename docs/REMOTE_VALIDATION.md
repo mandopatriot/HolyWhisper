@@ -6,7 +6,7 @@ and no single machine has every accelerator. This document describes validating 
 target on a second machine over SSH.
 
 See [`docs/SETUP.md`](SETUP.md) for the image table and
-`.claude/skills/hardware-verification/SKILL.md` for what "validated" means.
+`.agents/skills/hardware-verification/SKILL.md` for what "validated" means.
 
 ## One command
 
