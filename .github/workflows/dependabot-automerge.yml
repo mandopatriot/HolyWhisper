@@ -31,7 +31,7 @@ jobs:
           NAMES: ${{ steps.meta.outputs.dependency-names }}
         run: |
           # The GPU stack first, so its majors are labelled too.
-          if printf '%s' "$NAMES" | grep -Eiq 'openvino|genai|tokenizers|level-zero|level_zero|torch|onnxruntime'; then
+          if grep -Eiq 'openvino|genai|tokenizers|level-zero|level_zero|torch|onnxruntime' <<<"$NAMES"; then
             gh pr edit "$PR" --add-label "needs-a380-check"
             echo "GPU stack ($NAMES): waits for an Arc A380 check."
             exit 0
