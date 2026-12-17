@@ -1,6 +1,6 @@
 ---
 name: hardware-verification
-description: Verify that Whisper Pro ASR actually works on real accelerator hardware — driving a live container over HTTP with real speech instead of mocks. Use this whenever the user wants to validate a machine, a build target, or an accelerator path (NVIDIA/CUDA, Intel GPU/NPU, AMD, CPU fallback); whenever they ask "does the GPU actually work", "is it using the accelerator", "validate this build", "test on real hardware", "run the real ASR tests", or "check multilingual/language support"; and before claiming any release, image, or device is hardware-validated. Also use it when triaging a failure from tests/real_audio or tests/integration/test_transcription_accuracy.py, or when regenerating the audio-matrix fixtures. Every other test in this repo mocks the ASR engine, so a broken accelerator path passes them all — reach for this skill rather than trusting a green suite.
+description: Verify that Whisper Pro ASR actually works on real accelerator hardware — driving a live container over HTTP with real speech instead of mocks. Use this whenever the user wants to validate a machine, a build target, or an accelerator path (NVIDIA/CUDA, Intel GPU/NPU, CPU; AMD hosts run the cpu image); whenever they ask "does the GPU actually work", "is it using the accelerator", "validate this build", "test on real hardware", "run the real ASR tests", or "check multilingual/language support"; and before claiming any release, image, or device is hardware-validated. Also use it when triaging a failure from tests/real_audio or tests/integration/test_transcription_accuracy.py, or when regenerating the audio-matrix fixtures. Every other test in this repo mocks the ASR engine, so a broken accelerator path passes them all — reach for this skill rather than trusting a green suite.
 ---
 
 # Hardware verification
@@ -34,7 +34,7 @@ letting a green run imply more than it showed.
 ### 2. Bring up the stack for the target
 
 The override must match the target under test. Hardcoding the NVIDIA one is how a run
-"validates" an Intel or AMD target on a CUDA-less overlay and then reports a clean CPU
+"validates" an Intel target on a CUDA-less overlay and then reports a clean CPU
 fallback as a pass:
 
 ```bash
