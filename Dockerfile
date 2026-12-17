@@ -10,8 +10,11 @@ ARG RUNTIME_BASE=openvino/ubuntu24_runtime:2026.5.1@sha256:10c6bdf111559f1022c50
 FROM swaggerapi/swagger-ui:v5.32.14@sha256:3d93169968848d371a6a56ca1ab18b47a8906ba461b8eba0688866354f5431d5 AS swagger-ui-source
 
 # The CA bundle a base without one reaches snapshot.ubuntu.com with, for ca-certificates
-# itself (scripts/docker/apt_snapshot.sh). Bind-mounted, never copied into an image.
-FROM ${RUNTIME_BASE} AS ca-source
+# itself (scripts/docker/apt_snapshot.sh). Bind-mounted, never copied into an image. Taken from
+# the pinned Swagger UI image above (Alpine, which ships /etc/ssl/certs/ca-certificates.crt),
+# never from RUNTIME_BASE: CI builds the cpu and nvidia targets on bases (plain Ubuntu, CUDA)
+# that have no bundle, and the mount then failed the build.
+FROM swaggerapi/swagger-ui:v5.32.14@sha256:3d93169968848d371a6a56ca1ab18b47a8906ba461b8eba0688866354f5431d5 AS ca-source
 
 # Stage 1: Build FFmpeg 9.0.1 from source
 FROM ubuntu:24.04@sha256:33ceb71981b602c1a7443a53469e4dba065f7503eab3078a2d7a57a2ab987517 AS ffmpeg-builder
@@ -81,7 +84,8 @@ FROM ${RUNTIME_BASE} AS runtime-base
 USER root
 ARG UBUNTU_SNAPSHOT
 COPY --chmod=755 scripts/docker/apt_snapshot.sh /usr/local/bin/apt-snapshot
-RUN apt-snapshot "${UBUNTU_SNAPSHOT}" && rm /usr/local/bin/apt-snapshot
+RUN --mount=type=bind,from=ca-source,source=/etc/ssl/certs/ca-certificates.crt,target=/run/ca-bootstrap.crt \
+    apt-snapshot "${UBUNTU_SNAPSHOT}" && rm /usr/local/bin/apt-snapshot
 # The OpenVINO base installs Ubuntu's python3-pip, which pulls in setuptools 68.1.2, wheel 0.42.0
 # and pkg_resources (Trivy: CVE-2024-6345, CVE-2025-47273, CVE-2026-24049). Nothing uses them: every
 # pip call runs the /opt/venv pip, and a venv needs python3-venv, not python3-pip. Purged here,
