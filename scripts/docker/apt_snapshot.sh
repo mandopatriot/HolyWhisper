@@ -48,13 +48,23 @@ done
 	exit 1
 }
 
+# snapshot.ubuntu.com can answer 503 when several builds fetch from it at once (seen in CI with
+# three targets building together). Retry each download with exponential backoff, capped at a
+# minute, for every apt call from here on: this file stays in the image, so later stages built
+# on it retry too.
+cat >/etc/apt/apt.conf.d/80snapshot-retries <<'APT'
+Acquire::Retries "5";
+Acquire::Retries::Delay "true";
+Acquire::Retries::Delay::Maximum "60";
+APT
+
 if ! [ -s /etc/ssl/certs/ca-certificates.crt ]; then
 	bootstrap=/run/ca-bootstrap.crt
 	[ -s "$bootstrap" ] || {
 		echo "This base has no CA bundle: mount one at $bootstrap to reach the snapshot over HTTPS" >&2
 		exit 1
 	}
-	apt-get -o Acquire::https::CaInfo="$bootstrap" -o Acquire::Retries=3 update
+	apt-get -o Acquire::https::CaInfo="$bootstrap" update
 	apt-get -o Acquire::https::CaInfo="$bootstrap" install -y --no-install-recommends ca-certificates
 	rm -rf /var/lib/apt/lists/*
 fi
