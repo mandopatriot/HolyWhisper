@@ -4,7 +4,7 @@
 
 ## Prerequisites
 
-- Intel Core Ultra (Meteor Lake/Lunar Lake) with NPU, OR NVIDIA GPU (CUDA), OR AMD GPU (native Linux ROCm), OR generic CPU
+- Intel Core Ultra (Meteor Lake/Lunar Lake) with NPU, OR NVIDIA GPU (CUDA), OR generic CPU
 - Windows 11 (WSL2) or Linux (Ubuntu 22.04+)
 - Intel NPU drivers installed (for NPU acceleration)
 - Docker
@@ -79,7 +79,7 @@ scripts/audit_hardware.sh --env            # Linux; or scripts/audit_hardware.ps
 # (or set it by hand -- run this INSTEAD of the audit, not after it. .env is read
 #  top-to-bottom with the last assignment winning, so appending a second BUILD_TARGET
 #  line silently overrides whatever the audit just detected:)
-echo "BUILD_TARGET=nvidia" >> .env          # cpu | intel | intel-xpu | nvidia | nvidia-whisperx | full | nvidia-intel | amd | amd-rocm-torch
+echo "BUILD_TARGET=nvidia" >> .env          # cpu | intel | intel-xpu | nvidia | nvidia-whisperx | full | nvidia-intel
 
 # 2. For Intel (or nvidia-intel) also pin the host render group. `--env` above already
 #    wrote it; do this by hand only if you set BUILD_TARGET yourself. renderD128 is not
@@ -100,7 +100,7 @@ echo "HOST_INTEL_RENDER_GID=$(stat -c '%g' /dev/dri/renderD* | head -n 1)" >> .e
 # override filename interpolates. Compose still reads .env itself for the container.
 BUILD_TARGET="$(sed -n 's/^[[:space:]]*BUILD_TARGET[[:space:]]*=[[:space:]]*//p' .env | tail -n1 | tr -d '\"'\''\r')"
 case "$BUILD_TARGET" in
-  cpu|intel|intel-xpu|nvidia|nvidia-intel|nvidia-whisperx|amd|amd-rocm-torch|full) ;;
+  cpu|intel|intel-xpu|nvidia|nvidia-intel|nvidia-whisperx|full) ;;
   *) echo "BUILD_TARGET in .env is missing or unsupported: '$BUILD_TARGET'" >&2; exit 1 ;;
 esac
 case "$BUILD_TARGET" in
@@ -133,16 +133,15 @@ compressed number.
 | `intel` | `docker-compose.intel.yml` | ~5.2 GB |
 | `nvidia` | `docker-compose.nvidia.yml` | ~17.5 GB |
 | `nvidia-intel` | `docker-compose.nvidia-intel.yml` | ~17.9 GB |
-| `amd` | `docker-compose.amd.yml` | ~14.1 GB |
 | `nvidia-whisperx` | `docker-compose.nvidia-whisperx.yml` | ~18.4 GB (adds speaker diarization) |
-| `full` | `docker-compose.full.yml` | ~29.8 GB locally (every vendor's ONNX Runtime + WhisperX; preferred for diarization) |
+| `full` | `docker-compose.full.yml` | NVIDIA + Intel ONNX Runtime + WhisperX; preferred for diarization |
 | `intel-xpu` | `docker-compose.intel-xpu.yml` | ~11.2 GB (adds openai-whisper on the Intel GPU) |
-| `amd-rocm-torch` | `docker-compose.amd-rocm-torch.yml` | ~21.8 GB (adds openai-whisper on the AMD GPU) |
+| AMD GPUs | — | Not supported for now: use `cpu`. |
 
 The `Dockerfile` also supports direct target builds. Intel-bearing targets use the
 pinned OpenVINO runtime base; their Compose overrides set it explicitly because the
 base Compose file defaults CPU builds to Ubuntu. Pass the Ubuntu base explicitly for
-`cpu`, `nvidia`, and `amd` (the matching Compose overrides already do this):
+`cpu` and `nvidia` (the matching Compose overrides already do this):
 
 ```bash
 docker buildx build --load --target intel -t whisper-pro-asr:intel .
@@ -263,171 +262,14 @@ INTEL_DEEP_OV_PROBE=true docker compose up -d --build --force-recreate
 
 If nodes are visible but `OpenVINO target probe` reports GPU/NPU unavailable, the blocker is usually host kernel driver exposure or container security policy rather than ONNX provider injection.
 
-## AMD GPU Acceleration (native Linux ROCm)
+## AMD GPUs
 
-### Supported Hardware Compatibility
+HolyWhisper ships no AMD (ROCm) image for now: no AMD host has been available to validate
+one. On an AMD host, run the `cpu` image. The detection code is still in the service: with
+`/dev/kfd` and `/dev/dri` mapped into the container it can report the AMD GPU on the status page,
+but nothing runs on it. Without those mappings it isn't seen at all.
 
-AMD ROCm GPU acceleration inside Docker containers is **implemented but unverified**. The
-images carry pre-compiled HIP kernels for the consumer Radeon architectures below, and
-nothing in this table has been confirmed on real supported silicon:
-
-| GPU Series | Models | Architecture | Status |
-| --- | --- | --- | --- |
-| **Radeon RX 7000 Series** | RX 7900 XTX, RX 7900 XT, RX 7900 GRE, RX 7800 XT, RX 7700 XT, RX 7600 | `gfx1100`, `gfx1101`, `gfx1102` | ❔ **Kernels shipped, unverified** |
-| **Radeon RX 6000 Series** | RX 6950 XT, RX 6900 XT, RX 6800 XT, RX 6800, RX 6700 XT | `gfx1030`, `gfx1031` | ❔ **Kernels shipped, unverified** |
-| **Ryzen iGPUs (APUs)** | Ryzen AI 9 HX 370 / Strix Point integrated graphics | `gfx1150` | ❔ **Unverified on Linux** *(needs `HSA_OVERRIDE_GFX_VERSION=11.0.0`)*<br>ℹ️ **CPU Fallback on Windows WSL2** |
-| **Radeon RX 9000 Series** | RX 9070 XT, RX 9070, RX 9070 GRE, RX 9060 XT, RX 9060 | `gfx1201`, `gfx1200` | ❔ **Kernels shipped, unverified** |
-| **Desktop Ryzen display iGPUs** | Ryzen 7000/9000 desktop integrated graphics (e.g. Ryzen 9 9950X3D) | `gfx1036` | ❌ **Not usable — CPU only** *(measured; no override works, see below)* |
-
-❔ means the ROCm kernels for that architecture ship in the `amd` and `full` images and the
-code path is implemented, but **it has never been exercised on that silicon**. The only
-Radeon parts available for testing were two `gfx1036` integrated ones -- a discrete-host APU
-and the RTX 5090 box's Granite Ridge graphics -- so that is the one row backed by
-measurement, and it is the negative result. Both produced the same false positive
-(`/status` reporting `UVR = AMD GPU, measured: true, fallback: false` while the work ran on
-the CPU), which makes it a property of running an unlisted architecture rather than one
-machine's quirk. Do not read ❔ as working.
-
-This matches the AMD note in `README.md` and the compatibility matrix in
-`docs/DOCKERHUB_DESCRIPTION.md`; if you validate a card, update all three together.
-
-#### Shipped GPU kernel architectures
-
-ROCm ships pre-compiled kernels for every architecture AMD has ever supported, and they are
-large. The published `amd` and `full` images support consumer Radeon only: they keep RDNA2,
-RDNA3, and RDNA4 kernels and omit data-center and legacy architectures. Native Linux still
-needs the compatible AMDGPU driver and `/dev/kfd`; Windows WSL2 remains CPU fallback.
-
-`gfx1031` (RX 6700 XT) and `gfx1150` (Ryzen APUs) ship no kernels of their own and run on
-`gfx1030` / `gfx1100` respectively via `HSA_OVERRIDE_GFX_VERSION`, so both remain supported.
-
-#### Why `gfx1036` cannot be rescued by an override
-
-The small display iGPU built into desktop Ryzen CPUs reports as `gfx1036`. The usual trick
-of pretending it is a supported neighbour -- `HSA_OVERRIDE_GFX_VERSION=10.3.0`, borrowing
-RDNA2's `gfx1030` kernels -- gets part of the way and then stops, measured on a Ryzen 9
-9950X3D:
-
-| Layer | Without override | With `HSA_OVERRIDE_GFX_VERSION=10.3.0` |
-| --- | --- | --- |
-| ROCm agent enumeration | ✅ `gfx1036` visible via `/dev/kfd` | ✅ |
-| ONNX Runtime ROCm provider loads | ✅ | ✅ |
-| Elementwise kernels (`Add`, `Mul`) | ❌ `hipErrorNoBinaryForGpu` | ✅ **runs on GPU, numerically correct** |
-| Matrix multiply (rocBLAS) | ❌ `hipErrorNoBinaryForGpu` | ❌ `hipErrorNotFound: named symbol not found` |
-
-The override genuinely works at the HIP level: ONNX Runtime's own kernels compile and
-execute correctly on the iGPU. It fails one layer up, in rocBLAS, whose Tensile kernel
-library upstream is built for `gfx803 gfx900 gfx906 gfx908 gfx90a gfx1010 gfx1030 gfx1100
-gfx1101 gfx1102` and has never included `gfx1036`. This is an upstream gap, not something
-this project's kernel pruning removed. Setting `ROCBLAS_USE_HIPBLASLT=0` does not help.
-
-Since every layer of Whisper and every UVR separation model is dominated by matrix
-multiplication and convolution, a GPU that can add but cannot multiply matrices is of no
-use here. Leave `gfx1036` systems on CPU, or use a discrete card.
-
----
-
-### Setup on Windows 11 (WSL2 Docker Containers)
-
-Linux Docker containers on Windows WSL2 **cannot accelerate UVR on the AMD GPU**. DirectML is a Windows-only ONNX provider, and `onnxruntime-rocm` requires `/dev/kfd`, which standard WSL2 does not expose. Mapping `/dev/dxg` only helps detect an AMD adapter; UVR falls back to CPU.
-
-1. **Host Driver Requirement**: Install **AMD Software: Adrenalin Edition** (v26.2.2 or newer) on your Windows host if you want AMD hardware to be detected.
-2. **`docker-compose.yml` Configuration** (detection only; UVR remains CPU):
-
-   ```yaml
-   services:
-     whisper-pro-asr:
-       image: whisper-pro-asr:latest
-       ports:
-         - "9000:9000"
-       devices:
-         - /dev/dxg:/dev/dxg # Windows 11 / WSL2 GPU bridge (detection only)
-       environment:
-         - HSA_ENABLE_DXG_DETECTION=1
-       volumes:
-         - /usr/lib/wsl:/usr/lib/wsl # WSL2 host driver library mount
-   ```
-
-3. **Equivalent `docker run` Command**:
-
-   ```bash
-   docker run -d \
-     --name whisper-pro-asr \
-     -p 9000:9000 \
-     --device /dev/dxg \
-     -v /usr/lib/wsl:/usr/lib/wsl \
-     -e HSA_ENABLE_DXG_DETECTION=1 \
-     whisper-pro-asr:latest
-   ```
-
----
-
-### Setup on Linux (Bare-Metal Docker Containers)
-
-On native Linux hosts (Ubuntu 22.04+), Docker containers access the AMD GPU directly via native Linux ROCm kernel drivers (`/dev/kfd` and `/dev/dri`).
-
-1. **Host Driver Requirement**: Install `amdgpu-dkms` or standard AMD ROCm kernel drivers on the host Linux OS. Ensure the runtime user belongs to the device-owning groups.
-2. **Deriving Host GIDs**: On Linux, obtain the numeric GIDs for the render and video device nodes:
-
-   ```bash
-   RENDER_GID=$(stat -c '%g' /dev/dri/renderD* | head -n 1)
-   VIDEO_GID=$(stat -c '%g' /dev/kfd)
-   echo "HOST_AMD_RENDER_GID=$RENDER_GID"
-   echo "HOST_AMD_VIDEO_GID=$VIDEO_GID"
-   ```
-
-3. **`docker-compose.yml` Configuration**:
-
-   ```yaml
-   services:
-     whisper-pro-asr:
-       image: whisper-pro-asr:latest
-       ports:
-         - "9000:9000"
-       devices:
-         - /dev/kfd:/dev/kfd # AMD ROCm Kernel Fusion Driver (Bare-metal Linux only)
-         - /dev/dri:/dev/dri # Direct Rendering Manager render nodes
-       group_add:
-         - "${HOST_AMD_RENDER_GID:-990}" # Numeric GID for /dev/dri render node
-         - "${HOST_AMD_VIDEO_GID:-44}"   # Numeric GID for /dev/kfd device node
-   ```
-
-4. **Ryzen iGPUs (`gfx1150` on Strix Point / Ryzen AI APUs)**:
-   On Linux hosts, you can enable GPU acceleration for Ryzen iGPUs (`gfx1150`) by setting the ROCm architecture override flag in `environment`:
-
-   ```yaml
-       environment:
-         - HSA_OVERRIDE_GFX_VERSION=11.0.0
-   ```
-
-5. **Equivalent `docker run` Command**:
-
-   ```bash
-   docker run -d \
-     --name whisper-pro-asr \
-     -p 9000:9000 \
-     --security-opt seccomp=unconfined \
-     --device /dev/kfd \
-     --device /dev/dri \
-     --group-add $(stat -c '%g' /dev/dri/renderD* | head -n 1) \
-     --group-add $(stat -c '%g' /dev/kfd) \
-     whisper-pro-asr:latest
-   ```
-
-   *Optional for Ryzen APUs requiring GFX version override:*
-
-   ```bash
-   docker run -d \
-     --name whisper-pro-asr \
-     -p 9000:9000 \
-     --security-opt seccomp=unconfined \
-     --device /dev/kfd \
-     --device /dev/dri \
-     --group-add $(stat -c '%g' /dev/dri/renderD* | head -n 1) \
-     --group-add $(stat -c '%g' /dev/kfd) \
-     -e HSA_OVERRIDE_GFX_VERSION=11.0.0 \
-     whisper-pro-asr:latest
-   ```
+## Runtime notes
 
 **Intel telemetry note**: Real Intel GPU/NPU utilization in dashboard hardware charts uses native Linux sysfs counters first, then Intel-native CLI probes (`intel_gpu_top` and `nputop`), then Windows performance counters, and only then compatibility inference values. Runtime resolves Intel sysfs metric nodes dynamically (instead of assuming `card0`/`accel0`) and accepts decimal/percent-style utilization payloads, reducing false `0%` GPU readings and `0/100` NPU oscillation. Synthetic fallback activity is stage-gated and only reports busy during actual UVR or inference/language-detection accelerator stages; initialization, standardization, uploads, and other non-accelerator stages stay at `0%`.
 
@@ -459,10 +301,6 @@ INTEL_TELEMETRY_DEBUG=true docker compose up -d --build --force-recreate
 
 This emits `[intel-telemetry]` log lines showing discovered sysfs paths, vendor filtering decisions, raw source values (`sysfs` / `intel_native_cli` / windows counters), and final selected source/value per GPU/NPU sample.
 
-**AMD GPU note**: When an AMD GPU is detected (via `/dev/kfd`, `/dev/dri` DRM vendor `0x1002`, or WSL driver visibility), the runtime loads `onnxruntime-rocm` from `/app/libs/amd` and registers an `amd:0` scheduler unit. UVR vocal isolation runs on the AMD GPU only on native Linux ROCm hosts with `/dev/kfd`. On Windows 11 / WSL2, `/dev/dxg` allows adapter detection for this Linux image, but UVR falls back to CPU because DirectML requires `sys.platform == "win32"` and ROCm GPU execution still requires `/dev/kfd`. Whisper ASR inference falls back to CPU on AMD units because CTranslate2 does not have a ROCm backend.
-
-For Linux AMD hosts, map `/dev/kfd` and `/dev/dri`. For Windows 11 / WSL2, map `/dev/dxg` only for detection and diagnostics. Set `MAX_AMD_UNITS=1` to enable the AMD unit (and cap AMD parallelism via `get_parallel_limit('AMD')`). When both NVIDIA and AMD GPUs are present, Whisper ASR runs on NVIDIA CUDA while UVR preprocessing uses AMD on native Linux ROCm hosts and falls back to CPU on WSL2.
-
 **UVR OpenVINO device note**: For vocal separation, generic preprocess targets like `ASR_PREPROCESS_DEVICE=NPU` are resolved against OpenVINO runtime-reported device IDs. GPU slot selection is passed directly in OpenVINO `device_type` (for example `GPU.0`, `GPU.1`). NPU slot selection uses OpenVINO `load_config` with `DEVICE_ID` while keeping provider `device_type=NPU`, because the ORT OpenVINO provider in this runtime rejects dotted NPU `device_type` values such as `NPU.0`. When `ASR_PREPROCESS_DEVICE=AUTO`, the runtime selects the next available Intel accelerator in OpenVINO discovery order and falls back to CPU if no Intel accelerator is available.
 
 **OpenVINO compatibility note**: The runtime image pins OpenVINO 2026.5.1. The base image (`openvino/ubuntu24_runtime`) puts its own OpenVINO Python packages first on `PYTHONPATH`, so its tag and the `openvino`/`openvino-genai`/`openvino-tokenizers` pins in `pyproject.toml` must always move together; the Intel image build runs `scripts/docker/verify_openvino_versions.py` and fails if Python would import a different version than the one installed. Intel startup logs include ONNX Runtime/OpenVINO versions, provider paths, available devices, and Linux node visibility to distinguish device-mapping failures from provider compatibility failures. Hardware validation must confirm provider/device metadata identifies `GPU`; CPU fallback is not accepted as acceleration evidence.
@@ -471,22 +309,22 @@ For Linux AMD hosts, map `/dev/kfd` and `/dev/dri`. For Windows 11 / WSL2, map `
 
 **Intel compose note**: `docker-compose.yml` exposes `LIBVA_DRIVER_NAME`, `ONEAPI_DEVICE_SELECTOR`, `ZE_AFFINITY_MASK`, and `OCL_ICD_VENDORS` as optional pass-through variables so the banner can show the exact container runtime environment when OpenVINO reports `devices=['CPU']`. Intel device passthrough lives in `docker-compose.intel.yml` (or `docker-compose.nvidia-intel.yml`), merged onto the base file.
 
-**ONNX Runtime policy note**: The container uses deterministic ONNX runtime paths under `/app/libs/*` (`/app/libs/cpu`, `/app/libs/nvidia`, `/app/libs/intel`, `/app/libs/amd`) instead of relying on ambiguous site-packages resolution. This avoids accidental CPU-only runtime selection on Intel preprocessing targets. Per-vendor images ship only their own runtime plus `/app/libs/cpu`; `modules/core/bootstrap.py` existence-checks every candidate, including explicit `ASR_DEVICE` selections, and degrades to the CPU runtime when the requested vendor library is absent.
+**ONNX Runtime policy note**: The container uses deterministic ONNX runtime paths under `/app/libs/*` (`/app/libs/cpu`, `/app/libs/nvidia`, `/app/libs/intel`) instead of relying on ambiguous site-packages resolution. This avoids accidental CPU-only runtime selection on Intel preprocessing targets. Per-vendor images ship only their own runtime plus `/app/libs/cpu`; `modules/core/bootstrap.py` existence-checks every candidate, including explicit `ASR_DEVICE` selections, and degrades to the CPU runtime when the requested vendor library is absent.
 
-### Local hardware validation
+## Local hardware validation
 
 Every other test mocks the ASR engine, so a broken accelerator path still passes them.
 **Always run the real-engine accuracy test when validating on a local machine:**
 
 ```bash
 # 1. Bring up the stack for the target the audit recommended (BUILD_TARGET in .env):
-#    cpu | intel | intel-xpu | nvidia | nvidia-intel | nvidia-whisperx | amd | amd-rocm-torch | full
+#    cpu | intel | intel-xpu | nvidia | nvidia-intel | nvidia-whisperx | full
 # Same overlay resolution as the Method 2 build above: intel-xpu requires
 # docker-compose.intel.yml as its parent, and Intel targets add docker-compose.intel-npu.yml
 # when the host has an NPU. BUILD_TARGET is read without executing .env, exactly as there.
 BUILD_TARGET="$(sed -n 's/^[[:space:]]*BUILD_TARGET[[:space:]]*=[[:space:]]*//p' .env | tail -n1 | tr -d '"'"'"'\r')"
 case "$BUILD_TARGET" in
-  cpu|intel|intel-xpu|nvidia|nvidia-intel|nvidia-whisperx|amd|amd-rocm-torch|full) ;;
+  cpu|intel|intel-xpu|nvidia|nvidia-intel|nvidia-whisperx|full) ;;
   *) echo "BUILD_TARGET in .env is missing or unsupported: '$BUILD_TARGET'" >&2; exit 1 ;;
 esac
 case "$BUILD_TARGET" in
@@ -527,7 +365,7 @@ A passing transcript proves decoding works, **not** that the accelerator was use
 fallback also transcribes correctly. Pair it with `nvidia-smi --query-compute-apps` (CUDA)
 or `intel_gpu_top` (Intel) as required above.
 
-#### Multilingual real-audio matrix
+### Multilingual real-audio matrix
 
 The single English fixture proves the engine decodes; it says nothing about the other
 languages the service advertises. `tests/real_audio/` drives the same live service with
@@ -633,30 +471,30 @@ engine everywhere makes a deployment reproducible across a fleet.
 **Device.** The hardware still decides which *unit* runs the task, in this order:
 
 1. **NVIDIA CUDA**
-2. **AMD GPU** (UVR on native Linux AMD ROCm; WSL2 `/dev/dxg` is detection only)
+2. **AMD GPU** (detected and reported, but no HolyWhisper image drives it: on the `cpu` image everything runs on the CPU)
 3. **Intel GPU (Arc/iGPU)**
 4. **Intel NPU**
 5. **CPU (Fallback)**
 
 CTranslate2 has CUDA and CPU backends and nothing else. When the selected unit is one it
-cannot drive -- AMD, Intel GPU, Intel NPU -- the ASR device is reported as **CPU** rather
+cannot drive -- Intel GPU, Intel NPU -- the ASR device is reported as **CPU** rather
 than naming a device it cannot address, and that unit remains available for vocal
 isolation, which runs on ONNX Runtime and does reach it.
 
 An explicit `ASR_DEVICE` still constrains which tier is chosen.
 
-**To accelerate ASR on Intel or AMD, ask for the engine that can:**
+**To accelerate ASR on Intel, ask for the engine that can:**
 
 | Hardware | Engine to request |
 | :--- | :--- |
 | Intel Arc / iGPU | `ASR_ENGINE=INTEL-WHISPER` |
 | Intel NPU | CPU fallback for ASR; use NPU for vocal isolation |
-| AMD Radeon (ROCm) | `ASR_ENGINE=OPENAI-WHISPER` with the `amd-rocm-torch` image |
+| AMD Radeon | Not supported for now: the `cpu` image |
 
 **NVIDIA NeMo engines (opt-in).** `ASR_ENGINE=PARAKEET` (Parakeet-TDT-0.6B-v3) or
 `ASR_ENGINE=CANARY` (Canary-1B-v2) run NeMo models through onnx-asr on the ONNX Runtime build
 the image already carries -- no extra image target. They accelerate on CUDA and on an Intel
-GPU (OpenVINO execution provider); NPU and AMD units run them on the CPU. The default models
+GPU (OpenVINO execution provider); NPU units run them on the CPU. The default models
 cover 25 European languages (the optional `nemo-parakeet-tdt-0.6b-v2`, English only) and
 cannot identify a language, so each loads a Whisper companion
 (`ASR_MODEL`) that answers language detection and transcribes everything else; see the

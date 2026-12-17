@@ -1,6 +1,6 @@
 ---
 name: remote-hardware-validation
-description: Validate Whisper Pro ASR on accelerator hardware that this machine does not have, by driving a remote host over SSH. Use whenever a build target needs proving on silicon the local box lacks — an Intel NPU, an Intel Arc GPU, an AMD Radeon, a second NVIDIA card — or when the user offers a machine ("I have a box with X, can you use it?", "here is the IP", "ssh access"). Also use before claiming any target hardware-validated when the accelerator is absent locally, and when triaging a failure that only reproduces on other silicon. Pairs with the hardware-verification skill, which defines what validation means; this one covers doing it somewhere else safely.
+description: Validate Whisper Pro ASR on accelerator hardware that this machine does not have, by driving a remote host over SSH. Use whenever a build target needs proving on silicon the local box lacks — an Intel NPU, an Intel Arc GPU, a second NVIDIA card — or when the user offers a machine ("I have a box with X, can you use it?", "here is the IP", "ssh access"). Also use before claiming any target hardware-validated when the accelerator is absent locally, and when triaging a failure that only reproduces on other silicon. Pairs with the hardware-verification skill, which defines what validation means; this one covers doing it somewhere else safely.
 ---
 
 # Remote hardware validation
@@ -118,7 +118,7 @@ accelerator passthrough — not the host's hardware — decides what can be prov
 
 | Remote OS | Reachable accelerators | Notes |
 | :--- | :--- | :--- |
-| **Linux** | NVIDIA, AMD ROCm, Intel GPU, Intel NPU | Full support; devices map directly |
+| **Linux** | NVIDIA, Intel GPU, Intel NPU | Full support; devices map directly. AMD has no HolyWhisper image (the `cpu` image runs there) |
 | **Windows** (Docker Desktop / WSL2) | NVIDIA CUDA only | Intel GPU/NPU are **not** exposed to Linux containers — no `/dev/dri`, no `/dev/accel`. AMD gets `/dev/dxg`, which detects the card but falls back to CPU |
 | **macOS** (Docker Desktop) | none | The Linux VM has no GPU passthrough; Apple Silicon GPU and ANE are unreachable. Only the `cpu` target is meaningful |
 
@@ -182,13 +182,6 @@ IMAGE='whisper-pro-asr@sha256:<digest of the build under test>'   # docker image
 ssh -i ~/.ssh/whisper_remote_validation -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=10 <user>@<host> "docker run --rm --gpus all $IMAGE python3 -c \"import ctranslate2,logging;logging.basicConfig(level=logging.INFO,format='%(message)s');logging.getLogger('ct2_probe').info('ct2 cuda devices: %s', ctranslate2.get_cuda_device_count())\""
 ```
 
-**AMD** — a card whose gfx architecture is not in the shipped ROCm kernels still
-transcribes, silently on the CPU:
-
-```bash
-ssh -i ~/.ssh/whisper_remote_validation -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=10 <user>@<host> "docker run --rm --device /dev/kfd --device /dev/dri $IMAGE rocm-smi --showhw"
-```
-
 **Intel GPU (XPU)** — `torch.xpu.is_available()` returns True on iGPUs that then fail real
 inference, so a load-and-transcribe is the only meaningful check. Write the probe to a
 file and mount it, rather than fighting nested shell quoting:
@@ -244,7 +237,7 @@ Work through the `hardware-verification` procedure, with these remote-specific r
 2. **Derive the truth from the host.** Read the startup banner (`ASR Engine`, `Resource
    Pool`, `OpenVINO devices`, edition) rather than trusting the request succeeded.
 3. **Prove the accelerator was used**, while a transcription is in flight — `intel_gpu_top`,
-   `nvidia-smi --query-compute-apps`, `rocm-smi`. A correct transcript alone only proves
+   `nvidia-smi --query-compute-apps`. A correct transcript alone only proves
    decoding worked; CPU fallback also produces a perfect transcript.
 4. **Map worker processes to devices.** Engines and (on non-OpenVINO vendors) preprocessing
    run in isolated workers, so the process holding the device is usually a spawn child, not

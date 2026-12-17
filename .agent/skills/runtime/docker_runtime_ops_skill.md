@@ -4,7 +4,7 @@ Use this skill for container build/run/deploy changes, hardware passthrough, and
 
 ## Objective
 
-Ensure stable containerized operation across CPU, Intel, NVIDIA, and AMD hosts.
+Ensure stable containerized operation across CPU, Intel and NVIDIA hosts (AMD hosts run the `cpu` image).
 
 ## Runtime Checklist
 
@@ -12,8 +12,7 @@ Ensure stable containerized operation across CPU, Intel, NVIDIA, and AMD hosts.
    - Intel Linux: `/dev/dri` and `/dev/accel`; when render/accel node ACLs require `group_add`, derive the host render/accel device GID (for example via `stat -c '%g' /dev/dri/renderD* /dev/accel/*`) and configure that value. `991` is environment-specific and only an example.
    - Intel Windows/WSL2: `/dev/dxg` plus `/dev/dri` and `/dev/accel` when WSL exposes them
    - NVIDIA: container toolkit + GPU reservation
-   - AMD Linux (ROCm): `/dev/kfd` and `/dev/dri` device mapping
-   - AMD Windows/WSL2 (DirectML): `/dev/dxg` detection-only (DirectML compute is not available inside the Linux container); UVR falls back to CPU
+   - AMD: no device mapping; HolyWhisper ships no AMD image, so AMD hosts run `cpu`
 2. Confirm persistent volumes:
    - `model_cache` for model and compilation caches
    - `state`/`data` for history, telemetry, logs
@@ -36,7 +35,6 @@ Ensure stable containerized operation across CPU, Intel, NVIDIA, and AMD hosts.
 5. Confirm compose build cache configuration remains enabled (`build.cache_from/cache_to` using `.buildx-cache`) and `.dockerignore` excludes volatile artifacts **including** `.docker-build-cache`, `.buildx-cache`, `.docker-build-cache.new`, and `.docker-build-cache.old` (local BuildKit cache dirs under the project root must never enter the build context).
 6. Confirm build-time integrity checks:
    - Production (`Dockerfile`) and test (`Dockerfile.test`) images use the same signed upstream FFmpeg source release, currently pinned to **9.0.2**. Keep both `FFMPEG_VERSION` arguments synchronized whenever updating it.
-   - ROCm apt repository key is checksum-validated before dearmor/install.
    - UVR model + Silero VAD ONNX downloads are SHA-256 verified before replacing target files.
    - Streaming HTTP responses are deterministically closed (preload scripts use `requests.get(..., stream=True)` inside a context manager).
    - Models are **not** baked into images. `modules/core/model_provisioning.py` downloads them at startup into `/app/model_cache`; `scripts/preload_model.py` remains only for optional pre-baking and delegates its download bodies to that module so the two cannot drift.
@@ -67,7 +65,7 @@ Ensure stable containerized operation across CPU, Intel, NVIDIA, and AMD hosts.
      `full`, and pinned Ubuntu for the rest -- the same split `.github/workflows/ci.yml`
      makes in its `build-targets` matrix.
      - Per-vendor image targets, selected by `BUILD_TARGET` and tagged `whisper-pro-asr:${BUILD_TARGET}`.
-     Vendor apt blocks live in `scripts/docker/install_{cuda,rocm,intel}.sh` so composed
+     Vendor apt blocks live in `scripts/docker/install_{cuda,intel}.sh` so composed
      targets share one implementation. ONNX Runtime variants are built once in the
      `ort-builder` stage and copied per target, so no image carries another vendor's runtime.
      `/app/libs/cpu` ships in **every** target -- it is the fallback `modules/core/bootstrap.py`
@@ -76,18 +74,15 @@ Ensure stable containerized operation across CPU, Intel, NVIDIA, and AMD hosts.
      - `intel` (~5.2 GB): Intel iGPU/Arc/NPU via OpenVINO.
      - `nvidia` (~17.5 GB): NVIDIA CUDA.
      - `nvidia-intel` (~17.9 GB): hybrid NVIDIA + Intel.
-     - `amd` (~14.1 GB): AMD ROCm.
      - `intel-xpu` (~11.2 GB): `intel` plus the XPU PyTorch build, so OPENAI-WHISPER runs on
        the Intel GPU. **Requires Arc (Alchemist) or newer** -- on older iGPUs torch reports
        XPU as available and then fails to execute, so those fall back to CPU.
      - `nvidia-whisperx` (~18.4 GB): `nvidia` plus WhisperX, i.e. speaker diarization
-       without `full`'s Intel and AMD stacks. Needs an NVIDIA GPU; degrades to CPU without one.
-     - `amd-rocm-torch` (~21.8 GB): `amd` plus the ROCm PyTorch build, so OPENAI-WHISPER runs
-       on the AMD GPU. CTranslate2 still has no ROCm backend, so FASTER-WHISPER stays on CPU.
-     - `full` (`target: full`, default, ~29.8 GB uncompressed on disk, measured locally): all vendors + CPU-optimized WhisperX diarization stack.
+       without `full`'s Intel stack. Needs an NVIDIA GPU; degrades to CPU without one.
+     - `full` (`target: full`, default; size not yet measured without ROCm): NVIDIA + Intel + CPU-optimized WhisperX diarization stack.
        The isolated WhisperX runtime is installed during the image build as root, then the
        final image returns to the non-root `nobody` runtime user. Its installation layer
-       runs the shared artifact stripper, as do the AMD/ROCm layers, so `__pycache__` and
+       runs the shared artifact stripper, as do the vendor layers, so `__pycache__` and
        static archives are not shipped.
      - CUDA targets retain Torch's complete CUDA dependency set, including NCCL, cuSPARSELt,
        and NVSHMEM: UVR dynamically loads those libraries even for a single-GPU session.

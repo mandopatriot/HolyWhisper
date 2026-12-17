@@ -164,8 +164,6 @@ if $has_nvidia && $has_nvidia_toolkit && $has_intel_device; then
 	target="nvidia-intel"
 elif $has_nvidia && $has_nvidia_toolkit; then
 	target="nvidia"
-elif $has_amd_device; then
-	target="amd"
 elif $has_intel_device; then
 	target="intel"
 fi
@@ -177,10 +175,10 @@ if $has_intel_gpu && ! $has_intel_device; then
 	note "NOTE: Intel graphics are present but no Intel render node or NPU is reachable here,"
 	note "      so the intel image would have no device to use. Recommending ${target} instead."
 fi
-if $has_amd && ! $has_amd_device; then
+if $has_amd || $has_amd_device; then
 	note ""
-	note "NOTE: An AMD GPU is present but /dev/kfd is absent, so ROCm cannot be used from a"
-	note "      container (this is always the case on WSL2). Recommending ${target} instead."
+	note "NOTE: An AMD GPU is present, but HolyWhisper ships no AMD (ROCm) image for now."
+	note "      Recommending ${target}; on an AMD-only host that is the cpu image."
 fi
 
 # Only the Intel node is meaningful to HOST_INTEL_RENDER_GID, so it is the Intel GID or

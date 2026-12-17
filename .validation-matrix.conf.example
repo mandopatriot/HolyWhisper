@@ -7,7 +7,7 @@
 #             physical box -- see the dual-boot note at the bottom.
 # user@host   SSH destination, or `local` to use this machine
 # target      build target (cpu | intel | intel-xpu | nvidia | nvidia-whisperx | full |
-#             nvidia-intel | amd | amd-rocm-torch)
+#             nvidia-intel)
 # engine      ASR_ENGINE for the run
 # preprocess  ASR_PREPROCESS_DEVICE (AUTO | CPU | GPU | NPU | CUDA) -- UVR runs here, and
 #             it is independent of the ASR device
