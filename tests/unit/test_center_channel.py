@@ -194,3 +194,20 @@ def test_without_a_centre_nothing_is_mapped(tmp_path):
     """Stereo with no mapping: no pan and no -map, exactly as before."""
     cmd = utils_helpers._build_ffmpeg_standardization_cmd(_tone(tmp_path, "stereo"), "o.wav", ["-ar", "16000", "-ac", "1"], "anull")
     assert "-map" not in cmd
+
+
+def test_a_failed_layout_read_is_tried_again(monkeypatch):
+    """ffmpeg -layouts failing once doesn't switch the centre channel off until a restart."""
+    monkeypatch.setattr(center_channel, "_LAYOUTS", {})
+    real = center_channel._run
+    calls = []
+
+    def flaky(command):
+        calls.append(command[0])
+        return [] if len(calls) == 1 else real(command)
+
+    monkeypatch.setattr(center_channel, "_run", flaky)
+    assert center_channel.has_centre("5.1") is False
+    assert center_channel.has_centre("5.1") is True
+    assert center_channel.has_centre("7.1") is True
+    assert calls == ["ffmpeg", "ffmpeg"]
