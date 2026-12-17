@@ -1,19 +1,27 @@
-# Weekly dependency updates. Patch and minor updates merge on their own once CI is green
-# (dependabot-automerge.yml); majors and the GPU stack wait for a person and an Arc A380 check.
+# Weekly dependency updates, grouped so each ecosystem opens one pull request for its minor and
+# patch updates. Majors come one per pull request. The GPU/ML stack is its own group, because it
+# needs an Arc A380 (or NVIDIA) check before it merges. Nothing merges on its own: each update
+# merges by hand once the full CI is green.
 # Not covered: the ONNX Runtime pins inside the Dockerfile's ort-builder RUN line, which no
 # Dependabot ecosystem reads. They're GPU stack anyway, updated by hand after an A380 check.
 version: 2
 updates:
   - package-ecosystem: pip  # poetry.lock and pyproject.toml, and the pinned files the images install from
     directories:
-      - /
-      - /requirements
+      - /  # also covers requirements/whisperx.lock.txt; listing /requirements too opened every bump twice
       - /.github/security  # the pip-audit tool pins
     schedule:
       interval: weekly
       day: monday
     open-pull-requests-limit: 10
     labels: [dependencies, python]
+    groups:
+      gpu-ml:  # every update type: these wait for a hardware check either way
+        patterns: ["openvino*", "torch*", "onnxruntime*", "ctranslate2", "faster-whisper", "transformers",
+                   "nemo*", "numpy", "nvidia-*", "intel-*", "lightning", "pyannote*", "whisperx"]
+      python:
+        update-types: [minor, patch]
+        patterns: ["*"]
   - package-ecosystem: npm
     directory: /
     schedule:
@@ -21,26 +29,48 @@ updates:
       day: monday
     open-pull-requests-limit: 5
     labels: [dependencies, javascript]
+    groups:
+      npm:  # keeps packages that pin each other (vitest and @vitest/*) in one pull request
+        update-types: [minor, patch]
+        patterns: ["*"]
   - package-ecosystem: docker
     directory: /
     schedule:
       interval: weekly
       day: monday
     labels: [dependencies, docker]
+    groups:
+      docker:
+        patterns: ["*"]
     ignore:
       # The test image's Python must stay inside pyproject's python range (>=3.12,<3.14).
       # Raise this together with that range.
       - dependency-name: python
         versions: [">=3.14"]
+      # A new Ubuntu release changes every image's base: after 2.0.0, with its own hardware checks.
+      - dependency-name: ubuntu
+        update-types: [version-update:semver-major]
   - package-ecosystem: docker  # docker/base.Dockerfile: the weekly base images' own FROM pins
     directory: /docker
     schedule:
       interval: weekly
       day: monday
     labels: [dependencies, docker]
+    groups:
+      base-images:
+        patterns: ["*"]
+    ignore:
+      - dependency-name: ubuntu
+        update-types: [version-update:semver-major]
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
       day: monday
     labels: [dependencies, ci]
+    groups:
+      codeql:  # init and analyze must run the same version, so they always move together
+        patterns: ["github/codeql-action*"]
+      actions:
+        update-types: [minor, patch]
+        patterns: ["*"]
