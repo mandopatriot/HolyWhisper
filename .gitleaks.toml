@@ -19,4 +19,5 @@ paths = [
   '''^test_data/''',
   '''^\.venv/''',
   '''^node_modules/''',
+  '''^\.[^/]+/worktrees/''',
 ]

@@ -12,7 +12,9 @@
     // model_cache holds the README shipped inside a downloaded model repository.
     "!.fixture-tooling/**",
     "!model_cache/**",
-    "!test_data/**"
+    "!test_data/**",
+    // Local worktrees kept in a dot-directory are stale copies of this repo's own markdown.
+    "!.*/worktrees/**"
   ],
   "config": {
     "default": true,
