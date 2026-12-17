@@ -541,7 +541,7 @@ the CPU, because `/dev/dxg` provides detection only and ROCm execution needs `/d
 
 #### Capability Matrix
 
-Sizes are uncompressed on-disk; Docker Hub reports a smaller compressed number.
+Sizes are uncompressed on-disk; the registry reports a smaller compressed number.
 
 | Image | Size | Transcription runs on | Vocal isolation (UVR) runs on | Engines available | Speaker diarization |
 | :--- | ---: | :--- | :--- | :--- | :---: |
