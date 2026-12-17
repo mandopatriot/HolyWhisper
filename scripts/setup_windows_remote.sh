@@ -152,7 +152,7 @@ note "shell: $(run 'echo %COMSPEC%' 2>/dev/null || echo 'powershell')"
 # distro, which need not be the one setup_windows_remote.ps1 selected and reported -- so on a
 # machine with more than one, these checks could pass against a distro that has no Docker
 # integration while the configured one was never tested (or the reverse).
-if run "wsl -d ${DISTRO} -e bash -lc \"echo ok\"" 2>/dev/null | grep -q ok; then
+if grep -q ok < <(run "wsl -d ${DISTRO} -e bash -lc \"echo ok\"" 2>/dev/null); then
 	note "wsl: reachable ($(run "wsl -d ${DISTRO} -e bash -lc \"grep PRETTY_NAME /etc/os-release | cut -d= -f2\"" 2>/dev/null | tr -d '\"'))"
 else
 	die "WSL distro '${DISTRO}' is not reachable over SSH. Install one (wsl --install -d Ubuntu), or pass --distro with the name from the setup output, and re-run with --verify-only."

@@ -48,7 +48,7 @@ if [[ -f $APT_BEFORE ]]; then
 else
 	installed_build_packages=()
 	for pkg in "${BUILD_ONLY_PACKAGES[@]}"; do
-		if dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null | grep -q 'ok installed'; then
+		if grep -q 'ok installed' < <(dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null); then
 			installed_build_packages+=("$pkg")
 		fi
 	done
