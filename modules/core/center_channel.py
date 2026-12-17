@@ -8,8 +8,9 @@ the other channels back over the dialogue.
 Only a layout that carries FC and at least two other channels is used this way: 3.0 and up,
 5.1, 7.1, and the bed an Atmos stream (TrueHD, E-AC-3 JOC) decodes to. Stereo has no FC, and
 ``pan=mono|c0=FC`` on it produces silence with no error, so stereo, mono, an unknown layout and
-a probe that fails all keep the downmix. Raw PCM uploads (Bazarr's ``encode=false``) are mono
-already and are never probed.
+a probe that fails all keep the downmix. Raw PCM uploads (Bazarr's default ``encode=false``)
+are mono already and are never probed; Bazarr with "Pass video filename" sends ``video_file``,
+which the server decodes from the source, so it applies there.
 
 ``CENTER_CHANNEL=false`` turns it off.
 """
