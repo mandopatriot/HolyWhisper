@@ -1,4 +1,4 @@
-name: CodeQL (fork)
+name: CodeQL
 
 # Python and JavaScript analysis on pull requests into main, pushes to it, and weekly (new queries reach unchanged
 # code). main is the default branch, where GitHub runs schedules. Tests are left out
