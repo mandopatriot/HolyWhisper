@@ -4,10 +4,11 @@
 # Dependabot ecosystem reads. They're GPU stack anyway, updated by hand after an A380 check.
 version: 2
 updates:
-  - package-ecosystem: pip # poetry.lock and pyproject.toml, and the pinned files the images install from
+  - package-ecosystem: pip  # poetry.lock and pyproject.toml, and the pinned files the images install from
     directories:
       - /
       - /requirements
+      - /.github/security  # the pip-audit tool pins
     schedule:
       interval: weekly
       day: monday
