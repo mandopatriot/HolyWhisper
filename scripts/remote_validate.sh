@@ -688,7 +688,7 @@ if [[ "$WSL" = true ]]; then
 		TARGET="$(printf '%s' "$AUDIT" | sed -n 's/.*"recommended_target":"\([^"]*\)".*/\1/p')"
 		note "target: $TARGET (from Windows audit)"
 	fi
-	if ! printf '%s' "$AUDIT" | grep -q '"wsl_nvidia_smi":"[^"]'; then
+	if ! grep -q '"wsl_nvidia_smi":"[^"]' <<<"$AUDIT"; then
 		note "NOTE: nvidia-smi is not visible inside WSL, so CUDA cannot be validated here yet."
 		note "      Only NVIDIA reaches Linux containers on Windows; Intel GPU/NPU never do, and"
 		note "      AMD appears via /dev/dxg but falls back to CPU. Treat a pass as CPU-only."

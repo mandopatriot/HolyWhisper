@@ -447,7 +447,7 @@ jobs:
         env:
           TAG_NAME: ${{ github.ref_name }}
         run: |
-          if ! echo "$TAG_NAME" | grep -qE '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'; then
+          if ! grep -qE '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$' <<<"$TAG_NAME"; then
             echo "Error: tag '$TAG_NAME' does not match the expected 'vMAJOR.MINOR.PATCH' format."
             exit 1
           fi
