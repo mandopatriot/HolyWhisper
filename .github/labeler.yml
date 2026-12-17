@@ -1,0 +1,24 @@
+# Labels for pull requests by the files they change (actions/labeler).
+documentation:
+  - changed-files:
+      - any-glob-to-any-file: ['**/*.md', 'LICENSE', 'NOTICE.md', 'llms.txt']
+
+ci:
+  - changed-files:
+      - any-glob-to-any-file: ['.github/**', 'scripts/ci/**']
+
+tests:
+  - changed-files:
+      - any-glob-to-any-file: ['tests/**']
+
+docker:
+  - changed-files:
+      - any-glob-to-any-file: ['Dockerfile', 'docker-compose*.yml', 'scripts/docker/**']
+
+server:
+  - changed-files:
+      - any-glob-to-any-file: ['modules/**', 'whisper_pro_asr.py', 'pyproject.toml', 'poetry.lock']
+
+web:
+  - changed-files:
+      - any-glob-to-any-file: ['static/**', 'modules/monitoring/templates/**', 'package.json', 'package-lock.json']

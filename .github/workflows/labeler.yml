@@ -1,0 +1,30 @@
+name: label pull requests
+
+# pull_request, not pull_request_target: GitHub restricts pull_request_target
+# on public repositories by default, so it never started here. A pull
+# request from a branch of this repository gets a token that may label it;
+# one from a fork gets a read-only token, so the job is skipped for it, and
+# GitHub doesn't run pull_request for one with merge conflicts.
+# Nothing is checked out or run: the labeler only reads the list of changed
+# files.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions: {}
+
+jobs:
+  label:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/labeler@bf12e9b00b37c5c0ca2b87b79b2daf7891dbda13 # v7.0.0
+        with:
+          # Take off a path label once no changed file matches it any more,
+          # so release notes group the pull request by what it really
+          # changes. Labels not in labeler.yml (bug, enhancement) are kept.
+          sync-labels: true

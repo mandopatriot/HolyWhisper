@@ -1,0 +1,50 @@
+name: Bug report
+description: Something in HolyWhisper doesn't work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. Before posting logs, take out anything private: addresses, API keys and paths to your media.
+        To report a security problem, use [private vulnerability reporting](https://github.com/mandopatriot/HolyWhisper/security/advisories/new) instead, as SECURITY.md says.
+  - type: input
+    id: image
+    attributes:
+      label: Image tag
+      description: Such as ghcr.io/mandopatriot/holywhisper:intel-<sha>, and the build shown on the status page.
+    validations:
+      required: true
+  - type: dropdown
+    id: hardware
+    attributes:
+      label: Hardware
+      options:
+        - Intel Arc GPU
+        - Intel iGPU
+        - Intel NPU
+        - NVIDIA GPU
+        - CPU only
+        - Other
+    validations:
+      required: true
+  - type: dropdown
+    id: client
+    attributes:
+      label: Client
+      options:
+        - Bazarr
+        - Whisper Subtitles plugin (HolyArrs)
+        - OpenAI-compatible API
+        - Other
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what you expected
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: The lines around the problem from the container log or the status page.
+      render: text
