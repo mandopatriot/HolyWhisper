@@ -13,8 +13,8 @@
     "!.fixture-tooling/**",
     "!model_cache/**",
     "!test_data/**",
-    // Stale copies of this repo's own markdown; linting them reports the same findings twice.
-    "!.claude/worktrees/**"
+    // Local worktrees kept in a dot-directory are stale copies of this repo's own markdown.
+    "!.*/worktrees/**"
   ],
   "config": {
     "default": true,
