@@ -16,7 +16,7 @@ full history of both is kept here.
 - **Subtitles timed from the words.** Each cue starts on its first spoken word, and long lines
   are split where the speech pauses.
 - **Fast on a small GPU.** large-v3-turbo on an Intel Arc A380 (6 GB) transcribes a two-hour
-  film in about four minutes, with the worker at about 2 GB; with vocal isolation on, about 17.
+  film in about four minutes, with the worker at about 2 GB; with vocal isolation on, about 17 minutes.
 - **Hears dialogue under music.** With vocal isolation on, the music and effects are
   separated out before decoding, so lines under a score aren't lost. Song lyrics come out
   marked with ♪.
@@ -162,7 +162,8 @@ belongs there, and one is planned.
 The plugin syncs existing subtitles to the audio using HolyWhisper's word timings. It was given
 the human subtitles of eleven titles in three languages, as they are and with damage added. They
 were moved later or earlier by 2.5 s and 1.2 s, moved by 0.6 s, retimed for the wrong frame rate,
-and given two jumps partway through. Everything ran against HolyWhisper's defaults on the A380.
+and given two jumps partway through. Everything ran against HolyWhisper's defaults on the A380,
+with the plugin's 2.0 development build (main at 9ba9915).
 
 | | timed by words | timed by phrases |
 | --- | --- | --- |
