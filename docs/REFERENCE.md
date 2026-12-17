@@ -30,6 +30,9 @@ services:
     #   nvidia-intel      (see the image table below)
     image: ghcr.io/mandopatriot/holywhisper:latest
     container_name: whisper-pro-asr
+    # Runs as you, so it can write ./model_cache and ./data. Create both first
+    # (mkdir -p model_cache data) and set USER_ID and GROUP_ID (id -u, id -g) in .env.
+    user: "${USER_ID:?set USER_ID in .env}:${GROUP_ID:?set GROUP_ID in .env}"
     ports:
       # Reachable from other machines? Set BOTH API_KEY (history, transcription) and
       # ADMIN_API_KEY (settings, logs, purge). Use "127.0.0.1:9000:9000" to keep it local.
@@ -62,6 +65,7 @@ services:
     #           capabilities: [ gpu ]
 
     environment:
+      - HOME=/tmp  # the image has no home directory for your user
       # --- [AUTHENTICATION] --- set both in .env when the port is reachable from other machines
       - API_KEY=${API_KEY:-}
       - WHISPER_API_KEY=${WHISPER_API_KEY:-}  # older name for API_KEY, used when API_KEY is empty
@@ -282,7 +286,7 @@ CodeRabbit review guidance is stored in [.coderabbit.yaml](../.coderabbit.yaml) 
 
 ### Precision Architecture
 
-- **Multi-Backend Support**: Specialized optimization profiles for **NVIDIA CUDA**, **native Linux AMD ROCm**, **Intel OpenVINO**, and **Generic CPU** runtimes. WSL2 `/dev/dxg` enables AMD adapter detection for this image, but UVR still runs on CPU there.
+- **Multi-Backend Support**: Specialized optimization profiles for **NVIDIA CUDA**, **Intel OpenVINO**, and **Generic CPU** runtimes. AMD GPUs have no HolyWhisper image for now and run the `cpu` image.
 - **Nesting-Safe Hardware Orchestration**: Complex pipelines (UVR → ASR → Diarization) share a single hardware claim without deadlocking, via dedicated non-locking "_direct" entry points for internal sub-stages. Top-level task dispatch is gated by the global `STATE.model_lock` semaphore (`model_lock_ctx` in `modules/inference/runtime/model_manager.py`), while which specific hardware unit gets assigned is tracked separately via `STATE.hw_pool`.
 - **FFmpeg 9.0.2 Integration**: The production and Docker test images compile the signed upstream FFmpeg 9.0.2 release, with optimized hardware-accelerated decoding. All media (MKV, AVI, MP4, etc.) is automatically standardized to **16kHz Mono WAV** using the `utils.py` core before entering the AI pipeline for maximum accuracy.
 
@@ -321,7 +325,7 @@ CodeRabbit review guidance is stored in [.coderabbit.yaml](../.coderabbit.yaml) 
 - **Endpoint Taxonomy (Contract)**: `/asr` and `/v1/audio/...` are equivalent standard-priority ASR surfaces, while `/detect-language` (and alias `/detectlang`) is the high-priority language-identification surface.
 - **Interactive Documentation**: Full OpenAPI/Swagger interface available at `/docs` for testing and endpoint exploration.
 - **Live SRT Streaming**: Features a real-time, auto-scrolling SubRip (SRT) display during processing, providing immediate visual feedback identical to the final output.
-- **Persistent History Dashboard**: Maintains a durable log of all ASR and Language Detection tasks, including the hardware unit used for each completed task. Completed transcriptions are stored indefinitely and can be downloaded as `.srt` files directly from the dashboard.
+- **Persistent History Dashboard**: Maintains a durable log of all ASR and Language Detection tasks, including the hardware unit used for each completed task. The most recent 1,000 completed tasks are kept on disk (a fixed limit), and their transcriptions can be downloaded as `.srt` files directly from the dashboard.
 - **Industrial Telemetry**: Real-time progress monitoring, including completion percentages (%), segment counts (`Seg 11 | 01:20 / 05:00`), active processing stages (e.g., UVR Preprocessing, Transcribing), and detailed hardware state reporting. NVIDIA usage is sourced from `nvidia-smi`; AMD GPU utilization is tracked by task and preprocessor activity inference (reporting `100%` when busy, `0%` when idle); Intel GPU and NPU utilization prefer native device counters before falling back to Windows performance counters or task/activity inference when needed.
 - **Granular Performance Auditing**: Every task provides a detailed breakdown of its execution phases, including exact time spent in **Queue**, **Vocal Isolation**, and **AI Inference**.
 - **Sentry Crash Reporting & Analytics (off by default in this build)**: Nothing is sent unless you set `SENTRY_DSN` to a Sentry project of your own; no DSN ships in the image, unlike upstream v1.6.1, where reporting is on by default. With a DSN set it sends crashes, dashboard JS errors and a fixed catalog of product events (`app.started`, `task.completed`, `task.failed`, `engine.init_failed`, `engine.device_unavailable`, `task.preempted`, `dashboard.js_error`) with PII scrubbed. Turn it off again with `SENTRY_ENABLED=false` or the dashboard Settings switch. See [docs/OBSERVABILITY.md](OBSERVABILITY.md).
@@ -332,22 +336,22 @@ CodeRabbit review guidance is stored in [.coderabbit.yaml](../.coderabbit.yaml) 
 
 ### 🧩 Hardware Compatibility Matrix
 
-| Pipeline Stage | CPU (Generic) | NVIDIA (CUDA) | AMD (native Linux ROCm) | Intel iGPU / Arc | Intel NPU |
-| :--- | :---: | :---: | :---: | :---: | :---: |
-| **Media Standardization** | ✅ | ✅ | ✅ | ✅ | ✅ |
-| **Vocal Isolation (UVR)** | ✅ | ✅ | ❔ (native Linux ROCm via `/dev/kfd`); WSL2 `/dev/dxg` detects AMD but falls back to CPU | ✅ (OpenVINO) | ✅ (OpenVINO) |
-| **VAD Verification** | ✅ | ✅ | ❔ | ✅ | ✅ |
-| **Whisper ASR Inference** | ✅ | ✅ | ⚠️ (CPU Fallback) | ✅ *engine-dependent, see below* | ⚠️ (CPU Fallback) |
-| **Speaker Diarization** | ✅ | ✅ | ❔ | ✅ | ✅ |
+| Pipeline Stage | CPU (Generic) | NVIDIA (CUDA) | Intel iGPU / Arc | Intel NPU |
+| :--- | :---: | :---: | :---: | :---: |
+| **Media Standardization** | ✅ | ✅ | ✅ | ✅ |
+| **Vocal Isolation (UVR)** | ✅ | ✅ | ✅ (OpenVINO) | ✅ (OpenVINO) |
+| **VAD Verification** | ✅ | ✅ | ✅ | ✅ |
+| **Whisper ASR Inference** | ✅ | ✅ | ✅ *engine-dependent, see below* | ⚠️ (CPU unless the model runs on the NPU, see below) |
+| **Speaker Diarization** | ✅ | ✅ | ✅ | ✅ |
 
-✅ measured on real hardware &nbsp;·&nbsp; ⚠️ works, but on CPU &nbsp;·&nbsp; ❔ **not yet validated on supported silicon**
+✅ measured on real hardware (by upstream; HolyWhisper itself is tested on an Arc A380 and the CPU) &nbsp;·&nbsp; ⚠️ works, but on CPU. AMD GPUs run the `cpu` image.
 
 **Intel ASR depends on the engine, not just the device.** Measured on a Core Ultra 255H
 (Arc 140T iGPU + AI Boost NPU) against a 20-minute clip:
 
 | Engine | Where ASR actually runs on Intel |
 | :--- | :--- |
-| `INTEL-WHISPER` (OpenVINO) | **On the iGPU (and NPU).** The only *Whisper* engine that accelerates ASR on Intel in the standard image -- PARAKEET/CANARY below also reach the iGPU -- and ~1.7x faster than the CPU-fallback engines on the same box. |
+| `INTEL-WHISPER` (OpenVINO) | **On the iGPU.** On the NPU only when the model actually runs there: a startup check tries it, and an NPU that can't run it leaves ASR on the CPU while the NPU keeps vocal isolation. The only *Whisper* engine that accelerates ASR on Intel in the standard image -- PARAKEET/CANARY below also reach the iGPU -- and ~1.7x faster than the CPU-fallback engines on the same box. |
 | `FASTER-WHISPER` | CPU (int8). CTranslate2 has no Intel GPU backend. |
 | `OPENAI-WHISPER` | CPU — unless you use the `intel-xpu` image, which adds the XPU torch build and runs it on the GPU. **Requires Arc (Alchemist) or newer**; on older iGPUs torch reports XPU as available and then fails to execute. |
 | `PARAKEET` / `CANARY` | NeMo model on the iGPU through ONNX Runtime's OpenVINO provider (fp32; measured 9x real time for Parakeet on UHD Graphics); the Whisper companion on the CPU. The NPU unit runs them on the CPU. |
