@@ -41,23 +41,32 @@ def enabled() -> bool:
 def filter_for(
     source_path: str, input_flags: Optional[list] = None, stream_index: Optional[int] = None, *, stereo: bool = False
 ) -> Optional[str]:
-    """The centre-channel pan filter when the stream to decode is surround with a centre, else None.
+    """The centre-channel pan filter when the stream to decode is surround with a centre, else None."""
+    return plan(source_path, input_flags, stream_index, stereo=stereo)[0]
 
-    ``stereo`` gives the two-channel form, for vocal isolation's input.
+
+def plan(
+    source_path: str, input_flags: Optional[list] = None, stream_index: Optional[int] = None, *, stereo: bool = False
+) -> tuple[Optional[str], Optional[int]]:
+    """``(pan filter, stream to map)`` for this decode, or ``(None, stream_index)`` to leave it as it is.
+
+    With no ``stream_index``, the stream is the one ffmpeg picks by itself (:func:`_default_stream`),
+    and it is returned so the caller maps it explicitly: the stream probed is then the stream decoded.
+    ``stereo`` gives the two-channel pan, for vocal isolation's input.
     """
-    layout = _centre_layout(source_path, input_flags, stream_index)
+    index, layout = _qualifying_stream(source_path, input_flags, stream_index)
     if layout is None:
-        return None
+        return None, stream_index
     logger.info("[Audio] %s audio: using the centre channel, where the dialogue is.", layout)
-    return PAN_FILTER_STEREO if stereo else PAN_FILTER
+    return (PAN_FILTER_STEREO if stereo else PAN_FILTER), index
 
 
-def _centre_layout(source_path: str, input_flags: Optional[list], stream_index: Optional[int]) -> Optional[str]:
-    """The stream's layout when it qualifies (the setting on, not raw PCM, a centre and more), else None."""
+def _qualifying_stream(source_path: str, input_flags: Optional[list], stream_index: Optional[int]) -> tuple[Optional[int], Optional[str]]:
+    """``(index, layout)`` when the setting is on, the source isn't raw PCM, and the stream has a centre and more."""
     if not enabled() or input_flags:
-        return None
-    layout = _stream_layout(source_path, stream_index)
-    return layout if layout and has_centre(layout) else None
+        return None, None
+    index, layout = _stream_to_decode(source_path, stream_index)
+    return (index, layout) if layout and has_centre(layout) else (None, None)
 
 
 def has_centre(layout: str) -> bool:
@@ -66,13 +75,45 @@ def has_centre(layout: str) -> bool:
     return bool(channels) and "FC" in channels and len(channels) >= 3
 
 
-def _stream_layout(source_path: str, stream_index: Optional[int]) -> Optional[str]:
-    """The channel layout of the stream ffmpeg will decode: ``stream_index``, or the first audio stream."""
-    selector = str(stream_index) if stream_index is not None else "a:0"
-    lines = _run(
-        ["ffprobe", "-v", "error", "-select_streams", selector, "-show_entries", "stream=channel_layout", "-of", "csv=p=0", source_path]
-    )
-    return lines[0].strip() if lines else None
+#: One row per audio stream: index, channels, channel layout, default disposition.
+_PROBE = "ffprobe -v error -select_streams a -show_entries stream=index,channels,channel_layout:stream_disposition=default -of csv=p=0"
+
+
+def _stream_to_decode(source_path: str, stream_index: Optional[int]) -> tuple[Optional[int], Optional[str]]:
+    """``(index, channel layout)`` of the audio stream ffmpeg decodes: ``stream_index``, or its own pick."""
+    chosen = _pick(_audio_streams(source_path), stream_index)
+    return (chosen[0], chosen[3]) if chosen else (None, None)
+
+
+def _audio_streams(source_path: str) -> list:
+    """The source's audio streams as ``(index, channels, default, layout)`` rows."""
+    rows = (_stream_row(line) for line in _run([*_PROBE.split(), source_path]))
+    return [row for row in rows if row is not None]
+
+
+def _pick(streams: list, stream_index: Optional[int]) -> Optional[tuple]:
+    """The mapped stream, or ffmpeg's own pick when nothing is mapped."""
+    if stream_index is None:
+        return _default_stream(streams)
+    return next((row for row in streams if row[0] == stream_index), None)
+
+
+def _stream_row(line: str) -> Optional[tuple[int, int, int, str]]:
+    """``(index, channels, default, layout)`` from one ffprobe csv row, or None."""
+    parts = [part.strip() for part in line.split(",")]
+    try:
+        index, channels = int(parts[0]), int(parts[1])
+        layout, default = parts[2], int(parts[3]) if len(parts) > 3 else 0
+    except (IndexError, ValueError):
+        return None
+    return index, channels, default, layout
+
+
+def _default_stream(streams: list) -> Optional[tuple]:
+    """ffmpeg's own choice with no ``-map``: a default-disposition stream first, then the most channels, then the first."""
+    if not streams:
+        return None
+    return max(streams, key=lambda row: (row[2], row[1], -row[0]))
 
 
 @functools.lru_cache(maxsize=1)

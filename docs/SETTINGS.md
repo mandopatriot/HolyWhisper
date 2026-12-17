@@ -22,6 +22,7 @@ Every environment variable the service reads, one row each. A setting already de
 | `ASR_PREPROCESS_THREADS` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `ASR_THREADS` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `CPU_CORE_LIMIT` | `4` | CPU cores the thread budget is planned for. ASR and preprocessing threads, and how many CPU tasks run in parallel, are sized so their total stays within this, plus 2 for I/O. |
+| `CENTER_CHANNEL` | `true` | Decode a surround track from its centre channel; `false` always downmixes. Described in [TUNING.md, Centre channel on surround audio](TUNING.md#centre-channel-on-surround-audio-center_channel). |
 | `DEBUG` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `DIARIZATION_HF_TOKEN` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `ENABLE_LD_PREPROCESSING` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
@@ -139,7 +140,6 @@ Every environment variable the service reads, one row each. A setting already de
 | --- | --- | --- |
 | `SUBTITLE_DEFAULT_LAYOUT` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `SUBTITLE_HIGHLIGHT_WORDS` | `false` | Default for the `subtitle_highlight_words` request parameter (cues that highlight word by word). A request's own value wins. While it's on, the server's default line layout isn't applied. |
-| `CENTER_CHANNEL` | `true` | A surround track (3.0 and up, 5.1, 7.1, an Atmos bed) is decoded from its centre channel, where films put the dialogue, for both the decoder and vocal isolation. It needs the source file (Bazarr's "Pass video filename to Whisper", or a local path) or an encoded upload; Bazarr's default raw PCM upload is already mono. Stereo, mono and unknown layouts keep the downmix. `false` always downmixes. |
 | `SUBTITLE_LAYOUT_WORDS` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `SUBTITLE_MAX_CPS` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `SUBTITLE_MAX_DURATION` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
