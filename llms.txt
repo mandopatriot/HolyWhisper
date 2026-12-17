@@ -1,0 +1,23 @@
+# HolyWhisper
+
+> A self-hosted Whisper server (Python, Docker) that writes subtitles from a video's audio, for Bazarr's Whisper provider and the Whisper Subtitles plugin for HolyArrs, with an OpenAI-compatible transcription API. It runs large-v3-turbo on an Intel GPU (OpenVINO) and the CPU, and large-v3 on an NVIDIA GPU (CUDA). It builds on ventura8/Whisper-Pro-ASR; the work was done in the mandopatriot/Whisper-Pro-ASR fork. Image: ghcr.io/mandopatriot/holywhisper. Licence MIT.
+
+## Docs
+
+- [README](https://github.com/mandopatriot/HolyWhisper/blob/main/README.md): what it is, quick start (docker run and Compose), hardware and tags, the main settings, how it compares with subgen, the Whisper Subtitles plugin.
+- [Reference](https://github.com/mandopatriot/HolyWhisper/blob/main/docs/REFERENCE.md): features, the main settings, the full Compose file, the API, Bazarr setup, project structure. The complete settings list is docs/SETTINGS.md.
+- [Tuning](https://github.com/mandopatriot/HolyWhisper/blob/main/docs/TUNING.md): the tuned defaults and the measurements behind them (Arc A380 and CPU runs scored against human subtitles).
+- [Settings](https://github.com/mandopatriot/HolyWhisper/blob/main/docs/SETTINGS.md): every environment setting, with its default and where it is described.
+- [API](https://github.com/mandopatriot/HolyWhisper/blob/main/docs/API.md): the endpoints.
+- [Architecture](https://github.com/mandopatriot/HolyWhisper/blob/main/docs/ARCHITECTURE.md): the pipeline, engines, workers and scheduling.
+- [Setup](https://github.com/mandopatriot/HolyWhisper/blob/main/docs/SETUP.md): building the images and validating on hardware.
+
+## Notes
+
+- Translation: large-v3-turbo (the Intel GPU and CPU default) can't translate, so a `task=translate` request swaps the unit to large-v3 for that request and back afterwards (`TRANSLATE_WITH_LARGE_V3`, on by default; with it off the request gets HTTP 400). NVIDIA's default, large-v3, translates directly.
+- AMD GPUs aren't supported for now; use the `cpu` image.
+
+## Optional
+
+- [Notice](https://github.com/mandopatriot/HolyWhisper/blob/main/NOTICE.md): the models it downloads and their licences.
+- [Releases](https://github.com/mandopatriot/HolyWhisper/releases): changes per version.
