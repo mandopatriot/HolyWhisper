@@ -669,7 +669,7 @@ services:
       - NEMO_GPU_MEM_LIMIT_MB=0
       - INTEL_ASR_CHUNK_DURATION=300
       - INTEL_WORD_TIMESTAMPS=false
-      - INTEL_WORD_LEAD_SEC=  # empty: each model its own lead (large-v3 0.17 s, turbo 0.08 s)
+      - INTEL_WORD_LEAD_SEC=${INTEL_WORD_LEAD_SEC:-}  # empty: each model its own lead (large-v3 0.17 s, turbo 0.08 s)
       - INTEL_KEEP_DRIFTED_GRID_WORDS=false
       - INTEL_WORKER_GPU_MEM_LIMIT_MB=
       - INTEL_WORKER_GPU_MEM_HEADROOM_MB=284
