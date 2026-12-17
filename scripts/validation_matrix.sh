@@ -192,7 +192,7 @@ preprocess_is_reachable() {
 		;;
 	AMD)
 		case "$target" in
-		amd | amd-rocm-torch | full) return 0 ;;
+		full) return 0 ;;
 		*) ;; # This image does not carry that provider: rejected below.
 		esac
 		;;

@@ -79,7 +79,7 @@ scripts/audit_hardware.sh --env            # Linux; or scripts/audit_hardware.ps
 # (or set it by hand -- run this INSTEAD of the audit, not after it. .env is read
 #  top-to-bottom with the last assignment winning, so appending a second BUILD_TARGET
 #  line silently overrides whatever the audit just detected:)
-echo "BUILD_TARGET=nvidia" >> .env          # cpu | intel | intel-xpu | nvidia | nvidia-whisperx | full | nvidia-intel | amd | amd-rocm-torch
+echo "BUILD_TARGET=nvidia" >> .env          # cpu | intel | intel-xpu | nvidia | nvidia-whisperx | full | nvidia-intel
 
 # 2. For Intel (or nvidia-intel) also pin the host render group. `--env` above already
 #    wrote it; do this by hand only if you set BUILD_TARGET yourself. renderD128 is not
@@ -100,7 +100,7 @@ echo "HOST_INTEL_RENDER_GID=$(stat -c '%g' /dev/dri/renderD* | head -n 1)" >> .e
 # override filename interpolates. Compose still reads .env itself for the container.
 BUILD_TARGET="$(sed -n 's/^[[:space:]]*BUILD_TARGET[[:space:]]*=[[:space:]]*//p' .env | tail -n1 | tr -d '\"'\''\r')"
 case "$BUILD_TARGET" in
-  cpu|intel|intel-xpu|nvidia|nvidia-intel|nvidia-whisperx|amd|amd-rocm-torch|full) ;;
+  cpu|intel|intel-xpu|nvidia|nvidia-intel|nvidia-whisperx|full) ;;
   *) echo "BUILD_TARGET in .env is missing or unsupported: '$BUILD_TARGET'" >&2; exit 1 ;;
 esac
 case "$BUILD_TARGET" in
@@ -133,11 +133,10 @@ compressed number.
 | `intel` | `docker-compose.intel.yml` | ~5.2 GB |
 | `nvidia` | `docker-compose.nvidia.yml` | ~17.5 GB |
 | `nvidia-intel` | `docker-compose.nvidia-intel.yml` | ~17.9 GB |
-| `amd` | `docker-compose.amd.yml` | ~14.1 GB |
 | `nvidia-whisperx` | `docker-compose.nvidia-whisperx.yml` | ~18.4 GB (adds speaker diarization) |
-| `full` | `docker-compose.full.yml` | ~29.8 GB locally (every vendor's ONNX Runtime + WhisperX; preferred for diarization) |
+| `full` | `docker-compose.full.yml` | NVIDIA + Intel ONNX Runtime + WhisperX; preferred for diarization |
 | `intel-xpu` | `docker-compose.intel-xpu.yml` | ~11.2 GB (adds openai-whisper on the Intel GPU) |
-| `amd-rocm-torch` | `docker-compose.amd-rocm-torch.yml` | ~21.8 GB (adds openai-whisper on the AMD GPU) |
+| AMD GPUs | — | Not supported for now: use `cpu`. |
 
 The `Dockerfile` also supports direct target builds. Intel-bearing targets use the
 pinned OpenVINO runtime base; their Compose overrides set it explicitly because the
@@ -480,13 +479,13 @@ Every other test mocks the ASR engine, so a broken accelerator path still passes
 
 ```bash
 # 1. Bring up the stack for the target the audit recommended (BUILD_TARGET in .env):
-#    cpu | intel | intel-xpu | nvidia | nvidia-intel | nvidia-whisperx | amd | amd-rocm-torch | full
+#    cpu | intel | intel-xpu | nvidia | nvidia-intel | nvidia-whisperx | full
 # Same overlay resolution as the Method 2 build above: intel-xpu requires
 # docker-compose.intel.yml as its parent, and Intel targets add docker-compose.intel-npu.yml
 # when the host has an NPU. BUILD_TARGET is read without executing .env, exactly as there.
 BUILD_TARGET="$(sed -n 's/^[[:space:]]*BUILD_TARGET[[:space:]]*=[[:space:]]*//p' .env | tail -n1 | tr -d '"'"'"'\r')"
 case "$BUILD_TARGET" in
-  cpu|intel|intel-xpu|nvidia|nvidia-intel|nvidia-whisperx|amd|amd-rocm-torch|full) ;;
+  cpu|intel|intel-xpu|nvidia|nvidia-intel|nvidia-whisperx|full) ;;
   *) echo "BUILD_TARGET in .env is missing or unsupported: '$BUILD_TARGET'" >&2; exit 1 ;;
 esac
 case "$BUILD_TARGET" in
@@ -651,7 +650,7 @@ An explicit `ASR_DEVICE` still constrains which tier is chosen.
 | :--- | :--- |
 | Intel Arc / iGPU | `ASR_ENGINE=INTEL-WHISPER` |
 | Intel NPU | CPU fallback for ASR; use NPU for vocal isolation |
-| AMD Radeon (ROCm) | `ASR_ENGINE=OPENAI-WHISPER` with the `amd-rocm-torch` image |
+| AMD Radeon | Not supported for now: the `cpu` image |
 
 **NVIDIA NeMo engines (opt-in).** `ASR_ENGINE=PARAKEET` (Parakeet-TDT-0.6B-v3) or
 `ASR_ENGINE=CANARY` (Canary-1B-v2) run NeMo models through onnx-asr on the ONNX Runtime build

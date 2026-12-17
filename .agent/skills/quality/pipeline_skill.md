@@ -43,10 +43,7 @@ in `scripts/docker/` and is enforced in-layer:
 - `prune_os_docs.sh` runs as the **last** step of every vendor install. It cannot live in the
   dependency layer: each vendor `apt` transaction re-creates `/usr/share/doc`, so cleaning
   early ships the bytes anyway plus a useless whiteout layer.
-- `prune_rocm.sh` keeps only consumer RDNA2/RDNA3/RDNA4 kernels in the published `amd` and `full`
-  images. Instinct CDNA (`gfx908`, `gfx90a`, `gfx940`/`941`/`942`) is intentionally pruned and
-  falls back to CPU; every listed published capability must stay synchronized with
-  `docs/SETUP.md`.
+- HolyWhisper ships no AMD (ROCm) image; AMD GPUs use the `cpu` image for now.
 - `prune_cuda.sh` removes only NVIDIA's NPP family. Resist the temptation to dedupe the
   system CUDA libraries against the pip `nvidia/*` wheels: they are different builds serving
   different consumers (ONNX Runtime vs torch), and CUDA 12.9 cannot be removed at all because
