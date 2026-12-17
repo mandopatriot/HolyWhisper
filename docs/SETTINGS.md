@@ -22,6 +22,7 @@ Every environment variable the service reads, one row each. A setting already de
 | `ASR_PREPROCESS_THREADS` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `ASR_THREADS` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `CPU_CORE_LIMIT` | `4` | CPU cores the thread budget is planned for. ASR and preprocessing threads, and how many CPU tasks run in parallel, are sized so their total stays within this, plus 2 for I/O. |
+| `CENTER_CHANNEL` | `true` | Decode a surround track from its centre channel; `false` always downmixes. Described in [TUNING.md, Centre channel on surround audio](TUNING.md#centre-channel-on-surround-audio-center_channel). |
 | `DEBUG` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `DIARIZATION_HF_TOKEN` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `ENABLE_LD_PREPROCESSING` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
