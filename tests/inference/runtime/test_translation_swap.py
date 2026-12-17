@@ -1,0 +1,132 @@
+"""translation_swap: a translate request on a turbo unit runs on large-v3, and the unit goes back to turbo."""
+
+from unittest import mock
+
+import pytest
+
+from modules.inference.runtime import translation_swap
+
+UNIT = {"id": "GPU.0", "type": "GPU", "name": "Intel GPU"}
+
+
+class _Engine:
+    """An engine that records unloads."""
+
+    def __init__(self, name):
+        self.name = name
+        self.unloaded = 0
+
+    def unload(self):
+        """Count the unload."""
+        self.unloaded += 1
+
+
+@pytest.fixture(name="deployment")
+def fixture_deployment(monkeypatch, tmp_path):
+    """A unit on INTEL-WHISPER whose weights are turbo, with provisioning that succeeds."""
+    monkeypatch.delenv("TRANSLATE_WITH_LARGE_V3", raising=False)
+    monkeypatch.setattr(translation_swap.config, "OV_CACHE_DIR", str(tmp_path), raising=False)
+    monkeypatch.setattr(translation_swap.config, "engine_for_unit", lambda unit: "INTEL-WHISPER")
+    monkeypatch.setattr(translation_swap.config, "model_id_for_engine", lambda engine: "/m/whisper-openvino-turbo")
+    provision = mock.Mock(return_value=True)
+    monkeypatch.setattr(translation_swap.model_provisioning, "ensure_openvino_whisper", provision)
+    return {"cache": tmp_path, "provision": provision}
+
+
+def _run(task, build=None, restore=None, model=None):
+    model = model or _Engine("turbo")
+    build = build or mock.Mock(side_effect=lambda engine, path, unit: _Engine("large-v3"))
+    restore = restore or mock.Mock()
+    with translation_swap.for_task(model, UNIT, task, build=build, restore=restore) as used:
+        seen = used
+    return model, seen, build, restore
+
+
+@pytest.mark.usefixtures("deployment")
+@pytest.mark.parametrize("task", ["transcribe", None, ""])
+def test_a_transcription_keeps_the_units_engine(task):
+    """Only translation swaps."""
+    model, seen, build, restore = _run(task)
+    assert seen is model and model.unloaded == 0
+    build.assert_not_called()
+    restore.assert_not_called()
+
+
+def test_a_translation_on_turbo_runs_on_large_v3_and_comes_back(deployment):
+    """Turbo unloads first, large-v3 serves the request, then turbo is restored."""
+    model, seen, build, restore = _run(" Translate ")
+    large_v3 = str(deployment["cache"] / "whisper-openvino")
+    deployment["provision"].assert_called_once_with(large_v3)
+    build.assert_called_once_with("INTEL-WHISPER", large_v3, UNIT)
+    assert seen.name == "large-v3" and seen.unloaded == 1
+    assert model.unloaded == 1
+    restore.assert_called_once_with(UNIT)
+
+
+def test_the_unit_is_restored_when_the_decode_fails(deployment):
+    """A failed translation still leaves the unit on turbo."""
+    restore = mock.Mock()
+    swapped = _Engine("large-v3")
+    with pytest.raises(RuntimeError, match="decode failed"):
+        with translation_swap.for_task(_Engine("turbo"), UNIT, "translate", build=lambda *a: swapped, restore=restore):
+            raise RuntimeError("decode failed")
+    assert swapped.unloaded == 1
+    restore.assert_called_once_with(UNIT)
+    assert deployment["provision"].called
+
+
+def test_large_v3_that_cant_be_fetched_fails_before_turbo_unloads(deployment):
+    """No download, no swap: turbo stays loaded and the request fails with the reason."""
+    deployment["provision"].return_value = False
+    model = _Engine("turbo")
+    with pytest.raises(RuntimeError, match="could not be downloaded"):
+        _run("translate", model=model)
+    assert model.unloaded == 0
+
+
+@pytest.mark.usefixtures("deployment")
+def test_large_v3_weights_are_never_swapped(monkeypatch):
+    """A unit already on large-v3 translates as it is."""
+    monkeypatch.setattr(translation_swap.config, "model_id_for_engine", lambda engine: "/m/whisper-openvino")
+    model, seen, build, _ = _run("translate")
+    assert seen is model
+    build.assert_not_called()
+
+
+@pytest.mark.usefixtures("deployment")
+def test_the_swap_can_be_turned_off(monkeypatch):
+    """TRANSLATE_WITH_LARGE_V3=false keeps turbo (the guard then refuses the request)."""
+    monkeypatch.setenv("TRANSLATE_WITH_LARGE_V3", "false")
+    model, seen, build, _ = _run("translate")
+    assert seen is model
+    build.assert_not_called()
+
+
+def test_faster_whisper_on_the_cpu_swaps_to_its_ctranslate2_large_v3(deployment, monkeypatch):
+    """The CPU default (faster-whisper turbo) swaps to large-v3's CTranslate2 weights."""
+    monkeypatch.setattr(translation_swap.config, "engine_for_unit", lambda unit: "FASTER-WHISPER")
+    monkeypatch.setattr(translation_swap.config, "model_id_for_engine", lambda engine: "/m/whisper-turbo")
+    ct2 = mock.Mock(return_value=True)
+    monkeypatch.setattr(translation_swap.model_provisioning, "ensure_ct2_whisper", ct2)
+    _, _, build, _ = _run("translate")
+    path = str(deployment["cache"] / "whisper")
+    ct2.assert_called_once_with(path, "Systran/faster-whisper-large-v3")
+    build.assert_called_once_with("FASTER-WHISPER", path, UNIT)
+
+
+@pytest.mark.usefixtures("deployment")
+def test_an_engine_without_a_swap_is_left_alone(monkeypatch):
+    """PARAKEET has no large-v3 to swap to: the guard decides instead."""
+    monkeypatch.setattr(translation_swap.config, "engine_for_unit", lambda unit: "PARAKEET")
+    monkeypatch.setattr(translation_swap.config, "model_id_for_engine", lambda engine: "large-v3-turbo")
+    assert not translation_swap.swappable("PARAKEET", "large-v3-turbo")
+    model, seen, _, _ = _run("translate")
+    assert seen is model
+
+
+def test_for_unit_finds_the_unit_by_id(monkeypatch):
+    """model_manager's lock hands out ids; for_unit looks the unit up."""
+    monkeypatch.setattr(translation_swap.config, "HARDWARE_UNITS", [UNIT], raising=False)
+    with mock.patch.object(translation_swap, "for_task") as for_task:
+        translation_swap.for_unit("m", "GPU.0", "translate", "b", "r")
+    for_task.assert_called_once_with("m", UNIT, "translate", build="b", restore="r")
