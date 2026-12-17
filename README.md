@@ -314,7 +314,7 @@ CodeRabbit review guidance is stored in [.coderabbit.yaml](.coderabbit.yaml) and
 - **Subtitle Layout Control**: Custom character-per-line wrapping (`max_line_width`) and max line block limits (`max_line_count`) for SRT/VTT output; without `max_line_width`, `/asr` lays cues out (with `max_line_count` overriding its line limit) to 42 characters × 2 balanced lines with readable durations, unless word highlighting is on (`SUBTITLE_DEFAULT_LAYOUT`).
 - **Plex-Compatible AI Subtitle Tagging**: All subtitle output filenames use the `<source>.<language>-ai.<format>` naming convention (e.g. `movie.en-ai.srt`). The `-ai` suffix leverages the ISO 3166-1 country code for Anguilla (`AI`), which Plex's regional layout parser maps to display subtitles as `<Language> (AI)` — e.g. `English (AI)`, `Spanish (AI)`. Works for all languages and both transcription and translation tasks, preventing fall-through to `xx (Unknown)` in Plex.
 - **Subtitle Word Highlighting**: `subtitle_highlight_words=true` renders the currently-spoken word in a highlight color within SRT/VTT blocks, automatically enabling word-level timestamps.
-- **Configurable Subtitle Promo Card**: Prepends a promo subtitle block (e.g. `"Made with Whisper Pro ASR"`) to SRT and WebVTT outputs. Customizable display duration and text are fully configurable via Docker Compose.
+- **Optional Subtitle Promo Card**: Off by default. With `SUBTITLE_PROMO_ENABLED=true`, prepends a short promo subtitle block (`"Made with HolyWhisper"` unless you set your own text) to SRT and WebVTT outputs, with a configurable duration.
 - **Smart Model Lifecycle**: Configurable `MODEL_IDLE_TIMEOUT` keeps models warm in memory for rapid response to bursty workloads. A deferred cleanup timer starts only after the last task completes, and is automatically cancelled and rescheduled when new tasks arrive.
 - **Deferred Persistence Engine**: Protects SSD longevity by buffering task history and telemetry in RAM, only syncing to physical storage after 10 tasks or 1 hour of activity.
 - **Fail-Safe Dual-Path VAD**: Intelligent logic that verifies speech presence on both isolated and raw audio, selecting the optimal path automatically based on signal clarity.
@@ -444,8 +444,8 @@ The service is highly tunable via environment variables in `docker-compose.yml`.
 | `SPEECH_CHECK_PAD_SEC` | `0.3` | How far either side of a segment speech may lie and still count for the speech check. |
 | `HALLUCINATION_COMPRESSION_RATIO` | `4.0` | Drop a segment whose text compresses more than this (Whisper's compression ratio, length over zlib-compressed length): a decoder loop such as "a, a, a, …" 220 times. Loops measured 26–44; no real line in the A380 test set went above 2.83. `0` turns it off; values between 0 and 2 fall back to 4.0. |
 | **Subtitle Promo** | | |
-| `SUBTITLE_PROMO_ENABLED` | `true` | Prepend a promo card "Made with Whisper Pro ASR" to SRT/VTT. |
-| `SUBTITLE_PROMO_TEXT` | `Made with Whisper Pro ASR` | Text to display in the promo card. |
+| `SUBTITLE_PROMO_ENABLED` | `false` | Prepend a promo card to SRT/VTT. |
+| `SUBTITLE_PROMO_TEXT` | `Made with HolyWhisper` | Text to display in the promo card. |
 | `SUBTITLE_PROMO_DURATION` | `3.0` | Duration (in seconds) to display the promo card. |
 | `SUBTITLE_DEFAULT_LAYOUT` | `true` | Lay out SRT/VTT from `/asr` when the request sets no `max_line_width` and no word highlighting, targeting professional subtitle rules: at most 2 balanced lines of 42 characters, broken at punctuation or between phrases where possible; long segments split at word boundaries and timed from word timings when available; cues targeting 1–5 s at up to 20 characters per second, as cue spacing allows, with an 84 ms gap; squeezed one-line cues joined. See docs/API.md. `false` restores one cue per segment. |
 | `SUBTITLE_MAX_LINE_WIDTH` / `SUBTITLE_MAX_LINES` | `42` / `2` | Line width and lines per cue for the default layout. |
