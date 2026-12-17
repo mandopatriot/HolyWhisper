@@ -5,8 +5,9 @@
 # 404ing its .debs, and every uncached image build in CI failed.
 #
 # Usage: apt_snapshot.sh <YYYYMMDDTHHMMSSZ>. An empty argument leaves the sources alone.
-# snapshot.ubuntu.com is served over HTTPS (HTTP redirects there), so CA certificates are
-# installed first, from the live archive, when the base image has none.
+# snapshot.ubuntu.com is served over HTTPS only (HTTP redirects there). A base image with no CA
+# bundle installs ca-certificates from the snapshot itself, reaching it with the bundle bind-mounted
+# at /run/ca-bootstrap.crt (the Dockerfile's ca-source stage), so nothing comes from the live archive.
 set -euo pipefail
 
 snapshot="${1:-}"
@@ -22,25 +23,23 @@ if [ "$(date -u -d "$iso" +%Y%m%dT%H%M%SZ 2>/dev/null)" != "$snapshot" ]; then
 	exit 1
 fi
 
-if ! grep -Eqs 'https?://(archive|security)\.ubuntu\.com/ubuntu' /etc/apt/sources.list.d/ubuntu.sources /etc/apt/sources.list &&
-	grep -qs 'ports\.ubuntu\.com' /etc/apt/sources.list.d/ubuntu.sources /etc/apt/sources.list; then
+# Every apt source file: the classic list, and each .list or deb822 .sources file in sources.list.d.
+shopt -s nullglob
+sources=(/etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources)
+archive='https?://(archive|security)\.ubuntu\.com/ubuntu'
+
+if ! grep -Eqs "$archive" "${sources[@]}" && grep -qs 'ports\.ubuntu\.com' "${sources[@]}"; then
 	# arm64 and the other ports architectures: snapshot.ubuntu.com serves no ubuntu-ports
 	# (401, checked 2026-12-17), and HolyWhisper's images are built for amd64 only.
 	echo "snapshot.ubuntu.com has no ubuntu-ports snapshots; build with UBUNTU_SNAPSHOT= (empty) on this architecture" >&2
 	exit 1
 fi
 
-if ! [ -s /etc/ssl/certs/ca-certificates.crt ]; then
-	apt-get update -o Acquire::Retries=3
-	apt-get install -y --no-install-recommends ca-certificates
-	rm -rf /var/lib/apt/lists/*
-fi
-
 changed=0
-for f in /etc/apt/sources.list.d/ubuntu.sources /etc/apt/sources.list; do
+for f in "${sources[@]}"; do
 	[ -f "$f" ] || continue
-	if grep -Eq 'https?://(archive|security)\.ubuntu\.com/ubuntu' "$f"; then
-		sed -i -E "s#https?://(archive|security)\.ubuntu\.com/ubuntu/?#https://snapshot.ubuntu.com/ubuntu/${snapshot}/#g" "$f"
+	if grep -Eq "$archive" "$f"; then
+		sed -i -E "s#${archive}/?#https://snapshot.ubuntu.com/ubuntu/${snapshot}/#g" "$f"
 		changed=1
 	fi
 done
@@ -48,4 +47,15 @@ done
 	echo "No Ubuntu archive source found to pin" >&2
 	exit 1
 }
+
+if ! [ -s /etc/ssl/certs/ca-certificates.crt ]; then
+	bootstrap=/run/ca-bootstrap.crt
+	[ -s "$bootstrap" ] || {
+		echo "This base has no CA bundle: mount one at $bootstrap to reach the snapshot over HTTPS" >&2
+		exit 1
+	}
+	apt-get -o Acquire::https::CaInfo="$bootstrap" -o Acquire::Retries=3 update
+	apt-get -o Acquire::https::CaInfo="$bootstrap" install -y --no-install-recommends ca-certificates
+	rm -rf /var/lib/apt/lists/*
+fi
 echo "apt pinned to snapshot ${snapshot}"
