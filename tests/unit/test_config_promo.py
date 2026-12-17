@@ -15,21 +15,21 @@ def test_subtitle_promo_configs_defaults():
     """Subtitle promo settings should use the documented defaults."""
     with mock.patch.dict(os.environ, {}, clear=True):
         importlib.reload(config_module)
-        assert config_module.SUBTITLE_PROMO_ENABLED is True
-        assert config_module.SUBTITLE_PROMO_TEXT == "Made with Whisper Pro ASR"
+        assert config_module.SUBTITLE_PROMO_ENABLED is False
+        assert config_module.SUBTITLE_PROMO_TEXT == "Made with HolyWhisper"
         assert config_module.SUBTITLE_PROMO_DURATION == 3.0
 
 
 def test_subtitle_promo_configs_custom_values():
     """Subtitle promo settings should read custom environment values."""
     env = {
-        "SUBTITLE_PROMO_ENABLED": "false",
+        "SUBTITLE_PROMO_ENABLED": "true",
         "SUBTITLE_PROMO_TEXT": "Promo Test",
         "SUBTITLE_PROMO_DURATION": "5.5",
     }
     with mock.patch.dict(os.environ, env):
         importlib.reload(config_module)
-        assert config_module.SUBTITLE_PROMO_ENABLED is False
+        assert config_module.SUBTITLE_PROMO_ENABLED is True
         assert config_module.SUBTITLE_PROMO_TEXT == "Promo Test"
         assert config_module.SUBTITLE_PROMO_DURATION == 5.5
 

@@ -214,9 +214,9 @@ services:
       - INTEL_BEAM_NO_REPEAT_NGRAM_SIZE=${INTEL_BEAM_NO_REPEAT_NGRAM_SIZE:-0}
 
       # --- [SUBTITLE PROMO CARD] ---
-      # Enable a promo subtitle card "Made with Whisper Pro ASR" for the first 3 seconds of SRT/VTT.
-      - SUBTITLE_PROMO_ENABLED=true
-      - SUBTITLE_PROMO_TEXT=Made with Whisper Pro ASR
+      # Optional promo subtitle card for the first 3 seconds of SRT/VTT. Off unless set to true.
+      - SUBTITLE_PROMO_ENABLED=${SUBTITLE_PROMO_ENABLED:-false}
+      - SUBTITLE_PROMO_TEXT=${SUBTITLE_PROMO_TEXT:-Made with HolyWhisper}
       - SUBTITLE_PROMO_DURATION=3.0
 
       # --- [SUBTITLE LAYOUT] (SRT/VTT from /asr without max_line_width or word highlighting) ---
