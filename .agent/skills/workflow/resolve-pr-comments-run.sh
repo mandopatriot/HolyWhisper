@@ -76,9 +76,9 @@ fetch_pr_feedback() {
 	gh pr view "$PR_NUMBER" --repo "$REPO" \
 		--json comments,reviews,statusCheckRollup \
 		>"$PR_FEEDBACK_DIR/pr_feedback_${ITERATION}.json" || {
-		print_info "Transient failure fetching PR feedback metadata (gh pr view)."
-		return 1
-	}
+			print_info "Transient failure fetching PR feedback metadata (gh pr view)."
+			return 1
+		}
 
 	local query
 	query=$(
@@ -111,9 +111,9 @@ GRAPHQL_QUERY
 
 	gh api graphql -F owner="$OWNER" -F name="$NAME" -F pr="$PR_NUMBER" -f query="$query" \
 		>"$PR_FEEDBACK_DIR/review_threads_${ITERATION}.json" || {
-		print_info "Transient failure fetching review threads (gh api graphql)."
-		return 1
-	}
+			print_info "Transient failure fetching review threads (gh api graphql)."
+			return 1
+		}
 
 	COMMENT_COUNT=$(jq '.comments | length' "$PR_FEEDBACK_DIR/pr_feedback_${ITERATION}.json" 2>/dev/null || echo 0)
 	REVIEW_COUNT=$(jq '.reviews | length' "$PR_FEEDBACK_DIR/pr_feedback_${ITERATION}.json" 2>/dev/null || echo 0)
