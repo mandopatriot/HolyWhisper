@@ -140,13 +140,13 @@ Every environment variable the service reads, one row each. A setting already de
 | `SUBTITLE_DEFAULT_LAYOUT` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `SUBTITLE_HIGHLIGHT_WORDS` | `false` | Default for the `subtitle_highlight_words` request parameter (cues that highlight word by word). A request's own value wins. While it's on, the server's default line layout isn't applied. |
 | `SUBTITLE_LAYOUT_WORDS` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
-| `TRANSLATE_WITH_LARGE_V3` | `true` | A translate request on a unit running large-v3-turbo, which can't translate, runs on large-v3 instead: the unit's engine is swapped for the request and back afterwards, and large-v3's weights are fetched once, pinned. `false` refuses such requests with HTTP 400. |
 | `SUBTITLE_MAX_CPS` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `SUBTITLE_MAX_DURATION` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `SUBTITLE_MAX_LINES` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `SUBTITLE_MAX_LINE_WIDTH` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `SUBTITLE_MIN_DURATION` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
 | `SUBTITLE_MIN_GAP` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
+| `TRANSLATE_WITH_LARGE_V3` | `true` | A translate request on a unit running large-v3-turbo, which can't translate, runs on large-v3 instead: the unit's engine is swapped for the request and back afterwards, and large-v3's weights are fetched once, pinned. `false` refuses such requests with HTTP 400. |
 
 ## Sung lines
 
