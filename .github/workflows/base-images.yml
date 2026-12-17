@@ -1,0 +1,153 @@
+# Weekly prebuilt base images (docker/base.Dockerfile), published to
+# ghcr.io/mandopatriot/holywhisper-base as <flavour>-<snapshot> and <flavour>-latest.
+# See docs/BASE_IMAGES.md.
+#
+# Sundays at 03:00 UTC, on demand, and on a push to main that changes a base file. Pull requests
+# that change a base file build every flavour without pushing, which is their test.
+# Ubuntu packages come from that day's snapshot.ubuntu.com date. If a flavour still fails after
+# apt's retries, it's rebuilt from the live Ubuntu archive instead, with a warning on the run and
+# the label holywhisper.apt-source=archive on the image.
+name: Base images
+
+on:
+  schedule:
+    - cron: "0 3 * * 0"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - docker/base.Dockerfile
+      - scripts/docker/apt_snapshot.sh
+      - scripts/docker/install_cuda.sh
+      - scripts/docker/install_intel.sh
+      - scripts/docker/prune_cuda.sh
+      - .github/workflows/base-images.yml
+  pull_request:
+    paths:
+      - docker/base.Dockerfile
+      - scripts/docker/apt_snapshot.sh
+      - scripts/docker/install_cuda.sh
+      - scripts/docker/install_intel.sh
+      - scripts/docker/prune_cuda.sh
+      - .github/workflows/base-images.yml
+
+permissions: {}
+
+concurrency:
+  group: base-images-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: Base ${{ matrix.flavour }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - flavour: ubuntu
+            target: os
+            runtime_base: ubuntu:24.04@sha256:33ceb71981b602c1a7443a53469e4dba065f7503eab3078a2d7a57a2ab987517
+          - flavour: ubuntu-cuda
+            target: os-cuda
+            runtime_base: ubuntu:24.04@sha256:33ceb71981b602c1a7443a53469e4dba065f7503eab3078a2d7a57a2ab987517
+          - flavour: openvino-2026.5.1
+            target: os-intel
+            runtime_base: openvino/ubuntu24_runtime:2026.5.1@sha256:10c6bdf111559f1022c50e1cce245e33cda9364433fdddfdb1d7f971425a71b0
+          - flavour: openvino-2026.5.1-cuda
+            target: os-intel-cuda
+            runtime_base: openvino/ubuntu24_runtime:2026.5.1@sha256:10c6bdf111559f1022c50e1cce245e33cda9364433fdddfdb1d7f971425a71b0
+          - flavour: ffmpeg-9.0.2
+            target: ffmpeg
+            runtime_base: ubuntu:24.04@sha256:33ceb71981b602c1a7443a53469e4dba065f7503eab3078a2d7a57a2ab987517
+    env:
+      IMAGE: ghcr.io/mandopatriot/holywhisper-base
+      # Only the schedule, a manual run and a push to main publish. Pull requests build only.
+      PUSH: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Snapshot date
+        id: snap
+        run: echo "date=$(date -u +%Y%m%dT000000Z)" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
+
+      - if: env.PUSH == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550  # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build from the snapshot
+        id: snapshot
+        continue-on-error: true
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
+        with:
+          context: .
+          file: docker/base.Dockerfile
+          target: ${{ matrix.target }}
+          build-args: |
+            RUNTIME_BASE=${{ matrix.runtime_base }}
+            UBUNTU_SNAPSHOT=${{ steps.snap.outputs.date }}
+            APT_SOURCE=snapshot
+          push: ${{ env.PUSH == 'true' }}
+          tags: |
+            ${{ env.IMAGE }}:${{ matrix.flavour }}-${{ steps.snap.outputs.date }}
+            ${{ env.IMAGE }}:${{ matrix.flavour }}-latest
+          cache-from: type=gha,scope=holywhisper-base-${{ matrix.flavour }}
+          cache-to: type=gha,mode=max,scope=holywhisper-base-${{ matrix.flavour }}
+
+      - name: Snapshot failed, fall back to the live archive
+        if: steps.snapshot.outcome == 'failure'
+        env:
+          FLAVOUR: ${{ matrix.flavour }}
+        run: |
+          # Any failure lands here (most often snapshot.ubuntu.com answering 5xx past apt's retries).
+          # A real Dockerfile error fails the archive build below too, so the job still fails.
+          msg="the snapshot build of ${FLAVOUR} failed; rebuilding it from the live Ubuntu archive"
+          echo "::warning title=Base ${FLAVOUR}::${msg} (label holywhisper.apt-source=archive)"
+
+      - name: Build from the live archive
+        id: archive
+        if: steps.snapshot.outcome == 'failure'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
+        with:
+          context: .
+          file: docker/base.Dockerfile
+          target: ${{ matrix.target }}
+          build-args: |
+            RUNTIME_BASE=${{ matrix.runtime_base }}
+            UBUNTU_SNAPSHOT=
+            APT_SOURCE=archive
+          push: ${{ env.PUSH == 'true' }}
+          tags: |
+            ${{ env.IMAGE }}:${{ matrix.flavour }}-${{ steps.snap.outputs.date }}
+            ${{ env.IMAGE }}:${{ matrix.flavour }}-latest
+          cache-from: type=gha,scope=holywhisper-base-${{ matrix.flavour }}
+
+      - name: Summary
+        if: always()
+        env:
+          FLAVOUR: ${{ matrix.flavour }}
+          DATE: ${{ steps.snap.outputs.date }}
+          SNAPSHOT_DIGEST: ${{ steps.snapshot.outputs.digest }}
+          ARCHIVE_DIGEST: ${{ steps.archive.outputs.digest }}
+          SNAPSHOT_OUTCOME: ${{ steps.snapshot.outcome }}
+        run: |
+          source=snapshot; digest="$SNAPSHOT_DIGEST"
+          if [ "$SNAPSHOT_OUTCOME" = failure ]; then source=archive; digest="$ARCHIVE_DIGEST"; fi
+          {
+            echo "### Base ${FLAVOUR}"
+            echo "- tag: \`${IMAGE}:${FLAVOUR}-${DATE}\` (pushed: ${PUSH})"
+            echo "- packages from: ${source}"
+            if [ "$source" = archive ]; then echo "- the snapshot build failed; see its step log for why"; fi
+            echo "- digest: \`${digest:-none}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
