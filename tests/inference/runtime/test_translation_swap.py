@@ -130,20 +130,25 @@ def test_an_engine_without_a_swap_is_left_alone(monkeypatch):
     assert seen is model
 
 
-def test_for_unit_finds_the_unit_by_id(monkeypatch):
-    """model_manager's lock hands out ids; for_unit looks the unit up and restores through init_unit."""
+def test_for_unit_restores_only_the_engine(deployment, monkeypatch):
+    """The unit is found by id; turbo is rebuilt into MODEL_POOL and the preprocessor is left as it is."""
     monkeypatch.setattr(translation_swap.config, "HARDWARE_UNITS", [UNIT], raising=False)
     manager = mock.MagicMock()
-    manager.MODEL_POOL = {}
-    with (
-        mock.patch.object(translation_swap.importlib, "import_module", return_value=manager),
-        mock.patch.object(translation_swap, "for_task") as for_task,
-    ):
-        translation_swap.for_unit("m", "GPU.0", "translate", "b")
-    args, kwargs = for_task.call_args
-    assert args == ("m", UNIT, "translate") and kwargs["build"] == "b"
-    kwargs["restore"](UNIT)
-    manager.init_unit.assert_called_once_with(UNIT)
+    preprocessor = object()
+    manager.MODEL_POOL, manager.PREPROCESSOR_POOL = {"GPU.0": _Engine("turbo")}, {"GPU.0": preprocessor}
+    built = []
+
+    def build(engine, path, unit):
+        built.append((engine, path, unit["id"]))
+        return _Engine(path)
+
+    with mock.patch.object(translation_swap.importlib, "import_module", return_value=manager):
+        with translation_swap.for_unit(_Engine("turbo"), "GPU.0", "translate", build) as engine:
+            assert engine.name.endswith("whisper-openvino")
+    assert built[-1] == ("INTEL-WHISPER", "/m/whisper-openvino-turbo", "GPU.0")
+    assert manager.MODEL_POOL["GPU.0"].name == "/m/whisper-openvino-turbo"
+    assert manager.PREPROCESSOR_POOL["GPU.0"] is preprocessor
+    manager.init_unit.assert_not_called()
 
 
 def test_a_failing_unload_still_restores(deployment):
@@ -161,15 +166,37 @@ def test_a_failing_unload_still_restores(deployment):
     assert deployment["provision"].called
 
 
-def test_the_pool_entry_is_dropped_before_the_restore(deployment, monkeypatch):
-    """A restore that fails leaves no unloaded engine in the pool for the next request."""
+def test_a_failed_restore_leaves_no_engine_in_the_pool(deployment, monkeypatch):
+    """turbo that fails to rebuild: the unit's entry is gone (the next request initialises it) and the failure is recorded."""
     monkeypatch.setattr(translation_swap.config, "HARDWARE_UNITS", [UNIT], raising=False)
     manager = mock.MagicMock()
-    manager.MODEL_POOL = {"GPU.0": "turbo-engine"}
-    seen = {}
-    manager.init_unit.side_effect = lambda unit: seen.setdefault("entry", manager.MODEL_POOL.get(unit["id"], "dropped"))
-    with mock.patch.object(translation_swap.importlib, "import_module", return_value=manager):
-        with translation_swap.for_unit(_Engine("turbo"), "GPU.0", "translate", lambda *a: _Engine("large-v3")):
+    manager.MODEL_POOL = {"GPU.0": "turbo"}
+
+    def build(engine, path, unit):
+        if path.endswith("turbo"):
+            raise RuntimeError("no room")
+        return _Engine(path)
+
+    with (
+        mock.patch.object(translation_swap.importlib, "import_module", return_value=manager),
+        mock.patch.object(translation_swap.init_failures, "record_init_failure") as recorded,
+    ):
+        with translation_swap.for_unit(_Engine("turbo"), "GPU.0", "translate", build):
             pass
-    assert seen["entry"] == "dropped"
+    assert "GPU.0" not in manager.MODEL_POOL
+    recorded.assert_called_once()
     assert deployment["provision"].called
+
+
+def test_large_v3_is_fetched_one_request_at_a_time(deployment):
+    """Two units translating at once don't write the shared cache together."""
+    inside = []
+
+    def provision(path):
+        assert not translation_swap._PROVISION_LOCK.acquire(blocking=False), "the download must hold the lock"
+        inside.append(path)
+        return True
+
+    deployment["provision"].side_effect = provision
+    assert translation_swap._provision("INTEL-WHISPER", "/cache/whisper-openvino")
+    assert inside == ["/cache/whisper-openvino"]
