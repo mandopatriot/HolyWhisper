@@ -8,56 +8,56 @@ Every environment variable the service reads, one row each. A setting already de
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `AGGRESSIVE_OFFLOAD` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
-| `ASR_BATCH_SIZE` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
-| `ASR_BEAM_SIZE` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
+| `AGGRESSIVE_OFFLOAD` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `ASR_BATCH_SIZE` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `ASR_BEAM_SIZE` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `ASR_COMPUTE_TYPE` | `AUTO` | Compute precision for the engine, passed as given in lower case (for example `float16`, `int8_float16`, `int8`). `AUTO` picks one for the detected device. |
-| `ASR_DEVICE` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
-| `ASR_ENGINE` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
+| `ASR_DEVICE` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `ASR_ENGINE` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `ASR_ISOLATE_ENGINES` | on | Run each ASR engine in its own worker process. `0`, `false` or `no` runs engines inside the API process. |
 | `ASR_ISOLATE_PREPROCESSING` | same as `ASR_ISOLATE_ENGINES` | Run vocal separation in its own worker process. It's a separate switch because UVR is where ONNX Runtime's CUDA provider holds device memory an in-process purge can't free, and where contexts from different vendors collide. |
-| `ASR_MODEL` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
+| `ASR_MODEL` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `ASR_MULTILINGUAL_SEGMENTATION` | `true` | When the quick language vote suspects more than one language, scan the file per 30 s chunk and transcribe each language run on its own, instead of forcing one language across the file. Single-language files never pay for the scan. |
-| `ASR_PREPROCESS_DEVICE` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
-| `ASR_PREPROCESS_THREADS` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
-| `ASR_THREADS` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
+| `ASR_PREPROCESS_DEVICE` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `ASR_PREPROCESS_THREADS` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `ASR_THREADS` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `CPU_CORE_LIMIT` | `4` | CPU cores the thread budget is planned for. ASR and preprocessing threads, and how many CPU tasks run in parallel, are sized so their total stays within this, plus 2 for I/O. |
 | `CENTER_CHANNEL` | `true` | Decode a surround track from its centre channel; `false` always downmixes. Described in [TUNING.md, Centre channel on surround audio](TUNING.md#centre-channel-on-surround-audio-center_channel). |
-| `DEBUG` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
-| `DIARIZATION_HF_TOKEN` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
-| `ENABLE_LD_PREPROCESSING` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
+| `DEBUG` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `DIARIZATION_HF_TOKEN` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `ENABLE_LD_PREPROCESSING` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `ENABLE_LD_REQUEST_COALESCING` | `true` | Concurrent identical `/detect-language` requests for the same local file share one run instead of each running. |
-| `ENABLE_VOCAL_SEPARATION` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
-| `FFMPEG_FILTER` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
-| `FFMPEG_HWACCEL` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
+| `ENABLE_VOCAL_SEPARATION` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `FFMPEG_FILTER` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `FFMPEG_HWACCEL` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `FFMPEG_THREADS` | `1` | Threads each ffmpeg audio decode may use (request audio, the VAD's decode and language-detection clips). |
 | `FW_FLAT_REDECODE` | `true` | On FASTER-WHISPER, decode a lowercase stream again as its own clip; `false` turns it off. Described in [TUNING.md, Lowercase streams on FASTER-WHISPER](TUNING.md#lowercase-streams-on-faster-whisper-fw_flat_redecode). |
 | `HALLUCINATION_REPETITION_THRESHOLD` | — | Described in [ARCHITECTURE.md, Transcription Flow (/asr)](ARCHITECTURE.md#transcription-flow-asr). |
 | `HALLUCINATION_SILENCE_THRESHOLD` | — | Described in [ARCHITECTURE.md, Transcription Flow (/asr)](ARCHITECTURE.md#transcription-flow-asr). |
 | `HOST` | `0.0.0.0` | Address the HTTP server listens on. |
-| `HYBRID_ENGINES` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
-| `INITIAL_PROMPT` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
-| `INTEL_ASR_CHUNK_DURATION` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
+| `HYBRID_ENGINES` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `INITIAL_PROMPT` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `INTEL_ASR_CHUNK_DURATION` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `LD_MIN_CONFIDENCE` | `0.5` | A language-detection vote counts only at this confidence or above. The same bar applies when a run of another language is split out. |
-| `LD_VAD_THRESHOLD` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
+| `LD_VAD_THRESHOLD` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `LOG_RETENTION_DAYS` | `7` | Days of rotated log files kept. Also shown and changeable on the dashboard (`/system/settings`, 1–90). |
 | `MAX_AMD_UNITS` | `1` | Max AMD GPUs to use (`ALL` or `AUTO` for every one found), like `MAX_CUDA_UNITS` and `MAX_GPU_UNITS` in the README table. |
-| `MAX_CPU_UNITS` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
-| `MAX_CUDA_UNITS` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
-| `MAX_GPU_UNITS` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
-| `MAX_NPU_UNITS` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
-| `MODEL_IDLE_TIMEOUT` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
-| `SMART_SAMPLING_SEARCH` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
-| `SUBTITLE_PROMO_DURATION` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
-| `SUBTITLE_PROMO_ENABLED` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
-| `SUBTITLE_PROMO_TEXT` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
+| `MAX_CPU_UNITS` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `MAX_CUDA_UNITS` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `MAX_GPU_UNITS` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `MAX_NPU_UNITS` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `MODEL_IDLE_TIMEOUT` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `SMART_SAMPLING_SEARCH` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `SUBTITLE_PROMO_DURATION` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `SUBTITLE_PROMO_ENABLED` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `SUBTITLE_PROMO_TEXT` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `TELEMETRY_RETENTION_HOURS` | `24` | Hours of dashboard telemetry kept. Also shown and changeable on the dashboard (`/system/settings`, 1–720). |
-| `UVR_CHUNK_DURATION` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
+| `UVR_CHUNK_DURATION` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `VAD_MIN_SILENCE_DURATION_MS` | `500` | Silence the speech VAD needs before it ends a speech region, for every engine and the gap filler, unless a request sets `min_silence_duration_ms`. |
 | `VAD_SPEECH_PAD_MS` | `500`; unset, faster-whisper's decode keeps its own `400` | Speech padding around VAD regions, a whole number of ms (0 or more). Unset or blank means the defaults below; any other value is ignored with a warning. Its `500` default pads INTEL-WHISPER's mask (see [TUNING.md, Intel segment timing](TUNING.md#intel-segment-timing)) and, on every engine, the VAD scans of the gap filler and the resume path, and NeMo's chunking. faster-whisper's own decode VAD gets it only when it's set; unset, it keeps faster-whisper's 400 ms. See [TUNING.md, VAD Filter](TUNING.md#vad-filter). |
 | `VAD_THRESHOLD` | `0.5`; `0.3` for FASTER-WHISPER under the CPU turbo default | Speech probability (0–1) at which the speech VAD marks audio as speech for transcription. Unset, FASTER-WHISPER running the CPU turbo default (see [TUNING.md, large-v3-turbo on the CPU](TUNING.md#large-v3-turbo-on-the-cpu)) uses 0.3 and INTEL-WHISPER uses `INTEL_VAD_THRESHOLD`'s 0.3. A value set here applies to FASTER-WHISPER, and to INTEL-WHISPER only while `INTEL_VAD_THRESHOLD` is unset. Language detection uses its own, looser `LD_VAD_THRESHOLD`. |
-| `VERIFY_RUNTIME` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
-| `VOCAL_SEPARATION_MODEL` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
+| `VERIFY_RUNTIME` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `VOCAL_SEPARATION_MODEL` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `WHISPERX_LIB_PATH` | — | Described in [ARCHITECTURE.md, Speaker Diarization Pipeline](ARCHITECTURE.md#speaker-diarization-pipeline). |
 | `WHISPER_BUILD` | set by the image | The git commit the image was built from, stamped at build time from the `WHISPER_BUILD` build arg (the fork's image workflow passes it); not a setting to change. Shown as `build` in `/` and `/status`, so an HTTP check can confirm which build a server runs; empty when the image was built without it. |
 | `WHISPER_IMAGE_EDITION` | set by each published image | The image's edition (its build target, such as `intel`). Shown next to the version on the dashboard and in `/status`; empty when running outside a published image. |
@@ -66,52 +66,52 @@ Every environment variable the service reads, one row each. A setting already de
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `INTEL_BEAM_NO_REPEAT_NGRAM_SIZE` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
-| `INTEL_COMPACT_GAP_SEC` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
+| `INTEL_BEAM_NO_REPEAT_NGRAM_SIZE` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `INTEL_COMPACT_GAP_SEC` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `INTEL_LOOP_REDECODE` | — | Described in [TUNING.md, Decoder loops (`INTEL_LOOP_REDECODE`)](TUNING.md#decoder-loops-intel_loop_redecode). |
 | `INTEL_FLAT_REDECODE` | — | Described in [TUNING.md, Lowercase streams (`INTEL_FLAT_REDECODE`)](TUNING.md#lowercase-streams-intel_flat_redecode). |
-| `INTEL_GPU_BEAM_SEARCH` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
-| `INTEL_KEEP_DRIFTED_GRID_WORDS` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
-| `INTEL_MAX_NEW_TOKENS` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
-| `INTEL_MAX_NEW_TOKENS_EN` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
-| `INTEL_REPETITION_PENALTY` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
-| `INTEL_SEGMENT_TIMING` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
-| `INTEL_VAD_THRESHOLD` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
+| `INTEL_GPU_BEAM_SEARCH` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `INTEL_KEEP_DRIFTED_GRID_WORDS` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `INTEL_MAX_NEW_TOKENS` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `INTEL_MAX_NEW_TOKENS_EN` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `INTEL_REPETITION_PENALTY` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `INTEL_SEGMENT_TIMING` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `INTEL_VAD_THRESHOLD` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `INTEL_TOKEN_GUARD` | `off` | `off`, `speed` or `bounded`: the in-request GPU memory guard for English word-timestamp requests. See [TUNING.md, In-request memory guard](TUNING.md#in-request-memory-guard-intel_token_guard). |
 | `INTEL_TOKEN_GUARD_LOOP_MB` | `1600` | MiB a looping window at 448 tokens adds; in `bounded` mode, 448 only while the card has this free. See [TUNING.md](TUNING.md#in-request-memory-guard-intel_token_guard). |
 | `INTEL_TOKEN_GUARD_SAFE_CAP` | `224` | The tokens per window `bounded` mode falls back to when the card lacks that room. See [TUNING.md](TUNING.md#in-request-memory-guard-intel_token_guard). |
-| `INTEL_VAD_MODE` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
+| `INTEL_VAD_MODE` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `INTEL_WINDOW_PAD_SEC` | — | Described in [TUNING.md, Intel window padding (`INTEL_WINDOW_PAD_SEC`)](TUNING.md#intel-window-padding-intel_window_pad_sec). |
-| `INTEL_WORD_LEAD_SEC` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
-| `INTEL_WORD_TIMESTAMPS` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
-| `INTEL_WORKER_GPU_MEM_HEADROOM_MB` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
-| `INTEL_WORKER_GPU_MEM_LIMIT_MB` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
-| `INTEL_WORKER_RECYCLE_REQUESTS` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
+| `INTEL_WORD_LEAD_SEC` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `INTEL_WORD_TIMESTAMPS` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `INTEL_WORKER_GPU_MEM_HEADROOM_MB` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `INTEL_WORKER_GPU_MEM_LIMIT_MB` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `INTEL_WORKER_RECYCLE_REQUESTS` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 
 ## NeMo engines
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `NEMO_BATCH_SIZE` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
-| `NEMO_COMPANION_DEVICE` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
-| `NEMO_GPU_MEM_LIMIT_MB` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
-| `NEMO_MAX_CHUNK_SEC` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
-| `NEMO_MODEL` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
-| `NEMO_QUANTIZATION` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
+| `NEMO_BATCH_SIZE` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `NEMO_COMPANION_DEVICE` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `NEMO_GPU_MEM_LIMIT_MB` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `NEMO_MAX_CHUNK_SEC` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `NEMO_MODEL` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `NEMO_QUANTIZATION` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 
 ## Language detection and segments
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `ASR_FORCE_TRANSCRIPTION` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
-| `ASR_SEGMENT_FIRST` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
-| `ASR_SEGMENT_LANGUAGES` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
-| `SEGMENT_CLIP_MERGE_GAP_SEC` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
-| `SEGMENT_FIRST_MIN_REGIONS` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
-| `SEGMENT_RUN_MIN_SWITCH_SEC` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
-| `SEGMENT_RUN_MIN_SWITCH_SHARE` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
-| `SEGMENT_SPLIT_MIN_SILENCE_MS` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
-| `SEGMENT_SPLIT_PAD_MS` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
+| `ASR_FORCE_TRANSCRIPTION` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `ASR_SEGMENT_FIRST` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `ASR_SEGMENT_LANGUAGES` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `SEGMENT_CLIP_MERGE_GAP_SEC` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `SEGMENT_FIRST_MIN_REGIONS` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `SEGMENT_RUN_MIN_SWITCH_SEC` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `SEGMENT_RUN_MIN_SWITCH_SHARE` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `SEGMENT_SPLIT_MIN_SILENCE_MS` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `SEGMENT_SPLIT_PAD_MS` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 
 ## Voice activity detection
 
@@ -130,52 +130,52 @@ Every environment variable the service reads, one row each. A setting already de
 | `GAP_RECHECK_MIN_SPEECH_TAG` | `0.1` | The sound tagger's mean Speech probability a gap needs; `0` skips the tagger and its sung check. If the tagger can't load or run, Silero alone decides (logged). See [TUNING.md](TUNING.md#gap-re-check-gap_recheck). |
 | `GAP_RECHECK_PAD_SEC` | `0.25` | Seconds of context decoded on each side of a gap. See [TUNING.md](TUNING.md#gap-re-check-gap_recheck). |
 | `GAP_RECHECK_VAD_THRESHOLD` | `0.25` | Silero's speech threshold for the gap pre-screen. See [TUNING.md](TUNING.md#gap-re-check-gap_recheck). |
-| `HALLUCINATION_COMPRESSION_RATIO` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
-| `SPEECH_CHECK` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
-| `SPEECH_CHECK_PAD_SEC` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
+| `HALLUCINATION_COMPRESSION_RATIO` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `SPEECH_CHECK` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `SPEECH_CHECK_PAD_SEC` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 
 ## Subtitles
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `SUBTITLE_DEFAULT_LAYOUT` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
+| `SUBTITLE_DEFAULT_LAYOUT` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `SUBTITLE_HIGHLIGHT_WORDS` | `false` | Default for the `subtitle_highlight_words` request parameter (cues that highlight word by word). A request's own value wins. While it's on, the server's default line layout isn't applied. |
-| `SUBTITLE_LAYOUT_WORDS` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
-| `SUBTITLE_MAX_CPS` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
-| `SUBTITLE_MAX_DURATION` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
-| `SUBTITLE_MAX_LINES` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
-| `SUBTITLE_MAX_LINE_WIDTH` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
-| `SUBTITLE_MIN_DURATION` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
-| `SUBTITLE_MIN_GAP` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
+| `SUBTITLE_LAYOUT_WORDS` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `SUBTITLE_MAX_CPS` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `SUBTITLE_MAX_DURATION` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `SUBTITLE_MAX_LINES` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `SUBTITLE_MAX_LINE_WIDTH` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `SUBTITLE_MIN_DURATION` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `SUBTITLE_MIN_GAP` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `TRANSLATE_WITH_LARGE_V3` | `true` | A translate request on a unit running large-v3-turbo, which can't translate, runs on large-v3 instead: the unit's engine is swapped for the request and back afterwards, and large-v3's weights are fetched once, pinned. `false` refuses such requests with HTTP 400. |
 
 ## Sung lines
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `SUNG_LINES` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
-| `SUNG_LINES_DROP_BACKGROUND` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
-| `SUNG_LINES_KEEP_SPEECH` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
-| `SUNG_LINES_MARKS` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
+| `SUNG_LINES` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `SUNG_LINES_DROP_BACKGROUND` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `SUNG_LINES_KEEP_SPEECH` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `SUNG_LINES_MARKS` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `SUNG_LINES_MARK_SHORT_RATIO` | — | Described in [TUNING.md, Short sung runs (`SUNG_LINES_MARK_SHORT_RUN_SEC`, `SUNG_LINES_MARK_SHORT_RATIO`)](TUNING.md#short-sung-runs-sung_lines_mark_short_run_sec-sung_lines_mark_short_ratio). |
 | `SUNG_LINES_MARK_SHORT_RUN_SEC` | — | Described in [TUNING.md, Short sung runs (`SUNG_LINES_MARK_SHORT_RUN_SEC`, `SUNG_LINES_MARK_SHORT_RATIO`)](TUNING.md#short-sung-runs-sung_lines_mark_short_run_sec-sung_lines_mark_short_ratio). |
-| `SUNG_LINES_MATCH` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
-| `SUNG_LINES_MIN_AUDIO_SEC` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
-| `SUNG_LINES_MIN_RUN_SEC` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
-| `SUNG_LINES_RATIO` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
-| `SUNG_LINES_RECOVER` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
-| `SUNG_LINES_TAGGER_STEP_SEC` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
+| `SUNG_LINES_MATCH` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `SUNG_LINES_MIN_AUDIO_SEC` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `SUNG_LINES_MIN_RUN_SEC` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `SUNG_LINES_RATIO` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `SUNG_LINES_RECOVER` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `SUNG_LINES_TAGGER_STEP_SEC` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 
 ## Vocal separation (UVR)
 
 | Variable | Default | Description |
 | --- | --- | --- |
 | `SELECTIVE_ISOLATION_MUSIC` | `0` (off) | Isolate only the stretches where the sound tagger hears music at or above this probability (0–1), and decode the rest from the mix. A request's `selective_isolation` overrides it. Described in [TUNING.md, Selective isolation](TUNING.md#selective-isolation-selective_isolation_music). |
-| `UVR_FULL_BAND` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
-| `UVR_MDX_BATCH_SIZE` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
-| `UVR_MDX_OVERLAP` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
-| `UVR_OPENVINO_OPTIONS` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
-| `UVR_OPENVINO_PRECISION` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
+| `UVR_FULL_BAND` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `UVR_MDX_BATCH_SIZE` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `UVR_MDX_OVERLAP` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `UVR_OPENVINO_OPTIONS` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `UVR_OPENVINO_PRECISION` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `UVR_WORKER_CALL_TIMEOUT_SEC` | `1800` | Deadline for one call into the vocal-separation worker. On expiry the worker restarts, so a wedged separation doesn't hold the device for every later request. `0` turns the deadline off. |
 
 ## Diarization
@@ -213,26 +213,26 @@ Every environment variable the service reads, one row each. A setting already de
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `ADMIN_API_KEY` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
-| `ALLOWED_MODELS` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
-| `API_KEY` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
+| `ADMIN_API_KEY` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `ALLOWED_MODELS` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `API_KEY` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `CORS_ALLOWED_ORIGINS` | *(empty)* | Older name for `CORS_ORIGINS`, read only when `CORS_ORIGINS` is unset. |
-| `CORS_ALLOW_ALL` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
-| `CORS_ORIGINS` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
-| `WHISPER_API_KEY` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
+| `CORS_ALLOW_ALL` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `CORS_ORIGINS` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `WHISPER_API_KEY` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 
 ## Paths and state
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `OV_CACHE_DIR` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
+| `OV_CACHE_DIR` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `WHISPER_APPROVED_ROOTS` | — | Described in [API.md, `POST /asr`](API.md#post-asr). |
 | `WHISPER_AUTO_APPROVE_MOUNTS` | — | Described in [API.md, `POST /asr`](API.md#post-asr). |
 | `WHISPER_LOG_DIR` | the state directory | Where log files are written. Falls back to the state directory, then a runtime directory, if it isn't writable. |
 | `WHISPER_PERSISTENT_DIR` | `/app/data` | Directory for state that must survive container recreation (history, settings). Falls back to `.state` under the OpenVINO cache directory if it isn't writable. |
 | `WHISPER_STATE_DIR` | under the persistent directory | Directory for runtime state, such as the dashboard's saved settings. The first writable candidate wins. |
-| `WHISPER_TEMP_DIR` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
-| `WHISPER_TEMP_MIN_FREE_MB` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
+| `WHISPER_TEMP_DIR` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `WHISPER_TEMP_MIN_FREE_MB` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 
 ## History
 
@@ -245,8 +245,8 @@ Every environment variable the service reads, one row each. A setting already de
 | Variable | Default | Description |
 | --- | --- | --- |
 | `BUILD_TARGET` | *(unset)* | Overrides the build target reported to Sentry as `server_name`; unset, the image's `WHISPER_IMAGE_EDITION` is used. |
-| `SENTRY_DSN` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
-| `SENTRY_ENABLED` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
-| `SENTRY_ENVIRONMENT` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
-| `SENTRY_PROFILES_SAMPLE_RATE` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
-| `SENTRY_TRACES_SAMPLE_RATE` | — | Described in [README.md, Configuration Reference](../README.md#configuration-reference). |
+| `SENTRY_DSN` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `SENTRY_ENABLED` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `SENTRY_ENVIRONMENT` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `SENTRY_PROFILES_SAMPLE_RATE` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `SENTRY_TRACES_SAMPLE_RATE` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
