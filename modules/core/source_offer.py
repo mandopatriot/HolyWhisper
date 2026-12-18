@@ -20,17 +20,18 @@ _COMMIT_SHA = re.compile(r"[0-9a-f]{7,40}")
 
 
 def checked_source_url(raw: str | None) -> str:
-    """The configured source URL when it's an http(s) URL with a host, else the default (with a warning).
+    """The configured source URL when it's an http(s) URL with a host and no credentials, else the default.
 
-    It goes into a dashboard href, where HTML escaping wouldn't stop a ``javascript:`` URL.
+    It goes into a dashboard href, where HTML escaping wouldn't stop a ``javascript:`` URL, and into
+    public responses, so user info (``user:token@``) would be published. Anything else is logged.
     """
     value = (raw or "").strip()
     if not value:
         return DEFAULT_SOURCE_URL
     parts = urllib.parse.urlsplit(value)
-    if parts.scheme in ("http", "https") and parts.netloc:
+    if parts.scheme in ("http", "https") and parts.hostname and "@" not in parts.netloc:
         return value.rstrip("/")
-    logger.warning("[Config] HOLYWHISPER_SOURCE_URL must be an http(s) URL; using %s instead.", DEFAULT_SOURCE_URL)
+    logger.warning("[Config] HOLYWHISPER_SOURCE_URL must be an http(s) URL without credentials; using %s.", DEFAULT_SOURCE_URL)
     return DEFAULT_SOURCE_URL
 
 

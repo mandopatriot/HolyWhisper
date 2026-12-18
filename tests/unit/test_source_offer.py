@@ -31,13 +31,24 @@ def test_an_http_source_url_is_kept(raw):
 
 
 @pytest.mark.parametrize(
-    "raw", ["javascript:alert(1)", "JavaScript:alert(1)", "data:text/html,x", "ftp://x.org/f", "//evil.org/x", "x.org"]
+    "raw",
+    [
+        "javascript:alert(1)",
+        "JavaScript:alert(1)",
+        "data:text/html,x",
+        "ftp://x.org/f",
+        "//evil.org/x",
+        "x.org",
+        "https://user:token@example.org/fork",
+        "https://token@example.org/fork",
+    ],
 )
 def test_any_other_source_url_falls_back_to_the_default_with_a_warning(raw, caplog):
     """Only http(s) URLs reach the dashboard's href; anything else is replaced by the default and logged."""
     with caplog.at_level("WARNING"):
         assert checked_source_url(raw) == DEFAULT_SOURCE_URL
     assert "must be an http(s) URL" in caplog.text
+    assert "token" not in caplog.text
 
 
 def test_an_unset_source_url_is_the_default():
