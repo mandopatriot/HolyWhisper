@@ -1,7 +1,8 @@
-#!/usr/bin/env bash
+#!/bin/bash
 # HolyWhisper's entrypoint: runs the service as PUID:PGID with the GPU's groups, LinuxServer-style.
 #
-# Started with `user:` (not root), it runs the command as it is and does nothing else. As root it:
+# Started with `user:` as a non-root user, it runs the command as it is (with the runtime defaults
+# below) and does nothing else. As root, including `user: 0:0`, it:
 #   1. takes PUID and PGID (default 65534, nobody, the image's identity before this entrypoint;
 #      PGID defaults to PUID when only PUID is set);
 #   2. gives the five app-owned folders to PUID:PGID when anything in them isn't. Nothing else is
@@ -29,6 +30,19 @@ fi
 APP_DIRS=(/app/data /app/model_cache /app/.cache /tmp/whisper /tmp/numba-cache)
 # CAP_CHOWN (0), CAP_SETGID (6) and CAP_SETUID (7).
 NEEDED_CAPS=$(((1 << 0) | (1 << 6) | (1 << 7)))
+
+# The command's environment: the image's PATH, and caches in model_cache rather than in HOME. Root's
+# HOME (/root) isn't writable after the drop, so HOME becomes /tmp; XDG_CACHE_HOME (torch hub, the
+# Intel and CUDA kernel caches) and MPLCONFIGDIR default to where docker-compose.yml puts them.
+# Each is set only when unset (HOME also when it's /root), so a value given to the container wins.
+runtime_env() {
+	export PATH="$COMMAND_PATH"
+	if [ -z "${HOME:-}" ] || [ "$HOME" = /root ]; then
+		export HOME=/tmp
+	fi
+	export XDG_CACHE_HOME="${XDG_CACHE_HOME:-/app/model_cache/kernel_cache/xdg}"
+	export MPLCONFIGDIR="${MPLCONFIGDIR:-/app/model_cache/kernel_cache/matplotlib}"
+}
 
 log() {
 	printf '[Entrypoint] %s\n' "$*" >&2
@@ -68,14 +82,18 @@ take_app_dirs() {
 			continue
 		fi
 		[ -d "$path" ] || continue
-		# Anything in it (the folder included) not already PUID:PGID? find stops at the first one
-		# and never follows a link, so a restart with nothing to change costs one quick walk.
-		[ -n "$(/usr/bin/find "$path" \( ! -user "$PUID" -o ! -group "$PGID" \) -print -quit)" ] || continue
+		# Anything in it (the folder included) not already PUID:PGID, or that its owner can't write?
+		# find stops at the first one and never follows a link, so a restart with nothing to change
+		# costs one quick walk.
+		[ -n "$(/usr/bin/find "$path" \( ! -user "$PUID" -o ! -group "$PGID" -o ! -perm -u+w \) -print -quit)" ] || continue
 		if [ -n "$DRY_RUN" ]; then
 			printf 'CHOWN %s\n' "$dir"
 		elif ! /usr/bin/chown -R -P -h "${PUID}:${PGID}" "$path"; then
 			log "Could not give ${dir} to ${PUID}:${PGID} (NFS root_squash, SMB or read-only?); carrying on."
 			continue
+		else
+			# The owner can read and write what it now owns. chmod ignores symlinks met while recursing.
+			/usr/bin/chmod -R u+rwX "$path" || log "Could not make ${dir} writable for its owner; carrying on."
 		fi
 		changed+=("$dir")
 	done
@@ -120,7 +138,8 @@ collect_groups() {
 if [ "$(current_uid)" != 0 ]; then
 	# Started with `user:`: no ownership change and no group handling, exactly as before.
 	[ -n "$DRY_RUN" ] && printf 'EXEC %s\n' "$*" && exit 0
-	PATH="$COMMAND_PATH" exec "$@"
+	runtime_env
+	exec "$@"
 fi
 
 PUID="${PUID:-65534}"
@@ -152,4 +171,5 @@ if [ -n "$DRY_RUN" ]; then
 	printf 'SETPRIV --reuid=%s --regid=%s %s -- %s\n' "$PUID" "$PGID" "${GROUP_ARG[*]}" "$*"
 	exit 0
 fi
-PATH="$COMMAND_PATH" exec /usr/bin/setpriv --reuid="$PUID" --regid="$PGID" "${GROUP_ARG[@]}" --inh-caps=-all --no-new-privs -- "$@"
+runtime_env
+exec /usr/bin/setpriv --reuid="$PUID" --regid="$PGID" "${GROUP_ARG[@]}" --inh-caps=-all --no-new-privs -- "$@"

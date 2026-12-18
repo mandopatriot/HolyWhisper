@@ -64,6 +64,9 @@ cmdline=$(docker exec ep-default cat /proc/1/cmdline | tr '\0' ' ')
 start ep-puid -e PUID=1000 -e PGID=1000
 expect_identity ep-puid 1000 1000
 [ "$(docker exec ep-puid stat -c '%u:%g' /app/data)" = "1000:1000" ] || fail "ep-puid: /app/data not given to 1000:1000"
+environ=$(docker exec --user 1000:1000 ep-puid cat /proc/1/environ | tr '\0' '\n')
+grep -qx "HOME=/tmp" <<<"$environ" || fail "ep-puid: HOME isn't /tmp"
+grep -qx "XDG_CACHE_HOME=/app/model_cache/kernel_cache/xdg" <<<"$environ" || fail "ep-puid: XDG_CACHE_HOME isn't in model_cache"
 
 # (c) user: is left alone: its identity, and no ownership change.
 docker run -d --name ep-user --user 1234:1234 "$image" sleep 300 >/dev/null
@@ -99,6 +102,13 @@ if output=$(docker run --rm -e PUID=0 "$image" true 2>&1); then
 	fail "ep-root: PUID=0 started"
 fi
 grep -q "can't be 0" <<<"$output" || fail "ep-root: no explanation in '$output'"
+
+# A mounted folder its owner can't write (root's, 0555) is handed over writable.
+mkdir "$work/readonly"
+as_root chown 0:0 "$work/readonly"
+as_root chmod 0555 "$work/readonly"
+start ep-mode -e PUID=1000 -v "$work/readonly:/app/data"
+[ "$(docker exec ep-mode stat -c '%u %A' /app/data)" = "1000 drwxr-xr-x" ] || fail "ep-mode: /app/data is $(docker exec ep-mode stat -c '%u %A' /app/data)"
 
 # (g) A symlink in a mounted folder: the link is chowned, its target never is.
 mkdir "$work/data"

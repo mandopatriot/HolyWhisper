@@ -146,12 +146,28 @@ def test_the_overrides_are_ignored_outside_a_dry_run(root):
     assert result.stdout == "ran\n"
 
 
-def test_the_command_gets_the_image_s_path_not_the_entrypoint_s(tmp_path):
-    """The entrypoint's fixed PATH is for its own steps; python3 must still resolve to /opt/venv."""
-    env = {"PATH": f"{tmp_path}:/usr/bin:/bin"}
-    command = ["bash", str(SCRIPT), "sh", "-c", 'printf %s "$PATH"']
+def _command_env(env: dict) -> dict:
+    """The environment the command is started with, the script run outside a dry run."""
+    command = ["bash", str(SCRIPT), "sh", "-c", "env"]
     result = subprocess.run(command, env=env, capture_output=True, text=True, check=False, **AS_NOBODY)
-    assert result.stdout == f"{tmp_path}:/usr/bin:/bin"
+    return dict(line.split("=", 1) for line in result.stdout.splitlines() if "=" in line)
+
+
+def test_the_command_gets_the_image_s_path_and_caches_outside_home(tmp_path):
+    """The entrypoint's fixed PATH is for its own steps; python3 must still resolve to /opt/venv.
+    Root's HOME isn't writable after the drop, and caches default to model_cache, not HOME."""
+    env = _command_env({"PATH": f"{tmp_path}:/usr/bin:/bin", "HOME": "/root"})
+    assert env["PATH"] == f"{tmp_path}:/usr/bin:/bin"
+    assert env["HOME"] == "/tmp"
+    assert env["XDG_CACHE_HOME"] == "/app/model_cache/kernel_cache/xdg"
+    assert env["MPLCONFIGDIR"] == "/app/model_cache/kernel_cache/matplotlib"
+
+
+def test_values_given_to_the_container_win(tmp_path):
+    """A HOME, XDG_CACHE_HOME or MPLCONFIGDIR set on the container is left as it is."""
+    given = {"HOME": "/home/me", "XDG_CACHE_HOME": "/cache", "MPLCONFIGDIR": "/mpl"}
+    env = _command_env({"PATH": "/usr/bin:/bin", **given})
+    assert {key: env[key] for key in given} == given
 
 
 @pytest.mark.skipif(not AS_ROOT, reason="only root can make a file owned by someone else")
@@ -163,3 +179,12 @@ def test_a_stray_file_inside_an_owned_folder_still_triggers_the_handover(root):
     os.lchown(stray, 0, 0)
     result = _run(root, PUID=uid, PGID=gid)
     assert [line for line in result.stdout.splitlines() if line.startswith("CHOWN")] == ["CHOWN /app/data"]
+
+
+def test_a_folder_its_owner_cant_write_is_handed_over(root):
+    """Already PUID:PGID but 0555: still handed over, so the chmod makes it writable."""
+    uid, gid = map(str, OWNER)
+    (root / "app" / "model_cache").chmod(0o555)
+    result = _run(root, PUID=uid, PGID=gid)
+    (root / "app" / "model_cache").chmod(0o755)
+    assert [line for line in result.stdout.splitlines() if line.startswith("CHOWN")] == ["CHOWN /app/model_cache"]

@@ -87,10 +87,11 @@ services:
 
     environment:
       # The service runs as this user: the entrypoint hands it data and model_cache, adds the GPU
-      # nodes' groups, then drops root before Python starts. Setting user: instead runs as that
-      # user unchanged (then add group_add for the GPU).
+      # nodes' groups, then drops root before Python starts. Setting user: to a non-root user
+      # instead runs as that user unchanged (then add group_add for the GPU).
       - PUID=${USER_ID:-1000}
       - PGID=${GROUP_ID:-1000}
+      - HOLYWHISPER_EXTRA_GIDS=${HOLYWHISPER_EXTRA_GIDS:-}
       - TZ=${TZ:-UTC}
       - USER_ID=${USER_ID:-1000}
       - GROUP_ID=${GROUP_ID:-1000}

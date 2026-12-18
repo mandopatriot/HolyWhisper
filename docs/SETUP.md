@@ -19,7 +19,7 @@ Create the two persistent folders, so task history, telemetry and model download
 mkdir -p data model_cache
 ```
 
-Without `PUID` the service runs as `nobody` (65534). A container started with `--user` (or compose's `user:`) runs as that user unchanged, as in 1.x, and then needs `--group-add` for the GPU and folders that user can write. The entrypoint needs Docker's default `CHOWN`, `SETUID` and `SETGID` capabilities; use `--user` under rootless Docker or Podman.
+Without `PUID` the service runs as `nobody` (65534). A container started with `--user` (or compose's `user:`) as a non-root user runs as that user unchanged, as in 1.x, and then needs `--group-add` for the GPU and folders that user can write. The entrypoint needs Docker's default `CHOWN`, `SETUID` and `SETGID` capabilities; use `--user` under rootless Docker or Podman.
 
 The commands below publish port 9000 on every interface, so they pass both keys from your shell, and refuse to start if either is unset. Set them first, for example:
 

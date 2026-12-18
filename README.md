@@ -92,7 +92,8 @@ isolation is off there, and `ENABLE_VOCAL_SEPARATION=true` turns it on. In Bazar
 `http://<host>:9000`.
 
 Without `PUID`, the service runs as `nobody` (65534). A container started with `user:` (or
-`--user`) is run as that user unchanged, as before, and then needs `group_add` for the GPU. The
+`--user`) as a non-root user is run as that user unchanged, as before, and then needs `group_add`
+for the GPU. The
 entrypoint needs Docker's default `CHOWN`, `SETUID` and `SETGID` capabilities; under rootless Docker
 or Podman, or Kubernetes with `runAsNonRoot`, use `user:` instead.
 
