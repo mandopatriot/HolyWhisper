@@ -59,8 +59,17 @@ def _dependency_tables(pyproject: dict) -> list[dict]:
     return [poetry.get("dependencies", {}), *(group.get("dependencies", {}) for group in groups)]
 
 
+def _spec_version(spec) -> str:
+    """A dependency's version string: the spec itself, a table's "version", or "" for anything else
+    (a list of constraint tables, a path or a git dependency)."""
+    if isinstance(spec, dict):
+        spec = spec.get("version")
+    return spec if isinstance(spec, str) else ""
+
+
 def _exact_pin(name: str, spec) -> str | None:
-    version = spec if isinstance(spec, str) else spec.get("version", "")
+    """The exact version pinned for a dependency, if any."""
+    version = _spec_version(spec)
     return version if name != "python" and _EXACT.fullmatch(version) else None
 
 
