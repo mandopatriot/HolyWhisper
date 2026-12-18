@@ -23,12 +23,19 @@ def _has_control_or_space(value: str) -> bool:
     return any(ch.isspace() or not ch.isprintable() for ch in value)
 
 
-def _http_url_without_credentials(value: str) -> bool:
-    try:  # a malformed host or port (http://[::1) raises here, at import time
+def _parts(value: str) -> urllib.parse.SplitResult | None:
+    """The URL split up, or None when its host or port is malformed (http://[::1, host:notaport)."""
+    try:
         parts = urllib.parse.urlsplit(value)
-        return parts.scheme in ("http", "https") and bool(parts.hostname) and "@" not in parts.netloc
+        _ = parts.port  # raises for a port that isn't a number in range
+        return parts
     except ValueError:
-        return False
+        return None
+
+
+def _http_url_without_credentials(value: str) -> bool:
+    parts = _parts(value)
+    return parts is not None and parts.scheme in ("http", "https") and bool(parts.hostname) and "@" not in parts.netloc
 
 
 def _acceptable(value: str) -> bool:
