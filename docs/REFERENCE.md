@@ -452,7 +452,7 @@ The service is highly tunable via environment variables in `docker-compose.yml`.
 | `ASR_PREPROCESS_THREADS` | `4` | CPU core allocation for UVR/ONNX (Auto-capped by hardware). |
 | **SSD Protection** | | |
 | `WHISPER_TEMP_DIR` | `/tmp/whisper` | Redirects transient I/O (uploads, WAVs, stems) to this path. Unset, it's `<system temp>/whisper` (`/tmp/whisper` on Linux), never the bare system temp, since client paths are refused inside it. |
-| `PUID` | `65534` | The user the service runs as. Started as root (the default), the entrypoint gives `/app/data`, `/app/model_cache` and the temp folders to `PUID:PGID` when their owner differs (never following a symlink), adds the groups of `/dev/dri` and `/dev/accel` nodes, then drops to that user with no capabilities and no-new-privs. A container started with `user:` as a non-root user ignores it. |
+| `PUID` | `65534` | The user the service runs as. Started as root (the default), the entrypoint gives `/app/data`, `/app/model_cache`, `/app/.cache`, `/tmp/whisper` and `/tmp/numba-cache` to `PUID:PGID` when anything in them isn't already theirs and writable (never following a symlink), adds the groups of `/dev/dri` and `/dev/accel` nodes, then drops to that user with no capabilities and no-new-privs. A container started with `user:` as a non-root user ignores it. |
 | `PGID` | `PUID` | The service's group, with `PUID`. |
 | `HOLYWHISPER_EXTRA_GIDS` | (empty) | More supplementary groups for the service, as numeric GIDs separated by commas. GID 0 is never added from a device node, only from here. |
 | `WHISPER_TEMP_MIN_FREE_MB` | `2048` | Fallback threshold to disk if RAM-disk is full. |
