@@ -1,0 +1,109 @@
+name: Weekly poetry update
+
+# Version updates for poetry.lock, in place of Dependabot's (its "/" pip entry is at
+# open-pull-requests-limit 0, so it opens security updates only). One poetry resolution of this
+# lock takes 3 to 6 minutes and Dependabot runs one per package, so its jobs were cancelled before
+# any group finished. This raises the minor and patch pins outside the GPU/ML stack and updates the
+# lock in a single resolution, then opens or refreshes one pull request. That pull request is never
+# merged automatically: a maintainer closes and reopens it to run CI (a pull request from
+# GITHUB_TOKEN starts none), and it merges like any other, on a full CI pass with review threads
+# clean and a maintainer's OK.
+on:
+  schedule:
+    - cron: "23 6 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: poetry-update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    name: Update poetry.lock
+    # The canonical repository only, as codeql.yml: a fork couldn't produce the CodeQL check the PR needs.
+    # And from main only, which the branch and its maintainer-commit check are based on.
+    if: github.repository == 'mandopatriot/HolyWhisper' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: write  # push the update branch
+      pull-requests: write  # open or edit its pull request
+    env:
+      BRANCH: deps/weekly-poetry-update
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Install poetry (the version the images use)
+        run: |
+          version=$(sed -n 's/^ARG POETRY_VERSION=//p' Dockerfile)
+          python3 -m venv "$RUNNER_TEMP/poetry"
+          "$RUNNER_TEMP/poetry/bin/pip" install --quiet --no-cache-dir "poetry==${version}"
+          echo "$RUNNER_TEMP/poetry/bin" >> "$GITHUB_PATH"
+
+      - name: Raise the minor and patch pins outside the GPU/ML stack
+        run: |
+          cp poetry.lock "$RUNNER_TEMP/poetry.lock.before"
+          "$RUNNER_TEMP/poetry/bin/python" scripts/ci/weekly_poetry_update.py bump \
+            --names "$RUNNER_TEMP/names.txt" --summary "$RUNNER_TEMP/summary.md"
+
+      - name: Update the lock in one resolution
+        # --no-run-if-empty: with no names, poetry would update everything, the GPU/ML stack included.
+        run: xargs --no-run-if-empty --arg-file="$RUNNER_TEMP/names.txt" poetry update --lock --no-interaction
+
+      - name: Check the GPU/ML stack didn't move, and list audio path changes
+        run: |
+          "$RUNNER_TEMP/poetry/bin/python" scripts/ci/weekly_poetry_update.py check \
+            --before "$RUNNER_TEMP/poetry.lock.before" --after poetry.lock --summary "$RUNNER_TEMP/summary.md"
+
+      - name: Open or update the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if git diff --quiet -- pyproject.toml poetry.lock; then
+            echo "Nothing to update this week."
+            exit 0
+          fi
+          # A maintainer's commit on the weekly branch (a fix asked for in review) must not be wiped
+          # by the force push below: leave the branch alone while any commit on it wasn't both authored
+          # and committed by this workflow (an amended bot commit keeps the bot as author).
+          # Fails closed: only a branch that doesn't exist (ls-remote exit 2) skips the check.
+          set +e
+          git ls-remote --exit-code --heads origin "$BRANCH" > /dev/null
+          found=$?
+          set -e
+          others=0
+          if [ "$found" = 0 ]; then
+            others=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$BRANCH" \
+              --jq '[.commits[] | select(.author.login != "github-actions[bot]" or .committer.login != "github-actions[bot]")] | length')
+          elif [ "$found" != 2 ]; then
+            echo "::error::Couldn't check $BRANCH on the remote (git ls-remote exit $found)."
+            exit 1
+          fi
+          if [ "$others" != "0" ]; then
+            echo "::warning::$BRANCH has $others commit(s) not made by this workflow; leaving it as it is."
+            echo "The weekly branch has commits not made by this workflow, so it wasn't refreshed." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # The labels the pull request gets. They exist for Dependabot, but don't rely on it.
+          gh label create dependencies --description "Dependency updates" --color 0366d6 2> /dev/null || true
+          gh label create python --description "Python dependencies" --color 2b67c6 2> /dev/null || true
+          git switch --create "$BRANCH"
+          git commit --quiet --message "Weekly poetry update (minor and patch, outside the GPU/ML stack)" -- pyproject.toml poetry.lock
+          git push --force origin "$BRANCH"
+          # Only this repository's own open pull request into main is edited: a closed or merged one
+          # gets a new pull request, and a fork's pull request from a same-named branch is ignored.
+          number=$(gh pr list --head "$BRANCH" --base main --state open --json number,headRepositoryOwner \
+            --jq "[.[] | select(.headRepositoryOwner.login == \"$GITHUB_REPOSITORY_OWNER\")][0].number // empty")
+          if [ -n "$number" ]; then
+            gh pr edit "$number" --body-file "$RUNNER_TEMP/summary.md"
+          else
+            gh pr create --base main --head "$BRANCH" --label dependencies --label python \
+              --title "Weekly poetry update" --body-file "$RUNNER_TEMP/summary.md"
+          fi
+          # A pull request opened or pushed with GITHUB_TOKEN starts no pull_request workflows, and
+          # workflow_dispatch runs don't count as its checks (tested on #101). So a maintainer closes
+          # and reopens the pull request, which runs CI and CodeQL as usual; its body says so.
