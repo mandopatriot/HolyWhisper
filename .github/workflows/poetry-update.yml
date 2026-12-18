@@ -5,8 +5,9 @@ name: Weekly poetry update
 # lock takes 3 to 6 minutes and Dependabot runs one per package, so its jobs were cancelled before
 # any group finished. This raises the minor and patch pins outside the GPU/ML stack and updates the
 # lock in a single resolution, then opens or refreshes one pull request. That pull request is never
-# merged automatically: it merges like any other, on a full CI pass with review threads clean and
-# a maintainer's OK.
+# merged automatically: a maintainer closes and reopens it to run CI (a pull request from
+# GITHUB_TOKEN starts none), and it merges like any other, on a full CI pass with review threads
+# clean and a maintainer's OK.
 on:
   schedule:
     - cron: "23 6 * * 1"
@@ -29,7 +30,6 @@ jobs:
     permissions:
       contents: write  # push the update branch
       pull-requests: write  # open or edit its pull request
-      actions: write  # start CI and CodeQL on the branch, see the last step
     env:
       BRANCH: deps/weekly-poetry-update
     steps:
@@ -49,7 +49,8 @@ jobs:
             --names "$RUNNER_TEMP/names.txt" --summary "$RUNNER_TEMP/summary.md"
 
       - name: Update the lock in one resolution
-        run: xargs --arg-file="$RUNNER_TEMP/names.txt" poetry update --lock --no-interaction
+        # --no-run-if-empty: with no names, poetry would update everything, the GPU/ML stack included.
+        run: xargs --no-run-if-empty --arg-file="$RUNNER_TEMP/names.txt" poetry update --lock --no-interaction
 
       - name: Check the GPU/ML stack didn't move, and list audio path changes
         run: |
@@ -100,8 +101,6 @@ jobs:
             gh pr create --base main --head "$BRANCH" --label dependencies --label python \
               --title "Weekly poetry update" --body-file "$RUNNER_TEMP/summary.md"
           fi
-          # A pull request opened or pushed with GITHUB_TOKEN starts no pull_request workflows, so
-          # CI and CodeQL are started here on the branch. Their checks attach to the head commit,
-          # which is the pull request's head, so the required checks can pass.
-          gh workflow run ci.yml --ref "$BRANCH"
-          gh workflow run codeql.yml --ref "$BRANCH"
+          # A pull request opened or pushed with GITHUB_TOKEN starts no pull_request workflows, and
+          # workflow_dispatch runs don't count as its checks (tested on #101). So a maintainer closes
+          # and reopens the pull request, which runs CI and CodeQL as usual; its body says so.
