@@ -1,6 +1,6 @@
 # HolyWhisper
 
-> A self-hosted Whisper server (Python, Docker) that writes subtitles from a video's audio, for Bazarr's Whisper provider and the Whisper Subtitles plugin for HolyArrs, with an OpenAI-compatible transcription API. It runs large-v3-turbo on an Intel GPU (OpenVINO) and the CPU, and large-v3 on an NVIDIA GPU (CUDA). It builds on ventura8/Whisper-Pro-ASR; the work was done in the mandopatriot/Whisper-Pro-ASR fork. Image: ghcr.io/mandopatriot/holywhisper. Licence MIT.
+> A self-hosted Whisper server (Python, Docker) that writes subtitles from a video's audio, for Bazarr's Whisper provider and the Whisper Subtitles plugin for HolyArrs, with an OpenAI-compatible transcription API. It runs large-v3-turbo on an Intel GPU (OpenVINO) and the CPU, and large-v3 on an NVIDIA GPU (CUDA). It builds on ventura8/Whisper-Pro-ASR; the work was done in the mandopatriot/Whisper-Pro-ASR fork. Image: ghcr.io/mandopatriot/holywhisper. Licence AGPL-3.0 (code from Whisper Pro ASR stays under MIT, see NOTICE.md).
 
 ## Docs
 

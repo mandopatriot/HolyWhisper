@@ -194,6 +194,7 @@ appear well before the words are spoken. One, the Saving Private Ryan subtitle f
 
 ## Credits and licence
 
-HolyWhisper is MIT-licensed, like the project it builds on. [Whisper Pro ASR](https://github.com/ventura8/Whisper-Pro-ASR)
-is © 2026 Sergiu Alexandrescu; HolyWhisper's changes are © 2026 mandopatriot. The models it
-downloads have their own licences: see [NOTICE.md](NOTICE.md).
+HolyWhisper is licensed under the [GNU AGPL-3.0](LICENSE), © 2026 mandopatriot. It builds on
+[Whisper Pro ASR](https://github.com/ventura8/Whisper-Pro-ASR) by Sergiu Alexandrescu, and the
+code that comes from there stays under its [MIT licence](LICENSES/MIT-Whisper-Pro-ASR.txt). The
+models it downloads have their own licences, listed with the details in [NOTICE.md](NOTICE.md).

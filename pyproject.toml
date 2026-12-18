@@ -3,6 +3,7 @@ name = "whisper-pro-asr"
 version = "1.6.2"
 description = "Enterprise-grade Whisper Automatic Speech Recognition web service"
 authors = ["DeepMind Team"]
+license = "AGPL-3.0-only"
 package-mode = false
 
 [tool.poetry.dependencies]
