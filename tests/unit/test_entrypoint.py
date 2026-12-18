@@ -14,7 +14,24 @@ import pytest
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "docker" / "entrypoint.sh"
 APP_DIRS = ("app/data", "app/model_cache", "app/.cache", "tmp/whisper", "tmp/numba-cache")
 ALL_CAPS = "00000000a80425fb"  # Docker's default set: CHOWN, SETGID and SETUID among them
-MY_IDS = f"{os.getuid()}:{os.getgid()}"
+AS_ROOT = os.getuid() == 0
+# The folders' owner in these tests: the runner's own ids, or (as root, as in the gate) 4321:4321,
+# since an owner of 0 would be refused as PUID.
+OWNER = (4321, 4321) if AS_ROOT else (os.getuid(), os.getgid())
+
+
+def _own(*paths: Path) -> None:
+    """Give ``paths`` (recursively) to OWNER when running as root; otherwise they're already the runner's."""
+    if not AS_ROOT:
+        return
+    for path in paths:
+        for item in (path, *path.rglob("*")):
+            os.lchown(item, *OWNER)
+
+
+# Outside a dry run the script takes the real root path when it runs as root, so as root (the gate)
+# those tests run it as nobody instead: it must never chown the real /app folders here.
+AS_NOBODY = {"user": 65534, "group": 65534} if AS_ROOT else {}
 
 
 def _run(root: Path, uid: int = 0, caps: str = ALL_CAPS, **env) -> subprocess.CompletedProcess:
@@ -35,6 +52,7 @@ def _root(tmp_path):
     """A filesystem root with the five app folders, owned by whoever runs the tests."""
     for folder in APP_DIRS:
         (tmp_path / folder).mkdir(parents=True)
+    _own(tmp_path / "app", tmp_path / "tmp")
     return tmp_path
 
 
@@ -55,7 +73,7 @@ def test_as_root_without_puid_it_runs_as_nobody(root):
 
 def test_puid_and_pgid_take_the_app_folders_whose_owner_differs(root):
     """Only folders not already owned by PUID:PGID are chowned; a restart costs nothing."""
-    uid, gid = MY_IDS.split(":")
+    uid, gid = map(str, OWNER)
     result = _run(root, PUID=uid, PGID=gid)
     assert result.returncode == 0, result.stderr
     assert "CHOWN" not in result.stdout
@@ -83,8 +101,9 @@ def test_gpu_and_npu_node_groups_are_added_once(root):
     for node in ("dev/dri/renderD128", "dev/dri/card0", "dev/accel/accel0"):
         (root / node).parent.mkdir(parents=True, exist_ok=True)
         (root / node).write_text("")
-    result = _run(root, PUID="4321")
-    assert f"--groups={os.getgid()} --" in result.stdout
+    _own(root / "dev")
+    result = _run(root, PUID="4322")
+    assert f"--groups={OWNER[1]} --" in result.stdout
 
 
 def test_extra_gids_are_added_after_the_gpu_groups(root):
@@ -123,22 +142,24 @@ def test_without_the_needed_capabilities_it_stops_with_the_fix(root):
 def test_the_overrides_are_ignored_outside_a_dry_run(root):
     """Only a dry run reads the stand-ins; a real start can't be pointed at another root or uid."""
     env = {"PATH": os.environ["PATH"], "HOLYWHISPER_DRY_RUN_UID": "0", "HOLYWHISPER_DRY_RUN_ROOT": str(root)}
-    result = subprocess.run(["bash", str(SCRIPT), "echo", "ran"], env=env, capture_output=True, text=True, check=False)
+    result = subprocess.run(["bash", str(SCRIPT), "echo", "ran"], env=env, capture_output=True, text=True, check=False, **AS_NOBODY)
     assert result.stdout == "ran\n"
 
 
 def test_the_command_gets_the_image_s_path_not_the_entrypoint_s(tmp_path):
     """The entrypoint's fixed PATH is for its own steps; python3 must still resolve to /opt/venv."""
     env = {"PATH": f"{tmp_path}:/usr/bin:/bin"}
-    result = subprocess.run(["bash", str(SCRIPT), "sh", "-c", 'printf %s "$PATH"'], env=env, capture_output=True, text=True, check=False)
+    command = ["bash", str(SCRIPT), "sh", "-c", 'printf %s "$PATH"']
+    result = subprocess.run(command, env=env, capture_output=True, text=True, check=False, **AS_NOBODY)
     assert result.stdout == f"{tmp_path}:/usr/bin:/bin"
 
 
+@pytest.mark.skipif(not AS_ROOT, reason="only root can make a file owned by someone else")
 def test_a_stray_file_inside_an_owned_folder_still_triggers_the_handover(root):
     """The folder's own owner isn't enough: one file owned by someone else means a chown."""
-    uid, gid = MY_IDS.split(":")
-    (root / "app" / "data" / "copied-in.json").write_text("{}")
-    other = _run(root, PUID=str(int(uid) + 1), PGID=gid)
-    assert "CHOWN /app/data" in other.stdout
-    same = _run(root, PUID=uid, PGID=gid)
-    assert "CHOWN" not in same.stdout
+    uid, gid = map(str, OWNER)
+    stray = root / "app" / "data" / "copied-in.json"
+    stray.write_text("{}")
+    os.lchown(stray, 0, 0)
+    result = _run(root, PUID=uid, PGID=gid)
+    assert [line for line in result.stdout.splitlines() if line.startswith("CHOWN")] == ["CHOWN /app/data"]
