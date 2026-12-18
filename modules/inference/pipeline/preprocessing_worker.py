@@ -190,6 +190,7 @@ def _separate(handle: str, audio_path: str, force: bool = False, stage: str = "V
         finally:
             remove_intermediates(tracked, keep=(outcome.get("path"), audio_path))
             utils.REQUEST_TRACKED_FILES_VAR.reset(token)
+            utils.THREAD_CONTEXT.uvr_progress_sink = None
 
     thread = threading.Thread(target=_run, name="uvr-separate", daemon=True)
     thread.start()
