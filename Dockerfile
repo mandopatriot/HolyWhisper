@@ -1,139 +1,24 @@
-# Declared globally because the shared application base consumes it in a FROM
-# instruction. Individual targets may override it at build time.
-# Ubuntu packages come from this snapshot.ubuntu.com date (scripts/docker/apt_snapshot.sh), so
-# builds are repeatable and a mirror mid-update can't break them. Moving it forward picks up
-# Ubuntu's security updates: a pull request that changes only this line. Empty: the live archive.
-ARG UBUNTU_SNAPSHOT=20261217T000000Z
-ARG RUNTIME_BASE=openvino/ubuntu24_runtime:2026.5.1@sha256:10c6bdf111559f1022c50e1cce245e33cda9364433fdddfdb1d7f971425a71b0
+# Each image starts from one of HolyWhisper's prebuilt base images (docker/base.Dockerfile,
+# docs/BASE_IMAGES.md): the flattened runtime base with its Ubuntu packages from a snapshot.ubuntu.com
+# date, /opt/venv and, per flavour, the CUDA and Intel runtimes; and FFmpeg. They're rebuilt weekly,
+# so a normal build fetches no Ubuntu packages except the wheel toolchain each deps stage installs
+# and purges. Dependabot moves these digests when a weekly build moves its -latest tag.
+# OS_BASE picks the flavour per target: os-ubuntu (cpu), os-ubuntu-cuda (nvidia, nvidia-whisperx),
+# os-openvino (intel, intel-xpu), os-openvino-cuda (nvidia-intel, full).
+ARG OS_BASE=os-openvino
+
+FROM ghcr.io/mandopatriot/holywhisper-base:ubuntu-latest@sha256:f58239381b1a829cb2edd30c09fe3118a25bbb4f4186ccde1710acb1d7327eb2 AS os-ubuntu
+FROM ghcr.io/mandopatriot/holywhisper-base:ubuntu-cuda-latest@sha256:c4864af112fd03c93468ae0122f0f768314ddad7090496ed94f421b94a9d5f84 AS os-ubuntu-cuda
+FROM ghcr.io/mandopatriot/holywhisper-base:openvino-2026.5.1-latest@sha256:5456b01df98a5c8820fd389917f12ce525141d573dd47b80ffb88e33966ef206 AS os-openvino
+FROM ghcr.io/mandopatriot/holywhisper-base:openvino-2026.5.1-cuda-latest@sha256:1a150c63ff6f36c7bafd4a077feac5fa1858d03e8cdea84749098f48c4ea41c1 AS os-openvino-cuda
+FROM ghcr.io/mandopatriot/holywhisper-base:ffmpeg-9.0.2-latest@sha256:d8eadef39a3b3a152b879701126426794b255e71d939a83227ae717c0f7c5e42 AS ffmpeg-bin
 
 # Stage 0: Swagger UI Assets
 FROM swaggerapi/swagger-ui:v5.36.0@sha256:a6c9dae9b7bf7aa691ad8cf76574d0a9c3c8ce6e0d3946d6bb55acc36f24c4e5 AS swagger-ui-source
 
-# The CA bundle a base without one reaches snapshot.ubuntu.com with, for ca-certificates
-# itself (scripts/docker/apt_snapshot.sh). Bind-mounted, never copied into an image. Its own
-# pinned Alpine stage (Alpine ships /etc/ssl/certs/ca-certificates.crt), so the build's trust
-# store changes only when this pin does, which Dependabot keeps current. Not RUNTIME_BASE: CI
-# builds the cpu and nvidia targets on bases (plain Ubuntu, CUDA) that have no bundle, and the
-# mount then failed the build. Not the Swagger UI image either: its bumps would change it silently.
-FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS ca-source
-
-# Stage 1: Build FFmpeg 9.0.1 from source
-FROM ubuntu:24.04@sha256:33ceb71981b602c1a7443a53469e4dba065f7503eab3078a2d7a57a2ab987517 AS ffmpeg-builder
-
+# Stage 2: Shared application base, on the flavour OS_BASE picks.
+FROM ${OS_BASE} AS base
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
-ENV DEBIAN_FRONTEND=noninteractive
-ARG UBUNTU_SNAPSHOT
-COPY --chmod=755 scripts/docker/apt_snapshot.sh /usr/local/bin/apt-snapshot
-RUN --mount=type=bind,from=ca-source,source=/etc/ssl/certs/ca-certificates.crt,target=/run/ca-bootstrap.crt \
-    apt-snapshot "${UBUNTU_SNAPSHOT}"
-
-ARG FFMPEG_VERSION=9.0.2
-ARG FFMPEG_TARBALL=ffmpeg-${FFMPEG_VERSION}.tar.xz
-ARG FFMPEG_URL=https://ffmpeg.org/releases/${FFMPEG_TARBALL}
-ARG FFMPEG_SIG_URL=${FFMPEG_URL}.asc
-
-RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
-  --mount=type=cache,target=/var/lib/apt,sharing=locked \
-  apt-get update && \
-  apt-get install -y --no-install-recommends \
-  wget=* \
-  gnupg=* \
-  xz-utils=* \
-  build-essential=* \
-  nasm=* \
-  pkg-config=* \
-  ca-certificates=* \
-  && wget --progress=dot:giga -O /tmp/ffmpeg.tar.xz "${FFMPEG_URL}" \
-  && wget --progress=dot:giga -O /tmp/ffmpeg.tar.xz.asc "${FFMPEG_SIG_URL}" \
-  && wget --progress=dot:giga -O /tmp/ffmpeg-devel.asc https://ffmpeg.org/ffmpeg-devel.asc \
-  && gpg --batch --import /tmp/ffmpeg-devel.asc \
-  && gpg --batch --status-fd 1 --verify /tmp/ffmpeg.tar.xz.asc /tmp/ffmpeg.tar.xz > /tmp/ffmpeg-gpg-status.txt \
-  && grep -q "VALIDSIG FCF986EA15E6E293A5644F10B4322F04D67658D8" /tmp/ffmpeg-gpg-status.txt \
-  && tar -xf /tmp/ffmpeg.tar.xz -C /tmp
-
-WORKDIR /tmp/ffmpeg-${FFMPEG_VERSION}
-
-RUN ./configure --prefix=/usr/local --disable-debug --disable-doc --disable-static --enable-shared --enable-pic \
-  && make -j"$(nproc)" \
-  && make install \
-  && ldconfig \
-  && ffmpeg -version \
-  && ffprobe -version \
-  && rm -rf /tmp/ffmpeg* /root/.gnupg
-
-# Stage 2: Shared application base (no vendor accelerator stack).
-#
-# RUNTIME_BASE selects the base image per target, so there is one base definition rather
-# than two parallel chains:
-#   - Intel-bearing targets (intel, nvidia-intel, full) keep the OpenVINO runtime, which
-#     supplies /opt/intel/openvino, the Level Zero + NPU drivers, Python and
-#     VIRTUAL_ENV=/opt/venv.
-#   - Non-Intel targets (cpu, nvidia) build on plain ubuntu:24.04, dropping ~860MB of
-#     Intel driver stack. Python and the venv are reconstructed explicitly below.
-# Non-Intel targets must pass:
-#   --build-arg RUNTIME_BASE=ubuntu:24.04@sha256:33ceb71981b602c1a7443a53469e4dba065f7503eab3078a2d7a57a2ab987517
-#
-# The base is flattened (runtime-base, then its top-level directories copied into scratch). The
-# OpenVINO runtime image copies its installer tarball into a layer of its own and deletes it in a
-# later one, so ~143MB of it shipped in every Intel image; its samples and docs (~16MB) aren't used.
-# Flattening keeps the base's files -- users, apt packages, /opt/venv, drivers -- but not its image
-# config, so its environment is restated below (it matters only for the OpenVINO base; on plain
-# ubuntu these point at nothing). OV_TOKENIZER_PREBUILD_EXTENSION_PATH is left out: without it the
-# openvino_tokenizers wheel loads its own extension library, the same release.
-ARG RUNTIME_BASE
-FROM ${RUNTIME_BASE} AS runtime-base
-USER root
-ARG UBUNTU_SNAPSHOT
-COPY --chmod=755 scripts/docker/apt_snapshot.sh /usr/local/bin/apt-snapshot
-RUN --mount=type=bind,from=ca-source,source=/etc/ssl/certs/ca-certificates.crt,target=/run/ca-bootstrap.crt \
-    apt-snapshot "${UBUNTU_SNAPSHOT}" && rm /usr/local/bin/apt-snapshot
-# The pin above changes where apt looks, not what's installed: the base image's own packages are as
-# old as the base. Upgrading them from the same snapshot brings in Ubuntu's security fixes (the
-# OpenVINO base shipped login/passwd 1:4.13+dfsg1-4ubuntu3.2, CVE-2026-150246), and stays
-# repeatable because the snapshot is fixed. It runs before the purge and the flatten below, so
-# the old versions never ship.
-RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
-  --mount=type=cache,target=/var/lib/apt,sharing=locked \
-  apt-get update && \
-  apt-get upgrade -y --no-install-recommends -o Dpkg::Options::=--force-confold
-# The OpenVINO base installs Ubuntu's python3-pip, which pulls in setuptools 68.1.2, wheel 0.42.0
-# and pkg_resources (Trivy: CVE-2024-6345, CVE-2025-47273, CVE-2026-24049). Nothing uses them: every
-# pip call runs the /opt/venv pip, and a venv needs python3-venv, not python3-pip. Purged here,
-# before the flatten, so their bytes never ship. Absent on plain ubuntu, where this does nothing.
-RUN rm -rf /opt/intel/openvino/samples /opt/intel/openvino/docs \
-  && for p in python3-pip python3-wheel python3-setuptools python3-pkg-resources; do \
-    if dpkg -s "$p" >/dev/null 2>&1; then dpkg --purge "$p"; fi; \
-  done \
-  && mkdir /merged-usr-links \
-  && for d in bin lib lib64 sbin; do if [ -L "/$d" ]; then cp -P "/$d" /merged-usr-links/; fi; done
-USER nobody
-
-FROM scratch AS base
-COPY --from=runtime-base /usr /usr
-COPY --from=runtime-base /etc /etc
-COPY --from=runtime-base /opt /opt
-COPY --from=runtime-base /var /var
-COPY --from=runtime-base /home /home
-COPY --from=runtime-base /root /root
-# Ubuntu 24.04's merged /usr: the top-level bin, lib, sbin (and lib64 on amd64) are links into it,
-# collected in runtime-base and copied as links, so it works on every architecture the base has.
-COPY --from=runtime-base /merged-usr-links/ /
-SHELL ["/usr/bin/bash", "-o", "pipefail", "-c"]
-RUN mkdir -p /tmp /run /srv /mnt /media /boot && chmod 1777 /tmp
-ENV PATH=/opt/venv/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
-ENV INTEL_OPENVINO_DIR=/opt/intel/openvino \
-  InferenceEngine_DIR=/opt/intel/openvino/runtime/cmake \
-  ngraph_DIR=/opt/intel/openvino/runtime/cmake \
-  OpenVINO_DIR=/opt/intel/openvino/runtime/cmake \
-  TBB_DIR=/opt/intel/openvino/runtime/3rdparty/tbb/cmake \
-  PYTHONPATH=/opt/intel/openvino/python:/opt/intel/openvino/python/python3 \
-  PKG_CONFIG_PATH=/opt/intel/openvino/runtime/lib/intel64/pkgconfig \
-  LIBVA_DRIVER_NAME=iHD \
-  GST_VAAPI_ALL_DRIVERS=1 \
-  LIBVA_DRIVERS_PATH=/usr/lib/x86_64-linux-gnu/dri
-
-SHELL ["/bin/bash", "-o", "pipefail", "-c"]
-
 USER root
 ENV DEBIAN_FRONTEND=noninteractive
 ENV PYTHONUNBUFFERED=1
@@ -145,42 +30,16 @@ ENV PIP_BREAK_SYSTEM_PACKAGES=1
 ENV PIP_DEFAULT_TIMEOUT=300
 ENV INTEL_OPENVINO_DIR=/opt/intel/openvino
 
-# /usr/lib/x86_64-linux-gnu is baked in FIRST so the system multi-vendor OpenCL ICD
-# loader wins over any vendor package's own libOpenCL.so.1. This used to live in
-# docker-compose.yml, which had to restate the whole value and silently drifted out of
-# sync; keeping it here means compose needs no LD_LIBRARY_PATH override at all.
-ENV LD_LIBRARY_PATH=/usr/lib/x86_64-linux-gnu:/usr/lib/wsl/lib:/opt/intel/openvino/runtime/lib/intel64:/opt/intel/openvino/runtime/3rdparty/tbb/lib:/opt/intel/openvino/runtime/3rdparty/omp/lib
+# LD_LIBRARY_PATH, PATH, VIRTUAL_ENV and the OpenVINO variables come from the base image: the system
+# OpenCL loader first, and on the CUDA flavours both CUDA majors' library directories after it.
 
-# Copy compiled FFmpeg from builder stage
-COPY --from=ffmpeg-builder /usr/local/bin/ff* /usr/local/bin/
-COPY --from=ffmpeg-builder /usr/local/lib/libav* /usr/local/lib/
-COPY --from=ffmpeg-builder /usr/local/lib/libsw* /usr/local/lib/
-COPY --from=ffmpeg-builder /usr/local/include/libav* /usr/local/include/
-COPY --from=ffmpeg-builder /usr/local/include/libsw* /usr/local/include/
+# FFmpeg, prebuilt from its signed release tarball (the ffmpeg base image holds /usr/local only)
+COPY --from=ffmpeg-bin /usr/local/ /usr/local/
 RUN ldconfig && ffmpeg -version && ffprobe -version
 
-# Shared runtime tools only. build-essential and python3-dev are deliberately NOT here:
-# they are build-time wheel toolchain, and installing them in this stage put their bytes in
-# a layer that every target inherits. strip_build_artifacts.sh purges them later, which
-# satisfies verify_no_build_artifacts.sh -- the files are gone from the final filesystem --
-# but a purge in a descendant layer only writes a whiteout, so the ~250MB still shipped in
-# this one. They now install and purge inside the single RUN of each deps stage below.
-RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
-  --mount=type=cache,target=/var/lib/apt,sharing=locked \
-  apt-get update && \
-  apt-get install -y --no-install-recommends \
-  wget=* \
-  gnupg=* \
-  patchelf=* \
-  ca-certificates=* \
-  python3=* \
-  python3-venv=*
-
-# The OpenVINO base ships VIRTUAL_ENV=/opt/venv and puts it on PATH; plain ubuntu does
-# not. Create it when absent so both bases land dependencies in the same place.
-RUN [ -d /opt/venv ] || python3 -m venv /opt/venv
-ENV VIRTUAL_ENV=/opt/venv
-ENV PATH=/opt/venv/bin:${PATH}
+# The shared runtime tools (wget, gnupg, patchelf, ca-certificates, python3, python3-venv) and
+# /opt/venv are in the base image. build-essential and python3-dev stay out: each deps stage
+# installs and purges them within one RUN, so their bytes never reach a layer.
 
 WORKDIR /app
 COPY pip.conf /etc/pip.conf
@@ -338,25 +197,13 @@ RUN --mount=type=cache,target=/root/.cache \
 # Stage 4: Vendor system layers.
 USER nobody
 
+# The CUDA runtime (both majors, CTranslate2 needs libcublas.so.12 while torch ships cu13) and the
+# Intel compute runtime are installed in the base images (os-*-cuda, os-openvino*), so these stages
+# only check what the dependency install left in place.
 FROM deps-cuda AS sys-cuda
-USER root
-RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
-  --mount=type=cache,target=/var/lib/apt,sharing=locked \
-  /usr/local/build/install_cuda.sh && \
-  /usr/local/build/prune_cuda.sh
-# CTranslate2 4.8.x dlopen()s libcublas.so.12 while torch ships cu13, so both majors
-# must be resolvable.
-# Preserve the base image's system OpenCL ICD loader before CUDA's bundled loader.  The
-# Intel OpenVINO GPU plugin needs that loader to enumerate /etc/OpenCL/vendors/intel.icd;
-# CUDA libraries stay appended for CTranslate2's libcublas.so.12 dynamic load.
-ENV LD_LIBRARY_PATH=${LD_LIBRARY_PATH}:/usr/local/cuda-12.9/targets/x86_64-linux/lib:/usr/local/cuda-13.3/targets/x86_64-linux/lib
-USER nobody
 
 FROM deps-cpu AS sys-intel
 USER root
-RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
-  --mount=type=cache,target=/var/lib/apt,sharing=locked \
-  /usr/local/build/install_intel.sh
 # The base image's OpenVINO Python packages come first on PYTHONPATH; fail here if they are
 # not the pinned wheels, instead of shipping an image that imports another version.
 RUN python3 /usr/local/build/verify_openvino_versions.py
@@ -364,9 +211,6 @@ USER nobody
 
 FROM sys-cuda AS sys-nvidia-intel
 USER root
-RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
-  --mount=type=cache,target=/var/lib/apt,sharing=locked \
-  /usr/local/build/install_intel.sh
 RUN python3 /usr/local/build/verify_openvino_versions.py
 USER nobody
 

@@ -138,16 +138,15 @@ compressed number.
 | `intel-xpu` | `docker-compose.intel-xpu.yml` | ~11.2 GB (adds openai-whisper on the Intel GPU) |
 | AMD GPUs | — | Not supported for now: use `cpu`. |
 
-The `Dockerfile` also supports direct target builds. Intel-bearing targets use the
-pinned OpenVINO runtime base; their Compose overrides set it explicitly because the
-base Compose file defaults CPU builds to Ubuntu. Pass the Ubuntu base explicitly for
-`cpu` and `nvidia` (the matching Compose overrides already do this):
+The `Dockerfile` also supports direct target builds. Each target starts from a prebuilt
+base image ([BASE_IMAGES.md](BASE_IMAGES.md)), picked with `OS_BASE`: `os-ubuntu` for `cpu`,
+`os-ubuntu-cuda` for `nvidia` and `nvidia-whisperx`, `os-openvino` (the default) for `intel`
+and `intel-xpu`, and `os-openvino-cuda` for `nvidia-intel` and `full`. The Compose overrides
+set it for you:
 
 ```bash
-docker buildx build --load --target intel -t whisper-pro-asr:intel .
-docker buildx build --load --target cpu \
-  --build-arg RUNTIME_BASE=ubuntu:24.04@sha256:33ceb71981b602c1a7443a53469e4dba065f7503eab3078a2d7a57a2ab987517 \
-  -t whisper-pro-asr:cpu .
+docker buildx build --load --target intel -t holywhisper:intel .
+docker buildx build --load --target cpu --build-arg OS_BASE=os-ubuntu -t holywhisper:cpu .
 ```
 
 Production targets remove build-only bytecode caches and static archives in the same
