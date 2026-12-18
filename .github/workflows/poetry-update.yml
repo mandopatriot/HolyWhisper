@@ -94,8 +94,10 @@ jobs:
           git switch --create "$BRANCH"
           git commit --quiet --message "Weekly poetry update (minor and patch, outside the GPU/ML stack)" -- pyproject.toml poetry.lock
           git push --force origin "$BRANCH"
-          # Only an open pull request is edited; a closed or merged one gets a new pull request.
-          number=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number // empty')
+          # Only this repository's own open pull request into main is edited: a closed or merged one
+          # gets a new pull request, and a fork's pull request from a same-named branch is ignored.
+          number=$(gh pr list --head "$BRANCH" --base main --state open --json number,headRepositoryOwner \
+            --jq "[.[] | select(.headRepositoryOwner.login == \"$GITHUB_REPOSITORY_OWNER\")][0].number // empty")
           if [ -n "$number" ]; then
             gh pr edit "$number" --body-file "$RUNNER_TEMP/summary.md"
           else
