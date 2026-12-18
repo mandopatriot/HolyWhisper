@@ -148,13 +148,25 @@ def test_sampling_never_fails_the_task(tmp_path):
     job_temp.log_peak(T1)
 
 
-def test_only_a_tmpfs_mounted_at_the_folder_counts_as_private():
-    """A tmpfs at /tmp/whisper is the container's own; a folder on another mount isn't."""
-    entries = [("/", "overlay"), ("/tmp/whisper", "tmpfs"), ("/tmp", "tmpfs")]
-    with (
-        mock.patch.object(job_temp, "_mount_entries", return_value=entries),
-        mock.patch.object(job_temp.os.path, "realpath", side_effect=lambda p: p),
-    ):
-        assert job_temp.is_private_tmpfs("/tmp/whisper")
-        assert not job_temp.is_private_tmpfs("/tmp/other")
-        assert not job_temp.is_private_tmpfs("/app/data")
+def test_only_a_fresh_tmpfs_at_the_folder_is_emptied_at_startup():
+    """Compose's own tmpfs counts as private. A bind mount (even of a host tmpfs folder), a tmpfs
+    mounted elsewhere, or a plain folder doesn't, so startup never empties a shared folder.
+    The rows are as dev01's docker 29 reports them for --tmpfs and for -v /dev/shm/x:/tmp/whisper."""
+    fresh = "709 696 0:100 / /tmp/whisper rw,nosuid,nodev,noexec,relatime - tmpfs tmpfs rw,inode64\n"
+    bound = "708 696 0:27 /wpa-probe /tmp/whisper rw,nosuid,nodev - tmpfs tmpfs rw,inode64\n"
+    elsewhere = "700 696 0:90 / /tmp rw - tmpfs tmpfs rw\n"
+    on_disk = "701 696 8:1 / / rw - ext4 /dev/sda1 rw\n"
+    for info, expected in ((fresh, True), (bound, False), (elsewhere + on_disk, False)):
+        with (
+            mock.patch("builtins.open", mock.mock_open(read_data=info)),
+            mock.patch.object(job_temp.os.path, "realpath", side_effect=lambda p: p),
+        ):
+            assert job_temp.is_private_tmpfs("/tmp/whisper") is expected, info
+
+
+def test_startup_keeps_the_age_guard_for_a_shared_temp_folder():
+    """Startup empties TEMP_DIR only when it's a private tmpfs; any other folder keeps the 6 h guard."""
+    with mock.patch.object(job_temp, "is_private_tmpfs", return_value=False):
+        assert job_temp.startup_sweep_age("/tmp/whisper", 21600) == 21600
+    with mock.patch.object(job_temp, "is_private_tmpfs", return_value=True):
+        assert job_temp.startup_sweep_age("/tmp/whisper", 21600) == 0

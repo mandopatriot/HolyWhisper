@@ -79,7 +79,7 @@ if __name__ != "__mp_main__":
         job_temp.log_temp_dir(config.TEMP_DIR)
         # A tmpfs mounted at TEMP_DIR is the container's own and no request runs yet, so all of
         # it goes. A plain folder may be shared with another instance: it keeps the age guard.
-        temp_sweep.sweep([config.TEMP_DIR], max_age_sec=0 if job_temp.is_private_tmpfs(config.TEMP_DIR) else temp_sweep.MAX_AGE_SEC)
+        temp_sweep.sweep([config.TEMP_DIR], max_age_sec=job_temp.startup_sweep_age(config.TEMP_DIR, temp_sweep.MAX_AGE_SEC))
         temp_sweep.sweep([config.PERSISTENT_TEMP_DIR])
         job_temp.sweep_job_dirs(config.PERSISTENT_DIR)
         model_manager.init_pool()

@@ -91,7 +91,7 @@ def finish(task_id, tracked, temp_dir: str, persistent_dir: str) -> None:
 
 def _is_job_dir(path: str) -> bool:
     """A real folder (not a link) named job_<task id>: one this service made."""
-    name = os.path.basename(path)[len(JOB_DIR_PREFIX) :]
+    name = os.path.basename(path).removeprefix(JOB_DIR_PREFIX)
     return os.path.isdir(path) and not os.path.islink(path) and bool(_TASK_ID.fullmatch(name))
 
 
@@ -127,11 +127,39 @@ def _mount_type(path: str) -> str:
     return max(covering, key=lambda entry: len(entry[0]))[1] if covering else "unknown"
 
 
+def _mountinfo_row(fields: list):
+    """(root, mount point, filesystem type) from one mountinfo line's fields, or None."""
+    if "-" not in fields or len(fields) <= 4:
+        return None
+    return fields[3], fields[4], fields[fields.index("-") + 1]
+
+
+def _mountinfo() -> list:
+    """(root, mount point, filesystem type) for each line of /proc/self/mountinfo."""
+    try:
+        with open("/proc/self/mountinfo", encoding="utf-8") as info:
+            lines = [line.split() for line in info]
+    except OSError:
+        return []
+    return [row for row in map(_mountinfo_row, lines) if row]
+
+
 def is_private_tmpfs(path: str) -> bool:
-    """Whether ``path`` is a tmpfs mounted exactly there: the container's own, which nothing else
-    writes, so at startup it can be emptied whatever the files' age."""
+    """Whether ``path`` is a fresh tmpfs mounted exactly there (compose's ``tmpfs:``, docker's
+    ``--tmpfs``): the container's own, so at startup it can be emptied whatever the files' age.
+
+    A bind mount is never one: its mountinfo root is the bound folder (``/whisper``), where a
+    fresh tmpfs has ``/``. A plain folder on another mount isn't either. The one case this can't
+    tell apart is binding a whole host tmpfs root (``-v /dev/shm:/tmp/whisper``).
+    """
     real = os.path.realpath(path)
-    return any(point == real and fstype == "tmpfs" for point, fstype in _mount_entries())
+    return any(root == "/" and point == real and fstype == "tmpfs" for root, point, fstype in _mountinfo())
+
+
+def startup_sweep_age(temp_dir: str, default_age: float) -> float:
+    """How old a leftover in ``temp_dir`` must be for startup to remove it: any age on a private
+    tmpfs, ``default_age`` anywhere else (a bind mount or shared folder another process may use)."""
+    return 0 if is_private_tmpfs(temp_dir) else default_age
 
 
 def log_temp_dir(temp_dir: str) -> None:
