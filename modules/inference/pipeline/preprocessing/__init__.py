@@ -30,7 +30,7 @@ from .helpers import rebind_replaced_onnxruntime as _rebind_replaced_onnxruntime
 from .helpers import run_optional_yield as _run_optional_yield_impl
 from .helpers import separate_with_fallback as _separate_with_fallback_impl
 from .helpers import stem_resolution_candidates as _stem_resolution_candidates_impl
-from .stems import StemOutsideServiceFoldersError, note_isolation_skipped
+from .stems import skip_if_stem_refused
 from .stems import resolve_stem_path as _resolve_stem_path_impl
 
 logger = logging.getLogger(__name__)
@@ -243,9 +243,9 @@ def _try_openvino_candidate_load(separator, device_id: str, candidate: str, firs
     return preprocessing_execution.try_openvino_candidate_load(separator, device_id, candidate, first_error)
 
 
-def _stem_resolution_candidates(effective_sep):
+def _stem_resolution_candidates(effective_sep, source_audio_path=None):
     """Ordered candidate output directories for a UVR stem (never the source file's folder)."""
-    return _stem_resolution_candidates_impl(effective_sep, _candidate_output_dirs)
+    return _stem_resolution_candidates_impl(effective_sep, _candidate_output_dirs, source_audio_path)
 
 
 def create_manager(assigned_unit=None):
@@ -483,9 +483,9 @@ class PreprocessingManager:
             separate_with_fallback=_separate_with_fallback,
         )
 
-    def _resolve_stem_path(self, path_value, effective_sep, _source_audio_path):
+    def _resolve_stem_path(self, path_value, effective_sep, source_audio_path):
         """A UVR stem's path inside the service's own output folders, never the source's folder (stems.py)."""
-        return _resolve_stem_path_impl(path_value, _stem_resolution_candidates(effective_sep), str(CACHE_DIR))
+        return _resolve_stem_path_impl(path_value, _stem_resolution_candidates(effective_sep, source_audio_path), str(CACHE_DIR))
 
     def _run_preprocess_pipeline(self, audio_path, yield_cb=None, stage=_DEFAULT_STAGE):
         """Run the vocal-separation preprocessing pipeline and return resolved output path."""
@@ -517,8 +517,7 @@ class PreprocessingManager:
             return self._handle_preprocess_error(audio_path, yield_cb, e, stage=stage)
 
     def _handle_preprocess_error(self, audio_path, yield_cb, error: Exception, stage=_DEFAULT_STAGE):
-        if isinstance(error, StemOutsideServiceFoldersError):  # not a device problem, so no CPU retry
-            note_isolation_skipped(audio_path, "a stem resolved outside the service's folders")
+        if skip_if_stem_refused(error, audio_path):
             return audio_path
         if isinstance(error, UVRAcceleratorUnavailableError) or self._should_cpu_fallback(error):
             return self._run_cpu_fallback(audio_path, yield_cb, error, stage=stage)
@@ -542,7 +541,8 @@ class PreprocessingManager:
         try:
             return self._run_preprocess_pipeline(audio_path, yield_cb=yield_cb, stage=stage)
         except (AttributeError, ImportError, OSError, RuntimeError, TypeError, ValueError) as cpu_error:
-            logger.exception("[UVR] CPU fallback preprocessing failed: %s", cpu_error)
+            if not skip_if_stem_refused(cpu_error, audio_path):
+                logger.exception("[UVR] CPU fallback preprocessing failed: %s", cpu_error)
             return audio_path
         finally:
             self._device_id = original_device_id

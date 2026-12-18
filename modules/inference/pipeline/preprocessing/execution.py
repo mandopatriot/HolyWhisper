@@ -5,6 +5,8 @@ import logging
 from modules.core import config, config_uvr, utils
 from modules.inference.pipeline import openvino_provider_dispatch, openvino_resolver
 
+from .helpers import is_inside_any
+
 logger = logging.getLogger(__name__)
 
 
@@ -81,13 +83,24 @@ def try_openvino_candidate_load(separator, device_id: str, candidate: str, first
         return False, retry_error
 
 
+def _from_this_run(path, effective_sep) -> bool:
+    """True when the path is inside this run's separator output dir, the only stems a request may delete.
+
+    A stem found by name in a fallback folder is used, but never tracked or deleted: it isn't
+    known to be this run's output.
+    """
+    output_dir = getattr(effective_sep, "output_dir", None)
+    return isinstance(output_dir, str) and isinstance(path, str) and is_inside_any(path, [output_dir])
+
+
 def cleanup_extra_stems(resolve_stem_path_fn, extra_stems, effective_sep, audio_path, stem_path):
-    """Delete non-primary stems while preserving the selected vocal stem output."""
+    """Delete this run's non-primary stems while preserving the selected vocal stem output."""
     for extra_stem in extra_stems:
         extra_path = resolve_stem_path_fn(extra_stem, effective_sep, audio_path)
-        utils.track_file(extra_path)
-        if extra_path != stem_path:
-            utils.secure_remove(extra_path)
+        if _from_this_run(extra_path, effective_sep):
+            utils.track_file(extra_path)
+            if extra_path != stem_path:
+                utils.secure_remove(extra_path)
 
 
 def separate_audio(
@@ -131,6 +144,7 @@ def resolve_isolation_output_path(resolve_stem_path_fn, stems, effective_sep, au
     if not stems:
         return audio_path
     stem_path = resolve_stem_path_fn(stems[0], effective_sep, audio_path)
-    utils.track_file(stem_path)
+    if _from_this_run(stem_path, effective_sep):
+        utils.track_file(stem_path)
     cleanup_extra_stems(resolve_stem_path_fn, stems[1:], effective_sep, audio_path, stem_path)
     return stem_path

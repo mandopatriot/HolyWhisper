@@ -109,16 +109,31 @@ def test_try_openvino_candidate_load_success_and_loader_error_paths():
 
 
 def test_cleanup_secondary_stems_tracks_and_removes_non_primary():
-    """Cleanup should track all non-primary stems and remove only non-primary files."""
-    resolver = mock.MagicMock(side_effect=["keep.wav", "stem1.wav", "stem2.wav"])
+    """Cleanup should track all of this run's stems and remove only the non-primary ones."""
+    sep = mock.MagicMock(output_dir="/run/out")
+    resolver = mock.MagicMock(side_effect=["/run/out/keep.wav", "/run/out/stem1.wav", "/run/out/stem2.wav"])
     with (
         mock.patch("modules.inference.pipeline.preprocessing.execution.utils.track_file") as mock_track,
         mock.patch("modules.inference.pipeline.preprocessing.execution.utils.secure_remove") as mock_remove,
     ):
-        execution.cleanup_extra_stems(resolver, ["vocal", "inst", "noise"], mock.MagicMock(), "audio.wav", "keep.wav")
+        execution.cleanup_extra_stems(resolver, ["vocal", "inst", "noise"], sep, "audio.wav", "/run/out/keep.wav")
 
     assert mock_track.call_count == 3
     assert mock_remove.call_count == 2
+
+
+def test_cleanup_never_touches_a_stem_outside_this_runs_output_dir():
+    """A stem found by name in a fallback folder is used, but never tracked or deleted."""
+    sep = mock.MagicMock(output_dir="/run/out")
+    resolver = mock.MagicMock(side_effect=["/run/out/stem1.wav", "/fallback/cache/stem2.wav"])
+    with (
+        mock.patch("modules.inference.pipeline.preprocessing.execution.utils.track_file") as mock_track,
+        mock.patch("modules.inference.pipeline.preprocessing.execution.utils.secure_remove") as mock_remove,
+    ):
+        execution.cleanup_extra_stems(resolver, ["inst", "noise"], sep, "audio.wav", "/run/out/keep.wav")
+
+    mock_track.assert_called_once_with("/run/out/stem1.wav")
+    mock_remove.assert_called_once_with("/run/out/stem1.wav")
 
 
 def test_separate_audio_cpu_lock_and_context_cleanup():
@@ -180,13 +195,14 @@ def test_separate_audio_without_cpu_lock_and_resolve_output_path():
 
     assert execution.resolve_isolation_output_path(mock.MagicMock(), [], sep, "audio.wav") == "audio.wav"
 
-    resolver = mock.MagicMock(side_effect=["vocals.wav", "inst.wav"])
+    sep.output_dir = "/run/out"
+    resolver = mock.MagicMock(side_effect=["/run/out/vocals.wav", "/run/out/inst.wav"])
     with (
         mock.patch("modules.inference.pipeline.preprocessing.execution.utils.track_file") as mock_track,
         mock.patch("modules.inference.pipeline.preprocessing.execution.cleanup_extra_stems") as mock_cleanup,
     ):
         stem_path = execution.resolve_isolation_output_path(resolver, ["vocal", "inst"], sep, "audio.wav")
 
-    assert stem_path == "vocals.wav"
-    mock_track.assert_called_once_with("vocals.wav")
+    assert stem_path == "/run/out/vocals.wav"
+    mock_track.assert_called_once_with("/run/out/vocals.wav")
     mock_cleanup.assert_called_once()

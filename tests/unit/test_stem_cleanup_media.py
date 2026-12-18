@@ -74,6 +74,24 @@ def test_a_refused_stem_falls_back_to_the_unseparated_audio_without_a_cpu_retry(
     result = preprocessing.PreprocessingManager._handle_preprocess_error(manager, "/media/song.wav", None, error)
     assert result == "/media/song.wav"
     manager._run_cpu_fallback.assert_not_called()
+    assert stems.take_isolation_skip() == "a stem resolved outside the service's folders"
+
+
+def test_the_sources_own_folder_is_dropped_from_the_fallbacks(media):
+    """A source sitting in a fallback folder (the system temp root, say) takes that folder out of the candidates."""
+    source = media["cache"] / "song.wav"
+    candidates = preprocessing._stem_resolution_candidates(media["sep"], str(source))
+    assert str(media["cache"]) not in candidates
+    assert candidates[0] == str(media["out"])
+
+
+def test_a_refusal_during_the_cpu_fallback_is_recorded():
+    """A stem refused on the CPU retry also falls back to the original audio and marks the skip."""
+    manager = mock.MagicMock()
+    manager._run_preprocess_pipeline.side_effect = stems.StemOutsideServiceFoldersError("outside")
+    result = preprocessing.PreprocessingManager._run_cpu_fallback(manager, "/media/song.wav", None, RuntimeError("cuda"))
+    assert result == "/media/song.wav"
+    assert stems.take_isolation_skip() == "a stem resolved outside the service's folders"
 
 
 def test_a_skip_is_logged_with_the_basename_and_handed_to_the_task(caplog):

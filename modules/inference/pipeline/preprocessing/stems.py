@@ -40,3 +40,11 @@ def take_isolation_skip() -> str | None:
     reason = getattr(utils.THREAD_CONTEXT, "isolation_skip_reason", None)
     utils.THREAD_CONTEXT.isolation_skip_reason = None
     return reason
+
+
+def skip_if_stem_refused(error: BaseException, audio_path) -> bool:
+    """For a refused stem: note the skipped isolation (no CPU retry, it isn't a device fault) and return True."""
+    if not isinstance(error, StemOutsideServiceFoldersError):
+        return False
+    note_isolation_skipped(audio_path, "a stem resolved outside the service's folders")
+    return True

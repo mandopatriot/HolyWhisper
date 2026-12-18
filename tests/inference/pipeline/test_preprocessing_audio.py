@@ -134,7 +134,7 @@ class TestPreprocessAudio:
     def test_preprocess_cleanup_secondary_stems(self, prep_manager):
         with mock.patch("modules.inference.pipeline.preprocessing.config") as mock_cfg:
             mock_cfg.ENABLE_VOCAL_SEPARATION = True
-            mock_sep = mock.MagicMock()
+            mock_sep = mock.MagicMock(output_dir="/run/uvr-out")
             mock_sep.separate.return_value = ["vocal.wav", "instrumental.wav"]
             prep_manager._init_separator = mock.MagicMock(return_value=mock_sep)
 
