@@ -72,10 +72,12 @@ class ProgressRelay:
         self._pending: dict[str, Any] = {}
 
     def update_task_progress(self, progress, stage=None) -> None:
-        """Record the newest progress and stage."""
+        """Record the newest progress and stage. A stage-only update (progress None) keeps the last percentage."""
         with self._lock:
-            self._pending["progress"] = progress
-            self._pending["stage"] = stage
+            if progress is not None:
+                self._pending["progress"] = progress
+            if stage:
+                self._pending["stage"] = stage
 
     def update_task_metadata(self, **kwargs) -> None:
         """Record metadata fields (current_position), merged with any not yet sent."""

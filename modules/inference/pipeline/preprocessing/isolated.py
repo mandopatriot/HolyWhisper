@@ -80,8 +80,8 @@ def apply_worker_progress(event: dict) -> None:
         return
     if event.get("metadata"):
         scheduler.update_task_metadata(**event["metadata"])
-    if "progress" in event:
-        scheduler.update_task_progress(event["progress"], event.get("stage"))
+    if "progress" in event or "stage" in event:
+        scheduler.update_task_progress(event.get("progress"), event.get("stage"))
 
 
 class _SeparatorProbe:
@@ -228,6 +228,10 @@ class IsolatedPreprocessor:
             logger.warning("[Isolated] UVR %s worker died (%s); retrying once on a fresh worker.", self._device_type, exc)
             self._handle = None
             self._state_cache = {"loaded": False, "providers": []}
+            # The retry starts separation from the beginning, and a progress update lower than the
+            # task's current one is ignored, so the bar would freeze at the pre-crash value. A
+            # metadata write isn't checked that way.
+            scheduler.update_task_metadata(progress=0)
             return self._separate_once(audio_path, force, yield_cb, stage)
 
     def _separate_once(self, audio_path, force, yield_cb, stage):
