@@ -127,6 +127,13 @@ def _mount_type(path: str) -> str:
     return max(covering, key=lambda entry: len(entry[0]))[1] if covering else "unknown"
 
 
+def is_private_tmpfs(path: str) -> bool:
+    """Whether ``path`` is a tmpfs mounted exactly there: the container's own, which nothing else
+    writes, so at startup it can be emptied whatever the files' age."""
+    real = os.path.realpath(path)
+    return any(point == real and fstype == "tmpfs" for point, fstype in _mount_entries())
+
+
 def log_temp_dir(temp_dir: str) -> None:
     """One startup line: whether the temp folder is a RAM disk (tmpfs) or disk, and its size."""
     try:

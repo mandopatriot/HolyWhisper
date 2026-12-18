@@ -146,3 +146,15 @@ def test_sampling_never_fails_the_task(tmp_path):
     job_temp.sample(T1, [object()], str(tmp_path))
     job_temp.sample(T1, None, str(tmp_path))
     job_temp.log_peak(T1)
+
+
+def test_only_a_tmpfs_mounted_at_the_folder_counts_as_private():
+    """A tmpfs at /tmp/whisper is the container's own; a folder on another mount isn't."""
+    entries = [("/", "overlay"), ("/tmp/whisper", "tmpfs"), ("/tmp", "tmpfs")]
+    with (
+        mock.patch.object(job_temp, "_mount_entries", return_value=entries),
+        mock.patch.object(job_temp.os.path, "realpath", side_effect=lambda p: p),
+    ):
+        assert job_temp.is_private_tmpfs("/tmp/whisper")
+        assert not job_temp.is_private_tmpfs("/tmp/other")
+        assert not job_temp.is_private_tmpfs("/app/data")
