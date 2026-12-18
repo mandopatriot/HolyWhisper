@@ -63,6 +63,9 @@ jobs:
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # The labels the pull request gets. They exist for Dependabot, but don't rely on it.
+          gh label create dependencies --description "Dependency updates" --color 0366d6 2> /dev/null || true
+          gh label create python --description "Python dependencies" --color 2b67c6 2> /dev/null || true
           git switch --create "$BRANCH"
           git commit --quiet --message "Weekly poetry update (minor and patch, outside the GPU/ML stack)" -- pyproject.toml poetry.lock
           git push --force origin "$BRANCH"

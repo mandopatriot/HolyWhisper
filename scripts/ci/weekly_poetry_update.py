@@ -73,31 +73,49 @@ def _supports(file: dict, python: str) -> bool:
     return not requires or SpecifierSet(requires).contains(python)
 
 
+def _live(files: list[dict]) -> list[dict]:
+    return [f for f in files if not f.get("yanked")]
+
+
+def _any_supports(live: list[dict], python: str) -> bool:
+    return any(_supports(f, python) for f in live)
+
+
 def _release_ok(files: list[dict], cutoff: dt.datetime) -> bool:
     """Old enough and usable: its newest file is past the cooldown (a file added late restarts it), and
     each supported Python has a file whose requires_python allows it."""
-    live = [f for f in files if not f.get("yanked")]
-    if not live or max(_uploaded(f) for f in live) > cutoff:
-        return False
-    return all(any(_supports(f, python) for f in live) for python in PYTHONS)
+    live = _live(files)
+    old_enough = bool(live) and max(map(_uploaded, live)) <= cutoff
+    return old_enough and all(_any_supports(live, python) for python in PYTHONS)
+
+
+def _parse(text: str) -> Version | None:
+    try:
+        return Version(text)
+    except InvalidVersion:
+        return None
+
+
+def _newer(version: Version | None, now: Version) -> bool:
+    return version is not None and not version.is_prerelease and version > now
+
+
+def _pypi_releases(name: str) -> dict:
+    response = requests.get(f"https://pypi.org/pypi/{name}/json", timeout=60)
+    response.raise_for_status()
+    return response.json()["releases"]
+
+
+def _max_or_none(versions: list[Version]) -> str | None:
+    return str(max(versions)) if versions else None
 
 
 def newest(name: str, current: str, cutoff: dt.datetime) -> tuple[str | None, str | None]:
     """The newest same-major release and the newest release overall, each only if newer than current."""
-    response = requests.get(f"https://pypi.org/pypi/{name}/json", timeout=60)
-    response.raise_for_status()
-    releases = response.json()["releases"]
     now = Version(current)
-    candidates = []
-    for text, files in releases.items():
-        try:
-            version = Version(text)
-        except InvalidVersion:
-            continue
-        if not version.is_prerelease and version > now and _release_ok(files, cutoff):
-            candidates.append(version)
-    same_major = [v for v in candidates if v.major == now.major]
-    return (str(max(same_major)) if same_major else None, str(max(candidates)) if candidates else None)
+    parsed = ((_parse(text), files) for text, files in _pypi_releases(name).items())
+    candidates = [version for version, files in parsed if _newer(version, now) and _release_ok(files, cutoff)]
+    return _max_or_none([v for v in candidates if v.major == now.major]), _max_or_none(candidates)
 
 
 def set_pin(text: str, name: str, old: str, new: str) -> str:
@@ -114,20 +132,30 @@ def locked_versions(lock_text: str) -> dict[str, str]:
     return {package["name"]: package["version"] for package in lock.get("package", [])}
 
 
+def _plan_one(name: str, current: str, cutoff: dt.datetime, raised: list, majors: list) -> None:
+    minor_or_patch, latest = newest(name, current, cutoff)
+    if minor_or_patch:
+        raised.append((name, current, minor_or_patch))
+    if latest and Version(latest).major > Version(current).major:
+        majors.append((name, current, latest))
+
+
+def _plan(pins: dict[str, str], cutoff: dt.datetime) -> tuple[list, list]:
+    """The pins to raise (minor and patch) and the newer majors to list, outside the GPU/ML stack."""
+    raised, majors = [], []
+    for name, current in sorted(pins.items()):
+        if not is_gpu_ml(name):
+            _plan_one(name, current, cutoff, raised, majors)
+    return raised, majors
+
+
 def bump(args: argparse.Namespace) -> None:
     pyproject_path = Path(args.pyproject)
     text = pyproject_path.read_text(encoding="utf-8")
     cutoff = dt.datetime.now(dt.UTC) - dt.timedelta(days=args.cooldown_days)
-    raised, majors = [], []
-    for name, current in sorted(pinned_versions(tomllib.loads(text)).items()):
-        if is_gpu_ml(name):
-            continue
-        minor_or_patch, latest = newest(name, current, cutoff)
-        if minor_or_patch:
-            text = set_pin(text, name, current, minor_or_patch)
-            raised.append((name, current, minor_or_patch))
-        if latest and Version(latest).major > Version(current).major:
-            majors.append((name, current, latest))
+    raised, majors = _plan(pinned_versions(tomllib.loads(text)), cutoff)
+    for name, old, new in raised:
+        text = set_pin(text, name, old, new)
     pyproject_path.write_text(text, encoding="utf-8")
     names = sorted(n for n in locked_versions(Path(args.lock).read_text(encoding="utf-8")) if not is_gpu_ml(n))
     Path(args.names).write_text("\n".join(names) + "\n", encoding="utf-8")
@@ -151,21 +179,34 @@ def _summary(raised: list, majors: list, cooldown_days: int) -> str:
     return "\n".join(lines) + "\n"
 
 
+def _changed(before: dict[str, str], after: dict[str, str], matches) -> list[str]:
+    """Packages that match and whose locked version differs between the two locks (added or removed too)."""
+    return sorted(n for n in set(before) | set(after) if matches(n) and before.get(n) != after.get(n))
+
+
+def _append_audio_section(summary_path: str, audio: list[str], before: dict[str, str], after: dict[str, str]) -> None:
+    lines = ["", "## Audio path changes", "", "Decide whether these need an A380 smoke before merging.", ""]
+    lines += [f"- {n} {before.get(n, 'new')} to {after.get(n, 'removed')}" for n in audio]
+    with open(summary_path, "a", encoding="utf-8") as summary:
+        summary.write("\n".join(lines) + "\n")
+
+
+def _is_audio_path(name: str) -> bool:
+    return _matches(name, AUDIO_PATH)
+
+
 def check(args: argparse.Namespace) -> None:
     before = locked_versions(Path(args.before).read_text(encoding="utf-8"))
     after = locked_versions(Path(args.after).read_text(encoding="utf-8"))
-    moved = sorted(n for n in set(before) | set(after) if is_gpu_ml(n) and before.get(n) != after.get(n))
+    moved = _changed(before, after, is_gpu_ml)
     if moved:
         changes = ", ".join(f"{n} {before.get(n)} to {after.get(n)}" for n in moved)
         sys.exit(f"GPU/ML packages changed, which this update must not do: {changes}")
     print("GPU/ML stack unchanged")
-    audio = sorted(n for n in set(before) | set(after) if _matches(n, AUDIO_PATH) and before.get(n) != after.get(n))
+    audio = _changed(before, after, _is_audio_path)
     if audio and args.summary:
-        lines = ["", "## Audio path changes", "", "Decide whether these need an A380 smoke before merging.", ""]
-        lines += [f"- {n} {before.get(n, 'new')} to {after.get(n, 'removed')}" for n in audio]
-        with open(args.summary, "a", encoding="utf-8") as summary:
-            summary.write("\n".join(lines) + "\n")
-    print(f"audio path changes: {', '.join(audio) or 'none'}")
+        _append_audio_section(args.summary, audio, before, after)
+    print(f"audio path changes: {', '.join(audio) if audio else 'none'}")
 
 
 def main() -> None:
