@@ -239,6 +239,8 @@ function _historyCardId(h, i) {
 
 function _buildHistoryCardData(h, i) {
     const id = _historyCardId(h, i);
+    // downloadSrtById finds the entry by the card's id, fallback ids included.
+    globalThis.historyCardTasks?.set(id, h);
     const result = _historyResultPayload(h);
     const category = getTaskFilterCategory(h);
     const isAsrLike = isAsrLikeCategory(category);

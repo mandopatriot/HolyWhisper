@@ -628,6 +628,12 @@ describe("main.js", () => {
     expect(handlers.join(" ")).not.toContain("alert");
     expect(handlers.join(" ")).toContain("hist-0");
     expect(list.querySelector("img")).toBeNull();
+
+    // The SRT button on that card still finds its entry by the fallback id.
+    const saved = [];
+    context.downloadSrt = (filename, text) => saved.push([filename, text]);
+    context.downloadSrtById("hist-0");
+    expect(saved).toEqual([["hostile.mp4", "ok"]]);
   });
 
   it("renders history filename from request_json.local_path when stored filename is generic", () => {

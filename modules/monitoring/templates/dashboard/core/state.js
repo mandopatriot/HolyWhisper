@@ -14,6 +14,8 @@ globalThis.currentTelemetry = [];
 globalThis.rollingTelemetryBuffer = [];
 globalThis.chartWindowMinutes = 1;
 globalThis.fullTaskHistory = [];
+// Rendered history card id -> its history entry (the SRT button looks it up).
+globalThis.historyCardTasks = new Map();
 globalThis.lastStatusData = null;
 globalThis.refreshEnabled = true;
 globalThis.refreshTimer = null;

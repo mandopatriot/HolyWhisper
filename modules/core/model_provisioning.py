@@ -270,14 +270,20 @@ def _fill_in_failed(target_dir, validate, download, spec) -> bool:
     return os.path.isdir(target_dir) and not validate(target_dir) and not _fill_in_missing_variant(download, spec)
 
 
+#: Tries at filling a partial NeMo directory in place. A fill never purges, so a second try is free.
+_FILL_IN_ATTEMPTS = 2
+
+
 def _fill_in_missing_variant(download, spec) -> bool:
     """Fetch only the files a partial directory lacks. Whether the download ran; validation afterwards decides the rest."""
-    try:
-        download()
-    except _DOWNLOAD_ERRORS as exc:
-        logger.warning("[Provisioning] Could not complete %s in place (%s); keeping what is there for the next start.", spec.name, exc)
-        return False
-    return True
+    for attempt in range(1, _FILL_IN_ATTEMPTS + 1):
+        try:
+            download()
+            return True
+        except _DOWNLOAD_ERRORS as exc:
+            logger.warning("[Provisioning] Could not complete %s in place (try %d of %d: %s).", spec.name, attempt, _FILL_IN_ATTEMPTS, exc)
+    logger.warning("[Provisioning] Keeping %s as it is for the next start.", spec.name)
+    return False
 
 
 def _nemo_assets(config) -> list:
