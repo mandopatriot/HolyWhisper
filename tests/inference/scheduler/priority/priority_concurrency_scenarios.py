@@ -79,11 +79,14 @@ def _exercise_zero_hardware_units_execution():
 
         events = []
         stop = threading.Event()
-        t_trans = threading.Thread(target=_run_transcription_until, args=(events, "1", stop))
+        t_trans = threading.Thread(target=_run_transcription_until, args=(events, "1", stop), daemon=True)
         t_p = threading.Thread(target=helper_run_priority, args=(events, "P", 0.1))
 
         t_trans.start()
-        assert poll_until(lambda: _running(events, "transcription_1") == 1)
+        reached = poll_until(lambda: _running(events, "transcription_1") == 1)
+        if not reached:
+            stop.set()  # let the worker end, so a failed rendezvous fails the test instead of hanging it
+        assert reached
         t_p.start()
         t_p.join(timeout=10.0)
         stop.set()  # the transcription ends only after the priority task, whatever the load
@@ -234,12 +237,15 @@ def _exercise_parallel_detectlang_two_asr_yielded():
         stop = threading.Event()
         pair = threading.Barrier(2)
 
-        t_asr_1 = threading.Thread(target=_run_transcription_until, args=(events, "A1", stop))
-        t_asr_2 = threading.Thread(target=_run_transcription_until, args=(events, "A2", stop))
+        t_asr_1 = threading.Thread(target=_run_transcription_until, args=(events, "A1", stop), daemon=True)
+        t_asr_2 = threading.Thread(target=_run_transcription_until, args=(events, "A2", stop), daemon=True)
         t_asr_1.start()
         t_asr_2.start()
         # Both ASR tasks hold their units before any priority task arrives.
-        assert poll_until(lambda: _running(events, "transcription_A") == 2)
+        reached = poll_until(lambda: _running(events, "transcription_A") == 2)
+        if not reached:
+            stop.set()  # let the workers end, so a failed rendezvous fails the test instead of hanging it
+        assert reached
 
         prio = [threading.Thread(target=_run_priority_paired, args=(events, f"P{n}", counters, lock, pair)) for n in range(1, 5)]
         for t in prio:
