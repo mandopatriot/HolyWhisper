@@ -28,9 +28,12 @@ from packaging.specifiers import SpecifierSet
 from packaging.version import InvalidVersion, Version
 
 # The same patterns as the gpu-ml group in .github/dependabot.yml.
+# tokenizers and huggingface-hub touch the Intel and CPU images too (model downloads and integrity
+# checks, faster-whisper's tokenizer), so theirs is an A380 and CPU smoke rather than the RTX 5080.
 GPU_ML = (
     "openvino*", "torch*", "onnxruntime*", "ctranslate2", "faster-whisper", "transformers",
     "nemo*", "numpy", "nvidia-*", "intel-*", "lightning", "pyannote*", "whisperx", "cuda-*", "triton",
+    "tokenizers", "huggingface-hub",
 )  # fmt: skip
 # Packages on the audio path (decoding, resampling, vocal isolation, the NeMo engine). A change to
 # any of them is called out in the pull request, to decide whether it needs an A380 smoke first.
@@ -50,17 +53,22 @@ def is_gpu_ml(name: str) -> bool:
     return _matches(name, GPU_ML)
 
 
+def _dependency_tables(pyproject: dict) -> list[dict]:
+    poetry = pyproject["tool"]["poetry"]
+    groups = poetry.get("group", {}).values()
+    return [poetry.get("dependencies", {}), *(group.get("dependencies", {}) for group in groups)]
+
+
+def _exact_pin(name: str, spec) -> str | None:
+    version = spec if isinstance(spec, str) else spec.get("version", "")
+    return version if name != "python" and _EXACT.fullmatch(version) else None
+
+
 def pinned_versions(pyproject: dict) -> dict[str, str]:
     """Exact pins from the main dependencies and every group, by package name."""
-    poetry = pyproject["tool"]["poetry"]
-    tables = [poetry.get("dependencies", {})]
-    tables += [group.get("dependencies", {}) for group in poetry.get("group", {}).values()]
     pins = {}
-    for table in tables:
-        for name, spec in table.items():
-            version = spec if isinstance(spec, str) else spec.get("version", "")
-            if name != "python" and _EXACT.fullmatch(version):
-                pins[name] = version
+    for table in _dependency_tables(pyproject):
+        pins.update({name: pin for name, spec in table.items() if (pin := _exact_pin(name, spec))})
     return pins
 
 
@@ -113,9 +121,14 @@ def _max_or_none(versions: list[Version]) -> str | None:
 def newest(name: str, current: str, cutoff: dt.datetime) -> tuple[str | None, str | None]:
     """The newest same-major release and the newest release overall, each only if newer than current."""
     now = Version(current)
-    parsed = ((_parse(text), files) for text, files in _pypi_releases(name).items())
-    candidates = [version for version, files in parsed if _newer(version, now) and _release_ok(files, cutoff)]
+    candidates = _candidates(_pypi_releases(name), now, cutoff)
     return _max_or_none([v for v in candidates if v.major == now.major]), _max_or_none(candidates)
+
+
+def _candidates(releases: dict, now: Version, cutoff: dt.datetime) -> list[Version]:
+    """Releases newer than now, not pre-releases, past the cooldown and usable on the supported Pythons."""
+    parsed = ((_parse(text), files) for text, files in releases.items())
+    return [version for version, files in parsed if _newer(version, now) and _release_ok(files, cutoff)]
 
 
 def set_pin(text: str, name: str, old: str, new: str) -> str:
@@ -203,9 +216,12 @@ def check(args: argparse.Namespace) -> None:
         changes = ", ".join(f"{n} {before.get(n)} to {after.get(n)}" for n in moved)
         sys.exit(f"GPU/ML packages changed, which this update must not do: {changes}")
     print("GPU/ML stack unchanged")
-    audio = _changed(before, after, _is_audio_path)
-    if audio and args.summary:
-        _append_audio_section(args.summary, audio, before, after)
+    _report_audio(_changed(before, after, _is_audio_path), args.summary, before, after)
+
+
+def _report_audio(audio: list[str], summary_path: str | None, before: dict[str, str], after: dict[str, str]) -> None:
+    if audio and summary_path:
+        _append_audio_section(summary_path, audio, before, after)
     print(f"audio path changes: {', '.join(audio) if audio else 'none'}")
 
 

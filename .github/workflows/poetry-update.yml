@@ -21,6 +21,8 @@ concurrency:
 jobs:
   update:
     name: Update poetry.lock
+    # The canonical repository only, as codeql.yml: a fork couldn't produce the CodeQL check the PR needs.
+    if: github.repository == 'mandopatriot/HolyWhisper'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
