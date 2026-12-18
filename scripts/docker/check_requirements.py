@@ -47,28 +47,38 @@ def _applies(requirement: Requirement) -> bool:
     return requirement.marker.evaluate(environment)
 
 
+def _requirements(dist: metadata.Distribution):
+    """The distribution's requirements that apply here (valid, and with no extra or a true marker)."""
+    for text in dist.requires or []:
+        try:
+            requirement = Requirement(text)
+        except InvalidRequirement:
+            continue
+        if _applies(requirement):
+            yield requirement
+
+
 def problems(dists: dict[str, metadata.Distribution], allow_missing: list[str]) -> list[str]:
     found = []
     for name, dist in sorted(dists.items()):
-        for text in dist.requires or []:
-            try:
-                requirement = Requirement(text)
-            except InvalidRequirement:
-                continue
-            if _applies(requirement):
-                issue = _check(requirement, dists, allow_missing)
-                if issue:
-                    found.append(f"{name} {dist.version} requires {requirement}, {issue}")
+        for requirement in _requirements(dist):
+            issue = _check(requirement, dists, allow_missing)
+            if issue:
+                found.append(f"{name} {dist.version} requires {requirement}, {issue}")
     return found
+
+
+def _missing(name: str, allow_missing: list[str]) -> str | None:
+    allowed = any(fnmatch.fnmatch(name, canonicalize_name(pattern)) for pattern in allow_missing)
+    return None if allowed else "which is not installed"
 
 
 def _check(requirement: Requirement, dists: dict[str, metadata.Distribution], allow_missing: list[str]) -> str | None:
     wanted = canonicalize_name(requirement.name)
     dist = dists.get(wanted)
     if dist is None:
-        allowed = any(fnmatch.fnmatch(wanted, canonicalize_name(pattern)) for pattern in allow_missing)
-        return None if allowed else "which is not installed"
-    if requirement.specifier and not requirement.specifier.contains(dist.version, prereleases=True):
+        return _missing(wanted, allow_missing)
+    if not requirement.specifier.contains(dist.version, prereleases=True):
         return f"but {dist.version} is installed"
     return None
 
