@@ -9,16 +9,8 @@ from unittest import mock
 import pytest
 
 import modules.core.config as config_module
-from modules.core import utils
 
 pytestmark = pytest.mark.usefixtures("restore_config_after_reload")
-
-
-@pytest.fixture(autouse=True)
-def _no_running_task(monkeypatch):
-    """These check get_temp_dir's own choice: outside a task, so a task id another test left in the
-    thread context doesn't send the fallback to that task's overflow folder (job_temp)."""
-    monkeypatch.setattr(utils.THREAD_CONTEXT, "task_id", None, raising=False)
 
 
 class TestSSDOptimization:

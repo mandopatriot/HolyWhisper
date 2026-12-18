@@ -198,6 +198,7 @@ class TestBazarrEdgeCases:
                 upload_thread.start()
                 local_thread.join(timeout=5.0)
                 upload_thread.join(timeout=5.0)
+                assert not local_thread.is_alive() and not upload_thread.is_alive(), "a request did not finish in 5 s"
 
                 resp_local = responses["local"]
                 resp_upload = responses["upload"]

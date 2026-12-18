@@ -119,12 +119,11 @@ def test_stats_endpoint(client):
         assert "telemetry" in data
 
 
-def test_download_logs(client):
+def test_download_logs(client, tmp_path, monkeypatch):
     """Test log download endpoint."""
-    # Create a dummy log file
-
+    # The route reads config.LOG_DIR per request, so a temporary folder stands in for the real one.
+    monkeypatch.setattr(config, "LOG_DIR", str(tmp_path))
     log_path = os.path.join(config.LOG_DIR, "whisper_pro.log")
-    os.makedirs(config.LOG_DIR, exist_ok=True)
     with open(log_path, "w", encoding="utf-8") as f:
         f.write("test log")
 

@@ -9,6 +9,8 @@ from unittest import mock
 import pytest
 
 import modules.core.config as config_module
+from modules.core import config_paths
+from tests import conftest
 from tests.config_reload_helpers import npu_cannot_execute
 
 pytestmark = pytest.mark.usefixtures("restore_config_after_reload")
@@ -88,8 +90,13 @@ class TestConfig:
 class TestConfigEnv:
     """Config from environment and defaults."""
 
-    def test_ov_cache_dir_default(self):
+    def test_ov_cache_dir_default(self, tmp_path, monkeypatch):
         """Test OV_CACHE_DIR defaults to './model_cache'."""
+        # The default is relative to the working directory, and resolving it creates the folder:
+        # run from tmp_path so the reload never writes into the checkout (or fails on a read-only one).
+        # The suite points the default elsewhere (tests/conftest.py); this test checks the real one.
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setattr(config_paths, "LOCAL_CACHE", conftest.ORIGINAL_LOCAL_CACHE)
         with mock.patch.dict(os.environ, {}, clear=True):
             importlib.reload(config_module)
 

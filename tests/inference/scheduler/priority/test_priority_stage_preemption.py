@@ -91,9 +91,13 @@ def _exercise_ffmpeg_stage_priority_scenario():
     with utils.STANDARD_FFMPEG_COND:
         utils.STANDARD_FFMPEG_STATE["count"] = 1
 
+    # Its own stop signal: the cleanup used to append "prio_ffmpeg_done" to stop this loop, to the
+    # same list the test checks, so the completion check passed even when the priority task never ended.
+    stop_confirming = threading.Event()
+
     def _auto_confirm():
         start = time.time()
-        while time.time() - start < 5.0 and "prio_ffmpeg_done" not in events:
+        while time.time() - start < 5.0 and "prio_ffmpeg_done" not in events and not stop_confirming.is_set():
             if scheduler.STATE.pause_requested.is_set() and not scheduler.STATE.pause_confirmed.is_set():
                 scheduler.STATE.pause_confirmed.set()
                 for u_sync in scheduler.STATE.unit_sync.values():
@@ -110,7 +114,7 @@ def _exercise_ffmpeg_stage_priority_scenario():
         time.sleep(0.1)
         t_prio.join(timeout=8.0)
         return {
-            "events": events,
+            "events": list(events),
             "priority_alive": t_prio.is_alive(),
         }
     finally:
@@ -119,8 +123,7 @@ def _exercise_ffmpeg_stage_priority_scenario():
             utils.STANDARD_FFMPEG_COND.notify_all()
         if t_prio.is_alive():
             t_prio.join(timeout=2.0)
-        if "prio_ffmpeg_done" not in events:
-            events.append("prio_ffmpeg_done")
+        stop_confirming.set()
         confirm_thread.join(timeout=2.0)
 
 

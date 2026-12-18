@@ -101,7 +101,11 @@ def test_record_snapshot_limit(mock_telemetry_file):
     assert new_history[-1]["cpu_sys"] == 99.0
 
 
-def test_update_retention():
+def test_update_retention(monkeypatch):
+    # update_retention writes os.environ itself; setenv first so teardown restores both values.
+    # Left at 48 h, test_record_snapshot_pruning (24 h retention) failed when it ran later.
+    monkeypatch.setenv("TELEMETRY_RETENTION_HOURS", "24")
+    monkeypatch.setenv("LOG_RETENTION_DAYS", "7")
     telemetry_manager.update_retention(telemetry_hours=48, log_days=14)
     assert os.environ["TELEMETRY_RETENTION_HOURS"] == "48"
     assert os.environ["LOG_RETENTION_DAYS"] == "14"

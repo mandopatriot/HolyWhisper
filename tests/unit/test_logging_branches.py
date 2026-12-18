@@ -48,14 +48,12 @@ def test_log_buffer_handler_emit_swallows_format_errors():
         handler.emit(record)
 
 
-def test_resolve_log_buffer_target_key_prefers_task_then_thread():
+def test_resolve_log_buffer_target_key_prefers_task_then_thread(monkeypatch):
     """Log buffer routing should prefer task keys and then fallback to thread keys."""
     resolver = getattr(logging_setup, "_resolve_log_buffer_target_key")
+    # A dict of the test's own, so the shared TASK_LOGS is left as it was.
+    monkeypatch.setattr(logging_setup, "TASK_LOGS", {"task-1": [], 99: []})
     with logging_setup.TASK_LOGS_LOCK:
-        logging_setup.TASK_LOGS.clear()
-        logging_setup.TASK_LOGS["task-1"] = []
-        logging_setup.TASK_LOGS[99] = []
-
         assert resolver("task-1", 99) == "task-1"
         assert resolver(None, 99) == 99
         assert resolver("missing", 7) is None

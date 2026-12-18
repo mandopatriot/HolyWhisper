@@ -1,7 +1,6 @@
 """Tests for modules/inference/model_manager.py"""
 
 import threading
-import time
 from types import SimpleNamespace
 from unittest import mock
 
@@ -11,6 +10,7 @@ import pytest
 from modules.core import config
 from modules.inference import scheduler
 from modules.inference.runtime import model_manager, model_segment_processing, preprocessor_pool
+from tests.polling_helpers import poll_until
 
 
 @pytest.fixture(autouse=True)
@@ -54,11 +54,13 @@ def test_model_lock_ctx_contention():
 
     t = threading.Thread(target=claim)
     t.start()
-    time.sleep(0.1)
-    assert scheduler.STATE.queued_sessions == 1
-
-    scheduler.STATE.model_lock.release()
-    t.join()
+    try:
+        # Polled, not a fixed sleep: a loaded runner may take longer than 100 ms to reach the queue.
+        assert poll_until(lambda: scheduler.STATE.queued_sessions == 1)
+    finally:
+        scheduler.STATE.model_lock.release()
+    t.join(timeout=10)
+    assert not t.is_alive()
     assert "CPU" in results
     assert scheduler.STATE.queued_sessions == 0
 

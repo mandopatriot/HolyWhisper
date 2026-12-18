@@ -3,6 +3,7 @@
 import argparse
 import gc
 import json
+import os
 from typing import Any
 from unittest import mock
 
@@ -11,6 +12,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 import modules.inference.pipeline.preprocessing as prep_module
+import tests
 import tests.conftest_bootstrap
 
 # Now safe to import project modules
@@ -18,8 +20,10 @@ from modules.api.routes import asr as routes_asr
 from modules.api.routes import detect as routes_detect
 from modules.api.routes import system as routes_system
 from modules.core import config as core_config
+from modules.core import config_paths
 from modules.core import utils as core_utils
 from modules.inference import scheduler
+from modules.inference.pipeline import openvino_resolver
 from modules.inference.pipeline.vad import reset_vad_state
 from modules.inference.runtime import model_manager
 from modules.inference.scheduler import SchedulerState
@@ -246,13 +250,72 @@ def approve_pytest_temp_as_media_root(tmp_path_factory):
         core_config.APPROVED_ROOTS = saved
 
 
+#: The service's default model cache, relative to the working directory (the checkout in tests).
+ORIGINAL_LOCAL_CACHE = config_paths.LOCAL_CACHE
+# Tests that reload config with a cleared environment fall back to this default, and resolving it
+# creates ./model_cache (with .state and temp) in the checkout. Point the default at the suite's
+# temporary folder instead; test_ov_cache_dir_default restores it for itself.
+config_paths.LOCAL_CACHE = os.path.join(tests.SUITE_STATE_DIR, "model_cache")
+
+
+def _real_log_dirs() -> list:
+    """The folders the service would keep its logs in on this machine, from the environment before
+    tests/__init__ redirected it: WHISPER_LOG_DIR, the state folder, /app/data, ./model_cache/.state.
+
+    Listed, not resolved: resolving them (config_paths) creates the folders, which is itself a write.
+    """
+    env = tests.ORIGINAL_ENV
+    cache = env.get("OV_CACHE_DIR") or ORIGINAL_LOCAL_CACHE
+    candidates = [env.get("WHISPER_LOG_DIR"), env.get("WHISPER_STATE_DIR"), env.get("WHISPER_PERSISTENT_DIR") or "/app/data"]
+    candidates.append(os.path.join(cache, ".state"))
+    return sorted({os.path.abspath(path) for path in candidates if path})
+
+
+#: The real log folders (on a host, /app/data or ./model_cache/.state), which no test may write.
+REAL_LOG_DIRS = _real_log_dirs()
+
+
+def _log_dir_snapshot() -> dict:
+    """Each real log folder (present or absent) and each file in it with its size and modification time."""
+    snapshot = {}
+    for folder in REAL_LOG_DIRS:
+        try:
+            names = os.listdir(folder)
+        except OSError:
+            snapshot[folder] = "absent"
+            continue
+        snapshot[folder] = "present"  # so creating an empty folder counts as a change too
+        for name in names:
+            try:
+                stat = os.stat(os.path.join(folder, name))
+            except OSError:
+                continue
+            snapshot[os.path.join(folder, name)] = (stat.st_size, stat.st_mtime_ns)
+    return snapshot
+
+
+@pytest.fixture(autouse=True)
+def real_log_dir_untouched():
+    """Fail any test that creates, changes or removes a file in the real log directory."""
+    before = _log_dir_snapshot()
+    yield
+    after = _log_dir_snapshot()
+    changed = sorted(name for name in set(before) | set(after) if before.get(name) != after.get(name))
+    assert not changed, f"this test wrote to the real log folders: {changed}"
+
+
 @pytest.fixture(autouse=True)
 def reset_module_state():
     """Reset module-level state between tests to prevent test pollution."""
     # Force reset module state before test
-    # The request context too: a task id another test leaves on the main thread made get_temp_dir
-    # treat a later test as a running task (job_temp's overflow folder).
+    # The request context too: a test that picks a unit leaves THREAD_CONTEXT.vad_threshold (and
+    # the like) on the main thread, and vad_threshold.current() then ignored a later test's
+    # patched VAD_THRESHOLD (test_speech_check, when the whole directory ran in one process). A
+    # leaked task id also made get_temp_dir treat a later test as a running task (job_temp).
     core_utils.THREAD_CONTEXT.reset()
+    # OpenVINO families marked unavailable at runtime: test_mark_openvino_families left NPU
+    # disabled, and a later NPU-load test (test_get_npu_load_scheduler_fallback) then failed.
+    openvino_resolver.clear_openvino_disabled_families()
     model_manager.MODEL_POOL = {}
     model_manager.PREPROCESSOR_POOL = {}
     prep_module.Separator = None
@@ -265,6 +328,7 @@ def reset_module_state():
 
     # Also reset after test
     core_utils.THREAD_CONTEXT.reset()
+    openvino_resolver.clear_openvino_disabled_families()
     model_manager.MODEL_POOL = {}
     model_manager.PREPROCESSOR_POOL = {}
     prep_module.Separator = None
