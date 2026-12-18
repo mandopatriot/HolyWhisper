@@ -191,6 +191,7 @@ appear well before the words are spoken. One, the Saving Private Ryan subtitle f
 - [Setup](docs/SETUP.md): building images and running the validation checks.
 - [API](docs/API.md) and [architecture](docs/ARCHITECTURE.md).
 - [Security](SECURITY.md): reporting a vulnerability.
+- [Contributing](.github/CONTRIBUTING.md): pull requests, the check suite and the licence for contributions.
 
 ## Credits and licence
 
