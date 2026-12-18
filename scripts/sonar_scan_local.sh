@@ -83,9 +83,9 @@ if [[ "${WITH_COVERAGE}" = "1" ]]; then
 			[ -f pytest.xml ] && cp pytest.xml /out/pytest.xml; \
 			chown ${HOST_UID}:${HOST_GID} /out/coverage.xml /out/pytest.xml 2>/dev/null || true; \
 			exit \$SUITE" || {
-		echo "ERROR: the python-tests stage failed; not scanning a tree whose tests are red." >&2
-		exit 1
-	}
+			echo "ERROR: the python-tests stage failed; not scanning a tree whose tests are red." >&2
+			exit 1
+		}
 	docker run --rm \
 		-e CI=true \
 		-e PIPELINE_STAGE=js-unit-tests \
@@ -96,9 +96,9 @@ if [[ "${WITH_COVERAGE}" = "1" ]]; then
 			[ -f coverage-js/lcov.info ] && cp coverage-js/lcov.info /out/coverage-js/lcov.info; \
 			chown -R ${HOST_UID}:${HOST_GID} /out/coverage-js 2>/dev/null || true; \
 			exit \$SUITE" || {
-		echo "ERROR: the js-unit-tests stage failed; not scanning a tree whose tests are red." >&2
-		exit 1
-	}
+			echo "ERROR: the js-unit-tests stage failed; not scanning a tree whose tests are red." >&2
+			exit 1
+		}
 
 	# Same container-path problem the CI job fixes: the suite runs at /app, so coverage.py
 	# writes <source>/app</source> and the scanner -- rooted at the repository -- matches

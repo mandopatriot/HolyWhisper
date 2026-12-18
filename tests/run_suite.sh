@@ -229,7 +229,7 @@ if stage_active lint; then
 		mapfile -d '' -t shell_files < <(
 			find scripts tests .agent whisper_pro_asr.py -name '*.sh' -type f -print0 2>/dev/null | sort -z
 		)
-		shell_files+=("scripts/ci/build-and-test.sh")
+		shell_files+=("scripts/ci/build-and-test.sh" ".github/security/report.sh")
 		# Deduplicate: build-and-test.sh is already under scripts/, and shellcheck reports a
 		# file once per occurrence, so a repeat turns one finding into two.
 		mapfile -t shell_files < <(printf '%s\n' "${shell_files[@]}" | sort -u)
