@@ -25,9 +25,14 @@ updates:
     open-pull-requests-limit: 0  # security updates only, see above
     labels: [dependencies, python]
     groups:
-      gpu-ml:  # every update type: these wait for a hardware check either way
+      # Every update type: these wait for a hardware check either way, mostly on the A380 or the RTX
+      # 5080. tokenizers and huggingface-hub (every model download and integrity check, and
+      # faster-whisper's tokenizer) touch the Intel and CPU images too, so theirs is an A380 and CPU
+      # smoke instead: model provisioning from a clean cache, plus one SRT.
+      gpu-ml:
         patterns: ["openvino*", "torch*", "onnxruntime*", "ctranslate2", "faster-whisper", "transformers",
-                   "nemo*", "numpy", "nvidia-*", "intel-*", "lightning", "pyannote*", "whisperx", "cuda-*", "triton"]
+                   "nemo*", "numpy", "nvidia-*", "intel-*", "lightning", "pyannote*", "whisperx", "cuda-*", "triton",
+                   "tokenizers", "huggingface-hub"]
       python:
         update-types: [minor, patch]
         patterns: ["*"]
@@ -47,9 +52,14 @@ updates:
     open-pull-requests-limit: 10
     labels: [dependencies, python]
     groups:
-      gpu-ml:  # every update type: these wait for a hardware check either way
+      # Every update type: these wait for a hardware check either way, mostly on the A380 or the RTX
+      # 5080. tokenizers and huggingface-hub (every model download and integrity check, and
+      # faster-whisper's tokenizer) touch the Intel and CPU images too, so theirs is an A380 and CPU
+      # smoke instead: model provisioning from a clean cache, plus one SRT.
+      gpu-ml:
         patterns: ["openvino*", "torch*", "onnxruntime*", "ctranslate2", "faster-whisper", "transformers",
-                   "nemo*", "numpy", "nvidia-*", "intel-*", "lightning", "pyannote*", "whisperx", "cuda-*", "triton"]
+                   "nemo*", "numpy", "nvidia-*", "intel-*", "lightning", "pyannote*", "whisperx", "cuda-*", "triton",
+                   "tokenizers", "huggingface-hub"]
       opentelemetry:  # the packages pin each other exactly, so they only move together
         patterns: ["opentelemetry-*"]
       python:
@@ -68,9 +78,14 @@ updates:
     open-pull-requests-limit: 10
     labels: [dependencies, python]
     groups:
-      gpu-ml:  # every update type: these wait for a hardware check either way
+      # Every update type: these wait for a hardware check either way, mostly on the A380 or the RTX
+      # 5080. tokenizers and huggingface-hub (every model download and integrity check, and
+      # faster-whisper's tokenizer) touch the Intel and CPU images too, so theirs is an A380 and CPU
+      # smoke instead: model provisioning from a clean cache, plus one SRT.
+      gpu-ml:
         patterns: ["openvino*", "torch*", "onnxruntime*", "ctranslate2", "faster-whisper", "transformers",
-                   "nemo*", "numpy", "nvidia-*", "intel-*", "lightning", "pyannote*", "whisperx", "cuda-*", "triton"]
+                   "nemo*", "numpy", "nvidia-*", "intel-*", "lightning", "pyannote*", "whisperx", "cuda-*", "triton",
+                   "tokenizers", "huggingface-hub"]
       python:
         update-types: [minor, patch]
         patterns: ["*"]
