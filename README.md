@@ -1,10 +1,14 @@
 # HolyWhisper
 
-A self-hosted Whisper server that writes subtitles from a video's audio. It's built for
-[Bazarr](https://www.bazarr.media/)'s Whisper provider and the
-[Whisper Subtitles](https://github.com/mandopatriot/whisper-subtitles) plugin for HolyArrs,
-and it also speaks the OpenAI `/v1/audio/transcriptions` API. It runs on an Intel Arc GPU,
-an NVIDIA GPU or the CPU: large-v3-turbo on an Intel GPU and the CPU, large-v3 on NVIDIA.
+A self-hosted Whisper server that writes subtitles from a video's audio. It runs on CPU,
+Intel GPU and NVIDIA GPU, with large-v3-turbo on the CPU and an Intel GPU and large-v3 on an
+NVIDIA GPU.
+
+It's built for [Bazarr](https://www.bazarr.media/)'s Whisper provider and for
+[HolyArrs](https://github.com/HolyArrs/HolyArrs). HolyArrs uses HolyWhisper through the
+[Whisper Subtitles](https://github.com/mandopatriot/whisper-subtitles) plugin, so you need both.
+The name is a nod to HolyArrs, which HolyWhisper was built to pair with. It also speaks the
+OpenAI `/v1/audio/transcriptions` API.
 
 HolyWhisper builds on [Whisper Pro ASR](https://github.com/ventura8/Whisper-Pro-ASR) by
 Sergiu Alexandrescu. The work was done in the
@@ -109,7 +113,7 @@ Bazarr, add the Whisper provider with the address `http://<host>:9000`. The stat
 | `ENABLE_VOCAL_SEPARATION` | `false` | Isolates the voices before decoding. About 0.1 s per second of audio extra, for more lines kept and fewer errors under music. |
 | `CENTER_CHANNEL` | `true` | Decodes a 5.1, 7.1 or Atmos track from its centre channel, where films put the dialogue. It needs the source file, so in Bazarr turn on "Pass video filename to Whisper". Bazarr's default upload is already mixed down to mono, and stereo is never touched. |
 | `INTEL_WORD_TIMESTAMPS` | `false` | Word timings on Intel. Needed for word-timed cues there. |
-| `ASR_MODEL` | large-v3-turbo on an Intel GPU and the CPU; large-v3 on NVIDIA | Other Whisper weights. Turbo can't translate, so a `task=translate` request swaps to large-v3 for that request and back afterwards (`TRANSLATE_WITH_LARGE_V3`, on by default). |
+| `ASR_MODEL` | large-v3-turbo on the CPU and an Intel GPU, large-v3 on an NVIDIA GPU | Other Whisper weights. Turbo can't translate, so a `task=translate` request swaps to large-v3 for that request and back afterwards (`TRANSLATE_WITH_LARGE_V3`, on by default). |
 | `API_KEY`, `ADMIN_API_KEY` | (empty) | Set both when the port is reachable from other machines. |
 | `VAD_SPEECH_PAD_MS` | 400 ms (faster-whisper), 500 ms (Intel) | Silence kept around each stretch of speech. More keeps more short lines and costs time ([TUNING](docs/TUNING.md)). |
 
@@ -128,24 +132,24 @@ On an Intel Arc A380 (subgen's `vulkan` image, whisper.cpp)
 
 | | HolyWhisper | subgen, turbo | subgen, large-v3 |
 | --- | --- | --- | --- |
-| Time for all ten | **55 min** | 80 min | 116 min |
-| Words right | 82.1% | 82.8% | **83.3%** |
-| Spoken lines kept | 91.0% | **91.9%** | **91.9%** |
-| Sung lines kept | **173 of 254** | 148 | 172 |
-| Made-up spoken lines over silence | **33** | 144 | 92 |
-| Made-up sung lines over silence | **62** | 103 | 91 |
-| Lines starting within 0.2 s of the human line | **54%** | 41% | 45% |
-| Lines in all lowercase, run together | **4** | 273 | 219 |
+| Time for all ten (lower is better) | **55 min** | 80 min | 116 min |
+| Words right (higher is better) | 82.1% | 82.8% | **83.3%** |
+| Spoken lines kept (higher is better) | 91.0% | **91.9%** | **91.9%** |
+| Sung lines kept (higher is better) | **173 of 254** | 148 | 172 |
+| Made-up spoken lines over silence (lower is better) | **33** | 144 | 92 |
+| Made-up sung lines over silence (lower is better) | **62** | 103 | 91 |
+| Lines starting within 0.2 s of the human line (higher is better) | **54%** | 41% | 45% |
+| Lines in all lowercase, run together (lower is better) | **4** | 273 | 219 |
 
 On the CPU (four cores, five of the episodes, subgen's `cpu` image)
 
 | | HolyWhisper | subgen, turbo | subgen, large-v3 |
 | --- | --- | --- | --- |
-| Time for all five | **14 min** | 33 min | 56 min |
-| Words right | 85.7% | **87.5%** | 87.2% |
-| Spoken lines kept | 93.6% | 94.5% | **94.8%** |
-| Made-up spoken lines over silence | **0** | 48 | 30 |
-| Lines starting within 0.2 s of the human line | **53%** | 43% | 46% |
+| Time for all five (lower is better) | **14 min** | 33 min | 56 min |
+| Words right (higher is better) | 85.7% | **87.5%** | 87.2% |
+| Spoken lines kept (higher is better) | 93.6% | 94.5% | **94.8%** |
+| Made-up spoken lines over silence (lower is better) | **0** | 48 | 30 |
+| Lines starting within 0.2 s of the human line (higher is better) | **53%** | 43% | 46% |
 
 In short, HolyWhisper is much faster on both and puts far less text where nobody speaks.
 Its timing is tighter and its lines read like subtitles. subgen gets slightly more words
@@ -160,29 +164,46 @@ belongs there, and one is planned.
 
 ## With the Whisper Subtitles plugin
 
-The plugin syncs existing subtitles to the audio using HolyWhisper's word timings. It was given
-the human subtitles of 42 films and episodes, as they are and with damage added. They were moved
-later or earlier by 2.5 s and 1.2 s, moved by 0.6 s, retimed for the wrong frame rate, and given
-two jumps partway through. Everything ran against HolyWhisper's defaults on the A380, with the
-plugin's 2.0 development build (main at 9ba9915).
+[Whisper Subtitles](https://github.com/mandopatriot/whisper-subtitles) is the plugin
+[HolyArrs](https://github.com/HolyArrs/HolyArrs) uses to talk to HolyWhisper, so you need both.
+It can write subtitles from scratch, and it can sync subtitles you already have to the audio.
+The numbers below are for syncing.
+
+The plugin was given the real subtitles of 42 films and episodes, once as released and once
+with damage added on purpose. The damage was a move 2.5 s later or 1.2 s earlier, a move 0.6 s
+later, a wrong frame rate, and two jumps partway through. A damaged subtitle counts as
+fixed when its lines are back within 0.3 s of the speech. "Left alone" means the plugin rightly
+made no change to a subtitle that was already right, and "made worse" means it moved a subtitle
+and left its lines further from the speech than before. Timing by words uses HolyWhisper's word
+timings, and timing by phrases uses only where each spoken phrase starts and ends.
+
+Whisper Subtitles 2.0.0, against HolyWhisper's defaults on an Intel Arc A380
 
 | | timed by words | timed by phrases |
 | --- | --- | --- |
-| Moved 2.5 s or 1.2 s, fixed | 73 of 84 | 76 of 84 |
-| Moved 0.6 s, fixed | 32 of 42 | 1 of 42 |
-| Wrong frame rate, fixed | 39 of 42 | 40 of 42 |
-| Two jumps, fixed | 28 of 42 | 0 of 42 |
-| Correct subtitle left alone | 34 of 42 | 42 of 42 |
-| Made worse | 3 | 0 |
+| Moved 2.5 s later or 1.2 s earlier, fixed (higher is better) | 74 of 84 | 78 of 84 |
+| Moved 0.6 s later, fixed (higher is better) | 31 of 42 | 1 of 42 |
+| Wrong frame rate, fixed (higher is better) | 38 of 42 | 37 of 42 |
+| Two jumps, fixed (higher is better) | 24 of 42 | 0 of 42 |
+| Correct subtitle left alone (higher is better) | 41 of 42 | 42 of 42 |
+| Made worse (lower is better) | 0 | 0 |
 
-With word timings, 3 of the two-jump subtitles were only partly fixed (Edge of Tomorrow,
-Whiplash and an X-Files episode). The plugin found the first jump, missed the second and synced
-anyway, so about the last quarter of the lines ended up about 2 s early instead of 1.5 s late.
+Word timing is what lets the plugin fix the small shifts and the jumps. Timing by phrases
+doesn't move a subtitle by less than 1 s, by design, and it can't see a jump. Timing by words
+left 41 of the 42 as-released subtitles alone. The one it moved, the Saving Private Ryan
+subtitle file, turned out to be about 0.9 s off, so moving it was right.
 
-Word timing is what lets the plugin fix the small offsets and the jumps. Timing by phrases
-never moves a subtitle for a jump. Most of the correct subtitles it moved are ones whose lines
-appear well before the words are spoken. One, the Saving Private Ryan subtitle file, was really
-0.96 s off against the subtitle embedded in the film, and the plugin brought it within 0.03 s.
+No subtitle was made worse in this run. In the earlier 1.7 runs, three subtitles with two jumps
+(Edge of Tomorrow, Whiplash and an X-Files episode) were only partly fixed and ended up worse.
+2.0 refuses a sync like that instead. Replaying those runs' HolyWhisper responses through 2.0
+left all three alone and changed nothing else, but they didn't come up in this run under either
+version, so the evidence for that change is the replay. Whisper's answers also vary a little
+from run to run, and that accounts for most of the other differences from the 1.7 numbers.
+
+Three Japanese and Korean titles were scored separately and aren't in the table. None
+of them was made worse either. The numbers were measured on whisper-subtitles 7a55e6d, four
+commits before the 2.0.0 tag, and the release adds no change to sync or to the written
+subtitles.
 
 ## More
 
