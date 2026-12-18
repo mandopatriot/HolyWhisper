@@ -18,6 +18,7 @@ def _no_freshness_wait(monkeypatch):
     """Folders made in a test are seconds old; the sweep's freshness guard has its own test."""
     monkeypatch.setattr(job_temp, "FRESH_SEC", 0)
     monkeypatch.setattr(job_temp, "SAMPLE_EVERY_SEC", 0)
+    monkeypatch.setattr(job_temp, "_TMPFS", {})
 
 
 @pytest.fixture(name="folders")
@@ -302,3 +303,19 @@ def test_samples_are_throttled_per_task_but_the_end_always_samples(tmp_path, mon
     job_temp.log_peak(T1)
     job_temp.sample(T1, ["a.wav"], str(tmp_path))
     assert len(walks) == 3
+
+
+def test_the_tmpfs_reading_is_taken_on_every_sample_even_when_the_walk_is_throttled(tmp_path, monkeypatch):
+    """A spike between two walks still counts: the in-use reading isn't throttled, only the walk."""
+    monkeypatch.setattr(job_temp, "SAMPLE_EVERY_SEC", 60)
+    monkeypatch.setattr(job_temp, "_size", lambda path: 1_000_000)
+    used = iter([2_000_000, 9_000_000, 3_000_000])
+    with (
+        mock.patch.object(job_temp.shutil, "disk_usage", side_effect=lambda _p: SimpleNamespace(used=next(used))),
+        mock.patch.object(job_temp, "_mount_type", return_value="tmpfs") as mount_type,
+    ):
+        for _ in range(3):
+            job_temp.sample(T3, ["a.wav"], str(tmp_path))
+    assert job_temp._PEAKS[T3] == (1_000_000, 9_000_000)
+    assert mount_type.call_count == 1
+    job_temp.log_peak(T3)

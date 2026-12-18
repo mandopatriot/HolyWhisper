@@ -40,6 +40,8 @@ _PEAKS: dict = {}
 #: end of the job always samples.
 SAMPLE_EVERY_SEC = 5.0
 _LAST_SAMPLE: dict = {}
+#: Whether each temp folder is a tmpfs, read once: the mount doesn't change while the service runs.
+_TMPFS: dict = {}
 #: The open lock file of each running task's folder. Another instance sharing PERSISTENT_DIR sees
 #: the lock and leaves the folder alone at its startup; a crashed process drops it.
 _HELD: dict = {}
@@ -257,7 +259,9 @@ def _size(path: str) -> int:
 def _used(folder: str) -> int:
     """Bytes in use on ``folder``'s tmpfs, all jobs together; -1 on a disk, where that would be the
     whole filesystem's usage and says nothing about the temp folder."""
-    if _mount_type(folder) != "tmpfs":
+    if folder not in _TMPFS:
+        _TMPFS[folder] = _mount_type(folder) == "tmpfs"
+    if not _TMPFS[folder]:
         return -1
     try:
         return shutil.disk_usage(folder).used
@@ -266,10 +270,7 @@ def _used(folder: str) -> int:
 
 
 def _due(task_id, force: bool) -> bool:
-    """Whether to sample now: never without a task, always when forced, else once per
-    :data:`SAMPLE_EVERY_SEC`."""
-    if not task_id:
-        return False
+    """Whether to walk the job's files now: always when forced, else once per :data:`SAMPLE_EVERY_SEC`."""
     now = time.monotonic()
     with _LOCK:
         if not force and now - _LAST_SAMPLE.get(task_id, float("-inf")) < SAMPLE_EVERY_SEC:
@@ -278,14 +279,20 @@ def _due(task_id, force: bool) -> bool:
     return True
 
 
+def _walk(task_id, paths, force: bool) -> int:
+    """The size of the job's tracked files, or 0 when the throttle says not yet."""
+    return sum(_size(path) for path in list(paths) if path) if _due(task_id, force) else 0
+
+
 def sample(task_id, paths, temp_dir: str, *, force: bool = False) -> None:
-    """Record the task's temp use if it's its highest yet: the size of its tracked files, and how
-    much of the temp folder is in use (all jobs; on a tmpfs, the RAM it actually takes)."""
-    if not _due(task_id, force):
+    """Record the task's temp use if it's its highest yet: how much of the temp folder is in use
+    (all jobs; on a tmpfs, the RAM it actually takes), read on every call since it's one statvfs,
+    and the size of its tracked files, walked at most once per :data:`SAMPLE_EVERY_SEC`."""
+    if not task_id:
         return
     try:
-        tracked = sum(_size(path) for path in list(paths) if path)
         used = _used(temp_dir)
+        tracked = _walk(task_id, paths, force)
     except _ANY_EXCEPTION as exc:  # sampling runs inside the task: it must never fail the task
         logger.debug("[Temp] Could not sample temp use: %s", exc)
         return
