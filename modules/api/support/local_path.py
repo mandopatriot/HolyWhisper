@@ -43,6 +43,8 @@ def _app_owned_dirs() -> list[str]:
         os.getcwd(),
         os.path.join(system_temp, "whisper"),  # the image's default WHISPER_TEMP_DIR, /tmp/whisper
         os.path.join(system_temp, "whisper-runtime"),
+        os.path.join(system_temp, "preprocessing"),  # the preprocessing cache's fallback, and its home when TEMP_DIR is the system temp
+        getattr(config, "PERSISTENT_FALLBACK", None),
     ]
     if os.path.realpath(config.TEMP_DIR) != system_temp:
         dirs.append(config.TEMP_DIR)

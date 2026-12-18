@@ -111,3 +111,10 @@ def test_auto_approval_leaves_out_the_services_own_mounts(monkeypatch):
     )
     roots = config_paths._auto_approved_mount_roots(["/app/data", "/app/model_cache"])
     assert roots == ["/movies", "/tv"]
+
+
+def test_the_preprocessing_fallback_under_system_temp_is_refused(monkeypatch):
+    """The preprocessing cache's fallback under the system temp is refused even when the whole filesystem is approved."""
+    monkeypatch.setattr(config, "APPROVED_ROOTS", ["/"])
+    path = os.path.join(os.path.realpath(tempfile.gettempdir()), "preprocessing", "chunk_0001.wav")
+    assert not is_path_approved(path, get_approved_roots())
