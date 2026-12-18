@@ -12,12 +12,12 @@ from fastapi.testclient import TestClient
 
 import modules.inference.pipeline.preprocessing as prep_module
 import tests.conftest_bootstrap
-from modules.core import config as core_config
 
 # Now safe to import project modules
 from modules.api.routes import asr as routes_asr
 from modules.api.routes import detect as routes_detect
 from modules.api.routes import system as routes_system
+from modules.core import config as core_config
 from modules.inference import scheduler
 from modules.inference.pipeline.vad import reset_vad_state
 from modules.inference.runtime import model_manager

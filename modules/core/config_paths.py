@@ -240,8 +240,12 @@ def _without_own_dirs(mounts: list[str], own_dirs: list[str]) -> list[str]:
 
     A caller's path never reaches them, so they're left out of the approved roots and the log line.
     """
-    own = [os.path.realpath(d) for d in own_dirs if d]
-    return [m for m in mounts if not any(_is_within(os.path.realpath(m), d) for d in own)]
+    own = [os.path.realpath(d) for d in filter(None, own_dirs)]
+    return [m for m in mounts if not _under_any(os.path.realpath(m), own)]
+
+
+def _under_any(path: str, roots: list[str]) -> bool:
+    return any(_is_within(path, root) for root in roots)
 
 
 def preprocessing_cache_dir(base: str) -> str:
