@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 
 import modules.inference.pipeline.preprocessing as prep_module
 import tests.conftest_bootstrap
+from modules.core import config as core_config
 
 # Now safe to import project modules
 from modules.api.routes import asr as routes_asr
@@ -232,9 +233,7 @@ def approve_pytest_temp_as_media_root(tmp_path_factory, monkeypatch):
     stay refused even when they sit under it. Tests about the roots themselves set
     ``APPROVED_ROOTS`` explicitly.
     """
-    from modules.core import config
-
-    monkeypatch.setattr(config, "APPROVED_ROOTS", [*config.APPROVED_ROOTS, str(tmp_path_factory.getbasetemp())])
+    monkeypatch.setattr(core_config, "APPROVED_ROOTS", [*core_config.APPROVED_ROOTS, str(tmp_path_factory.getbasetemp())])
     yield
 
 

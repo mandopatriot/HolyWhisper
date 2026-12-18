@@ -41,7 +41,7 @@ def _app_owned_dirs() -> list[str]:
         getattr(config, "LOG_DIR", None),
         getattr(config, "PREPROCESSING_CACHE_DIR", None),
         os.getcwd(),
-        "/tmp/whisper",
+        os.path.join(system_temp, "whisper"),  # the image's default WHISPER_TEMP_DIR, /tmp/whisper
         os.path.join(system_temp, "whisper-runtime"),
     ]
     if os.path.realpath(config.TEMP_DIR) != system_temp:

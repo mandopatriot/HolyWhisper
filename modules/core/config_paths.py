@@ -116,6 +116,11 @@ def _persistent_temp_dir(ov_cache_dir: str) -> str:
     return path
 
 
+def _image_temp_dir() -> str:
+    """The image's default ``WHISPER_TEMP_DIR`` (``/tmp/whisper``), built from the system temp root."""
+    return os.path.join(tempfile.gettempdir(), "whisper")
+
+
 def _temp_dir() -> str:
     """Resolve ``WHISPER_TEMP_DIR``, falling back when create/write fails.
 
@@ -179,7 +184,7 @@ def resolve_runtime_dirs() -> dict[str, object]:
 
     temp_dir = _temp_dir()
     persistent_temp_dir = _persistent_temp_dir(ov_cache_dir)
-    own_dirs = [persistent_dir, ov_cache_dir, state_dir, log_dir, persistent_temp_dir, temp_dir, "/tmp/whisper", os.getcwd()]
+    own_dirs = [persistent_dir, ov_cache_dir, state_dir, log_dir, persistent_temp_dir, temp_dir, _image_temp_dir(), os.getcwd()]
     approved_roots = [p.strip() for p in os.environ.get("WHISPER_APPROVED_ROOTS", "").split(",") if p.strip()]
     approved_roots.extend(_auto_approved_mount_roots(own_dirs))
 
@@ -213,10 +218,7 @@ def _auto_approved_mount_roots(own_dirs: list[str] | None = None) -> list[str]:
     """
     if os.environ.get("WHISPER_AUTO_APPROVE_MOUNTS", "true").strip().lower() in ("0", "false", "no", "off"):
         return []
-    # The service's own mounts (data, model cache, temp) hold its state, not media: a caller's
-    # path never reaches them, so they're left out here and out of the log line.
-    own = [os.path.realpath(d) for d in (own_dirs or []) if d]
-    roots = [r for r in get_custom_mount_points() if not any(_is_within(os.path.realpath(r), d) for d in own)]
+    roots = _without_own_dirs(get_custom_mount_points(), own_dirs or [])
     if roots:
         # Logged rather than assumed: an implicit authorisation nobody can see is one nobody
         # can review, and this is the line that makes it reviewable.
@@ -231,6 +233,15 @@ def _auto_approved_mount_roots(own_dirs: list[str] | None = None) -> list[str]:
 
 def _is_within(path: str, root: str) -> bool:
     return path == root or path.startswith(os.path.join(root, ""))
+
+
+def _without_own_dirs(mounts: list[str], own_dirs: list[str]) -> list[str]:
+    """Drop the service's own mounts (data, model cache, temp). They hold its state, not media.
+
+    A caller's path never reaches them, so they're left out of the approved roots and the log line.
+    """
+    own = [os.path.realpath(d) for d in own_dirs if d]
+    return [m for m in mounts if not any(_is_within(os.path.realpath(m), d) for d in own)]
 
 
 def preprocessing_cache_dir(base: str) -> str:

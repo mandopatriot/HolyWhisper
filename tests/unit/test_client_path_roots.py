@@ -7,6 +7,7 @@ the service materializes itself are trusted by type and don't go through this ch
 """
 
 import os
+import tempfile
 
 import pytest
 
@@ -22,8 +23,8 @@ def _file(path):
     return str(path)
 
 
-@pytest.fixture
-def layout(tmp_path, monkeypatch):
+@pytest.fixture(name="layout")
+def fixture_layout(tmp_path, monkeypatch):
     """A media root and the service's own directories, all under one approved parent."""
     own = {
         "PERSISTENT_DIR": tmp_path / "app" / "data",
@@ -43,6 +44,7 @@ def layout(tmp_path, monkeypatch):
 
 
 def test_media_path_is_accepted(layout):
+    """A file on a media root resolves."""
     root, _ = layout
     movie = _file(root / "movies" / "Movie (2024).mkv")
     assert source_resolution.resolve_local_path(movie) == os.path.realpath(movie)
@@ -50,12 +52,14 @@ def test_media_path_is_accepted(layout):
 
 @pytest.mark.parametrize("own_dir", ["PERSISTENT_DIR", "PERSISTENT_TEMP_DIR", "OV_CACHE_DIR", "STATE_DIR", "LOG_DIR", "TEMP_DIR"])
 def test_path_under_a_service_directory_is_refused(layout, own_dir):
+    """A file in any of the service's own directories is refused, though an approved root contains it."""
     _, own = layout
     target = _file(own[own_dir] / "upload_0123.wav")
     assert source_resolution.resolve_local_path(target) is None
 
 
 def test_path_under_the_working_directory_is_refused(layout, monkeypatch):
+    """The working directory (the app's code) is refused."""
     root, _ = layout
     app = root / "app"
     monkeypatch.chdir(app)
@@ -64,11 +68,13 @@ def test_path_under_the_working_directory_is_refused(layout, monkeypatch):
 
 
 def test_tmp_whisper_is_refused_even_inside_an_approved_root(monkeypatch):
+    """The image's default temp directory is refused even when the whole filesystem is approved."""
     monkeypatch.setattr(config, "APPROVED_ROOTS", ["/"])
-    assert not is_path_approved("/tmp/whisper/upload_0123.wav", get_approved_roots())
+    assert not is_path_approved(os.path.join(os.path.realpath(tempfile.gettempdir()), "whisper", "upload_0123.wav"), get_approved_roots())
 
 
 def test_symlink_from_media_into_a_service_directory_is_refused(layout):
+    """A symlink on a media root that points into the service's data is refused on its resolved path."""
     root, own = layout
     secret = _file(own["PERSISTENT_DIR"] / "history.json")
     link = root / "movies" / "Totally A Movie.mkv"
@@ -77,11 +83,13 @@ def test_symlink_from_media_into_a_service_directory_is_refused(layout):
 
 
 def test_approved_roots_are_only_the_operators(monkeypatch, tmp_path):
+    """The approved roots are the operator's, with none of the service's directories added."""
     monkeypatch.setattr(config, "APPROVED_ROOTS", [str(tmp_path / "movies")])
     assert get_approved_roots() == [os.path.realpath(tmp_path / "movies")]
 
 
 def test_a_materialized_upload_without_a_client_filename_is_still_trusted(layout):
+    """An upload the service saved itself is trusted by type, even with no client filename."""
     _, own = layout
     upload = MaterializedUploadPath(_file(own["TEMP_DIR"] / "upload_abc.wav"))  # original_filename stays None
     resolved = source_resolution._resolve_pre_materialized_upload(upload, None)
@@ -89,12 +97,14 @@ def test_a_materialized_upload_without_a_client_filename_is_still_trusted(layout
 
 
 def test_a_plain_string_audio_file_in_a_service_directory_is_refused(layout):
+    """A caller's plain string audio_file goes through the caller-path check."""
     _, own = layout
     target = _file(own["TEMP_DIR"] / "upload_abc.wav")
     assert source_resolution._resolve_pre_materialized_upload(target, None) is None
 
 
 def test_auto_approval_leaves_out_the_services_own_mounts(monkeypatch):
+    """Bind mounts of the service's own directories aren't auto-approved."""
     monkeypatch.delenv("WHISPER_AUTO_APPROVE_MOUNTS", raising=False)
     monkeypatch.setattr(
         config_paths, "get_custom_mount_points", lambda: ["/movies", "/tv", "/app/data", "/app/model_cache", "/app/model_cache/temp"]
