@@ -50,6 +50,8 @@ updates:
       gpu-ml:  # every update type: these wait for a hardware check either way
         patterns: ["openvino*", "torch*", "onnxruntime*", "ctranslate2", "faster-whisper", "transformers",
                    "nemo*", "numpy", "nvidia-*", "intel-*", "lightning", "pyannote*", "whisperx", "cuda-*", "triton"]
+      opentelemetry:  # the packages pin each other exactly, so they only move together
+        patterns: ["opentelemetry-*"]
       python:
         update-types: [minor, patch]
         patterns: ["*"]
