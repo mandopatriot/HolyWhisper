@@ -66,7 +66,8 @@ jobs:
             exit 0
           fi
           # A maintainer's commit on the weekly branch (a fix asked for in review) must not be wiped
-          # by the force push below: leave the branch alone while it has any commit not made here.
+          # by the force push below: leave the branch alone while any commit on it wasn't both authored
+          # and committed by this workflow (an amended bot commit keeps the bot as author).
           # Fails closed: only a branch that doesn't exist (ls-remote exit 2) skips the check.
           set +e
           git ls-remote --exit-code --heads origin "$BRANCH" > /dev/null
@@ -75,7 +76,7 @@ jobs:
           others=0
           if [ "$found" = 0 ]; then
             others=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$BRANCH" \
-              --jq '[.commits[] | select(.author.login != "github-actions[bot]")] | length')
+              --jq '[.commits[] | select(.author.login != "github-actions[bot]" or .committer.login != "github-actions[bot]")] | length')
           elif [ "$found" != 2 ]; then
             echo "::error::Couldn't check $BRANCH on the remote (git ls-remote exit $found)."
             exit 1
