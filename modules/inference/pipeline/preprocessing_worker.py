@@ -194,13 +194,7 @@ def _separate(handle: str, audio_path: str, force: bool = False, stage: str = "V
     thread = threading.Thread(target=_run, name="uvr-separate", daemon=True)
     thread.start()
     try:
-        while thread.is_alive():
-            thread.join(timeout=_HEARTBEAT_SEC)
-            if thread.is_alive():
-                yield relay.take() or {"event": "tick"}
-        last = relay.take()
-        if last:
-            yield last
+        yield from _heartbeats(thread, relay)
         if "error" in outcome:
             raise RuntimeError(outcome["error"])
         outcome["handed_over"] = True  # from here the parent owns the result and removes it
@@ -212,6 +206,17 @@ def _separate(handle: str, audio_path: str, force: bool = False, stage: str = "V
         abort.set()
         thread.join(timeout=30)
         _remove_unclaimed(outcome, audio_path)
+
+
+def _heartbeats(thread: threading.Thread, relay: ProgressRelay) -> Iterator[dict[str, Any]]:
+    """Yield the newest progress (a ``tick`` when there is none) while the thread runs, then any last update."""
+    while thread.is_alive():
+        thread.join(timeout=_HEARTBEAT_SEC)
+        if thread.is_alive():
+            yield relay.take() or {"event": "tick"}
+    last = relay.take()
+    if last:
+        yield last
 
 
 def _remove_unclaimed(outcome: dict[str, Any], audio_path: str) -> None:

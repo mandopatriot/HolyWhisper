@@ -67,7 +67,7 @@ def test_the_worker_stream_carries_chunk_progress_before_the_result(registered, 
     monkeypatch.setattr(scheduler, "update_task_metadata", lambda **kw: missing.append(kw))
     monkeypatch.setattr(scheduler, "update_task_progress", lambda *a, **kw: missing.append(a))
     events = list(preprocessing_worker._separate(registered, "/tmp/clip.wav"))
-    assert missing == []
+    assert not missing
     progress = [e for e in events if e["event"] == "progress"]
     assert len(progress) == 1
     assert progress[0]["metadata"] == {"current_position": 50.0}
@@ -103,3 +103,12 @@ def test_a_metadata_only_event_leaves_progress_alone(monkeypatch):
     monkeypatch.setattr(isolated.scheduler, "update_task_progress", lambda *a: applied.append(("progress", a)))
     isolated.apply_worker_progress({"event": "progress", "metadata": {"current_position": 5.0}})
     assert applied == [("meta", {"current_position": 5.0})]
+
+
+def test_a_tick_applies_nothing(monkeypatch):
+    """A plain heartbeat leaves the task alone."""
+    applied = []
+    monkeypatch.setattr(isolated.scheduler, "update_task_metadata", lambda **kw: applied.append(kw))
+    monkeypatch.setattr(isolated.scheduler, "update_task_progress", lambda *a: applied.append(a))
+    isolated.apply_worker_progress({"event": "tick"})
+    assert not applied

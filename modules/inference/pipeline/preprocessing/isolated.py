@@ -72,7 +72,12 @@ def shutdown_all() -> None:
 
 
 def apply_worker_progress(event: dict) -> None:
-    """Apply a ``progress`` event from the UVR worker to this request's task (we're on its thread)."""
+    """Apply a ``progress`` event from the UVR worker to this request's task (we're on its thread).
+
+    Any other event (a ``tick``) carries nothing to apply.
+    """
+    if event.get("event") != "progress":
+        return
     if event.get("metadata"):
         scheduler.update_task_metadata(**event["metadata"])
     if "progress" in event:
@@ -237,8 +242,7 @@ class IsolatedPreprocessor:
                     # The worker skipped isolation and logged why: carry the reason to this request's thread.
                     utils.THREAD_CONTEXT.isolation_skip_reason = event.get("skipped")
                     break
-                if event.get("event") == "progress":
-                    apply_worker_progress(event)
+                apply_worker_progress(event)
                 if yield_cb:
                     yield_cb()
         finally:

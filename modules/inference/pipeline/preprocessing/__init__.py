@@ -18,7 +18,6 @@ except ImportError:
 import sys
 
 from modules.core import config, utils
-from modules.inference import scheduler
 from modules.inference.pipeline import mdx_batching, onnx_session_watch, openvino_provider_dispatch, openvino_resolver
 
 from . import execution as preprocessing_execution
