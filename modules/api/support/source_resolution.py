@@ -13,6 +13,7 @@ import os
 import uuid
 from typing import Optional
 
+from modules.api.support.client_errors import ClientError
 from modules.api.support.local_path import (
     get_approved_roots,
     is_path_approved,
@@ -34,7 +35,7 @@ def _remove_path_if_exists(path: str):
 def _ensure_non_empty_file(tmp_path: str) -> int:
     file_size = os.path.getsize(tmp_path)
     if file_size == 0:
-        raise ValueError("Remote data stream is empty (0 bytes received).")
+        raise ClientError("Remote data stream is empty (0 bytes received).")
     return file_size
 
 
@@ -276,7 +277,7 @@ def prepare_source_path(
             return res
 
     if local_path:
-        raise ValueError(f"Path not accessible: {local_path} (Volumes unmapped and no audio data attached)")
+        raise ClientError(f"Path not accessible: {local_path} (Volumes unmapped and no audio data attached)")
 
     return None, None, None
 

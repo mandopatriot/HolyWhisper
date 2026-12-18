@@ -14,6 +14,7 @@ import anyio
 from fastapi import Request
 
 from modules.api.support.audio_standardization import get_clean_wav_or_error
+from modules.api.support.client_errors import ClientError
 from modules.api.support.local_path import extract_path_from_mapping_keys
 from modules.api.support.source_resolution import (
     _build_upload_tmp_path,
@@ -212,13 +213,13 @@ def _validate_materialized_file(tmp_path: str, used_sync: bool):
 
 def _validate_materialized_sync_write(tmp_path: str, used_sync: bool):
     if used_sync and not os.path.exists(tmp_path):
-        raise ValueError("Remote data stream is empty (0 bytes received).")
+        raise ClientError("Remote data stream is empty (0 bytes received).")
 
 
 def _ensure_non_empty_file(tmp_path: str) -> int:
     file_size = os.path.getsize(tmp_path)
     if file_size == 0:
-        raise ValueError("Remote data stream is empty (0 bytes received).")
+        raise ClientError("Remote data stream is empty (0 bytes received).")
     return file_size
 
 
@@ -383,13 +384,14 @@ def cleanup_files(*args):
 def handle_error(err, context="ASR"):
     """Centralized error handling for routes: ``(message, status)`` for the JSON error body.
 
-    A ``ValueError`` is the caller's mistake: 400 with its own message, which says what to fix.
-    Anything else is 404 (``FileNotFoundError``) or 500 with a generic message and an error id,
+    A :class:`ClientError` is the caller's mistake: 400 with its own message, which says what to fix.
+    Anything else, a library's ``ValueError`` included, is 404 (``FileNotFoundError``) or 500 with a
+    generic message and an error id,
     logged under that id (:func:`generic_error`: a 500 at ERROR with its traceback, a 404 at
     WARNING with the traceback at DEBUG). Exception text can name
     internal paths, so it never goes into a 404 or 500 body (CodeQL py/stack-trace-exposure).
     """
-    if isinstance(err, ValueError):
+    if isinstance(err, ClientError):
         logger.warning("[%s] Invalid parameter: %s", context, err)
         return str(err), 400
     return generic_error(err, context, 404 if isinstance(err, FileNotFoundError) else 500)

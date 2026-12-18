@@ -15,6 +15,7 @@ from modules.api.routes import asr as routes_asr
 from modules.api.routes import detect_coalescing
 from modules.api.routes.asr import get_request_params
 from modules.api.support import request_utils as routes_utils
+from modules.api.support.client_errors import ClientError
 from modules.api.support.request_utils import cleanup_files
 from modules.core import config, utils
 from tests.conftest import FlaskCompatibleClient
@@ -562,5 +563,15 @@ class TestErrorBodiesNameNoInternals:
 
     def test_a_bad_parameter_keeps_its_message(self):
         """400 is the caller's mistake: its message says what to fix."""
-        msg, code = routes_utils.handle_error(ValueError("task must be transcribe or translate"))
+        msg, code = routes_utils.handle_error(ClientError("task must be transcribe or translate"))
         assert (msg, code) == ("task must be transcribe or translate", 400)
+
+    def test_a_library_value_error_gets_no_message_of_its_own(self, caplog):
+        """A ValueError the service didn't write (a library's, quoting a server path) is a 500 with
+        an error id; its text goes to the log only (CodeQL py/stack-trace-exposure)."""
+        with caplog.at_level(logging.ERROR):
+            msg, code = routes_utils.handle_error(ValueError(f"cannot read {self.SECRET_PATH}"))
+        assert code == 500
+        assert msg.startswith("Service error (error id ")
+        assert self.SECRET_PATH not in msg
+        assert self.SECRET_PATH in caplog.text
