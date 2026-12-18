@@ -270,12 +270,12 @@ jobs:
 
       - name: Run Python Tests Stage
         run: |
-          mkdir -p assets reports
-          chmod 0777 assets reports
+          mkdir -p docs/assets reports
+          chmod 0777 docs/assets reports
           docker run --rm \
             -e CI=true \
             -e PIPELINE_STAGE=python-tests \
-            -v "$PWD/assets:/app/assets" \
+            -v "$PWD/docs/assets:/app/docs/assets" \
             -v "$PWD/reports:/reports" \
             -v whisper-pro-asr-tool-cache:/var/cache/whisper-pro-asr-tools \
             whisper-pro-asr-test /bin/bash -c "tests/run_suite.sh; TEST_EXIT_CODE=\$?; \

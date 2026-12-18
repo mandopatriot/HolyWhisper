@@ -39,7 +39,7 @@ fallback as a pass:
 
 ```bash
 BUILD_TARGET=nvidia   # the target you are actually validating
-docker compose -f docker-compose.yml -f "docker-compose.${BUILD_TARGET}.yml" up -d
+docker compose -f docker-compose.yml -f "compose/docker-compose.${BUILD_TARGET}.yml" up -d
 ```
 
 Overrides available: `nvidia`, `nvidia-whisperx`, `intel`, `nvidia-intel`, `cpu`, `full`, `wsl`.

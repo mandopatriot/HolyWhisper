@@ -124,16 +124,16 @@ while [[ $# -gt 0 ]]; do
 	# silent CPU run, twenty minutes and one image build into the session.
 	--target)
 		TARGET="${2:?--target needs a value}"
-		if [[ ! -f "${REPO_ROOT}/docker-compose.${TARGET}.yml" ]]; then
-			echo "unknown --target '${TARGET}': no docker-compose.${TARGET}.yml in ${REPO_ROOT}" >&2
+		if [[ ! -f "${REPO_ROOT}/compose/docker-compose.${TARGET}.yml" ]]; then
+			echo "unknown --target '${TARGET}': no compose/docker-compose.${TARGET}.yml in ${REPO_ROOT}" >&2
 			exit 2
 		fi
 		shift 2
 		;;
 	--compose)
 		COMPOSE="${2:?--compose needs a value}"
-		if [[ ! -f "${REPO_ROOT}/docker-compose.${COMPOSE}.yml" ]]; then
-			echo "unknown --compose '${COMPOSE}': no docker-compose.${COMPOSE}.yml in ${REPO_ROOT}" >&2
+		if [[ ! -f "${REPO_ROOT}/compose/docker-compose.${COMPOSE}.yml" ]]; then
+			echo "unknown --compose '${COMPOSE}': no compose/docker-compose.${COMPOSE}.yml in ${REPO_ROOT}" >&2
 			exit 2
 		fi
 		shift 2
@@ -771,7 +771,7 @@ fi
 # is layered in only when the host really has /dev/accel. Without it OpenVINO enumerates
 # "CPU, GPU" and an ASR_DEVICE=NPU request runs on the iGPU while every log line still
 # says NPU -- a false pass that looks exactly like a real one.
-COMPOSE_FILES="-f docker-compose.yml -f docker-compose.${COMPOSE:-$TARGET}.yml"
+COMPOSE_FILES="-f docker-compose.yml -f compose/docker-compose.${COMPOSE:-$TARGET}.yml"
 [[ -z "$COMPOSE" ]] || note "starting the ${TARGET} image with the ${COMPOSE} compose override"
 # Pass the NPU through whenever the host has one, not only when --device NPU is given.
 # Tying this to --device was wrong: that flag selects the *ASR* device, and the NPU cannot

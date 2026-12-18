@@ -422,7 +422,7 @@ PYEOF
 	python3 tests/check_coverage.py
 	echo ""
 	echo "--- Generating Coverage Badge ---"
-	mkdir -p assets
+	mkdir -p docs/assets
 	genbadge coverage -i coverage.xml -o docs/assets/coverage.svg
 
 	if [[ ! -s docs/assets/coverage.svg ]]; then

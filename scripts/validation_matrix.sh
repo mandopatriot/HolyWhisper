@@ -227,8 +227,8 @@ validate_plan() {
 			echo "${m}: unknown separation '${separation}' (on|off)" >&2
 			problems=$((problems + 1))
 		fi
-		if [[ ! -f "${REPO_ROOT}/docker-compose.${target}.yml" ]]; then
-			echo "${m}: invalid target '${target}' (no docker-compose.${target}.yml)" >&2
+		if [[ ! -f "${REPO_ROOT}/compose/docker-compose.${target}.yml" ]]; then
+			echo "${m}: invalid target '${target}' (no compose/docker-compose.${target}.yml)" >&2
 			problems=$((problems + 1))
 		fi
 		case "$suite" in accuracy | smoke | full | stress | longform | codeswitch | bench) ;;

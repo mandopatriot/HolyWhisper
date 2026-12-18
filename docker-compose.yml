@@ -40,7 +40,7 @@ services:
       # OS_BASE picks the prebuilt base image the target starts from (docs/BASE_IMAGES.md):
       # os-ubuntu (cpu), os-ubuntu-cuda (nvidia, nvidia-whisperx), os-openvino (intel,
       # intel-xpu), os-openvino-cuda (nvidia-intel, full). This base file defaults to the cpu
-      # pair; merge the matching docker-compose.<target>.yml, which sets both, for any other.
+      # pair; merge the matching compose/docker-compose.<target>.yml, which sets both, for any other.
       target: ${BUILD_TARGET:-cpu}
       args:
         OS_BASE: ${OS_BASE:-os-ubuntu}

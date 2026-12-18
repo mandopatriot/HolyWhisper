@@ -91,7 +91,7 @@ Ensure stable containerized operation across CPU, Intel and NVIDIA hosts (AMD ho
      **must not** be restated in `docker-compose.yml`. The old compose override silently
      re-broke the loader path whenever the two drifted -- it is why CUDA paths went missing and
      every GPU transcription failed with `libcublas.so.12 is not found`.
-   - Device passthrough differs per vendor and lives in `docker-compose.<target>.yml` overrides,
+   - Device passthrough differs per vendor and lives in `compose/docker-compose.<target>.yml` overrides,
      merged onto the base file. A CPU-only host must never require nvidia-container-toolkit.
 
 ## Audit the Host Before Validating Hardware
@@ -107,9 +107,9 @@ scripts/audit_hardware.ps1         # Windows / Docker Desktop (WSL2) host
 It probes `nvidia-smi` plus a real Docker GPU probe (CUDA), `/dev/dri/renderD*` and their GID (Intel/AMD render
 nodes), `/dev/accel` (Intel NPU), `/dev/kfd` (AMD ROCm), `lspci` vendor IDs
 (8086/10de/1002), `intel_gpu_top` availability and free disk on `/`, then prints a
-recommended `BUILD_TARGET` + `docker-compose.<target>.yml`.
+recommended `BUILD_TARGET` + `compose/docker-compose.<target>.yml`.
 
-Pick `BUILD_TARGET` and the matching `docker-compose.<target>.yml` from the result. A
+Pick `BUILD_TARGET` and the matching `compose/docker-compose.<target>.yml` from the result. A
 target whose accelerator is absent may only be reported as "boots and falls back to CPU
 cleanly" -- never as hardware-validated. `/dev/accel` is absent on iGPU/Arc-only hosts, so
 Intel NPU paths cannot be validated there.

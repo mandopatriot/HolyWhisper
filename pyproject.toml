@@ -181,7 +181,7 @@ target-version = ["py312"]
 profile = "black"
 line_length = 140
 
-# Pylint for production code (tests use tests/config/pylintrc). Was .pylintrc.
+# Pylint for production code (tests use tests/config/pylintrc). Moved here from the old root pylintrc file.
 [tool.pylint.main]
 init-hook = "import sys, os, sysconfig; [sys.path.insert(0, p) for folder in ('.venv', 'venv') if os.path.isdir(os.path.abspath(folder)) for p in {sysconfig.get_paths(vars={'base': os.path.abspath(folder)}).get(k) for k in ('purelib', 'platlib')} if p and p not in sys.path]"
 ignore = ["CVS"]
@@ -199,7 +199,20 @@ max-line-length = 140
 indent-string = "    "
 
 [tool.pylint.basic]
-good-names = ["i", "j", "k", "ex", "Run", "_", "fp", "id", "ip", "e", "v", "Separator"]
+good-names = [
+  "i",
+  "j",
+  "k",
+  "ex",
+  "Run",
+  "_",
+  "fp",
+  "id",
+  "ip",
+  "e",
+  "v",
+  "Separator",
+]
 
 [tool.pylint.design]
 max-args = 10

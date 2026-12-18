@@ -105,7 +105,7 @@ case "$BUILD_TARGET" in
 esac
 case "$BUILD_TARGET" in
   intel-xpu) OVERLAYS="-f compose/docker-compose.intel.yml -f compose/docker-compose.intel-xpu.yml" ;;
-  *)         OVERLAYS="-f docker-compose.${BUILD_TARGET}.yml" ;;
+  *)         OVERLAYS="-f compose/docker-compose.${BUILD_TARGET}.yml" ;;
 esac
 # Add the NPU passthrough only on an Intel-bearing target whose host actually has one.
 case "$BUILD_TARGET" in
@@ -328,7 +328,7 @@ case "$BUILD_TARGET" in
 esac
 case "$BUILD_TARGET" in
   intel-xpu) OVERLAYS="-f compose/docker-compose.intel.yml -f compose/docker-compose.intel-xpu.yml" ;;
-  *)         OVERLAYS="-f docker-compose.${BUILD_TARGET}.yml" ;;
+  *)         OVERLAYS="-f compose/docker-compose.${BUILD_TARGET}.yml" ;;
 esac
 case "$BUILD_TARGET" in
   intel*|nvidia-intel|full)

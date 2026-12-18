@@ -125,7 +125,7 @@ probe), Intel/AMD render nodes and their GID (`/dev/dri/renderD*`),
 the Intel NPU (`/dev/accel`, absent on iGPU/Arc-only hosts), the AMD ROCm node
 (`/dev/kfd`), `lspci` vendor IDs (8086 Intel, 10de NVIDIA, 1002 AMD), `intel_gpu_top`
 availability and free build space, then prints a recommended `BUILD_TARGET` and the
-matching `docker-compose.<target>.yml`.
+matching `compose/docker-compose.<target>.yml`.
 
 Map the audit to what you may run:
 
@@ -162,7 +162,7 @@ real-engine accuracy test** in addition to the pipeline:
 #    BUILD_TARGET comes from `scripts/audit_hardware.sh --env`; source it so the filename
 #    below expands to a real file rather than "docker-compose..yml".
 set -a; . ./.env; set +a
-docker compose -f docker-compose.yml -f "docker-compose.${BUILD_TARGET}.yml" up -d
+docker compose -f docker-compose.yml -f "compose/docker-compose.${BUILD_TARGET}.yml" up -d
 
 # 2. Drive the running service with a known-text speech fixture
 docker build -f docker/Dockerfile.test --target test -t whisper-pro-asr-test .

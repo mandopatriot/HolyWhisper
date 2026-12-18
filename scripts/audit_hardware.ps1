@@ -5,7 +5,7 @@
 
 .DESCRIPTION
     Prints what the machine actually has, then recommends a BUILD_TARGET and the
-    matching docker-compose.<target>.yml override.
+    matching compose/docker-compose.<target>.yml override.
 
     A target whose accelerator is absent may only be reported as "boots and falls
     back to CPU cleanly" -- never as hardware-validated. On WSL2 the Intel NPU
@@ -202,7 +202,7 @@ if ($Json) {
 
 Show-Section "Recommendation"
 Show-Report "BUILD_TARGET=$target"
-Show-Report "docker compose -f docker-compose.yml -f docker-compose.$target.yml up -d --build"
+Show-Report "docker compose -f docker-compose.yml -f compose/docker-compose.$target.yml up -d --build"
 if (($target -eq "intel" -or $target -eq "nvidia-intel") -and $renderGid) {
     Show-Report "HOST_INTEL_RENDER_GID=$renderGid"
 }

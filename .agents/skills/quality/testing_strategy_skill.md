@@ -352,7 +352,7 @@ source it before expanding the filename -- an unset variable yields
 
 ```bash
 set -a; . ./.env; set +a
-docker compose -f docker-compose.yml -f "docker-compose.${BUILD_TARGET}.yml" up -d
+docker compose -f docker-compose.yml -f "compose/docker-compose.${BUILD_TARGET}.yml" up -d
 ```
 
 ## Done Criteria

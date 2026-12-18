@@ -155,7 +155,7 @@ def test_special_filenames_are_scanned_despite_having_no_extension():
     module = _load_module()
 
     assert module.should_scan_file("/repo/Dockerfile") is True
-    assert module.should_scan_file("/repo/Dockerfile.test") is True
+    assert module.should_scan_file("/repo/docker/Dockerfile.test") is True
 
 
 def test_only_known_extensions_are_scanned():

@@ -136,15 +136,15 @@ rm -rf "${DOCKER_BUILD_CACHE_DIR}.old"
 
 printf "\n--- Execute Test Suite ---\n"
 REPORTS_DIR="${PROJECT_ROOT}/reports"
-mkdir -p assets "$REPORTS_DIR"
+mkdir -p docs/assets "$REPORTS_DIR"
 rm -f "$REPORTS_DIR/coverage.xml" \
 	"$REPORTS_DIR/coverage_output.txt" \
 	"$REPORTS_DIR/complexity_output.txt" \
 	"$REPORTS_DIR/pytest.xml"
 if command -v id >/dev/null 2>&1; then
-	chown -R "$(id -u):$(id -g)" assets "$REPORTS_DIR"
+	chown -R "$(id -u):$(id -g)" docs/assets "$REPORTS_DIR"
 fi
-chmod 0755 assets "$REPORTS_DIR"
+chmod 0755 docs/assets "$REPORTS_DIR"
 find "$REPORTS_DIR" -type f -exec chmod 0644 {} +
 # The real-audio stages need three things this wrapper did not pass, so the command the
 # README documents --
@@ -180,7 +180,7 @@ set +e
 cat <<'DOCKER_TEST_SCRIPT' | "${DOCKER_CMD[@]}" run --rm -i \
 	-e CI=true \
 	${STAGE_ARGS[@]+"${STAGE_ARGS[@]}"} \
-	-v "${PROJECT_ROOT}/assets:/app/assets" \
+	-v "${PROJECT_ROOT}/docs/assets:/app/docs/assets" \
 	-v "${REPORTS_DIR}:/reports" \
 	-v "${TOOL_CACHE_VOLUME}:/var/cache/whisper-pro-asr-tools" \
 	whisper-pro-asr-test /bin/bash -s
@@ -210,12 +210,12 @@ esac
 
 printf "\n--- Regenerating Coverage Badge (Mandatory Final Stage) ---\n"
 "${DOCKER_CMD[@]}" run --rm \
-	-v "${PROJECT_ROOT}/assets:/app/assets" \
+	-v "${PROJECT_ROOT}/docs/assets:/app/docs/assets" \
 	-v "${REPORTS_DIR}:/reports" \
 	-v "${TOOL_CACHE_VOLUME}:/var/cache/whisper-pro-asr-tools" \
-	whisper-pro-asr-test /bin/bash -lc "if [ ! -s /reports/coverage.xml ]; then echo 'Error: /reports/coverage.xml is missing or empty'; exit 1; fi; genbadge coverage -i /reports/coverage.xml -o /app/assets/coverage.svg"
+	whisper-pro-asr-test /bin/bash -lc "if [ ! -s /reports/coverage.xml ]; then echo 'Error: /reports/coverage.xml is missing or empty'; exit 1; fi; genbadge coverage -i /reports/coverage.xml -o /app/docs/assets/coverage.svg"
 
-if [[ ! -s "${PROJECT_ROOT}/assets/coverage.svg" ]]; then
+if [[ ! -s "${PROJECT_ROOT}/docs/assets/coverage.svg" ]]; then
 	echo "Error: Mandatory coverage badge is missing or empty at docs/assets/coverage.svg" >&2
 	exit 1
 fi
