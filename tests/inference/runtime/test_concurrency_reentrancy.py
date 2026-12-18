@@ -1,6 +1,6 @@
 """Tests probing whether `model_lock_ctx` is truly thread-local re-entrant.
 
-Investigation summary (see .agent/skills/runtime/concurrency_orchestration_skill.md,
+Investigation summary (see .agents/skills/runtime/concurrency_orchestration_skill.md,
 "Nesting-Safe Locking (model_lock_ctx)" section):
 
 `scheduler.STATE.model_lock` is created in
@@ -27,7 +27,7 @@ lock. Every place that needs the already-acquired model from an outer
 `unit_id` as parameters and never re-acquires the lock. This is a
 deliberate structural avoidance of nesting, not a reentrant lock.
 
-`.agent/skills/runtime/concurrency_orchestration_skill.md` documents this
+`.agents/skills/runtime/concurrency_orchestration_skill.md` documents this
 correctly under "Nesting-Safe Locking (`model_lock_ctx`)": a single global
 permit semaphore for top-level task dispatch (with per-unit assignment
 tracked separately via `STATE.hw_pool`), with nested sub-stages routed through

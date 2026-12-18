@@ -68,7 +68,7 @@ checked out. `--pull=never` keeps a missing local image an error rather than a s
 
 ```bash
 TEST_IMAGE="whisper-pro-asr-test:$(git rev-parse --short HEAD)"
-docker build -f Dockerfile.test --target test -t "$TEST_IMAGE" .
+docker build -f docker/Dockerfile.test --target test -t "$TEST_IMAGE" .
 
 docker run --rm --pull=never --network host -e RUN_REAL_ASR=1 -e HOME=/tmp \
   -e WHISPER_BASE_URL=http://127.0.0.1:9000 -u "$(id -u):$(id -g)" \
@@ -156,7 +156,7 @@ Quality gates are Docker-only (AGENTS.md). Three flags matter and are easy to ge
 # this document opens with. --pull=never keeps a missing local image an error rather than
 # a silent pull of someone else's build.
 TEST_IMAGE="whisper-pro-asr-test:$(git rev-parse --short HEAD)"
-docker build -f Dockerfile.test --target test -t "$TEST_IMAGE" .
+docker build -f docker/Dockerfile.test --target test -t "$TEST_IMAGE" .
 
 docker run --rm --pull=never --network host -v "$PWD:/app" -w /app -u 1000:1000 \
   -e WHISPER_PRO_ASR_TEST_IMAGE=1 -e RUN_REAL_ASR=1 -e HOME=/tmp \

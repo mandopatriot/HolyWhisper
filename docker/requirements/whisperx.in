@@ -1,0 +1,13 @@
+# The WhisperX stack, installed into /out/whisperx by the Dockerfile (whisperx-libs stage).
+# Regenerate the lock from the repo root with Python 3.12 (the image's):
+#   pip-compile --allow-unsafe --generate-hashes --output-file=docker/requirements/whisperx.lock.txt docker/requirements/whisperx.in
+# Add --upgrade-package NAME to move one package (or a family) and leave the rest as locked.
+# The torch stack is pinned to its CPU builds: the image deletes it after install and uses its own,
+# and the CPU builds keep the 3 GB of CUDA wheels out of the lock.
+# WhisperX 3.8.6 pins torch 2.8. The image replaces it with its own torch after install (see
+# docs/ARCHITECTURE.md), and that combination is checked on NVIDIA hardware.
+--extra-index-url https://download.pytorch.org/whl/cpu
+whisperx==3.8.6
+torch==2.8.0+cpu
+torchaudio==2.8.0+cpu
+torchvision==0.23.0+cpu

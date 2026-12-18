@@ -780,7 +780,7 @@ COMPOSE_FILES="-f docker-compose.yml -f docker-compose.${COMPOSE:-$TARGET}.yml"
 case "$TARGET" in
 intel* | nvidia-intel | full)
 	if ssh_run 'test -e /dev/accel'; then
-		COMPOSE_FILES="${COMPOSE_FILES} -f docker-compose.intel-npu.yml"
+		COMPOSE_FILES="${COMPOSE_FILES} -f compose/docker-compose.intel-npu.yml"
 		note "Intel NPU passthrough enabled (/dev/accel present)"
 	elif [[ "$DEVICE" = "NPU" ]]; then
 		die "--device NPU requested but the host has no /dev/accel. Load the intel_vpu module, or drop --device NPU."
@@ -859,7 +859,7 @@ if ssh_run 'docker image inspect whisper-pro-asr-test:latest >/dev/null 2>&1'; t
 	note "whisper-pro-asr-test:latest already present"
 else
 	note "building whisper-pro-asr-test:latest (not present on remote)"
-	ssh_run "cd ${WORK_DIR} && docker build -f Dockerfile.test --target test -t whisper-pro-asr-test:latest ." ||
+	ssh_run "cd ${WORK_DIR} && docker build -f docker/Dockerfile.test --target test -t whisper-pro-asr-test:latest ." ||
 		die "remote build of the test image failed"
 fi
 

@@ -11,7 +11,7 @@ With `SENTRY_DSN` set, reporting is on unless a saved dashboard choice turned it
   immediately and is saved in `STATE_DIR/sentry_preference.json`, so it survives restarts. Changing it needs the admin key
   like every other setting (`POST /system/settings` with `{"crash_reporting_enabled": false}`).
 
-The test image (`Dockerfile.test`) and the test suite set `SENTRY_ENABLED=false`, so tests and CI never report.
+The test image (`docker/Dockerfile.test`) and the test suite set `SENTRY_ENABLED=false`, so tests and CI never report.
 The code is in `modules/monitoring/error_reporting.py`, and the `sentry-sdk` package is imported only when needed.
 
 ## Configuration

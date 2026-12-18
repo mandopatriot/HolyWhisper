@@ -29,7 +29,7 @@ EXCLUDE_DIRS = {
 
 # File extensions to scan
 EXTENSIONS = {".py", ".js", ".cjs", ".mjs", ".css", ".html", ".md", ".sh", ".ps1", ".yml", ".yaml", ".toml"}
-SPECIAL_FILENAMES = {"Dockerfile", "Dockerfile.test"}
+SPECIAL_FILENAMES = {"Dockerfile", "docker/Dockerfile.test"}
 
 # Regex patterns for suppression comments
 PATTERNS = {
@@ -47,7 +47,7 @@ PATTERNS = {
     "html-validate-disable": re.compile(r"html-validate-disable"),
     # PSScriptAnalyzer's attribute form. Absent from this list, four of them lived in
     # scripts/*.ps1 for months under a policy that bans exactly this -- invisible rather
-    # than allowed. The exemption now lives in PSScriptAnalyzerSettings.psd1.
+    # than allowed. The exemption now lives in .config/PSScriptAnalyzerSettings.psd1.
     # The "Attribute" suffix is optional in PowerShell attribute syntax, so
     # [Diagnostics.CodeAnalysis.SuppressMessage(...)] is the same suppression written in
     # the shorter spelling and slipped past a pattern anchored on the long one.

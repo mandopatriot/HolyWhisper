@@ -42,7 +42,6 @@ RUN ldconfig && ffmpeg -version && ffprobe -version
 # installs and purges them within one RUN, so their bytes never reach a layer.
 
 WORKDIR /app
-COPY pip.conf /etc/pip.conf
 COPY pyproject.toml poetry.lock* ./
 COPY scripts/docker/ /usr/local/build/
 
@@ -250,7 +249,7 @@ FROM sys-nvidia-intel AS sys-full
 # which is why it lives in its own directory that is prepended to sys.path in the worker.
 FROM base AS whisperx-libs
 USER root
-COPY requirements/whisperx.lock.txt /tmp/whisperx.lock.txt
+COPY docker/requirements/whisperx.lock.txt /tmp/whisperx.lock.txt
 RUN --mount=type=cache,target=/root/.cache \
   mkdir -p /out/whisperx && \
   PYTHONDONTWRITEBYTECODE=1 python3 -m pip install --no-cache-dir --require-hashes --no-deps \

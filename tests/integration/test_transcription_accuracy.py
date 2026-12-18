@@ -16,7 +16,7 @@ which exists in the test image.
 
 Run it after bringing the stack up (see docs/SETUP.md, "Local hardware validation"):
 
-    docker compose -f docker-compose.yml -f docker-compose.nvidia.yml up -d
+    docker compose -f docker-compose.yml -f compose/docker-compose.nvidia.yml up -d
     RUN_REAL_ASR=1 python3 -m pytest tests/integration/test_transcription_accuracy.py
 
 Point it elsewhere with WHISPER_BASE_URL. Skipped by default so CI stays fast.

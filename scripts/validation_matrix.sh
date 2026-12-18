@@ -76,7 +76,7 @@ note() {
 # would go untested.
 # The machine plan lives outside the repository: it names hosts and usernames, which are
 # nobody else's business and change per operator. Point VALIDATION_MATRIX_PLAN at a file,
-# or drop one at .validation-matrix.conf (gitignored). See .validation-matrix.conf.example.
+# or drop one at .validation-matrix.conf (gitignored). See scripts/validation-matrix.conf.example.
 #
 # Format, one configuration per line:
 #   machine | user@host | target | engine | preprocess | suite | transport | device | separation
@@ -107,7 +107,7 @@ note() {
 # the AMD half of the image, and Compose refuses to start when a listed device does not
 # exist -- so on any developer machine without an AMD GPU all four local rows died with
 # `error gathering device information while adding custom device "/dev/kfd"`, before a
-# single test ran. docker-compose.full.yml says so in its own header: a host missing a
+# single test ran. compose/docker-compose.full.yml says so in its own header: a host missing a
 # vendor should use the narrower override. `nvidia-intel` is that override here, and
 # WhisperX gets `nvidia-whisperx` because nvidia-intel does not ship it.
 #
@@ -138,7 +138,7 @@ if [[ -f "$PLAN_FILE" ]]; then
 $(grep -vE '^[[:space:]]*(#|$)' "$PLAN_FILE")"
 else
 	note "no machine plan at ${PLAN_FILE}; running the local configurations only"
-	note "copy .validation-matrix.conf.example and fill in your hosts to add remote machines"
+	note "copy scripts/validation-matrix.conf.example and fill in your hosts to add remote machines"
 fi
 # Drop blank lines and trim whitespace around every pipe-delimited field. The documented
 # format is spaced ("nuc | user@host | intel | ..."), so without this a copied-from-the-docs

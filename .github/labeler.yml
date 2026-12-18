@@ -18,7 +18,7 @@ docker:
 # A change only to the status page's templates is web, not server.
 server:
   - changed-files:
-      - any-glob-to-any-file: ['whisper_pro_asr.py', 'pyproject.toml', 'poetry.lock', 'requirements/**', 'pip.conf']
+      - any-glob-to-any-file: ['whisper_pro_asr.py', 'pyproject.toml', 'poetry.lock', 'docker/requirements/**']
   - changed-files:
       - all-globs-to-any-file: ['modules/**', '!modules/monitoring/templates/**']
 

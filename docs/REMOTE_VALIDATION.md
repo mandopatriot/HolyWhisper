@@ -22,7 +22,7 @@ and the test run. It stops with an exact command for the two steps that need you
 
 The third form is how the `full` image -- the one the unsuffixed `latest` tag is meant to
 point at once a release repoints it -- is validated on a host that is not itself a full
-one: `docker-compose.full.yml` passes every vendor's devices
+one: `compose/docker-compose.full.yml` passes every vendor's devices
 through, and Compose refuses to start a container whose listed device is missing, so on a
 CUDA-only box (WSL2 has no `/dev/kfd`) the full *image* starts under the nvidia *override*.
 `--compose` only changes which override file starts the stack; the image built is still

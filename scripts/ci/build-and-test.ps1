@@ -220,7 +220,7 @@ New-Item -ItemType Directory -Force -Path $dockerBuildCacheDir | Out-Null
 New-Item -ItemType Directory -Force -Path $dockerBuildCacheDirNew | Out-Null
 $testBuildArgs = @(
     "buildx", "build", "--progress=plain",
-    "-f", "Dockerfile.test", "--target", "test", "-t", "whisper-pro-asr-test",
+    "-f", "docker/Dockerfile.test", "--target", "test", "-t", "whisper-pro-asr-test",
     "--cache-from", "type=local,src=$dockerBuildCacheDir",
     "--cache-to", "type=local,dest=$dockerBuildCacheDirNew,mode=max",
     "--load", "."
@@ -285,13 +285,13 @@ $badgeArgs = @(
 )
 Invoke-Docker -Arguments $badgeArgs
 
-$badgePath = Join-Path $root "assets/coverage.svg"
+$badgePath = Join-Path $root "docs/assets/coverage.svg"
 if (-not (Test-Path $badgePath)) {
-    throw "Mandatory coverage badge is missing at assets/coverage.svg"
+    throw "Mandatory coverage badge is missing at docs/assets/coverage.svg"
 }
 $badgeInfo = Get-Item $badgePath
 if ($badgeInfo.Length -le 0) {
-    throw "Mandatory coverage badge is empty at assets/coverage.svg"
+    throw "Mandatory coverage badge is empty at docs/assets/coverage.svg"
 }
 
 Write-Output "`n--- Cyclomatic Complexity Summary (Radon cc) ---"

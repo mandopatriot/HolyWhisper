@@ -1,6 +1,6 @@
 # Avoid sending these into Docker build context
 .git
-.agent
+.agents
 .continue
 .cursor
 # Root-level Markdown is deliberately NOT excluded. `*.md` matches only the context root, so
@@ -50,7 +50,7 @@ test-results-real
 .mypy_cache
 .playwright-tmp
 # Gitignored for the same reason they must stay out of the build context: the plan names
-# hosts and usernames, and the logs carry whatever those runs printed. Dockerfile.test does
+# hosts and usernames, and the logs carry whatever those runs printed. docker/Dockerfile.test does
 # a bare `COPY . .`, so without these the private data ships in the test image.
 .validation-matrix.conf
 .validation-logs/

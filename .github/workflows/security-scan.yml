@@ -149,7 +149,7 @@ jobs:
         run: |
           rc=0
           /tmp/trivy/trivy image --quiet --image-src remote --scanners vuln --severity HIGH,CRITICAL \
-            --ignorefile .trivyignore.yaml --exit-code 1 --format json --output /tmp/trivy-image.json "$IMAGE" || rc=$?
+            --ignorefile .github/security/trivyignore.yaml --exit-code 1 --format json --output /tmp/trivy-image.json "$IMAGE" || rc=$?
           echo "$rc" > /tmp/trivy-image.rc
           # One line per finding: the table's summary of every scanned package would push the findings past the
           # issue's size limit.

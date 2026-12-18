@@ -123,7 +123,7 @@ DOCKER_BUILD_CACHE_DIR_NEW="${DOCKER_BUILD_CACHE_DIR}.new"
 rm -rf "$DOCKER_BUILD_CACHE_DIR_NEW"
 mkdir -p "$DOCKER_BUILD_CACHE_DIR" "$DOCKER_BUILD_CACHE_DIR_NEW"
 "${DOCKER_CMD[@]}" buildx build \
-	-f Dockerfile.test --target test -t whisper-pro-asr-test \
+	-f docker/Dockerfile.test --target test -t whisper-pro-asr-test \
 	--cache-from "type=local,src=${DOCKER_BUILD_CACHE_DIR}" \
 	--cache-to "type=local,dest=${DOCKER_BUILD_CACHE_DIR_NEW},mode=max" \
 	--load .
@@ -216,7 +216,7 @@ printf "\n--- Regenerating Coverage Badge (Mandatory Final Stage) ---\n"
 	whisper-pro-asr-test /bin/bash -lc "if [ ! -s /reports/coverage.xml ]; then echo 'Error: /reports/coverage.xml is missing or empty'; exit 1; fi; genbadge coverage -i /reports/coverage.xml -o /app/assets/coverage.svg"
 
 if [[ ! -s "${PROJECT_ROOT}/assets/coverage.svg" ]]; then
-	echo "Error: Mandatory coverage badge is missing or empty at assets/coverage.svg" >&2
+	echo "Error: Mandatory coverage badge is missing or empty at docs/assets/coverage.svg" >&2
 	exit 1
 fi
 

@@ -5,7 +5,7 @@
 ## AI & Development Rules
 
 - **Concurrency Priority #1**: Deadlock/livelock prevention and bounded progress always take precedence over performance tuning and feature additions in scheduler/resource code.
-- **File Size Constraint**: Never have a `.py` file larger than **600 lines** -- the limit the gate actually enforces (`max-module-lines=600` in both `.pylintrc` and `.pylintrc-tests`). If a file grows beyond it, refactor and modularize into smaller files within the `modules/` directory. This rule read **500** until v1.3.0 while the gate enforced 600, which is a discrepancy a reviewer can only resolve by guessing -- and at least one review finding was filed against the wrong number.
+- **File Size Constraint**: Never have a `.py` file larger than **600 lines** -- the limit the gate actually enforces (`max-module-lines=600` in both `pyproject.toml's [tool.pylint]` and `tests/config/pylintrc`). If a file grows beyond it, refactor and modularize into smaller files within the `modules/` directory. This rule read **500** until v1.3.0 while the gate enforced 600, which is a discrepancy a reviewer can only resolve by guessing -- and at least one review finding was filed against the wrong number.
 - **Logging Standard**: Use the project's central logger (`logging`) instead of `print()` statements for all modules and scripts.
 - **Thread Compliance**: All multi-threaded components (FFmpeg, OpenVINO, ONNX Runtime) MUST strictly respect the thread limits set in `modules.core.config` (`ASR_THREADS`, `PREPROCESS_THREADS`, `FFMPEG_THREADS`). Language-detection work must honor those configured thread limits on each hardware unit it uses; do not exceed per-unit thread budgets when multiple units are active.
 - **Media Standardization**: All audio ingested MUST be converted to **16kHz, Mono, 16-bit PCM**. Always use `utils.STANDARD_AUDIO_FLAGS` and `utils.STANDARD_NORMALIZATION_FILTERS` for FFmpeg commands to ensure pipeline consistency.
@@ -143,7 +143,7 @@ The project features an optimized CI/CD pipeline that consolidates linting and t
 You can run the full test and lint suite locally using Docker to mirror the CI environment:
 
 Local parity scripts (`scripts/ci/build-and-test.sh` and `scripts/ci/build-and-test.ps1`) only build and run the Docker test image and consume its artifacts/results. They do not execute quality gates directly on the host.
-The wrappers record the Docker test image run exit code, then always run the coverage-badge stage before exiting with that recorded code. If `coverage.xml` is missing or empty, the badge stage fails the pipeline; otherwise `assets/coverage.svg` is regenerated from `coverage.xml` even when tests failed.
+The wrappers record the Docker test image run exit code, then always run the coverage-badge stage before exiting with that recorded code. If `coverage.xml` is missing or empty, the badge stage fails the pipeline; otherwise `docs/assets/coverage.svg` is regenerated from `coverage.xml` even when tests failed.
 The Docker test image runs all lint/security gates first (including Radon rank-A via filesystem discovery `find ... -name '*.py'`, because `.git` metadata is not available inside the test image), then tests in order: JS unit → pytest/coverage → Playwright E2E.
 
 ```bash
@@ -153,7 +153,7 @@ The Docker test image runs all lint/security gates first (including Radon rank-A
 docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/workspace" -w /workspace python:3.12-slim /bin/bash -lc 'export HOME=/tmp && export PATH="/tmp/.local/bin:$PATH" && export PIP_ROOT_USER_ACTION=ignore && python -m pip install --quiet --user --upgrade "pip==26.3" && python -m pip install --quiet --user "poetry==2.5.1" && if [ ! -f poetry.lock ] || ! python -m poetry check --lock; then echo "poetry.lock is missing or out of sync. Please run poetry lock locally and commit the changes." && exit 1; fi'
 
 # Build the test image (cached layers from production are used automatically)
-docker build -t whisper-npu-test -f Dockerfile.test .
+docker build -t whisper-npu-test -f docker/Dockerfile.test .
 
 # Auto-fix Markdown before validation when docs changed
 npm run fix:md
@@ -186,7 +186,7 @@ docker run --rm whisper-npu-test
 
 - **FEAT**: Integrated Ruff static analysis and formatting checks everywhere in the codebase (including all tests).
 - **FEAT**: Enforced Pylint checks on the `tests/` directory as well as all production modules and entry points, achieving a perfect **10.00/10** Pylint score codebase-wide.
-- **CI/CD**: Added Ruff checks and codebase-wide Pylint verification to the local test runner (`run_suite.sh`), the Docker test pipeline (`Dockerfile.test`), and the GitHub Actions CI workflow (`ci.yml`).
+- **CI/CD**: Added Ruff checks and codebase-wide Pylint verification to the local test runner (`run_suite.sh`), the Docker test pipeline (`docker/Dockerfile.test`), and the GitHub Actions CI workflow (`ci.yml`).
 - **FEAT**: Segmented telemetry tracking. Introduced daily and cumulative usage metrics segmented by endpoint category (`/asr`, `/detect-language`, `/v1/audio/...`), with automatic legacy database backfilling.
 - **FEAT**: Split monolithic dashboard into modular components. Refactored the analytics dashboard into modular HTML, CSS, and JS template assets.
 - **DEPS**: Upgraded FastAPI to `>=0.138.0` and Swagger UI to `v5.32.6` to support the latest web service and interactive API documentation features.

@@ -31,10 +31,10 @@ Write-Output "Generating Coverage Badge"
 Write-Output "========================================"
 
 # Generate the SVG badge from coverage.xml using genbadge.
-genbadge coverage -i coverage.xml -o assets/coverage.svg
+genbadge coverage -i coverage.xml -o docs/assets/coverage.svg
 
-if ($LASTEXITCODE -eq 0 -and (Test-Path "assets/coverage.svg") -and ((Get-Item "assets/coverage.svg").Length -gt 0)) {
-    Write-Output "Coverage badge generated: assets/coverage.svg"
+if ($LASTEXITCODE -eq 0 -and (Test-Path "docs/assets/coverage.svg") -and ((Get-Item "docs/assets/coverage.svg").Length -gt 0)) {
+    Write-Output "Coverage badge generated: docs/assets/coverage.svg"
 }
 else {
     Write-Output "Failed to generate coverage badge!"
@@ -42,4 +42,4 @@ else {
 }
 
 Write-Output ""
-Write-Output "Done! Coverage badge saved to assets/coverage.svg"
+Write-Output "Done! Coverage badge saved to docs/assets/coverage.svg"

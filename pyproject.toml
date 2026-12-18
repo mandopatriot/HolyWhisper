@@ -105,7 +105,7 @@ bandit = "1.9.4"
 pip-audit = "2.10.1"
 
 
-# Fixture-generation tooling. Deliberately optional and NOT installed in Dockerfile.test:
+# Fixture-generation tooling. Deliberately optional and NOT installed in docker/Dockerfile.test:
 # piper-tts pulls in onnxruntime (~200 MB), which would inflate every CI image pull and
 # widen the pip-audit surface the lint stage scans, to install something CI never runs --
 # the committed core-tier fixtures are read, never regenerated, in CI. Developers who need
@@ -180,3 +180,70 @@ target-version = ["py312"]
 [tool.isort]
 profile = "black"
 line_length = 140
+
+# Pylint for production code (tests use tests/config/pylintrc). Was .pylintrc.
+[tool.pylint.main]
+init-hook = "import sys, os, sysconfig; [sys.path.insert(0, p) for folder in ('.venv', 'venv') if os.path.isdir(os.path.abspath(folder)) for p in {sysconfig.get_paths(vars={'base': os.path.abspath(folder)}).get(k) for k in ('purelib', 'platlib')} if p and p not in sys.path]"
+ignore = ["CVS"]
+persistent = true
+jobs = 0
+unsafe-load-any-extension = false
+
+[tool.pylint.reports]
+output-format = "text"
+reports = false
+evaluation = "10.0 - ((float(5 * error + warning + refactor + convention) / statement) * 10)"
+
+[tool.pylint.format]
+max-line-length = 140
+indent-string = "    "
+
+[tool.pylint.basic]
+good-names = ["i", "j", "k", "ex", "Run", "_", "fp", "id", "ip", "e", "v", "Separator"]
+
+[tool.pylint.design]
+max-args = 10
+max-locals = 20
+max-branches = 20
+max-statements = 140
+max-parents = 7
+max-attributes = 15
+max-bool-expr = 5
+max-module-lines = 600
+
+
+# Was pytest.ini.
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+python_classes = ["Test*"]
+python_functions = ["test_*"]
+cache_dir = "/var/cache/whisper-pro-asr-tools/pytest"
+addopts = "--cov=. --cov-report=term-missing --cov-report=xml --cov-config=pyproject.toml"
+markers = [
+  "real_asr: drives a live service over HTTP; requires RUN_REAL_ASR=1.",
+  "real_audio: uses generated or committed audio-matrix fixtures.",
+  "gpu: requires a real GPU (nvidia-smi) on the host; never runs in CI.",
+  "slow: multi-minute wall clock; excluded from the default CI test stage.",
+  "smoke: representative fast subset of the real-audio matrix (target: under 20 minutes).",
+  "benchmark: engine evaluation (WER/CER, RTF, detection); measures rather than asserts; requires RUN_ASR_BENCHMARK=1.",
+]
+filterwarnings = [
+  "ignore:Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead\\.:DeprecationWarning",
+]
+
+# Was .coveragerc.
+[tool.coverage.run]
+parallel = true
+source = ["modules", "whisper_pro_asr.py"]
+# ./_* is scratch the real-media runners drop at the repository root (see .gitignore): coverage runs with
+# --cov=., so a probe in flight put its helper in coverage.xml at 0% and failed the per-file threshold.
+# Anchored to the root: a bare `_*` also omitted every `__init__.py`.
+omit = ["tests/*", "*/tests/*", "*/__pycache__/*", "./_*"]
+
+[tool.coverage.report]
+# Deliberately no fail_under here: pytest-cov reads it independently and would fail each partial
+# (bulk and serial) run. The 90% gate runs once, via `coverage report --fail-under=90` in
+# tests/run_suite.sh after `coverage combine`.
+show_missing = true
+exclude_lines = ["pragma: no cover", "raise NotImplementedError"]
