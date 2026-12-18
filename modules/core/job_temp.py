@@ -84,8 +84,12 @@ def _hold(task_id: str, folder: str) -> None:
         return
     try:
         descriptor = os.open(os.path.join(folder, LOCK_NAME), os.O_CREAT | os.O_RDWR, 0o600)
+    except OSError:
+        return
+    try:
         fcntl.flock(descriptor, fcntl.LOCK_EX)
     except OSError:
+        os.close(descriptor)
         return
     with _LOCK:
         _HELD[task_id] = descriptor

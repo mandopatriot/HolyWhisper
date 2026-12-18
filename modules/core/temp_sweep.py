@@ -21,13 +21,21 @@ logger = logging.getLogger(__name__)
 
 #: Older than this, a temp WAV belongs to no running request (the longest film decodes well under it).
 MAX_AGE_SEC = 6 * 3600
-#: Exactly the names the app writes, so a user's file in a shared folder never matches: tempfile's
-#: intermediate WAVs (``tmp`` + 8 of its characters + ``.wav``), request uploads copied to disk
-#: (``upload_<uuid hex>`` + the upload's extension of at most 5 characters), and selective
-#: isolation's stretches (``selective-music|spliced-<uuid hex>.wav``).
+#: Exactly the names the app writes, so a user's file in a shared folder never matches:
+#: - tempfile's intermediate WAVs: ``tmp`` + its 8 characters + ``.wav``, or the UVR full-band
+#:   preparation ``tmp<8>.uvr-full-band.wav`` (utils.FULL_BAND_UVR_SUFFIX);
+#: - UVR stems written next to one on an out-of-space fallback: audio-separator names them
+#:   ``<input base>_(<Stem>)_<model>.wav``, its sanitizer collapsing ``__`` and stripping a
+#:   trailing ``_``, so the base keeps 1 to 8 of tempfile's characters; it writes each through a
+#:   hidden partial, ``.<stem name>.<8 random>.wav``, which a failed write leaves behind;
+#: - request uploads copied to disk: ``upload_<uuid hex>`` + the upload's extension (at most 5);
+#: - selective isolation's stretches: ``selective-music|spliced-<uuid hex>.wav``.
+_STEM = r"tmp[a-z0-9_]{1,8}(?:\.uvr-full-band)?_\([A-Za-z0-9 _-]+\)(?:_[^/]+)?\.wav"
 PATTERNS = (
-    re.compile(r"tmp[a-z0-9_]{8}\.wav"),
-    re.compile(r"upload_[0-9a-f]{32}\.[^./\\]{0,5}"),
+    re.compile(r"tmp[a-z0-9_]{8}(?:\.uvr-full-band)?\.wav"),
+    re.compile(_STEM),
+    re.compile(r"\." + _STEM + r"\.[a-z0-9_]{8}\.wav"),
+    re.compile(r"upload_[0-9a-f]{32}\.[^./]{0,5}"),
     re.compile(r"selective-(?:music|spliced)-[0-9a-f]{32}\.wav"),
 )
 #: Folders the app itself makes in the temp folder; never swept, and not reported as foreign.

@@ -192,6 +192,11 @@ def test_an_age_zero_sweep_removes_only_the_app_s_own_names(tmp_path, caplog):
         ("upload_0123456789abcdef0123456789abcdef.mka", "upload_0123456789abcdef0123456789abcdef.backup"),
         ("selective-spliced-0123456789abcdef0123456789abcdef.wav", "selective-notes.wav"),
         ("selective-spliced-0123456789abcdef0123456789abcdef.wav", "selective-music-0123456789abcdef0123456789abcdef.txt"),
+        ("tmpk3_x9qzb.uvr-full-band.wav", "tmpk3_x9qzb.full-band.wav"),
+        ("tmpk3_x9qzb_(Vocals)_UVR-MDX-NET-Inst_HQ_3.wav", "my_(Vocals)_UVR-MDX-NET-Inst_HQ_3.wav"),
+        ("tmpk3_x9.uvr-full-band_(Vocals)_UVR-MDX-NET-Inst_HQ_3.wav", "tmpk3_x9_(Vocals)_HQ_3.flac"),
+        (".tmpj9lbwpfn_(Vocals)_UVR-MDX-NET-Inst_HQ_3.wav.51rpsoez.wav", ".my_(Vocals)_HQ_3.wav.51rpsoez.wav"),
+        ("upload_0123456789abcdef0123456789abcdef.a\\b", "upload_0123456789abcdef0123456789abcdef.toolong"),
     ],
 )
 def test_a_near_miss_name_survives_an_age_zero_sweep(tmp_path, ours, near_miss):
