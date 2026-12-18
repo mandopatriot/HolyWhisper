@@ -8,6 +8,7 @@ import pytest
 
 from modules.core import utils
 from modules.inference import scheduler
+from tests.polling_helpers import poll_until
 
 
 @pytest.fixture(autouse=True)
@@ -65,9 +66,8 @@ def test_wait_for_priority_sets_flags(monkeypatch):
         t = threading.Thread(target=run_wait)
         t.start()
 
-        time.sleep(0.2)
-        assert scheduler.STATE.priority_requests == 1
-        assert scheduler.STATE.pause_requested.is_set()
+        # Polled, not a fixed sleep: thread t may not have run yet on a loaded runner.
+        assert poll_until(lambda: scheduler.STATE.priority_requests == 1 and scheduler.STATE.pause_requested.is_set())
         assert not scheduler.STATE.resume_event.is_set()
 
         # Cleanup

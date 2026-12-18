@@ -4,13 +4,63 @@ import threading
 import time
 from unittest import mock
 
+from modules.core import utils
 from modules.inference import scheduler
 from modules.inference.runtime import model_manager
-from tests.inference.scheduler.priority.test_priority_concurrency import (
-    helper_run_priority,
-    helper_run_priority_counted,
-    helper_run_transcription,
-)
+from tests.inference.scheduler.priority.test_priority_concurrency import helper_run_priority, helper_run_transcription
+from tests.polling_helpers import poll_until
+
+# Scenarios that need threads at a given point wait for it (poll_until, an Event, a Barrier)
+# rather than sleeping a fixed time: under full-suite load a fixed head start did not hold, and
+# test_detectlang_uses_parallel_priority_units_when_two_asr_yielded failed now and then.
+
+
+def _running(events, prefix):
+    """How many of the ``prefix`` threads have reported a unit."""
+    return sum(1 for e in list(events) if e.startswith(prefix) and "_running_on_" in e)
+
+
+def _run_transcription_until(events, name, stop, step_delay=0.05):
+    """A standard task that keeps checking for preemption until the test sets ``stop``."""
+    utils.THREAD_CONTEXT.reset()
+    model_manager.increment_active_session()
+    try:
+        with model_manager.early_task_registration(is_priority=False):
+            with model_manager.model_lock_ctx() as (_, unit_id):
+                events.append(f"transcription_{name}_running_on_{unit_id}")
+                while not stop.wait(step_delay):
+                    model_manager._check_preemption()
+                events.append(f"transcription_{name}_done")
+    finally:
+        model_manager.decrement_active_session()
+
+
+def _run_priority_paired(events, name, counters, lock, pair):
+    """A priority task that, once on a unit, waits for a second one to be on a unit too.
+
+    The Barrier proves two priority tasks held units at the same moment, whatever the load. If
+    only one unit is ever handed out it times out, and the overlap stays at 1.
+    """
+    utils.THREAD_CONTEXT.reset()
+    model_manager.increment_active_session()
+    try:
+        with model_manager.early_task_registration(is_priority=True):
+            model_manager.wait_for_priority()
+            events.append(f"priority_{name}_waited")
+            with model_manager.model_lock_ctx(priority=True) as (_, unit_id):
+                with lock:
+                    counters["running_priority"] += 1
+                    counters["max_running_priority"] = max(counters["max_running_priority"], counters["running_priority"])
+                events.append(f"priority_{name}_running_on_{unit_id}")
+                try:
+                    pair.wait(timeout=5.0)
+                except threading.BrokenBarrierError:
+                    events.append(f"priority_{name}_ran_alone")
+                with lock:
+                    counters["running_priority"] -= 1
+                events.append(f"priority_{name}_done")
+    finally:
+        model_manager.decrement_active_session()
 
 
 def _exercise_zero_hardware_units_execution():
@@ -28,15 +78,19 @@ def _exercise_zero_hardware_units_execution():
         model_manager.PREPROCESSOR_POOL["CPU"] = mock.MagicMock()
 
         events = []
-        t_trans = threading.Thread(target=helper_run_transcription, args=(events, "1", 3, 0.3))
+        stop = threading.Event()
+        t_trans = threading.Thread(target=_run_transcription_until, args=(events, "1", stop), daemon=True)
         t_p = threading.Thread(target=helper_run_priority, args=(events, "P", 0.1))
 
         t_trans.start()
-        time.sleep(0.1)
+        reached = poll_until(lambda: _running(events, "transcription_1") == 1)
+        if not reached:
+            stop.set()  # let the worker end, so a failed rendezvous fails the test instead of hanging it
+        assert reached
         t_p.start()
-
-        t_trans.join(timeout=10.0)
         t_p.join(timeout=10.0)
+        stop.set()  # the transcription ends only after the priority task, whatever the load
+        t_trans.join(timeout=10.0)
 
         return {
             "threads_done": not t_trans.is_alive() and not t_p.is_alive(),
@@ -67,7 +121,8 @@ def _exercise_priority_non_preemptive():
         t_prio = threading.Thread(target=helper_run_priority, args=(events, "P", 0.1))
 
         t_trans.start()
-        time.sleep(0.1)
+        # The transcription must hold NPU.0 first, so the priority task finds GPU.0 idle.
+        assert poll_until(lambda: _running(events, "transcription_1") == 1)
         t_prio.start()
 
         t_trans.join(timeout=10.0)
@@ -179,31 +234,28 @@ def _exercise_parallel_detectlang_two_asr_yielded():
         events = []
         lock = threading.Lock()
         counters = {"running_priority": 0, "max_running_priority": 0}
+        stop = threading.Event()
+        pair = threading.Barrier(2)
 
-        t_asr_1 = threading.Thread(target=helper_run_transcription, args=(events, "A1", 5, 0.12))
-        t_asr_2 = threading.Thread(target=helper_run_transcription, args=(events, "A2", 5, 0.12))
+        t_asr_1 = threading.Thread(target=_run_transcription_until, args=(events, "A1", stop), daemon=True)
+        t_asr_2 = threading.Thread(target=_run_transcription_until, args=(events, "A2", stop), daemon=True)
         t_asr_1.start()
         t_asr_2.start()
-        time.sleep(0.15)
+        # Both ASR tasks hold their units before any priority task arrives.
+        reached = poll_until(lambda: _running(events, "transcription_A") == 2)
+        if not reached:
+            stop.set()  # let the workers end, so a failed rendezvous fails the test instead of hanging it
+        assert reached
 
-        t_p1 = threading.Thread(target=helper_run_priority_counted, args=(events, "P1", counters, lock, 0.2))
-        t_p2 = threading.Thread(target=helper_run_priority_counted, args=(events, "P2", counters, lock, 0.2))
-        t_p3 = threading.Thread(target=helper_run_priority_counted, args=(events, "P3", counters, lock, 0.2))
-        t_p4 = threading.Thread(target=helper_run_priority_counted, args=(events, "P4", counters, lock, 0.2))
-        t_p1.start()
-        time.sleep(0.03)
-        t_p2.start()
-        time.sleep(0.03)
-        t_p3.start()
-        time.sleep(0.03)
-        t_p4.start()
-
-        t_p1.join(timeout=12.0)
-        t_p2.join(timeout=12.0)
-        t_p3.join(timeout=12.0)
-        t_p4.join(timeout=12.0)
+        prio = [threading.Thread(target=_run_priority_paired, args=(events, f"P{n}", counters, lock, pair)) for n in range(1, 5)]
+        for t in prio:
+            t.start()
+        for t in prio:
+            t.join(timeout=12.0)
+        stop.set()
         t_asr_1.join(timeout=12.0)
         t_asr_2.join(timeout=12.0)
+        t_p1, t_p2, t_p3, t_p4 = prio
 
         return {
             "prio_threads_done": not t_p1.is_alive() and not t_p2.is_alive() and not t_p3.is_alive() and not t_p4.is_alive(),

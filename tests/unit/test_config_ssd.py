@@ -12,14 +12,6 @@ from unittest import mock
 import pytest
 
 import modules.core.config as config_module
-from modules.core import utils
-
-
-@pytest.fixture(autouse=True)
-def _no_running_task(monkeypatch):
-    """These check get_temp_dir's own choice: outside a task, so a task id another test left in the
-    thread context doesn't send the fallback to that task's overflow folder (job_temp)."""
-    monkeypatch.setattr(utils.THREAD_CONTEXT, "task_id", None, raising=False)
 
 
 @pytest.mark.usefixtures("restore_config_after_reload")
@@ -97,6 +89,8 @@ class TestConfigSSD:
                 raise PermissionError("Permission denied")
 
         with mock.patch.dict(os.environ, env):
+            # LOG_DIR follows the state dir here, so the suite's WHISPER_LOG_DIR redirect (tests/__init__.py) is dropped.
+            os.environ.pop("WHISPER_LOG_DIR", None)
             with (
                 mock.patch("os.makedirs", side_effect=mock_makedirs),
                 # _resolve_writable_dir also probes with a real create+delete

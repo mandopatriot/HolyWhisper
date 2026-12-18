@@ -49,8 +49,10 @@ def test_status_units_truncates_a_long_device_name(capsys, monkeypatch):
 
     assert status_units.main() == 0
 
-    assert "A" * 26 in capsys.readouterr().out
-    assert "A" * 27 not in capsys.readouterr().out
+    # One read: readouterr() empties the buffer, so a second read checked an empty string.
+    out = capsys.readouterr().out
+    assert "A" * 26 in out
+    assert "A" * 27 not in out
 
 
 def test_status_units_reports_unreadable_status_rather_than_raising(capsys, monkeypatch):

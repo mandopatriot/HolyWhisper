@@ -2,6 +2,7 @@
 
 import os
 import time
+from types import SimpleNamespace
 from unittest import mock
 
 import pytest
@@ -80,9 +81,21 @@ class TestCache:
             prep_manager._purge_stale_cache()
 
 
-def test_lazy_import():
-    res = preprocessing._lazy_import_separator()
-    assert res is not None or res is None
+def test_lazy_import_returns_audio_separators_class(monkeypatch):
+    """The first call imports audio_separator.separator and keeps its Separator class."""
+    stub = SimpleNamespace(Separator=type("Separator", (), {}))
+    monkeypatch.setattr(preprocessing, "Separator", None)
+    with mock.patch.object(preprocessing.importlib, "import_module", return_value=stub) as imported:
+        assert preprocessing._lazy_import_separator() is stub.Separator
+        assert preprocessing._lazy_import_separator() is stub.Separator
+    imported.assert_called_once_with("audio_separator.separator")
+
+
+def test_lazy_import_without_audio_separator_returns_none(monkeypatch):
+    """A missing audio-separator gives None, not an exception."""
+    monkeypatch.setattr(preprocessing, "Separator", None)
+    with mock.patch.object(preprocessing.importlib, "import_module", side_effect=ImportError("absent")):
+        assert preprocessing._lazy_import_separator() is None
 
 
 class TestCandidateOutputDirs:
