@@ -20,22 +20,26 @@ async function updateStats() {
     if (!refreshEnabled) return;
     const requestSeq = ++latestStatusRequestSeq;
     try {
-        // /status carries no history or task details: those come from /history and
-        // /system/tasks/{id}, which need the admin key when ADMIN_API_KEY is set.
-        const [data, history] = await Promise.all([_fetchStatusData(), _fetchHistoryData()]);
-        if (requestSeq !== latestStatusRequestSeq) {
-            return;
+        const data = await _loadStatusWithDetails(requestSeq);
+        if (data) {
+            _renderStatusData(data);
         }
-        if (!_hasValidStatusData(data)) {
-            return;
-        }
-        data.history = history;
-        await _attachOpenTaskDetails(data);
-        _renderStatusData(data);
     } catch (e) { console.error(e); }
 }
 
-// Never throws: a failed /history must not keep a good /status from rendering.
+// /status carries no history or task details: those come from /history and /system/tasks/{id},
+// which need the admin key when ADMIN_API_KEY is set. Null when the status is unusable, or when a
+// newer refresh started meanwhile (checked again after the details, so it never renders over one).
+async function _loadStatusWithDetails(requestSeq) {
+    const [data, history] = await Promise.all([_fetchStatusData(), _fetchHistoryData()]);
+    if (requestSeq !== latestStatusRequestSeq || !_hasValidStatusData(data)) {
+        return null;
+    }
+    data.history = history;
+    await _attachOpenTaskDetails(data);
+    return requestSeq === latestStatusRequestSeq ? data : null;
+}
+
 async function _fetchHistoryData() {
     try {
         const response = await fetch('/history', { headers: getAuthHeaders(null, true) });

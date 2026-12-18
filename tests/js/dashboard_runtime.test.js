@@ -444,6 +444,29 @@ describe("runtime.js", () => {
       expect(dom.window.document.getElementById("app-version").innerText).toBe("Version 1.3.0");
     });
 
+    it("does not render a refresh whose task details arrive after a newer refresh", async () => {
+      let releaseDetail;
+      const slowDetail = new Promise((resolve) => {
+        releaseDetail = () => resolve({ ok: true, json: async () => ({ live_text: "old", logs: [] }) });
+      });
+      let statusCalls = 0;
+      fetchMock.mockImplementation(async (url) => {
+        if (url === "/history") return { ok: true, json: async () => [] };
+        if (String(url).startsWith("/system/tasks/")) return statusCalls === 1 ? slowDetail : { ok: true, json: async () => ({}) };
+        statusCalls += 1;
+        const status = buildStatusData({ version: statusCalls === 1 ? "stale" : "fresh" });
+        status.tasks = [{ task_id: "open-1" }];
+        return { ok: true, json: async () => status };
+      });
+      evalInContext(context, `expandedElements.add("task-0_live")`);
+      const first = context.updateStats();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await context.updateStats();
+      releaseDetail();
+      await first;
+      expect(dom.window.document.getElementById("app-version").innerText).toBe("Version fresh");
+    });
+
     it("still renders when an open task's detail fails at the network level", async () => {
       const status = buildStatusData();
       status.tasks = [{ task_id: "open-1" }];
