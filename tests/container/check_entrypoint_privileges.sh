@@ -111,10 +111,17 @@ start ep-mode -e PUID=1000 -v "$work/readonly:/app/data"
 [ "$(docker exec ep-mode stat -c '%u %A' /app/data)" = "1000 drwxr-xr-x" ] || fail "ep-mode: /app/data is $(docker exec ep-mode stat -c '%u %A' /app/data)"
 
 # (g) A symlink in a mounted folder: the link is chowned, its target never is.
-mkdir "$work/data"
+# The folder is root's, so it's really handed over (whoever runs this); a root 0500 folder mounted
+# outside it, behind a link, must keep its owner and mode through both chown and chmod.
+mkdir "$work/data" "$work/outside"
 ln -s /etc/passwd "$work/data/link"
 ln -s /etc "$work/data/dirlink"
-start ep-link -e PUID=1000 -v "$work/data:/app/data"
+ln -s /mnt/outside "$work/data/outlink"
+as_root chown -h 0:0 "$work/data" "$work/data/link" "$work/data/dirlink" "$work/data/outlink" "$work/outside"
+as_root chmod 0500 "$work/outside"
+start ep-link -e PUID=1000 -v "$work/data:/app/data" -v "$work/outside:/mnt/outside"
+[ "$(docker exec ep-link stat -c '%u:%g' /app/data)" = "1000:1000" ] || fail "ep-link: /app/data wasn't handed over"
+[ "$(docker exec ep-link stat -c '%u %a' /mnt/outside)" = "0 500" ] || fail "ep-link: chown or chmod went through a link to /mnt/outside"
 [ "$(docker exec ep-link stat -c '%u' /etc/passwd)" = "0" ] || fail "ep-link: /etc/passwd's owner changed"
 [ "$(docker exec ep-link stat -c '%u' /app/data/link)" = "1000" ] || fail "ep-link: the link itself wasn't chowned"
 # A link to a folder isn't descended into either: /etc and what's in it keep root.
