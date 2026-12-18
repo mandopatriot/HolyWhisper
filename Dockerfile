@@ -119,6 +119,12 @@ RUN --mount=type=cache,target=/root/.cache \
   # Remove ambiguous global ONNX Runtime installs pulled transitively. Every target
   # gets its runtime from /app/libs/<vendor> instead.
   (python3 -m pip uninstall -y onnxruntime onnxruntime-openvino onnxruntime-gpu || true) && \
+  # diffq is CC BY-NC 4.0 (non-commercial). audio-separator pulls it in only for Demucs's
+  # quantized models; the MDX-Net models HolyWhisper isolates vocals with never import it
+  # (scripts/docker/verify_mdx_without_diffq.sh, run in every target). Left out, and the build fails if it's
+  # still importable.
+  python3 -m pip uninstall -y diffq && \
+  python3 -c "import importlib.util, sys; sys.exit(importlib.util.find_spec('diffq') is not None)" && \
   # UVR's torch path loads the Torch CUDA dependency set dynamically, including NCCL,
   # cuSPARSELt, and NVSHMEM. Keep the set intact even for a single-GPU model.
   /usr/local/build/strip_build_artifacts.sh
@@ -147,8 +153,14 @@ RUN --mount=type=cache,target=/root/.cache \
   poetry config installer.max-workers 2 && \
   PYTHONDONTWRITEBYTECODE=1 poetry install --without dev --with ml && \
   (python3 -m pip uninstall -y onnxruntime onnxruntime-openvino onnxruntime-gpu || true) && \
+  # diffq is CC BY-NC 4.0 (non-commercial). audio-separator pulls it in only for Demucs's
+  # quantized models; the MDX-Net models HolyWhisper isolates vocals with never import it
+  # (scripts/docker/verify_mdx_without_diffq.sh, run in every target). Left out, and the build fails if it's
+  # still importable.
+  python3 -m pip uninstall -y diffq && \
+  python3 -c "import importlib.util, sys; sys.exit(importlib.util.find_spec('diffq') is not None)" && \
   # Required by no installed package and never imported unguarded (transformers only sets its
-  # log level in logging_setup); Cython is diffq's build-time tool. ~93MB, in this same layer.
+  # log level in logging_setup); Cython was diffq's build-time tool. ~93MB, in this same layer.
   python3 -m pip uninstall -y transformers cuda-bindings cython && \
   # pip's openvino wheel (~183MB) is shadowed: the OpenVINO base puts its own copy first on
   # PYTHONPATH. Dropped only there; verify_openvino_versions.py then checks the base's release
@@ -253,7 +265,7 @@ FROM deps-cpu AS cpu
 ENV WHISPER_IMAGE_EDITION=cpu
 COPY --from=ort-builder /out/cpu /app/libs/cpu
 USER root
-RUN /usr/local/build/strip_build_artifacts.sh
+RUN /usr/local/build/strip_build_artifacts.sh && /usr/local/build/verify_mdx_without_diffq.sh
 USER nobody
 EXPOSE 9000
 # The commit this image was built from (shown as "build" in / and /status). Last, so a new
@@ -267,7 +279,7 @@ ENV WHISPER_IMAGE_EDITION=intel
 COPY --from=ort-builder /out/cpu /app/libs/cpu
 COPY --from=ort-builder /out/intel /app/libs/intel
 USER root
-RUN /usr/local/build/strip_build_artifacts.sh
+RUN /usr/local/build/strip_build_artifacts.sh && /usr/local/build/verify_mdx_without_diffq.sh
 USER nobody
 EXPOSE 9000
 # The commit this image was built from (shown as "build" in / and /status). Last, so a new
@@ -281,7 +293,7 @@ ENV WHISPER_IMAGE_EDITION=nvidia
 COPY --from=ort-builder /out/cpu /app/libs/cpu
 COPY --from=ort-builder /out/nvidia /app/libs/nvidia
 USER root
-RUN /usr/local/build/strip_build_artifacts.sh
+RUN /usr/local/build/strip_build_artifacts.sh && /usr/local/build/verify_mdx_without_diffq.sh
 USER nobody
 EXPOSE 9000
 # The commit this image was built from (shown as "build" in / and /status). Last, so a new
@@ -296,7 +308,7 @@ COPY --from=ort-builder /out/cpu /app/libs/cpu
 COPY --from=ort-builder /out/nvidia /app/libs/nvidia
 COPY --from=ort-builder /out/intel /app/libs/intel
 USER root
-RUN /usr/local/build/strip_build_artifacts.sh
+RUN /usr/local/build/strip_build_artifacts.sh && /usr/local/build/verify_mdx_without_diffq.sh
 USER nobody
 EXPOSE 9000
 # The commit this image was built from (shown as "build" in / and /status). Last, so a new
@@ -316,7 +328,7 @@ COPY --from=ort-builder /out/nvidia /app/libs/nvidia
 COPY --from=whisperx-libs /out/whisperx /app/libs/whisperx
 ENV WHISPERX_LIB_PATH=/app/libs/whisperx
 USER root
-RUN /usr/local/build/strip_build_artifacts.sh
+RUN /usr/local/build/strip_build_artifacts.sh && /usr/local/build/verify_mdx_without_diffq.sh
 # Same executable-stack audit the full target runs; WhisperX ships the libraries it covers.
 RUN /usr/local/build/clear_execstack.sh
 USER nobody
@@ -360,7 +372,7 @@ COPY --from=whisperx-libs /out/whisperx /app/libs/whisperx
 ENV WHISPERX_LIB_PATH=/app/libs/whisperx
 USER root
 RUN /usr/local/build/verify_ort_provider_links.sh
-RUN /usr/local/build/strip_build_artifacts.sh
+RUN /usr/local/build/strip_build_artifacts.sh && /usr/local/build/verify_mdx_without_diffq.sh
 RUN /usr/local/build/clear_execstack.sh
 USER nobody
 EXPOSE 9000
