@@ -1,6 +1,7 @@
 name: Security scan
 
-# On every push to main, weekly (main is the default branch, where GitHub runs schedules), and on demand:
+# On every push to main, weekly (main is the default branch, where GitHub runs schedules), on demand, and on a pull
+# request that changes the scan's tools or this workflow (scan only, no issue):
 # pip-audit of poetry.lock, npm audit of package-lock.json, Trivy (HIGH and CRITICAL) of the published main image,
 # and Trivy's secret scanner over the repository. Findings go to one rolling issue, "Weekly security scan", opened or
 # reopened and updated when something is found, closed when a run is clean. The run summary carries the report for
@@ -13,6 +14,15 @@ on:
   push:
     branches:
       - main
+  # A pull request that changes the scan's own tools or this workflow runs the scan too, so a tool bump is
+  # tested before it merges. It files no issue (the report job skips pull requests), and it fails when a tool
+  # can't even start (see "The tools run").
+  pull_request:
+    branches:
+      - main
+    paths:
+      - ".github/security/**"
+      - ".github/workflows/security-scan.yml"
   schedule:
     - cron: "17 5 * * 1"
   workflow_dispatch:
@@ -22,7 +32,9 @@ permissions: {}
 concurrency:
   # Push scans share a group, and a newer push's scan takes over from an older one (it covers everything the older
   # one would). Weekly and manual runs have their own group and never cancel a push scan.
-  group: security-scan-${{ github.event_name == 'push' && 'push' || 'other' }}
+  group: >-
+    security-scan-${{ github.event_name == 'push' && 'push' ||
+    github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || 'other' }}
   cancel-in-progress: ${{ github.event_name == 'push' }}
 
 jobs:
@@ -109,6 +121,12 @@ jobs:
           done
           echo "$rc" > /tmp/pip-audit.rc
 
+      - name: The tools run (pull requests)
+        # The scan steps record each tool's exit code instead of failing, so a tool that can't import (a missing
+        # dependency in the hash-pinned set, say) would look like a finding. On a pull request, fail instead.
+        if: github.event_name == 'pull_request'
+        run: /tmp/pip-audit/bin/pip-audit --version
+
       - name: npm audit (package-lock.json)
         if: steps.wait.outputs.superseded != 'true'
         run: |
@@ -181,7 +199,7 @@ jobs:
     # turns, and a push result that is no longer the head of main is dropped as stale (report.sh).
     needs: scan
     if: >-
-      always() && github.repository == 'mandopatriot/HolyWhisper' &&
+      always() && github.repository == 'mandopatriot/HolyWhisper' && github.event_name != 'pull_request' &&
       needs.scan.result != 'cancelled' && needs.scan.result != 'skipped' &&
       needs.scan.outputs.superseded != 'true'
     runs-on: ubuntu-24.04
