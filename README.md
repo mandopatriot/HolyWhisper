@@ -50,7 +50,6 @@ export ADMIN_API_KEY="$(openssl rand -hex 32)"   # keep it, the settings page as
 docker run -d --name holywhisper -p 9000:9000 --user "$(id -u):$(id -g)" -e HOME=/tmp \
   -e ADMIN_API_KEY="${ADMIN_API_KEY:?set it first}" \
   --device /dev/dri:/dev/dri --group-add "$(stat -c '%g' /dev/dri/renderD* | head -1)" \
-  -e ASR_ENGINE=INTEL-WHISPER -e INTEL_WORD_TIMESTAMPS=true -e ENABLE_VOCAL_SEPARATION=true \
   -v ./model_cache:/app/model_cache -v ./data:/app/data \
   ghcr.io/mandopatriot/holywhisper:intel
 ```
@@ -72,9 +71,6 @@ services:
       - "${HOST_INTEL_RENDER_GID:?set HOST_INTEL_RENDER_GID in .env}"
     environment:
       - HOME=/tmp
-      - ASR_ENGINE=INTEL-WHISPER
-      - INTEL_WORD_TIMESTAMPS=true
-      - ENABLE_VOCAL_SEPARATION=true
       # In .env: echo "ADMIN_API_KEY=$(openssl rand -hex 32)" >> .env
       - ADMIN_API_KEY=${ADMIN_API_KEY:?set ADMIN_API_KEY in .env}
       - API_KEY=${API_KEY:-}  # see below before setting it
@@ -89,8 +85,9 @@ transcription, but neither Bazarr's Whisper provider nor the Whisper Subtitles p
 key yet. So with either of them leave `API_KEY` empty and keep port 9000 on your own network,
 never forwarded from the internet. OpenAI-style clients that send a key work with it set.
 
-For the CPU, use the `cpu` tag and leave out `devices`, `group_add` and the `INTEL_` line. In
-Bazarr, add the Whisper provider with the address `http://<host>:9000`. The status page is at
+The `intel` image already transcribes on the Intel GPU (`INTEL-WHISPER`) with word timings and
+vocal isolation on. For the CPU, use the `cpu` tag and leave out `devices` and `group_add`; vocal
+isolation is off there, and `ENABLE_VOCAL_SEPARATION=true` turns it on. In Bazarr, add the Whisper provider with the address `http://<host>:9000`. The status page is at
 `http://<host>:9000`.
 
 ## Hardware
@@ -109,10 +106,10 @@ Bazarr, add the Whisper provider with the address `http://<host>:9000`. The stat
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `ASR_ENGINE` | `AUTO` (faster-whisper) | `INTEL-WHISPER` to transcribe on an Intel GPU. |
-| `ENABLE_VOCAL_SEPARATION` | `false` | Isolates the voices before decoding. About 0.1 s per second of audio extra, for more lines kept and fewer errors under music. |
+| `ASR_ENGINE` | `INTEL-WHISPER` in the `intel` images, `AUTO` (faster-whisper) in the others | The ASR engine. |
+| `ENABLE_VOCAL_SEPARATION` | `true` in the GPU images, `false` in `cpu` | Isolates the voices before decoding. About 0.1 s per second of audio extra, for more lines kept and fewer errors under music. |
 | `CENTER_CHANNEL` | `true` | Decodes a 5.1, 7.1 or Atmos track from its centre channel, where films put the dialogue. It needs the source file, so in Bazarr turn on "Pass video filename to Whisper". Bazarr's default upload is already mixed down to mono, and stereo is never touched. |
-| `INTEL_WORD_TIMESTAMPS` | `false` | Word timings on Intel. Needed for word-timed cues there. |
+| `INTEL_WORD_TIMESTAMPS` | `true` in the `intel` images | Word timings on Intel. Needed for word-timed cues there. |
 | `ASR_MODEL` | large-v3-turbo on the CPU and an Intel GPU, large-v3 on an NVIDIA GPU | Other Whisper weights. Turbo can't translate, so a `task=translate` request swaps to large-v3 for that request and back afterwards (`TRANSLATE_WITH_LARGE_V3`, on by default). |
 | `API_KEY`, `ADMIN_API_KEY` | (empty) | Set both when the port is reachable from other machines. |
 | `VAD_SPEECH_PAD_MS` | 400 ms (faster-whisper), 500 ms (Intel) | Silence kept around each stretch of speech. More keeps more short lines and costs time ([TUNING](docs/TUNING.md)). |

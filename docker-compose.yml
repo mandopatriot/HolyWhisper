@@ -129,8 +129,12 @@ services:
 
       # --- [ENGINE CONFIGURATION] ---
       # Hardware Target: AUTO (Resolves CUDA -> AMD -> Intel GPU -> Intel NPU -> CPU),
-      # or explicit: CPU, CUDA, GPU, NPU, AMD
-      - ASR_DEVICE=${ASR_DEVICE:-AUTO}
+      # or explicit: CPU, CUDA, GPU, NPU, AMD.
+      # ASR_DEVICE, ASR_ENGINE, INTEL_WORD_TIMESTAMPS and ENABLE_VOCAL_SEPARATION are left out
+      # on purpose: each image sets its own defaults, and any line naming them here (even a bare
+      # `- ASR_ENGINE` with nothing set on the host) replaces the image's value. Uncomment one to
+      # override it; a value in .env reaches the container only through such a line.
+      # - ASR_DEVICE=AUTO  # uncomment to override the image default
       # Computation Precision: AUTO, int8, float16 (default: AUTO)
       - ASR_COMPUTE_TYPE=${ASR_COMPUTE_TYPE:-AUTO}
       # Model Weight Source (Faster-Whisper ID or local path). With PARAKEET or CANARY this
@@ -138,12 +142,13 @@ services:
       - ASR_MODEL=${ASR_MODEL:-}
       # ASR engine backend: AUTO, FASTER-WHISPER, INTEL-WHISPER, OPENAI-WHISPER, WHISPERX,
       # PARAKEET, CANARY.
-      # AUTO resolves to FASTER-WHISPER on every host, whatever accelerators are present.
-      # For accelerated ASR on Intel set INTEL-WHISPER. CTranslate2 has no OpenVINO backend, so
-      # AUTO decodes on the CPU there and the startup banner says so.
+      # The intel and intel-xpu images default to INTEL-WHISPER; the others to AUTO, which
+      # resolves to FASTER-WHISPER on every host, whatever accelerators are present.
+      # CTranslate2 has no OpenVINO backend, so FASTER-WHISPER decodes on the CPU on Intel, and
+      # the startup banner says so.
       # PARAKEET / CANARY run NVIDIA NeMo models (onnx-asr) for 25 European languages, with
       # a Whisper companion for language detection and everything else -- see README.
-      - ASR_ENGINE=${ASR_ENGINE:-AUTO}
+      # - ASR_ENGINE=INTEL-WHISPER  # uncomment to override the image default
       # NeMo engines only. NEMO_MODEL: nemo-parakeet-tdt-0.6b-v3 (PARAKEET default),
       # nemo-parakeet-tdt-0.6b-v2 (English only), nemo-canary-1b-v2 (CANARY default).
       - NEMO_MODEL=${NEMO_MODEL:-}
@@ -163,9 +168,9 @@ services:
       - HYBRID_ENGINES=${HYBRID_ENGINES:-false}
       # Intel Whisper long-media stability tuning (only used by INTEL-WHISPER)
       - INTEL_ASR_CHUNK_DURATION=300
-      # Word-level timestamps on INTEL-WHISPER (word_timestamps=true). Off by default: the
-      # word-timing pipeline decodes a little slower on every request, not only word requests.
-      - INTEL_WORD_TIMESTAMPS=${INTEL_WORD_TIMESTAMPS:-false}
+      # Word-level timestamps on INTEL-WHISPER (word_timestamps=true). On in the intel images,
+      # off elsewhere: the word-timing pipeline decodes a little slower on every request.
+      # - INTEL_WORD_TIMESTAMPS=true  # uncomment to override the image default
       - INTEL_WORD_LEAD_SEC=${INTEL_WORD_LEAD_SEC:-}  # empty: each model its own lead (large-v3 0.17 s, turbo 0.08 s)
       - INTEL_KEEP_DRIFTED_GRID_WORDS=${INTEL_KEEP_DRIFTED_GRID_WORDS:-false}
       # Recycle the INTEL worker past this much GPU memory. Empty = the card's reported memory
@@ -325,8 +330,9 @@ services:
       - UVR_FULL_BAND=${UVR_FULL_BAND:-false}
       # Vocal Separation Logic Toggles
       #
-      # Off by default, and configurable rather than hardcoded -- a bare `true` here
-      # silently overrode both config.py's default and any value the operator exported.
+      # On in the GPU images and off in cpu (the image sets it; uncomment the line below to override).
+      # The measurement below is clean test clips, where isolation buys nothing; it's on for
+      # GPU images because real films carry music and effects under the dialogue.
       #
       # Measured on an RTX 5090, same clips, same engine, only this flag changing (two
       # runs each, byte-identical, so the deltas are not noise):
@@ -346,7 +352,7 @@ services:
       #
       # Worth turning on for music-heavy source material, where there is genuinely
       # non-speech content to strip -- which is not what the test corpus represents.
-      - ENABLE_VOCAL_SEPARATION=${ENABLE_VOCAL_SEPARATION:-false}
+      # - ENABLE_VOCAL_SEPARATION=true  # uncomment to override the image default
       - ENABLE_LD_PREPROCESSING=true
       # Coalesce identical concurrent /detect-language requests (same local_path).
       - ENABLE_LD_REQUEST_COALESCING=true

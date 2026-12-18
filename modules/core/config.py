@@ -9,6 +9,7 @@ import importlib
 import logging
 import os
 
+from modules.core import job_temp
 from modules.core.config_helpers import (
     calculate_cpu_parallel_limit,
     detect_hardware,
@@ -222,16 +223,15 @@ def get_temp_dir(required_bytes=0):
     headroom plus ``required_bytes``, and ``PERSISTENT_TEMP_DIR`` otherwise -- including
     when the free-space check itself raises ``OSError`` (an unmounted tmpfs, a path that
     has gone away), or when ``TEMP_DIR`` exists but is not writable by the service user
-    (compose/Portainer omitted the ``tmpfs`` ``mode=1777`` mount). An unanswerable
-    question about the RAM disk, or a directory the process cannot write, is treated as
-    a reason not to use it.
+    (compose/Portainer omitted the ``tmpfs`` ``mode=1777`` mount): either is a reason
+    not to use it.
 
-    It does **not** raise, and it does **not** check the persistent directory against the
-    same threshold: the fallback is returned unconditionally, so a caller that needs
-    ``required_bytes`` guaranteed must still handle ENOSPC. That is deliberate -- the
-    persistent volume is the last resort, and failing here would leave no path at all.
+    A running task gets its own folder on persistent storage for that fallback (job_temp). It
+    does **not** raise or check the fallback's free space: a caller needing ``required_bytes``
+    guaranteed must still handle ENOSPC, since failing here would leave no path at all.
     """
-    return resolve_temp_dir(TEMP_DIR, PERSISTENT_TEMP_DIR, TEMP_DIR_MIN_FREE_BYTES, required_bytes)
+    chosen = resolve_temp_dir(TEMP_DIR, PERSISTENT_TEMP_DIR, TEMP_DIR_MIN_FREE_BYTES, required_bytes)
+    return job_temp.choose(chosen, PERSISTENT_TEMP_DIR, PERSISTENT_DIR)
 
 
 def get_preprocessing_cache_dir():

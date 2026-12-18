@@ -5,7 +5,7 @@ import threading
 import time
 from typing import Any
 
-from modules.core import logging_setup, utils
+from modules.core import config, job_temp, logging_setup, utils
 from modules.monitoring import error_reporting
 
 
@@ -142,6 +142,9 @@ def update_task_progress(state: Any, progress: int | float | None, stage: str | 
         target_key = _find_target_key(state, task_id, thread_id)
         if target_key:
             _apply_progress_update(state, target_key, progress, stage)
+    if stage:
+        # Each stage is a point to sample the job's temp use (logged as its peak when it ends).
+        job_temp.sample(task_id, utils.get_tracked_files(), config.TEMP_DIR)
 
 
 def _find_target_key(state: Any, task_id: str | None, thread_id: int) -> str | int | None:

@@ -21,8 +21,9 @@ logger = logging.getLogger(__name__)
 
 #: Older than this, a temp WAV belongs to no running request (the longest film decodes well under it).
 MAX_AGE_SEC = 6 * 3600
-#: Intermediate WAVs, and request uploads copied to disk (``upload_<hex>.<ext>``).
-PATTERNS = ("tmp*.wav", "upload_*")
+#: Intermediate WAVs, request uploads copied to disk (``upload_<hex>.<ext>``), and selective
+#: isolation's stretches.
+PATTERNS = ("tmp*.wav", "upload_*", "selective-*")
 
 
 def _stale(path: str, cutoff: float) -> int:

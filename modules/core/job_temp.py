@@ -1,0 +1,145 @@
+"""Temp space per job: the overflow folder, the startup report, and each job's peak use.
+
+A job's intermediate files go to ``TEMP_DIR`` (a tmpfs in the shipped compose). When a job needs
+more than it has free, ``config.get_temp_dir`` falls back to persistent storage, and a running
+task then gets a folder of its own there (``<PERSISTENT_DIR>/tmp/job_<task_id>``), removed when
+the task ends, so a long film's files never mix with another job's or outlive it.
+
+No ``config`` import: config calls into this module. The current task comes from the already
+loaded ``modules.core.utils`` (importing it here would be a cycle).
+"""
+
+from __future__ import annotations
+
+import glob
+import logging
+import os
+import shutil
+import sys
+import threading
+
+logger = logging.getLogger(__name__)
+
+JOB_DIR_PREFIX = "job_"
+_LOCK = threading.Lock()
+_ANNOUNCED: set = set()
+_PEAKS: dict = {}
+
+
+def _current_task_id():
+    utils = sys.modules.get("modules.core.utils")
+    return getattr(utils.THREAD_CONTEXT, "task_id", None) if utils else None
+
+
+def parent_dir(persistent_dir: str) -> str:
+    """Where the per-job overflow folders live."""
+    return os.path.join(persistent_dir, "tmp")
+
+
+def choose(chosen: str, persistent_temp_dir: str, persistent_dir: str) -> str:
+    """``chosen``, or the running task's own folder when ``chosen`` is the persistent fallback."""
+    task_id = _current_task_id()
+    if not task_id or os.path.abspath(chosen) != os.path.abspath(persistent_temp_dir):
+        return chosen
+    folder = os.path.join(parent_dir(persistent_dir), f"{JOB_DIR_PREFIX}{task_id}")
+    try:
+        os.makedirs(folder, exist_ok=True)
+    except OSError as exc:
+        logger.warning("[Temp] Could not create %s (%s); using %s.", folder, exc, chosen)
+        return chosen
+    with _LOCK:
+        first = task_id not in _ANNOUNCED
+        _ANNOUNCED.add(task_id)
+    if first:
+        logger.info("[Temp] The temp folder is short of space for this job; using %s on persistent storage.", folder)
+    return folder
+
+
+def remove_job_dir(persistent_dir: str, task_id) -> None:
+    """Remove a finished task's overflow folder, if it had one."""
+    with _LOCK:
+        _ANNOUNCED.discard(task_id)
+    shutil.rmtree(os.path.join(parent_dir(persistent_dir), f"{JOB_DIR_PREFIX}{task_id}"), ignore_errors=True)
+
+
+def sweep_job_dirs(persistent_dir: str) -> int:
+    """At startup, remove every overflow folder (no task is running yet); how many were removed."""
+    folders = glob.glob(os.path.join(parent_dir(persistent_dir), f"{JOB_DIR_PREFIX}*"))
+    for folder in folders:
+        shutil.rmtree(folder, ignore_errors=True)
+    if folders:
+        logger.info("[System] Removed %d leftover job temp folder(s).", len(folders))
+    return len(folders)
+
+
+def _mount_entries() -> list:
+    """(mount point, filesystem type) for each line of /proc/mounts; empty when it can't be read."""
+    try:
+        with open("/proc/mounts", encoding="utf-8") as mounts:
+            fields = [line.split() for line in mounts]
+    except OSError:
+        return []
+    return [(entry[1], entry[2]) for entry in fields if len(entry) > 2]
+
+
+def _contains(point: str, path: str) -> bool:
+    return path == point or path.startswith(point.rstrip("/") + "/")
+
+
+def _mount_type(path: str) -> str:
+    """The filesystem type of the mount holding ``path`` (the longest mount point that contains it)."""
+    real = os.path.realpath(path)
+    covering = [(point, fstype) for point, fstype in _mount_entries() if _contains(point, real)]
+    return max(covering, key=lambda entry: len(entry[0]))[1] if covering else "unknown"
+
+
+def log_temp_dir(temp_dir: str) -> None:
+    """One startup line: whether the temp folder is a RAM disk (tmpfs) or disk, and its size."""
+    try:
+        usage = shutil.disk_usage(temp_dir)
+    except OSError as exc:
+        logger.warning("[System] Temp folder %s: unavailable (%s).", temp_dir, exc)
+        return
+    kind = "tmpfs (RAM)" if _mount_type(temp_dir) == "tmpfs" else "disk"
+    logger.info("[System] Temp folder %s: %s, %.1f GB, %.1f GB free.", temp_dir, kind, usage.total / 1e9, usage.free / 1e9)
+
+
+def _size(path: str) -> int:
+    if os.path.isdir(path):
+        return sum(_size(os.path.join(path, name)) for name in os.listdir(path))
+    try:
+        return os.path.getsize(path)
+    except OSError:
+        return 0
+
+
+def _used(folder: str) -> int:
+    try:
+        return shutil.disk_usage(folder).used
+    except OSError:
+        return 0
+
+
+def sample(task_id, paths, temp_dir: str) -> None:
+    """Record the task's temp use if it's its highest yet: the size of its tracked files, and how
+    much of the temp folder is in use (all jobs; on a tmpfs, the RAM it actually takes)."""
+    if not task_id:
+        return
+    tracked = sum(_size(path) for path in paths if path)
+    used = _used(temp_dir)
+    with _LOCK:
+        old_tracked, old_used = _PEAKS.get(task_id, (0, 0))
+        _PEAKS[task_id] = (max(tracked, old_tracked), max(used, old_used))
+
+
+def log_peak(task_id) -> None:
+    """Write the task's peak temp use to its log (the task log, on the task's thread) and forget it."""
+    with _LOCK:
+        peak = _PEAKS.pop(task_id, None)
+    if peak:
+        logger.info(
+            "[Temp] Peak temp use for this job: %.1f MB of its own files; the temp folder peaked at %.1f MB in use "
+            "(all jobs), sampled at each stage.",
+            peak[0] / 1e6,
+            peak[1] / 1e6,
+        )

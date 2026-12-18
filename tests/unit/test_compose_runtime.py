@@ -115,3 +115,15 @@ def test_both_api_key_names_reach_the_container():
     assert env["API_KEY"] == "${API_KEY:-}"
     assert env["WHISPER_API_KEY"] == "${WHISPER_API_KEY:-}"
     assert env["ADMIN_API_KEY"] == "${ADMIN_API_KEY:-}"
+
+
+def test_the_image_defaults_are_not_named_in_compose():
+    """Each image sets these four; any compose line naming one replaces the image's value.
+
+    Even a bare ``- ASR_ENGINE`` with nothing set on the host reaches Docker as an unset variable,
+    which drops the image's ENV (checked with docker compose v5.8.1). So they stay commented out.
+    """
+    env = _env()
+    for name in ("ASR_ENGINE", "ASR_DEVICE", "INTEL_WORD_TIMESTAMPS", "ENABLE_VOCAL_SEPARATION"):
+        assert name not in env, name
+

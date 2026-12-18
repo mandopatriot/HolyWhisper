@@ -1,0 +1,109 @@
+"""Temp space per job: the overflow folder, the startup report and each job's peak use."""
+
+from __future__ import annotations
+
+import logging
+from types import SimpleNamespace
+from unittest import mock
+
+import pytest
+
+from modules.core import job_temp, utils
+
+
+@pytest.fixture(name="folders")
+def _folders(tmp_path):
+    persistent = tmp_path / "data"
+    persistent_temp = tmp_path / "model_cache" / "temp"
+    tmpfs = tmp_path / "tmpfs"
+    for folder in (persistent, persistent_temp, tmpfs):
+        folder.mkdir(parents=True)
+    return SimpleNamespace(persistent=str(persistent), persistent_temp=str(persistent_temp), tmpfs=str(tmpfs))
+
+
+def test_a_task_that_falls_back_gets_its_own_folder_once_logged(folders, monkeypatch, caplog):
+    """The persistent fallback becomes the running task's own folder, announced once."""
+    monkeypatch.setattr(utils.THREAD_CONTEXT, "task_id", "t1", raising=False)
+    with caplog.at_level(logging.INFO, logger="modules.core.job_temp"):
+        first = job_temp.choose(folders.persistent_temp, folders.persistent_temp, folders.persistent)
+        second = job_temp.choose(folders.persistent_temp, folders.persistent_temp, folders.persistent)
+    assert first == second == f"{folders.persistent}/tmp/job_t1"
+    assert caplog.text.count("short of space for this job") == 1
+    job_temp.remove_job_dir(folders.persistent, "t1")
+
+
+def test_the_temp_folder_itself_and_tasks_outside_a_job_are_unchanged(folders, monkeypatch):
+    """No fallback, or no running task: the chosen folder is returned as it is."""
+    monkeypatch.setattr(utils.THREAD_CONTEXT, "task_id", "t1", raising=False)
+    assert job_temp.choose(folders.tmpfs, folders.persistent_temp, folders.persistent) == folders.tmpfs
+    monkeypatch.setattr(utils.THREAD_CONTEXT, "task_id", None, raising=False)
+    assert job_temp.choose(folders.persistent_temp, folders.persistent_temp, folders.persistent) == folders.persistent_temp
+
+
+def test_a_finished_task_s_folder_is_removed_with_its_files(folders, monkeypatch):
+    """The task's overflow folder goes when it ends, files and all."""
+    monkeypatch.setattr(utils.THREAD_CONTEXT, "task_id", "t2", raising=False)
+    folder = job_temp.choose(folders.persistent_temp, folders.persistent_temp, folders.persistent)
+    with open(f"{folder}/part.wav", "wb") as handle:
+        handle.write(b"x" * 10)
+    job_temp.remove_job_dir(folders.persistent, "t2")
+    assert not job_temp.os.path.exists(folder)
+
+
+def test_startup_removes_leftover_job_folders_only(folders):
+    """A crash leaves job folders behind; startup removes them and nothing else under tmp/."""
+    parent = job_temp.parent_dir(folders.persistent)
+    job_temp.os.makedirs(f"{parent}/job_old/sub")
+    job_temp.os.makedirs(f"{parent}/keep")
+    assert job_temp.sweep_job_dirs(folders.persistent) == 1
+    assert sorted(job_temp.os.listdir(parent)) == ["keep"]
+
+
+def test_the_mount_type_comes_from_the_longest_matching_mount(tmp_path):
+    """/tmp/whisper on a tmpfs inside an overlay root reads as tmpfs, its parent as overlay."""
+    mounts = "overlay / overlay rw 0 0\ntmpfs /tmp/whisper tmpfs rw 0 0\n"
+    with (
+        mock.patch("builtins.open", mock.mock_open(read_data=mounts)),
+        mock.patch.object(job_temp.os.path, "realpath", side_effect=lambda p: p),
+    ):
+        assert job_temp._mount_type("/tmp/whisper") == "tmpfs"
+        assert job_temp._mount_type("/tmp/whisper/sub") == "tmpfs"
+        assert job_temp._mount_type("/tmp/whisperx") == "overlay"
+
+
+def test_the_startup_line_names_tmpfs_or_disk_and_the_size(tmp_path, caplog):
+    """One line with the kind and the size, so a missing tmpfs mount is visible in the log."""
+    usage = SimpleNamespace(total=4_000_000_000, used=0, free=3_000_000_000)
+    with (
+        mock.patch.object(job_temp.shutil, "disk_usage", return_value=usage),
+        mock.patch.object(job_temp, "_mount_type", return_value="tmpfs"),
+        caplog.at_level(logging.INFO, logger="modules.core.job_temp"),
+    ):
+        job_temp.log_temp_dir(str(tmp_path))
+    assert "tmpfs (RAM), 4.0 GB, 3.0 GB free" in caplog.text
+    with (
+        mock.patch.object(job_temp.shutil, "disk_usage", return_value=usage),
+        mock.patch.object(job_temp, "_mount_type", return_value="ext4"),
+        caplog.at_level(logging.INFO, logger="modules.core.job_temp"),
+    ):
+        job_temp.log_temp_dir(str(tmp_path))
+    assert ": disk, 4.0 GB" in caplog.text
+
+
+def test_the_peak_is_the_highest_sample_and_is_logged_once(tmp_path, caplog):
+    """Samples keep the highest of each figure; the log line reports them and forgets the task."""
+    big = tmp_path / "big.wav"
+    big.write_bytes(b"x" * 3_000_000)
+    small = tmp_path / "small.wav"
+    small.write_bytes(b"x" * 1_000_000)
+    used = iter([5_000_000, 9_000_000, 2_000_000])
+    with mock.patch.object(job_temp.shutil, "disk_usage", side_effect=lambda _p: SimpleNamespace(used=next(used))):
+        job_temp.sample("t3", [str(small)], str(tmp_path))
+        job_temp.sample("t3", [str(small), str(big)], str(tmp_path))
+        job_temp.sample("t3", [str(small)], str(tmp_path))
+    with caplog.at_level(logging.INFO, logger="modules.core.job_temp"):
+        job_temp.log_peak("t3")
+        job_temp.log_peak("t3")
+    assert caplog.text.count("Peak temp use") == 1
+    assert "4.0 MB of its own files" in caplog.text
+    assert "peaked at 9.0 MB in use" in caplog.text
