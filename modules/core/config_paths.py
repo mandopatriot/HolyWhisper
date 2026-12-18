@@ -185,7 +185,8 @@ def resolve_runtime_dirs() -> dict[str, object]:
     temp_dir = _temp_dir()
     persistent_temp_dir = _persistent_temp_dir(ov_cache_dir)
     own_dirs = [
-        persistent_dir, ov_cache_dir, state_dir, log_dir, persistent_temp_dir, temp_dir, _image_temp_dir(), runtime_fallback_root, os.getcwd(),
+        persistent_dir, ov_cache_dir, state_dir, log_dir, persistent_temp_dir, temp_dir,
+        _image_temp_dir(), runtime_fallback_root, os.getcwd(),
     ]  # fmt: skip
     explicit_roots = [p.strip() for p in os.environ.get("WHISPER_APPROVED_ROOTS", "").split(",") if p.strip()]
     warn_broad_roots(explicit_roots, [*own_dirs, tempfile.gettempdir()])

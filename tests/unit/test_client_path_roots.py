@@ -142,9 +142,9 @@ def _service_path_settings():
         value = getattr(config, name)
         if _PATH_SETTING.search(name) and isinstance(value, str) and value.startswith(("/", "./")):
             found[name] = value
-    for name, value in config._RUNTIME_DIRS.items():  # pylint: disable=protected-access
+    for name, value in config_paths.resolve_runtime_dirs().items():
         if isinstance(value, str) and value.startswith(("/", "./")):
-            found[f"_RUNTIME_DIRS[{name}]"] = value
+            found[f"resolve_runtime_dirs()[{name}]"] = value
     return found
 
 
