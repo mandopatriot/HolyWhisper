@@ -129,7 +129,8 @@ updates:
       # Node stays on its LTS line (24); odd majors like 25 are short-lived.
       - dependency-name: node
         update-types: [version-update:semver-major]
-  - package-ecosystem: docker  # docker/base.Dockerfile: the weekly base images' own FROM pins
+  # docker/base.Dockerfile (the weekly base images' own FROM pins) and docker/Dockerfile.test
+  - package-ecosystem: docker
     directory: /docker
     schedule:
       interval: weekly
@@ -141,9 +142,18 @@ updates:
       base-images:
         update-types: [minor, patch]
         patterns: ["*"]
+    # The same holds as the "/" entry's. Dockerfile.test moved here in the root tidy, and without
+    # them Dependabot offered python 3.15 and node 25 for it.
     ignore:
+      # The test image's Python must stay inside pyproject's python range (>=3.12,<3.14).
+      # Raise this together with that range.
+      - dependency-name: python
+        versions: [">=3.14"]
       - dependency-name: ubuntu
         versions: [">24.04"]
+      # Node stays on its LTS line (24); odd majors like 25 are short-lived.
+      - dependency-name: node
+        update-types: [version-update:semver-major]
   - package-ecosystem: github-actions
     directory: /
     schedule:
