@@ -18,6 +18,7 @@ import re
 import shutil
 import sys
 import threading
+import time
 
 try:
     import fcntl
@@ -39,6 +40,9 @@ _PEAKS: dict = {}
 #: the lock and leaves the folder alone at its startup; a crashed process drops it.
 _HELD: dict = {}
 LOCK_NAME = ".lock"
+#: A task locks its folder right after creating it; a folder younger than this may be one another
+#: instance just made and hasn't locked yet, so the startup sweep leaves it.
+FRESH_SEC = 60
 
 
 def _current_task_id():
@@ -143,8 +147,15 @@ def _is_job_dir(path: str) -> bool:
 
 
 def _is_leftover(path: str) -> bool:
-    """A job folder this service made that no running task holds."""
-    return _is_job_dir(path) and not _in_use(path)
+    """A job folder this service made, past :data:`FRESH_SEC`, that no running task holds."""
+    return _is_job_dir(path) and _age(path) >= FRESH_SEC and not _in_use(path)
+
+
+def _age(path: str) -> float:
+    try:
+        return time.time() - os.path.getmtime(path)
+    except OSError:
+        return 0.0
 
 
 def sweep_job_dirs(persistent_dir: str) -> int:

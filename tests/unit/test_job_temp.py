@@ -13,6 +13,12 @@ from modules.core import job_temp, utils
 T1, T2, T3 = (f"{n}" * 8 + "-1111-4111-8111-" + "1" * 12 for n in "abc")
 
 
+@pytest.fixture(autouse=True)
+def _no_freshness_wait(monkeypatch):
+    """Folders made in a test are seconds old; the sweep's freshness guard has its own test."""
+    monkeypatch.setattr(job_temp, "FRESH_SEC", 0)
+
+
 @pytest.fixture(name="folders")
 def _folders(tmp_path):
     persistent = tmp_path / "data"
@@ -242,3 +248,18 @@ def test_a_lock_that_cannot_be_opened_is_skipped(tmp_path):
     job_temp._hold(T3, missing)
     assert T3 not in job_temp._HELD
     assert job_temp._in_use(missing) is False
+
+
+
+def test_a_folder_just_made_is_left_until_it_has_had_time_to_be_locked(folders, monkeypatch):
+    """Another instance creates a job folder and locks it a moment later: a sweep in between keeps
+    a folder younger than FRESH_SEC, and removes it once it's older and still unlocked."""
+    monkeypatch.setattr(job_temp, "FRESH_SEC", 60)
+    folder = f"{job_temp.parent_dir(folders.persistent)}/job_{T1}"
+    job_temp.os.makedirs(folder)
+    assert job_temp.sweep_job_dirs(folders.persistent) == 0
+    old = job_temp.time.time() - 120
+    job_temp.os.utime(folder, (old, old))
+    assert job_temp.sweep_job_dirs(folders.persistent) == 1
+    with mock.patch.object(job_temp.os.path, "getmtime", side_effect=OSError("gone")):
+        assert job_temp._age(folder) == 0.0
