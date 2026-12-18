@@ -7,6 +7,7 @@ the service materializes itself are trusted by type and don't go through this ch
 """
 
 import os
+import re
 import tempfile
 
 import pytest
@@ -129,3 +130,32 @@ def test_a_broad_approved_root_logs_a_warning(tmp_path, caplog):
     assert warned == ["/", str(tmp_path)]
     assert "consider a narrower root" in caplog.text
     assert str(movies) not in warned
+
+
+_PATH_SETTING = re.compile(r"(_DIR|_ROOT|_FALLBACK|_CACHE|_BAKED|_LEGACY)$")
+
+
+def _service_path_settings():
+    """Every path setting the service keeps its own data under, from config and its runtime dirs."""
+    found = {}
+    for name in dir(config):
+        value = getattr(config, name)
+        if _PATH_SETTING.search(name) and isinstance(value, str) and value.startswith(("/", "./")):
+            found[name] = value
+    for name, value in config._RUNTIME_DIRS.items():  # pylint: disable=protected-access
+        if isinstance(value, str) and value.startswith(("/", "./")):
+            found[f"_RUNTIME_DIRS[{name}]"] = value
+    return found
+
+
+def test_every_service_path_setting_is_refused(monkeypatch):
+    """A new service folder can't be missed: each path setting in config is refused under a root of "/"."""
+    monkeypatch.setattr(config, "APPROVED_ROOTS", ["/"])
+    settings = _service_path_settings()
+    assert len(settings) >= 8, settings
+    allowed = {
+        name: value
+        for name, value in settings.items()
+        if is_path_approved(os.path.join(os.path.realpath(value), "probe.wav"), get_approved_roots())
+    }
+    assert not allowed, f"service folders a client path could name: {allowed}"

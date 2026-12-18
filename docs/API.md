@@ -109,10 +109,12 @@ confine local-path reads to `WHISPER_APPROVED_ROOTS`. Deployments that rely on l
 optimisation must then list their media roots explicitly.
 
 The service's own directories are never readable this way, even when a root contains them or a
-mount covers them. That covers the data, state and log directories, the model cache, the temp
-directories (`/tmp/whisper` and `WHISPER_TEMP_DIR`), the preprocessing cache and the working
-directory. The check runs on the resolved path, so a symlink from a media folder into one of
-them is refused too. Uploads the service saves itself are handled separately and aren't affected.
+mount covers them. That covers the data, state and log directories, the model cache, the models
+baked into the image (`/app/system_models`) and the legacy `/models/whisper-openvino` mount, the
+temp directories (`WHISPER_TEMP_DIR`, which defaults to `<system temp>/whisper`, and the
+persistent temp), the preprocessing cache, the runtime fallback folders and the working directory.
+The check runs on the resolved path, so a symlink from a media folder into one of them is refused
+too. Uploads the service saves itself are handled separately and aren't affected.
 
 **Parameters**:
 

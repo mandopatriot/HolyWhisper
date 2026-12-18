@@ -28,26 +28,26 @@ def _app_owned_dirs() -> list[str]:
     """The service's own directories, which a caller-supplied path may never name.
 
     History, settings, keys, logs, models and other requests' uploads live here, and so does
-    the code (the working directory). ``TEMP_DIR`` counts unless it's the bare system temp
-    root, which an install without ``WHISPER_TEMP_DIR`` resolves to; then the whisper-owned
-    temp directories count instead, so unrelated paths under /tmp aren't caught.
+    the code (the working directory). ``TEMP_DIR`` defaults to ``<system temp>/whisper``, never
+    the bare system temp, so refusing it doesn't catch unrelated paths under /tmp.
     """
     system_temp = os.path.realpath(tempfile.gettempdir())
     dirs = [
         config.PERSISTENT_DIR,
         config.PERSISTENT_TEMP_DIR,
+        config.TEMP_DIR,
         config.OV_CACHE_DIR,
         getattr(config, "STATE_DIR", None),
         getattr(config, "LOG_DIR", None),
         getattr(config, "PREPROCESSING_CACHE_DIR", None),
+        getattr(config, "PERSISTENT_FALLBACK", None),
+        os.path.dirname(getattr(config, "OV_MODEL_BAKED", "")),  # the models baked into the image, /app/system_models
+        getattr(config, "OV_MODEL_LEGACY", None),  # the legacy /models/whisper-openvino mount
         os.getcwd(),
         os.path.join(system_temp, "whisper"),  # the image's default WHISPER_TEMP_DIR, /tmp/whisper
         os.path.join(system_temp, "whisper-runtime"),
-        os.path.join(system_temp, "preprocessing"),  # the preprocessing cache's fallback, and its home when TEMP_DIR is the system temp
-        getattr(config, "PERSISTENT_FALLBACK", None),
+        os.path.join(system_temp, "preprocessing"),  # the preprocessing cache's fallback
     ]
-    if os.path.realpath(config.TEMP_DIR) != system_temp:
-        dirs.append(config.TEMP_DIR)
     return sorted({os.path.realpath(d) for d in dirs if d})
 
 

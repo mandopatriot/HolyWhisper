@@ -454,7 +454,7 @@ The service is highly tunable via environment variables in `docker-compose.yml`.
 | `ASR_THREADS` | `4` | CPU core allocation for inference (Auto-capped by hardware). |
 | `ASR_PREPROCESS_THREADS` | `4` | CPU core allocation for UVR/ONNX (Auto-capped by hardware). |
 | **SSD Protection** | | |
-| `WHISPER_TEMP_DIR` | `/tmp/whisper` | Redirects transient I/O (uploads, WAVs, stems) to this path. |
+| `WHISPER_TEMP_DIR` | `/tmp/whisper` | Redirects transient I/O (uploads, WAVs, stems) to this path. Unset, it's `<system temp>/whisper` (`/tmp/whisper` on Linux), never the bare system temp, since client paths are refused inside it. |
 | `WHISPER_TEMP_MIN_FREE_MB` | `2048` | Fallback threshold to disk if RAM-disk is full. |
 | **Preprocessing** | | |
 | `ENABLE_VOCAL_SEPARATION` | `false` | UVR background removal. Off by default -- measured on an RTX 5090 as 76% slower (RTF 0.063 -> 0.110) with no gain on clean speech and 1.7 points lost on harder audio. Enable for music-heavy source material. |

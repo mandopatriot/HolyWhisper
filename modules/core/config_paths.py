@@ -133,7 +133,7 @@ def _temp_dir() -> str:
     not bare system temp. Runtime free-space / writability selection still happens later
     in ``resolve_temp_dir`` / ``get_temp_dir``, which may choose ``PERSISTENT_TEMP_DIR``.
     """
-    path = os.environ.get("WHISPER_TEMP_DIR", tempfile.gettempdir())
+    path = os.environ.get("WHISPER_TEMP_DIR", _image_temp_dir())
     fallback = _whisper_owned_temp_fallback()
     try:
         os.makedirs(path, exist_ok=True)
@@ -184,7 +184,9 @@ def resolve_runtime_dirs() -> dict[str, object]:
 
     temp_dir = _temp_dir()
     persistent_temp_dir = _persistent_temp_dir(ov_cache_dir)
-    own_dirs = [persistent_dir, ov_cache_dir, state_dir, log_dir, persistent_temp_dir, temp_dir, _image_temp_dir(), os.getcwd()]
+    own_dirs = [
+        persistent_dir, ov_cache_dir, state_dir, log_dir, persistent_temp_dir, temp_dir, _image_temp_dir(), runtime_fallback_root, os.getcwd(),
+    ]  # fmt: skip
     explicit_roots = [p.strip() for p in os.environ.get("WHISPER_APPROVED_ROOTS", "").split(",") if p.strip()]
     warn_broad_roots(explicit_roots, [*own_dirs, tempfile.gettempdir()])
     approved_roots = [*explicit_roots, *_auto_approved_mount_roots(own_dirs)]
