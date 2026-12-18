@@ -28,13 +28,13 @@ function showTab(tab) {
         }, 50);
     }
     if (tab === 'history') {
-        fetch('/history', { headers: getAuthHeaders() })
-            .then(res => res.json())
-            .then(data => {
-                globalThis.fullTaskHistory = data || [];
-                renderHistory();
-            })
-            .catch(e => console.warn('[Dashboard] History fetch failed:', e));
+        // A refused /history (no admin key typed in) keeps the last list rather than replacing it.
+        void _fetchHistoryData().then((data) => {
+            if (Array.isArray(data)) {
+                globalThis.fullTaskHistory = data;
+            }
+            renderHistory();
+        });
     }
     if (tab === 'settings') {
         loadDashboardApiKeys();
@@ -46,6 +46,10 @@ function showTab(tab) {
 function handleToggle(id, isOpen, detailsEl) {
     if (isOpen) {
         expandedElements.add(id);
+        // A task's live text and logs are fetched only while its section is open: refresh now.
+        if (id.endsWith('_live') || id.endsWith('_logs')) {
+            void updateStats({ force: true });
+        }
         setTimeout(() => {
             const taskCard = detailsEl ? detailsEl.closest('.task-card') : null;
             if (!taskCard) {

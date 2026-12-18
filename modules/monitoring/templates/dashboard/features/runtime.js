@@ -16,19 +16,101 @@ function _renderStatusData(data) {
     _renderLastUpdate();
 }
 
-async function updateStats() {
-    if (!refreshEnabled) return;
+// options.force: one refresh even while Refresh is paused (opening a task's live or log section).
+function _refreshAllowed(options) {
+    return refreshEnabled || Boolean(options?.force);
+}
+
+async function updateStats(options) {
+    if (!_refreshAllowed(options)) return;
     const requestSeq = ++latestStatusRequestSeq;
     try {
-        const data = await _fetchStatusData();
-        if (requestSeq !== latestStatusRequestSeq) {
-            return;
+        const data = await _loadStatusWithDetails(requestSeq);
+        if (data) {
+            _renderStatusData(data);
         }
-        if (!_hasValidStatusData(data)) {
-            return;
-        }
-        _renderStatusData(data);
     } catch (e) { console.error(e); }
+}
+
+// /status carries no history or task details: those come from /history and /system/tasks/{id},
+// which need the admin key when ADMIN_API_KEY is set. Null when the status is unusable, or when a
+// newer refresh started meanwhile (checked again after the details, so it never renders over one).
+async function _loadStatusWithDetails(requestSeq) {
+    const [data, history] = await Promise.all([_fetchStatusData(), _fetchHistoryData()]);
+    if (requestSeq !== latestStatusRequestSeq || !_hasValidStatusData(data)) {
+        return null;
+    }
+    data.history = history;
+    await _attachOpenTaskDetails(data);
+    return requestSeq === latestStatusRequestSeq ? data : null;
+}
+
+// The admin-only requests are bounded, so a stalled one can't hold up the /status render.
+const ADMIN_FETCH_TIMEOUT_MS = 5000;
+
+async function _fetchAdmin(url) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), ADMIN_FETCH_TIMEOUT_MS);
+    try {
+        return await fetch(url, { headers: getAuthHeaders(null, true), signal: controller.signal });
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+// Never throws: a failed /history must not keep a good /status from rendering.
+async function _fetchHistoryData() {
+    try {
+        const response = await _fetchAdmin('/history');
+        if (!response.ok) {
+            console.warn('History fetch failed:', response.status, response.statusText);
+            return null;
+        }
+        return await response.json();
+    } catch (e) {
+        console.warn('History fetch failed:', e);
+        return null;
+    }
+}
+
+// The live text and logs of each active task whose live or log section is open, in the
+// same order the list renders them in (the sections are keyed by position).
+async function _attachOpenTaskDetails(data) {
+    const ordered = _filteredActiveTasks(data.tasks || []).slice().sort(_compareTaskOrder);
+    const open = ordered.filter((task, index) => _isTaskSectionOpen(_makeOpaqueDomKey(index)));
+    await Promise.all(open.map(_attachTaskDetail));
+}
+
+function _isTaskSectionOpen(domKey) {
+    return expandedElements.has(`${domKey}_live`) || expandedElements.has(`${domKey}_logs`);
+}
+
+// The last detail seen per task: a failed fetch reuses it, so an open panel isn't blanked.
+const lastTaskDetails = new Map();
+const LAST_TASK_DETAILS_LIMIT = 20;
+
+// Never throws: one task's failed detail must not keep the rest of the refresh from rendering.
+async function _attachTaskDetail(task) {
+    if (!task.task_id) {
+        return;
+    }
+    try {
+        const response = await _fetchAdmin(`/system/tasks/${encodeURIComponent(task.task_id)}`);
+        if (response.ok) {
+            _rememberTaskDetail(task.task_id, await response.json());
+        }
+    } catch (e) {
+        console.warn('Task detail fetch failed:', e);
+    }
+    Object.assign(task, lastTaskDetails.get(task.task_id) || {});
+}
+
+function _rememberTaskDetail(taskId, detail) {
+    lastTaskDetails.delete(taskId);
+    lastTaskDetails.set(taskId, { live_text: detail.live_text, logs: detail.logs });
+    if (lastTaskDetails.size > LAST_TASK_DETAILS_LIMIT) {
+        lastTaskDetails.delete(lastTaskDetails.keys().next().value);
+    }
 }
 
 async function _fetchStatusData() {
@@ -91,8 +173,11 @@ function _prepopulateTelemetryHistory(data, nowSec) {
 }
 
 function _refreshHistoryAndTabs(data) {
-    globalThis.fullTaskHistory = data.history || [];
-    const historicalSpeeds = calculateHistoricalSpeeds(data.history);
+    // A failed /history fetch (no admin key) keeps the last list rather than emptying it.
+    if (Array.isArray(data.history)) {
+        globalThis.fullTaskHistory = data.history;
+    }
+    const historicalSpeeds = calculateHistoricalSpeeds(fullTaskHistory);
     if (currentTab === 'charts') {
         renderCharts();
     }

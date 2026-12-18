@@ -177,6 +177,7 @@ describe("main.js", () => {
       Event: dom.window.Event,
       setTimeout,
       clearTimeout,
+      AbortController,
       setInterval,
       clearInterval,
       expandedElements: new Set(),
@@ -573,6 +574,18 @@ describe("main.js", () => {
     darkListener();
   });
 
+  it("keeps the last history when the History tab's /history is refused", async () => {
+    evalInContext(context, `fullTaskHistory = [{ task_id: "kept" }]`);
+    fetchMock.mockImplementation(async (url) =>
+      url === "/history"
+        ? { ok: false, status: 401, statusText: "Unauthorized", json: async () => ({ error: "Unauthorized" }) }
+        : { ok: true, json: async () => ({}) }
+    );
+    context.showTab("history");
+    for (let i = 0; i < 5; i += 1) await Promise.resolve();
+    expect(evalInContext(context, "fullTaskHistory")).toEqual([{ task_id: "kept" }]);
+  });
+
   it("renders hardware in history cards using history_unit_id fallback", () => {
     evalInContext(
       context,
@@ -866,9 +879,10 @@ describe("main.js", () => {
     context.showTab("history");
     await Promise.resolve();
     await Promise.resolve();
-    expect(fetchMock).toHaveBeenCalledWith("/history", {
-      headers: { "X-Requested-With": "XMLHttpRequest" },
-    });
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/history",
+      expect.objectContaining({ headers: { "X-Requested-With": "XMLHttpRequest" } })
+    );
 
     const card = dom.window.document.createElement("div");
     card.className = "task-card";

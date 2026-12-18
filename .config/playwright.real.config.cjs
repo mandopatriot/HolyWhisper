@@ -1,7 +1,7 @@
 const os = require("os");
 const path = require("path");
 const { defineConfig } = require("@playwright/test");
-const { ADMIN_API_KEY } = require("../tests/e2e/real/helpers");
+const { ADMIN_API_KEY, E2E_REAL_PORT } = require("../tests/e2e/real/helpers");
 
 // This file lives in .config/, and Playwright resolves relative paths (and runs the web server)
 // from the config file's folder, so every path here is anchored to the repository root.
@@ -14,7 +14,6 @@ const ROOT = path.resolve(__dirname, "..");
 // separate project/config from the fixture-mock suite (.config/playwright.config.cjs) so both can run
 // independently or together.
 const stateDir = path.join(os.tmpdir(), `whisper-e2e-real-state-${process.pid}-${Date.now()}`);
-const E2E_REAL_PORT = 9615;
 // Pin fake ASR delay above the dashboard poll interval (~2s) so lifecycle specs can observe
 // an in-flight task in #task-list; must match WHISPER_E2E_FAKE_DELAY_SEC below (not the
 // serve_real_app.py default alone).

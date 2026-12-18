@@ -206,14 +206,14 @@ def verify_api_request(request: Request) -> Optional[tuple[str, int]]:
 
 
 MISSING_API_KEY_WARNING = (
-    "[Security] API_KEY is not set: /status, /history, /analytics (and their /system aliases), the "
+    "[Security] API_KEY is not set: /status, /analytics (and their /system aliases), the "
     "transcription routes (/asr, /v1/audio/*) and language detection (/detect-language, /detectlang) "
     "are reachable without authentication. Set API_KEY before publishing the service beyond localhost."
 )
 MISSING_ADMIN_KEY_WARNING = (
-    "[Security] ADMIN_API_KEY is not set: settings, purge and log-download routes are guarded "
-    "only by an Origin/Referer check, which is not authentication. Set ADMIN_API_KEY before "
-    "publishing the service beyond localhost."
+    "[Security] ADMIN_API_KEY is not set: settings, purge and log-download routes (and task history "
+    "and detail, unless API_KEY is set) are guarded only by an Origin/Referer check, which is not "
+    "authentication. Set ADMIN_API_KEY before publishing the service beyond localhost."
 )
 
 
@@ -229,8 +229,7 @@ API_KEY_PROTECTED_PATHS = frozenset(
     {
         "/status",
         "/system/stats",
-        "/history",
-        "/system/history",
+        # /history and /system/history are behind the admin guard instead (they carry transcripts).
         "/analytics",
         "/system/analytics",
         "/asr",
@@ -271,6 +270,20 @@ def verify_admin_request(request: Request) -> Optional[tuple[str, int]]:
             return ("Unauthorized: Valid Admin API key required", 401)
         return None
 
+    return _verify_csrf_origin(request)
+
+
+def verify_task_data_request(request: Request) -> Optional[tuple[str, int]]:
+    """Verify a request for task history or detail (transcripts, logs, caller details).
+
+    The admin key when ADMIN_API_KEY is set, otherwise API_KEY when that is set (as these routes
+    had before they moved behind the admin check), otherwise the same-origin check. So the
+    protection is never weaker than with API_KEY alone.
+    """
+    if get_admin_api_key():
+        return verify_admin_request(request)
+    if get_api_key():
+        return verify_api_request(request)
     return _verify_csrf_origin(request)
 
 

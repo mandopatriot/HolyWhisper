@@ -14,10 +14,10 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, JSONResponse
 
 from modules.api.support import request_utils as routes_utils
-from modules.api.support import security
+from modules.api.support import security, status_view
 from modules.core import config, config_nemo, engine_registry, logging_setup, source_offer, utils
 from modules.inference.runtime import model_manager
-from modules.monitoring import dashboard, error_reporting, history_manager, telemetry_manager
+from modules.monitoring import dashboard, error_reporting, history_manager, telemetry, telemetry_manager
 
 router = APIRouter(tags=["System"])
 logger = logging.getLogger(__name__)
@@ -79,6 +79,7 @@ def status():
     stats = dashboard.get_status_data()
     _normalize_status_aliases(stats)
     _update_engine_metadata(stats)
+    status_view.keep_public_fields(stats)
 
     logger.debug("[System] Status check: %d active, %d queued", stats.get("active_sessions", 0), stats.get("queued_sessions", 0))
     return stats
@@ -146,13 +147,33 @@ def _add_nemo_metadata(engines: dict):
 
 @router.get("/history")
 @router.get("/system/history")
-def get_history():
+def get_history(request: Request):
     """
     Retrieve full task history
     ---
-    Get the list of recently completed and active tasks.
+    Get the list of recently completed and active tasks: transcripts, logs and caller details
+    included, so it needs the admin key when ADMIN_API_KEY is set, otherwise API_KEY when set.
     """
+    auth_err = security.verify_task_data_request(request)
+    if auth_err:
+        return JSONResponse(content={"error": auth_err[0]}, status_code=auth_err[1])
     return history_manager.get_history()
+
+
+@router.get("/system/tasks/{task_id}")
+def get_task_detail(request: Request, task_id: str):
+    """
+    One active task's live text and logs
+    ---
+    The dashboard's live panel reads these here, since /status leaves them out.
+    """
+    auth_err = security.verify_task_data_request(request)
+    if auth_err:
+        return JSONResponse(content={"error": auth_err[0]}, status_code=auth_err[1])
+    detail = telemetry.get_task_detail(task_id)
+    if detail is None:
+        return JSONResponse(content={"error": "No active task with that id"}, status_code=404)
+    return detail
 
 
 @router.post("/system/history/clear")

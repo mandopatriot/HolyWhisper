@@ -49,6 +49,13 @@ record this block.
 
 **Ordering Guarantee**: Returned task lists are sorted by task start/arrival time (`start_time`, then `task_id`) so dashboard and API consumers observe a stable FIFO chronology.
 
+**What `/status` shows of a task**: `task_id`, `type`, `status`, `stage`, `progress`, `unit_id`,
+`unit_name`, `video_duration`, `current_position`, `start_time`, `start_active`,
+`start_inference`, `is_priority` and `filename`, the upload's base name only. A task's transcript
+and live text, logs, caller details, request body and paths aren't in `/status`; they're in
+`GET /history` and `GET /system/tasks/{task_id}`, behind the admin check. `/status` has no
+`history` list either.
+
 ### `POST /detect-language`
 
 Detect audio language with **High Priority**. All ingested audio is automatically standardized to **16kHz, mono, 16-bit PCM WAV** before entering the voting consensus, ensuring maximum compatibility across Intel iGPU/NPU and NVIDIA backends.
@@ -347,11 +354,21 @@ curl -X POST -H "Content-Type: application/json" -H "X-API-Key: <ADMIN_KEY>" \
 
 ### `GET /history`
 
-Retrieves the full list of completed and active tasks from persistent storage.
+Retrieves the full list of completed and active tasks from persistent storage, with their
+transcripts, logs and caller details. `/system/history` is an alias. It needs the admin key when
+`ADMIN_API_KEY` is set, otherwise the `API_KEY` when that's set, and with neither it answers only a
+request whose `Origin` or `Referer` is the request's own host or an origin listed in
+`CORS_ORIGINS`. Those headers can be forged by any client that isn't a browser, so set
+`ADMIN_API_KEY` to keep the history private.
 
 ```bash
-curl -H "X-API-Key: <KEY>" http://localhost:9000/history
+curl -H "X-API-Key: <ADMIN_KEY>" http://localhost:9000/history
 ```
+
+### `GET /system/tasks/{task_id}`
+
+One active task's `live_text` and `logs`, for the dashboard's live panel. Same key check as
+`/history`. An unknown or finished task answers 404.
 
 ### `POST /system/history/clear`
 
@@ -393,8 +410,8 @@ curl http://localhost:9000/help
 
 When configured via environment variables, the service supports API key authentication:
 
-- **`API_KEY`**: Secures transcription, language detection, status, and history endpoints.
-- **`ADMIN_API_KEY`**: Distinct administrative credential that must be set explicitly. Secures `/system/settings`, `/system/history/clear`, `/system/telemetry/clear`, `/system/cleanup`, and `/logs/download`. It does not fall back to `API_KEY`.
+- **`API_KEY`**: Secures transcription, language detection and status endpoints, and task history and detail when `ADMIN_API_KEY` isn't set.
+- **`ADMIN_API_KEY`**: Distinct administrative credential that must be set explicitly. Secures `/history`, `/system/history`, `/system/tasks/{task_id}` (in place of `API_KEY`), `/system/settings`, `/system/history/clear`, `/system/telemetry/clear`, `/system/cleanup`, and `/logs/download`. It does not fall back to `API_KEY`.
 
 Pass the key using either standard header:
 

@@ -10,6 +10,7 @@ import pytest
 
 from modules.api.routes import system
 from modules.core import config
+from modules.monitoring import telemetry
 from tests.conftest import FlaskCompatibleClient
 
 _ADMIN_CSRF_HEADERS = {"Origin": "http://localhost", "Host": "localhost"}
@@ -98,10 +99,10 @@ def test_settings_update(client):
 
 
 def test_history_endpoint(client):
-    """Test task history retrieval."""
+    """Test task history retrieval (same-origin, as the dashboard asks for it)."""
     with mock.patch("modules.monitoring.history_manager.get_history") as mock_history:
         mock_history.return_value = [{"task_id": "test"}]
-        response = client.get("/system/history")
+        response = client.get("/system/history", headers=_admin_headers())
         assert response.status_code == 200
         data = json.loads(response.data)
         assert len(data) == 1
@@ -507,3 +508,91 @@ def test_update_settings_rejects_malformed_json_body(client: FlaskCompatibleClie
     assert response.status_code == 400
     data = json.loads(response.data)
     assert "Malformed JSON" in data["error"]
+
+
+# Task history and detail, in each key mode: (keys set, request headers, expected status).
+# The admin key when ADMIN_API_KEY is set, else API_KEY when set, else same-origin only: never
+# weaker than API_KEY alone, which guarded /history before.
+_SAME_ORIGIN = dict(_ADMIN_CSRF_HEADERS)
+TASK_DATA_MODES = [
+    ({"ADMIN_API_KEY": "admin-secret", "API_KEY": "api-secret"}, {}, 401),
+    ({"ADMIN_API_KEY": "admin-secret", "API_KEY": "api-secret"}, _SAME_ORIGIN, 401),
+    ({"ADMIN_API_KEY": "admin-secret", "API_KEY": "api-secret"}, {"X-API-Key": "api-secret"}, 401),
+    ({"ADMIN_API_KEY": "admin-secret", "API_KEY": "api-secret"}, {"X-API-Key": "admin-secret"}, 200),
+    ({"API_KEY": "api-secret"}, {}, 401),
+    ({"API_KEY": "api-secret"}, _SAME_ORIGIN, 401),
+    ({"API_KEY": "api-secret"}, {"X-API-Key": "api-secret"}, 200),
+    ({}, {}, 403),
+    ({}, _SAME_ORIGIN, 200),
+]
+
+
+@pytest.mark.parametrize("path", ["/history", "/system/history", "/system/tasks/t1"])
+@pytest.mark.parametrize("mode", TASK_DATA_MODES)
+def test_task_data_needs_the_strongest_key_set(client, monkeypatch, path, mode):
+    """History and task detail carry transcripts, logs and caller details."""
+    keys, headers, expected = mode
+    for name in ("ADMIN_API_KEY", "API_KEY", "WHISPER_API_KEY"):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in keys.items():
+        monkeypatch.setenv(name, value)
+    with (
+        mock.patch("modules.monitoring.history_manager.get_history", return_value=[{"task_id": "t"}]),
+        mock.patch("modules.monitoring.telemetry.get_task_detail", return_value={"task_id": "t1"}),
+    ):
+        assert client.get(path, headers=headers).status_code == expected
+
+
+def test_status_shows_only_the_public_task_fields(client):
+    """/status keeps what the dashboard counters and the plugin need, and nothing private."""
+    task = {
+        "task_id": "t1",
+        "type": "ASR",
+        "status": "active",
+        "stage": "Transcribing",
+        "progress": 40,
+        "unit_id": "GPU.0",
+        "video_duration": 120.0,
+        "start_time": 1.0,
+        "filename": "/media/shows/Episode 1/window-003.mka",
+        "live_text": "secret words",
+        "logs": ["a log line"],
+        "result": {"text": "transcript"},
+        "caller_info": {"ip": "10.0.0.5"},
+        "request_json": {"local_path": "/media/shows/x.mkv"},
+        "source_path": "/media/shows/x.mkv",
+    }
+    stats = {"tasks": [task], "history": [{"task_id": "old"}], "system": {}, "source": "s", "licence": "l"}
+    with mock.patch("modules.monitoring.dashboard.get_status_data", return_value=stats):
+        data = json.loads(client.get("/status").data)
+    assert "history" not in data
+    assert data["source"] == "s" and data["licence"] == "l"  # AGPL-3.0 section 13
+    shown = data["tasks"][0]
+    assert set(shown) <= set(system.status_view.PUBLIC_TASK_FIELDS)
+    assert shown["filename"] == "window-003.mka"
+    assert {shown["status"], shown["video_duration"]} == {"active", 120.0}
+    for private in ("live_text", "logs", "result", "caller_info", "request_json", "source_path"):
+        assert private not in shown
+
+
+def test_status_reduces_a_windows_path_to_its_base_name():
+    """A filename with Windows separators is reduced too."""
+    assert system.status_view.public_task({"filename": "C:\\media\\clip.wav"})["filename"] == "clip.wav"
+
+
+def test_task_detail_returns_the_live_task(client):
+    """One active task's live text and logs, for the dashboard's live panel."""
+    detail = {"task_id": "t1", "live_text": "words", "logs": ["l1"]}
+    with mock.patch("modules.monitoring.telemetry.get_task_detail", return_value=detail):
+        response = client.get("/system/tasks/t1", headers=_admin_headers())
+        assert response.status_code == 200
+        assert json.loads(response.data) == detail
+    with mock.patch("modules.monitoring.telemetry.get_task_detail", return_value=None):
+        assert client.get("/system/tasks/nope", headers=_admin_headers()).status_code == 404
+
+
+def test_task_detail_reads_the_live_task(monkeypatch):
+    """get_task_detail finds the task by id in the live snapshot, and None for an unknown id."""
+    monkeypatch.setattr(telemetry, "_get_dashboard_tasks_snapshot", lambda: [{"task_id": "t1", "live_text": "w", "logs": ["l"]}])
+    assert telemetry.get_task_detail("t1") == {"task_id": "t1", "live_text": "w", "logs": ["l"]}
+    assert telemetry.get_task_detail("t2") is None

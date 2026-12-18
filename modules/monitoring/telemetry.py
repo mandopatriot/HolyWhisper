@@ -7,7 +7,7 @@ import math
 import threading
 import time
 from collections import deque
-from typing import Any
+from typing import Any, Optional
 
 from modules.core import config, logging_setup, model_precision, model_provisioning, source_offer, utils
 from modules.inference import scheduler
@@ -159,6 +159,14 @@ def _telemetry_worker() -> None:
         except (OSError, ValueError, AttributeError, KeyError, TypeError, RuntimeError) as e:
             logger.debug("[Telemetry] Worker cycle failed: %s", e)
         time.sleep(2)
+
+
+def get_task_detail(task_id: str) -> Optional[dict[str, Any]]:
+    """One active task's live text and logs, or None when no task has that id."""
+    for task in _get_dashboard_tasks_snapshot():
+        if str(task.get("task_id")) == task_id:
+            return {"task_id": task_id, "live_text": task.get("live_text", ""), "logs": list(task.get("logs") or [])}
+    return None
 
 
 def get_service_stats() -> dict[str, Any]:
