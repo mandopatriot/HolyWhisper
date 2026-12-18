@@ -276,21 +276,22 @@ REAL_LOG_DIRS = _real_log_dirs()
 
 
 def _log_dir_snapshot() -> dict:
-    """Each real log folder (present or absent) and each file in it with its size and modification time."""
+    """Each real log folder (present or absent) and every file and folder under it, at any depth,
+    with its size and modification time."""
     snapshot = {}
     for folder in REAL_LOG_DIRS:
-        try:
-            names = os.listdir(folder)
-        except OSError:
+        if not os.path.isdir(folder):
             snapshot[folder] = "absent"
             continue
         snapshot[folder] = "present"  # so creating an empty folder counts as a change too
-        for name in names:
-            try:
-                stat = os.stat(os.path.join(folder, name))
-            except OSError:
-                continue
-            snapshot[os.path.join(folder, name)] = (stat.st_size, stat.st_mtime_ns)
+        for root, dirs, files in os.walk(folder):
+            for name in (*dirs, *files):
+                path = os.path.join(root, name)
+                try:
+                    stat = os.lstat(path)
+                except OSError:
+                    continue
+                snapshot[path] = (stat.st_size, stat.st_mtime_ns)
     return snapshot
 
 
