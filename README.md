@@ -85,7 +85,9 @@ services:
 ```
 
 `ADMIN_API_KEY` guards the settings, log and purge routes, and the task history and live text
-(the dashboard's History tab and live panel need it typed into Settings when it's set). `API_KEY` would also guard
+(the dashboard's History tab and live panel need it typed into Settings when it's set). Set it.
+Without it, those routes only check that a request looks same-origin, by headers any client can
+send, so transcripts and task logs are only really private with `ADMIN_API_KEY` set. `API_KEY` would also guard
 transcription, but neither Bazarr's Whisper provider nor the Whisper Subtitles plugin can send a
 key yet. So with either of them leave `API_KEY` empty and keep port 9000 on your own network,
 never forwarded from the internet. OpenAI-style clients that send a key work with it set.

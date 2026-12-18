@@ -357,7 +357,8 @@ curl -X POST -H "Content-Type: application/json" -H "X-API-Key: <ADMIN_KEY>" \
 Retrieves the full list of completed and active tasks from persistent storage, with their
 transcripts, logs and caller details. `/system/history` is an alias. It's an admin route: with
 `ADMIN_API_KEY` set it needs that key, and without one it answers only a same-origin request (an
-`Origin` or `Referer` from the dashboard's host).
+`Origin` or `Referer` from the dashboard's host). Those headers can be forged by any client that
+isn't a browser, so the history is only really private with `ADMIN_API_KEY` set.
 
 ```bash
 curl -H "X-API-Key: <ADMIN_KEY>" http://localhost:9000/history
