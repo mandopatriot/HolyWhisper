@@ -189,9 +189,9 @@ Whisper Subtitles 2.0.0, against HolyWhisper's defaults on an Intel Arc A380
 | Made worse (lower is better) | 0 | 0 |
 
 Word timing is what lets the plugin fix the small shifts and the jumps. Timing by phrases
-doesn't move a subtitle by less than 1 s, by design, and it can't see a jump. The one correct
-subtitle that timing by words moved was the Saving Private Ryan subtitle file, which really was
-about 0.9 s off.
+doesn't move a subtitle by less than 1 s, by design, and it can't see a jump. Timing by words
+left 41 of the 42 as-released subtitles alone. The one it moved, the Saving Private Ryan
+subtitle file, turned out to be about 0.9 s off, so moving it was right.
 
 No subtitle was made worse in this run. In the earlier 1.7 runs, three subtitles with two jumps
 (Edge of Tomorrow, Whiplash and an X-Files episode) were only partly fixed and ended up worse.
@@ -200,7 +200,7 @@ left all three alone and changed nothing else, but they didn't come up in this r
 version, so the evidence for that change is the replay. Whisper's answers also vary a little
 from run to run, and that accounts for most of the other differences from the 1.7 numbers.
 
-Three Chinese, Japanese and Korean titles were scored separately and aren't in the table. None
+Three Japanese and Korean titles were scored separately and aren't in the table. None
 of them was made worse either. The numbers were measured on whisper-subtitles 7a55e6d, four
 commits before the 2.0.0 tag, and the release adds no change to sync or to the written
 subtitles.
