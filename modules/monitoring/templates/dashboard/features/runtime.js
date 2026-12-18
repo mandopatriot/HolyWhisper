@@ -62,17 +62,22 @@ function _isTaskSectionOpen(domKey) {
     return expandedElements.has(`${domKey}_live`) || expandedElements.has(`${domKey}_logs`);
 }
 
+// Never throws: one task's failed detail must not keep the rest of the refresh from rendering.
 async function _attachTaskDetail(task) {
     if (!task.task_id) {
         return;
     }
-    const response = await fetch(`/system/tasks/${encodeURIComponent(task.task_id)}`, { headers: getAuthHeaders(null, true) });
-    if (!response.ok) {
-        return;
+    try {
+        const response = await fetch(`/system/tasks/${encodeURIComponent(task.task_id)}`, { headers: getAuthHeaders(null, true) });
+        if (!response.ok) {
+            return;
+        }
+        const detail = await response.json();
+        task.live_text = detail.live_text;
+        task.logs = detail.logs;
+    } catch (e) {
+        console.warn('Task detail fetch failed:', e);
     }
-    const detail = await response.json();
-    task.live_text = detail.live_text;
-    task.logs = detail.logs;
 }
 
 async function _fetchStatusData() {

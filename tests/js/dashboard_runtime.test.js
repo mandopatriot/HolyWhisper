@@ -444,6 +444,19 @@ describe("runtime.js", () => {
       expect(dom.window.document.getElementById("app-version").innerText).toBe("Version 1.3.0");
     });
 
+    it("still renders when an open task's detail fails at the network level", async () => {
+      const status = buildStatusData();
+      status.tasks = [{ task_id: "open-1" }];
+      fetchMock.mockImplementation(async (url) => {
+        if (url === "/history") return { ok: true, json: async () => [] };
+        if (String(url).startsWith("/system/tasks/")) throw new Error("network down");
+        return { ok: true, json: async () => status };
+      });
+      evalInContext(context, `expandedElements.add("task-0_logs")`);
+      await context.updateStats();
+      expect(context._renderActiveTaskList).toHaveBeenCalled();
+    });
+
     it("fetches live text and logs only for a task whose section is open", async () => {
       const status = buildStatusData();
       status.tasks = [{ task_id: "open-1" }, { task_id: "closed-2" }];
