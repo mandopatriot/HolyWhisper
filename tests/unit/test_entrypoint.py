@@ -102,6 +102,7 @@ def test_extra_gids_are_added_after_the_gpu_groups(root):
         ({"PUID": "0"}, "PUID and PGID can't be 0"),
         ({"PUID": "000"}, "PUID and PGID can't be 0"),
         ({"PUID": "1000", "PGID": "0"}, "PUID and PGID can't be 0"),
+        ({"PUID": "18446744073709551616"}, "PUID and PGID must be numbers"),
     ],
 )
 def test_bad_ids_stop_the_start(root, env, message):

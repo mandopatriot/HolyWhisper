@@ -53,8 +53,9 @@ effective_caps() {
 	fi
 }
 
+# A uid or gid: 1 to 10 digits, so the arithmetic below can't overflow.
 is_number() {
-	[[ "$1" =~ ^[0-9]+$ ]]
+	[[ "$1" =~ ^[0-9]{1,10}$ ]]
 }
 
 # Give each app folder to PUID:PGID when its owner differs; prints the folders changed.

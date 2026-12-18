@@ -42,9 +42,10 @@ def test_every_published_target_ends_on_the_entrypoint():
     for target in targets:
         lines = stages[target]
         assert ENTRYPOINT in lines, f"{target} doesn't set the entrypoint"
-        after = lines[lines.index(ENTRYPOINT) + 1 :]
+        at = lines.index(ENTRYPOINT)
+        after = lines[at:][1:]
         assert not [line for line in after if line.startswith(("USER", "ENTRYPOINT"))], f"{target} changes the user after it"
-        users = [line for line in lines[: lines.index(ENTRYPOINT)] if line.startswith("USER")]
+        users = [line for line in lines[:at] if line.startswith("USER")]
         assert users and users[-1] == "USER root", f"{target} must reach the entrypoint as root"
 
 
