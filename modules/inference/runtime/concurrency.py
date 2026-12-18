@@ -190,7 +190,7 @@ def _mark_task_queued_once(queued_added, stage="Waiting for Hardware"):
     """Mark current task queued exactly once and return updated state."""
     if not queued_added:
         scheduler.update_task_metadata(status="queued")
-        scheduler.update_task_progress(None, stage)
+        scheduler.update_task_progress(None, stage, sample_temp=False)
         scheduler.increment_queued_session()
         return True
     return queued_added
@@ -280,7 +280,7 @@ def _wait_for_model_download(queued_added: bool) -> bool:
     res = _mark_task_queued_once(queued_added, stage)
     # Refresh every iteration so the dashboard tracks download progress. Stage-only
     # updates pass progress=None because task progress is monotonic.
-    scheduler.update_task_progress(None, stage)
+    scheduler.update_task_progress(None, stage, sample_temp=False)
     scheduler.STATE.cond.notify_all()
     scheduler.STATE.cond.wait(timeout=0.5)
     return res

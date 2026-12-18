@@ -1,5 +1,6 @@
 """Scheduler pause confirmation and metadata regression tests split from test_scheduler.py."""
 
+import re
 import threading
 from pathlib import Path
 from unittest import mock
@@ -8,6 +9,7 @@ import pytest
 
 from modules.core import utils
 from modules.inference import scheduler
+from modules.inference.runtime import concurrency
 from modules.inference.scheduler import state_helpers as scheduler_state_helpers
 
 
@@ -360,8 +362,19 @@ def test_a_stage_samples_temp_use_but_the_scheduler_s_pause_and_resume_do_not():
         assert sample.call_count == 1
 
 
-def test_preemption_and_resume_pass_sample_temp_false():
-    """The two scheduler call sites keep their stage writes free of sampling."""
+def test_the_scheduler_s_own_stage_writes_never_sample():
+    """Pause, resume and the queue waits (two of them under the scheduler's lock) pass
+    sample_temp=False, so no walk of the temp folder ever runs while the scheduler is held."""
     source = (Path(__file__).resolve().parents[3] / "modules" / "inference" / "runtime" / "concurrency.py").read_text("utf-8")
-    assert "update_task_progress(progress, _PAUSED_STAGE, sample_temp=False)" in source
-    assert "update_task_progress(current_progress, restored_stage, sample_temp=False)" in source
+    calls = re.findall(r"update_task_progress\(([^\n]*)\)", source)
+    assert len(calls) == 4
+    assert all(call.endswith("sample_temp=False") for call in calls), calls
+
+
+def test_a_queue_wait_under_the_scheduler_lock_does_not_sample():
+    """_mark_task_queued_once runs inside the scheduler's condition; it must not sample there."""
+    utils.THREAD_CONTEXT.task_id = "task-1"
+    with mock.patch("modules.core.job_temp.sample") as sample:
+        with scheduler.STATE.task_registry_lock:
+            concurrency._mark_task_queued_once(False)
+    sample.assert_not_called()

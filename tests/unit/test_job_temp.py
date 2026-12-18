@@ -17,6 +17,7 @@ T1, T2, T3 = (f"{n}" * 8 + "-1111-4111-8111-" + "1" * 12 for n in "abc")
 def _no_freshness_wait(monkeypatch):
     """Folders made in a test are seconds old; the sweep's freshness guard has its own test."""
     monkeypatch.setattr(job_temp, "FRESH_SEC", 0)
+    monkeypatch.setattr(job_temp, "SAMPLE_EVERY_SEC", 0)
 
 
 @pytest.fixture(name="folders")
@@ -286,3 +287,18 @@ def test_on_disk_only_the_job_s_own_files_are_reported(tmp_path, caplog):
         job_temp.log_peak(T2)
     assert "2.0 MB of its own files (disk-backed; folder usage not measured)" in caplog.text
     assert "peaked" not in caplog.text
+
+
+def test_samples_are_throttled_per_task_but_the_end_always_samples(tmp_path, monkeypatch):
+    """A burst of stage updates walks the files once per SAMPLE_EVERY_SEC; finish always samples."""
+    monkeypatch.setattr(job_temp, "SAMPLE_EVERY_SEC", 60)
+    walks = []
+    monkeypatch.setattr(job_temp, "_size", lambda path: walks.append(path) or 1)
+    for _ in range(5):
+        job_temp.sample(T1, ["a.wav"], str(tmp_path))
+    assert len(walks) == 1
+    job_temp.sample(T1, ["a.wav"], str(tmp_path), force=True)
+    assert len(walks) == 2
+    job_temp.log_peak(T1)
+    job_temp.sample(T1, ["a.wav"], str(tmp_path))
+    assert len(walks) == 3

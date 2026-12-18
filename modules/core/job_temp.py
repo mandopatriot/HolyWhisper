@@ -36,6 +36,10 @@ _ANY_EXCEPTION: tuple[type[Exception], ...] = (Exception,)
 _LOCK = threading.Lock()
 _ANNOUNCED: set = set()
 _PEAKS: dict = {}
+#: At most one sample per task this often (a burst of progress updates walks the files once); the
+#: end of the job always samples.
+SAMPLE_EVERY_SEC = 5.0
+_LAST_SAMPLE: dict = {}
 #: The open lock file of each running task's folder. Another instance sharing PERSISTENT_DIR sees
 #: the lock and leaves the folder alone at its startup; a crashed process drops it.
 _HELD: dict = {}
@@ -133,7 +137,7 @@ def finish(task_id, tracked, temp_dir: str, persistent_dir: str) -> None:
     """At a task's end: a last sample, its peak in the task log, and its overflow folder removed.
     Never raises, so the task is always finalized after it."""
     try:
-        sample(task_id, tracked, temp_dir)
+        sample(task_id, tracked, temp_dir, force=True)
         log_peak(task_id)
     except _ANY_EXCEPTION as exc:
         logger.warning("[Temp] Temp bookkeeping for task %s failed: %s", task_id, exc)
@@ -261,10 +265,23 @@ def _used(folder: str) -> int:
         return 0
 
 
-def sample(task_id, paths, temp_dir: str) -> None:
+def _due(task_id, force: bool) -> bool:
+    """Whether to sample now: never without a task, always when forced, else once per
+    :data:`SAMPLE_EVERY_SEC`."""
+    if not task_id:
+        return False
+    now = time.monotonic()
+    with _LOCK:
+        if not force and now - _LAST_SAMPLE.get(task_id, float("-inf")) < SAMPLE_EVERY_SEC:
+            return False
+        _LAST_SAMPLE[task_id] = now
+    return True
+
+
+def sample(task_id, paths, temp_dir: str, *, force: bool = False) -> None:
     """Record the task's temp use if it's its highest yet: the size of its tracked files, and how
     much of the temp folder is in use (all jobs; on a tmpfs, the RAM it actually takes)."""
-    if not task_id:
+    if not _due(task_id, force):
         return
     try:
         tracked = sum(_size(path) for path in list(paths) if path)
@@ -281,6 +298,7 @@ def log_peak(task_id) -> None:
     """Write the task's peak temp use to its log (the task log, on the task's thread) and forget it."""
     with _LOCK:
         peak = _PEAKS.pop(task_id, None)
+        _LAST_SAMPLE.pop(task_id, None)
     if not peak:
         return
     if peak[1] < 0:
