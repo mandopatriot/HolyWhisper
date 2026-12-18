@@ -103,9 +103,12 @@ grep -q "can't be 0" <<<"$output" || fail "ep-root: no explanation in '$output'"
 # (g) A symlink in a mounted folder: the link is chowned, its target never is.
 mkdir "$work/data"
 ln -s /etc/passwd "$work/data/link"
+ln -s /etc "$work/data/dirlink"
 start ep-link -e PUID=1000 -v "$work/data:/app/data"
 [ "$(docker exec ep-link stat -c '%u' /etc/passwd)" = "0" ] || fail "ep-link: /etc/passwd's owner changed"
 [ "$(docker exec ep-link stat -c '%u' /app/data/link)" = "1000" ] || fail "ep-link: the link itself wasn't chowned"
+# A link to a folder isn't descended into either: /etc and what's in it keep root.
+[ "$(docker exec ep-link stat -c '%u' /etc /etc/hostname /etc/group | sort -u)" = "0" ] || fail "ep-link: chown went through a folder link"
 
 if [ "$failures" -gt 0 ]; then
 	echo "$failures entrypoint check(s) failed"
