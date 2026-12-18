@@ -573,6 +573,18 @@ describe("main.js", () => {
     darkListener();
   });
 
+  it("keeps the last history when the History tab's /history is refused", async () => {
+    evalInContext(context, `fullTaskHistory = [{ task_id: "kept" }]`);
+    fetchMock.mockImplementation(async (url) =>
+      url === "/history"
+        ? { ok: false, status: 401, statusText: "Unauthorized", json: async () => ({ error: "Unauthorized" }) }
+        : { ok: true, json: async () => ({}) }
+    );
+    context.showTab("history");
+    for (let i = 0; i < 5; i += 1) await Promise.resolve();
+    expect(evalInContext(context, "fullTaskHistory")).toEqual([{ task_id: "kept" }]);
+  });
+
   it("renders hardware in history cards using history_unit_id fallback", () => {
     evalInContext(
       context,

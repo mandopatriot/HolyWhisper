@@ -69,6 +69,7 @@ module.exports = [
         _filteredActiveTasks: "readonly",
         _compareTaskOrder: "readonly",
         _makeOpaqueDomKey: "readonly",
+        _fetchHistoryData: "readonly",
         bindToggleHandlers: "readonly",
         _cleanupTimelineForTasks: "readonly",
         calculateHistoricalSpeeds: "readonly",
