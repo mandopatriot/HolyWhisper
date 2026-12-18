@@ -435,6 +435,15 @@ describe("runtime.js", () => {
       expect(evalInContext(context, "fullTaskHistory")).toEqual([{ task_id: "kept" }]);
     });
 
+    it("still renders /status when /history fails at the network level", async () => {
+      fetchMock.mockImplementation(async (url) => {
+        if (url === "/history") throw new Error("network down");
+        return { ok: true, json: async () => buildStatusData() };
+      });
+      await context.updateStats();
+      expect(dom.window.document.getElementById("app-version").innerText).toBe("Version 1.3.0");
+    });
+
     it("fetches live text and logs only for a task whose section is open", async () => {
       const status = buildStatusData();
       status.tasks = [{ task_id: "open-1" }, { task_id: "closed-2" }];

@@ -35,13 +35,19 @@ async function updateStats() {
     } catch (e) { console.error(e); }
 }
 
+// Never throws: a failed /history must not keep a good /status from rendering.
 async function _fetchHistoryData() {
-    const response = await fetch('/history', { headers: getAuthHeaders(null, true) });
-    if (!response.ok) {
-        console.warn('History fetch failed:', response.status, response.statusText);
+    try {
+        const response = await fetch('/history', { headers: getAuthHeaders(null, true) });
+        if (!response.ok) {
+            console.warn('History fetch failed:', response.status, response.statusText);
+            return null;
+        }
+        return await response.json();
+    } catch (e) {
+        console.warn('History fetch failed:', e);
         return null;
     }
-    return response.json();
 }
 
 // The live text and logs of each active task whose live or log section is open, in the
