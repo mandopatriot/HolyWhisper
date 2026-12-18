@@ -17,11 +17,13 @@ class TestSSDOptimization:
     """Test suite for SSD write wear optimization features."""
 
     def test_temp_dir_default(self):
-        """Test that TEMP_DIR defaults to system temp when env var is absent."""
+        """Without WHISPER_TEMP_DIR, TEMP_DIR is <system temp>/whisper (the image's value), never the bare system temp.
+
+        Client paths are refused inside TEMP_DIR, so the bare system temp would refuse all of /tmp.
+        """
         with mock.patch.dict(os.environ, {}, clear=True):
             importlib.reload(config_module)
-            # It might be /tmp or whatever tempfile.gettempdir() returns
-            assert config_module.TEMP_DIR == tempfile.gettempdir()
+            assert config_module.TEMP_DIR == os.path.join(tempfile.gettempdir(), "whisper")
 
     def test_temp_dir_from_env(self):
         """Test that TEMP_DIR respects WHISPER_TEMP_DIR environment variable."""
