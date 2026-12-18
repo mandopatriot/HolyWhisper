@@ -4,7 +4,7 @@
 
 HolyWhisper as a whole is distributed under the GNU Affero General Public License, version 3 only (AGPL-3.0-only, [LICENSE](LICENSE)), © 2026 mandopatriot.
 
-It builds on [Whisper Pro ASR](https://github.com/ventura8/Whisper-Pro-ASR), © 2026 Sergiu Alexandrescu. Code that comes from Whisper Pro ASR, whoever wrote it, stays under the MIT licence it was released with. The full text is in [LICENSES/MIT-Whisper-Pro-ASR.txt](LICENSES/MIT-Whisper-Pro-ASR.txt), and that code is also available under MIT from github.com/ventura8/Whisper-Pro-ASR. Changes and additions made in the mandopatriot/Whisper-Pro-ASR fork and in HolyWhisper are under AGPL-3.0.
+It builds on [Whisper Pro ASR](https://github.com/ventura8/Whisper-Pro-ASR), © 2026 Sergiu Alexandrescu. Code that comes from Whisper Pro ASR, whoever wrote it, stays under the MIT licence it was released with. The full text is in [LICENSES/MIT-Whisper-Pro-ASR.txt](LICENSES/MIT-Whisper-Pro-ASR.txt), and that code is also available under MIT from github.com/ventura8/Whisper-Pro-ASR. Changes and additions made in the mandopatriot/Whisper-Pro-ASR fork and in HolyWhisper are under AGPL-3.0. They were written by mandopatriot, apart from automated dependency updates from Dependabot and GitHub Actions. One commit there (505c667, by bsaurusrex) is a copy of Whisper Pro ASR commit e410a3f, so it's Whisper Pro ASR code and stays under MIT like the rest.
 
 HolyWhisper's history continues from Whisper Pro ASR commit 330e2d4 ("Merge pull request #68", 2026-12-14, the v1.6.2 line). In HolyWhisper's own history that commit is 7deea18, with the same tree. The git history shows which lines came from where.
 
