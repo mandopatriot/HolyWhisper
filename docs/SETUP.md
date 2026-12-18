@@ -462,7 +462,8 @@ First build exports model to INT8 (~5-10 min, ~4GB RAM).
 The service utilizes **Autonomous Hardware Sensing**, but the engine and the device are two
 separate decisions.
 
-**Engine.** `ASR_ENGINE=AUTO` always resolves to **`FASTER-WHISPER`**, on every host. This
+**Engine.** The `intel` and `intel-xpu` images set `ASR_ENGINE=INTEL-WHISPER`; the others leave
+it at `AUTO`. `ASR_ENGINE=AUTO` always resolves to **`FASTER-WHISPER`**, on every host. This
 is deliberate: when the engine varied with the accelerator, the decoding behaviour -- and
 therefore the transcript -- became a property of whichever machine a request landed on. One
 engine everywhere makes a deployment reproducible across a fleet.
@@ -482,7 +483,8 @@ isolation, which runs on ONNX Runtime and does reach it.
 
 An explicit `ASR_DEVICE` still constrains which tier is chosen.
 
-**To accelerate ASR on Intel, ask for the engine that can:**
+**On Intel, the `intel` images already ask for the engine that can accelerate ASR. With another
+image, or to override it:**
 
 | Hardware | Engine to request |
 | :--- | :--- |
@@ -517,11 +519,11 @@ If `ASR_ENGINE` is set explicitly to an unsupported value, startup fails fast wi
 
 **Preprocessing Toggles:**
 
-- `ENABLE_VOCAL_SEPARATION=false` (default): UVR/MDX-NET vocal isolation is off. Measured on
-  an RTX 5090 it gave no gain on clean speech (0.9469 either way), cost 1.7 points on harder
-  audio, and ran 76% slower (RTF 0.063 -> 0.110). Its one win was hallucinated quiet windows
-  (12 -> 10 of 25), and WHISPERX scores 0/25 there while being faster. Turn it on for
-  music-heavy source material, where there is genuinely non-speech content to strip.
+- `ENABLE_VOCAL_SEPARATION`: UVR/MDX-NET vocal isolation, on in the GPU images and off in `cpu`
+  (each image sets it; a value you set wins). On clean test speech it buys nothing: measured on
+  an RTX 5090 it gave no gain (0.9469 either way), cost 1.7 points on harder audio, and ran 76%
+  slower (RTF 0.063 -> 0.110). It's on for the GPU images because films carry music and effects
+  under the dialogue, where it has non-speech content to strip.
 
 ## Speaker Diarization Setup
 

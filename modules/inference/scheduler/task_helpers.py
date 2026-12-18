@@ -5,7 +5,7 @@ import threading
 import time
 from typing import Any
 
-from modules.core import logging_setup, utils
+from modules.core import config, job_temp, logging_setup, utils
 from modules.monitoring import error_reporting
 
 
@@ -133,8 +133,10 @@ def _derive_failure_message(task: dict[str, Any]) -> str:
     return "Task failed"
 
 
-def update_task_progress(state: Any, progress: int | float | None, stage: str | None = None) -> None:
-    """Update progress and optional stage for the current task."""
+def update_task_progress(state: Any, progress: int | float | None, stage: str | None = None, *, sample_temp: bool = True) -> None:
+    """Update progress and optional stage for the current task. ``sample_temp=False`` is for the
+    scheduler's own pause and resume, which mustn't do any more work than before while a priority
+    task waits for the unit."""
     task_id = getattr(utils.THREAD_CONTEXT, "task_id", None)
     thread_id = getattr(utils.THREAD_CONTEXT, "registration_thread_id", None) or threading.get_ident()
 
@@ -142,6 +144,9 @@ def update_task_progress(state: Any, progress: int | float | None, stage: str | 
         target_key = _find_target_key(state, task_id, thread_id)
         if target_key:
             _apply_progress_update(state, target_key, progress, stage)
+    if stage and sample_temp:
+        # Each stage is a point to sample the job's temp use (logged as its peak when it ends).
+        job_temp.sample(task_id, utils.get_tracked_files(), config.TEMP_DIR)
 
 
 def _find_target_key(state: Any, task_id: str | None, thread_id: int) -> str | int | None:

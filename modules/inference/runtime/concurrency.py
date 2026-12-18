@@ -190,7 +190,7 @@ def _mark_task_queued_once(queued_added, stage="Waiting for Hardware"):
     """Mark current task queued exactly once and return updated state."""
     if not queued_added:
         scheduler.update_task_metadata(status="queued")
-        scheduler.update_task_progress(None, stage)
+        scheduler.update_task_progress(None, stage, sample_temp=False)
         scheduler.increment_queued_session()
         return True
     return queued_added
@@ -280,7 +280,7 @@ def _wait_for_model_download(queued_added: bool) -> bool:
     res = _mark_task_queued_once(queued_added, stage)
     # Refresh every iteration so the dashboard tracks download progress. Stage-only
     # updates pass progress=None because task progress is monotonic.
-    scheduler.update_task_progress(None, stage)
+    scheduler.update_task_progress(None, stage, sample_temp=False)
     scheduler.STATE.cond.notify_all()
     scheduler.STATE.cond.wait(timeout=0.5)
     return res
@@ -513,7 +513,7 @@ def _restore_task_state(task_id, thread_id, old_status, old_stage, unit_id):
     restored_stage = _resolve_restored_stage(current_stage, old_stage)
 
     scheduler.update_task_metadata(status=restored_status)
-    scheduler.update_task_progress(current_progress, restored_stage)
+    scheduler.update_task_progress(current_progress, restored_stage, sample_temp=False)
     logger.info(
         "[Engine] Resumed task on %s (status=%s, stage=%s, progress=%d%%)",
         unit_id,
@@ -587,7 +587,7 @@ def _execute_preemption_flow(
     # Temporarily mark task as queued during preemption/pause
     scheduler.update_task_metadata(status="queued")
     progress = task.get("progress") if task else 0
-    scheduler.update_task_progress(progress, _PAUSED_STAGE)
+    scheduler.update_task_progress(progress, _PAUSED_STAGE, sample_temp=False)
     task_analytics.report_preempted(unit_id)  # also logs the dashboard-contract pause at DEBUG
 
     scheduler.mark_unit_preemptible(unit_id)

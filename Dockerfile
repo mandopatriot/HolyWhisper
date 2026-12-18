@@ -88,8 +88,8 @@ ENV NUMBA_CACHE_DIR=/tmp/numba-cache
 # wheel must be installed in the SAME layer as the rest of the dependency tree -- swapping
 # it in a later layer would leave the CUDA files in the earlier layer and save nothing.
 #
-# torch itself cannot be dropped: audio-separator requires it and vocal separation is on
-# by default.
+# torch itself cannot be dropped: audio-separator requires it, and vocal separation is on by
+# default in the GPU images.
 USER nobody
 
 FROM base AS deps-cuda
@@ -105,7 +105,11 @@ RUN --mount=type=cache,target=/root/.cache \
   # /var/lib/apt cache mount and so depend on what other builds left there.
   dpkg-query -W -f='${db:Status-Status} ${binary:Package}\n' > /tmp/apt-before && \
   apt-get install -y --no-install-recommends build-essential=* python3-dev=* && \
-  PYTHONDONTWRITEBYTECODE=1 python3 -m pip install --no-cache-dir "poetry==${POETRY_VERSION}" && \
+  # Poetry runs from a venv of its own under /tmp, which strip_build_artifacts.sh removes with the
+  # rest of /tmp, so neither it nor its dependencies (dulwich, virtualenv, keyring and the rest)
+  # ship in the image. It still installs into /opt/venv, the active environment (VIRTUAL_ENV).
+  python3 -m venv /tmp/poetry && \
+  PYTHONDONTWRITEBYTECODE=1 /tmp/poetry/bin/pip install --no-cache-dir "poetry==${POETRY_VERSION}" && \
   # 2, not 4. BuildKit runs the independent stages of a target concurrently, so on the
   # heaviest one (then amd-rocm-torch: the ROCm stack plus a forced torch reinstall) this resolve
   # overlaps ort-builder's four ONNX Runtime wheels and the apt fetches. Cold-built on
@@ -113,8 +117,9 @@ RUN --mount=type=cache,target=/root/.cache \
   # five consecutive attempts, a different package each time and never a resolution error --
   # while the same stage built alone passed every time. Halving poetry's own connection count
   # is the part of that contention this file controls.
-  poetry config installer.max-workers 2 && \
-  PYTHONDONTWRITEBYTECODE=1 poetry install --without dev --with ml && \
+  PYTHONDONTWRITEBYTECODE=1 POETRY_INSTALLER_MAX_WORKERS=2 /tmp/poetry/bin/poetry install --without dev --with ml && \
+  # The app's environment must not hold poetry: the build fails if it does.
+  ! python3 -m pip show poetry >/dev/null 2>&1 && \
   # Remove ambiguous global ONNX Runtime installs pulled transitively. Every target
   # gets its runtime from /app/libs/<vendor> instead.
   (python3 -m pip uninstall -y onnxruntime onnxruntime-openvino onnxruntime-gpu || true) && \
@@ -147,7 +152,11 @@ RUN --mount=type=cache,target=/root/.cache \
   # /var/lib/apt cache mount and so depend on what other builds left there.
   dpkg-query -W -f='${db:Status-Status} ${binary:Package}\n' > /tmp/apt-before && \
   apt-get install -y --no-install-recommends build-essential=* python3-dev=* && \
-  PYTHONDONTWRITEBYTECODE=1 python3 -m pip install --no-cache-dir "poetry==${POETRY_VERSION}" && \
+  # Poetry runs from a venv of its own under /tmp, which strip_build_artifacts.sh removes with the
+  # rest of /tmp, so neither it nor its dependencies (dulwich, virtualenv, keyring and the rest)
+  # ship in the image. It still installs into /opt/venv, the active environment (VIRTUAL_ENV).
+  python3 -m venv /tmp/poetry && \
+  PYTHONDONTWRITEBYTECODE=1 /tmp/poetry/bin/pip install --no-cache-dir "poetry==${POETRY_VERSION}" && \
   # 2, not 4. BuildKit runs the independent stages of a target concurrently, so on the
   # heaviest one (then amd-rocm-torch: the ROCm stack plus a forced torch reinstall) this resolve
   # overlaps ort-builder's four ONNX Runtime wheels and the apt fetches. Cold-built on
@@ -155,8 +164,9 @@ RUN --mount=type=cache,target=/root/.cache \
   # five consecutive attempts, a different package each time and never a resolution error --
   # while the same stage built alone passed every time. Halving poetry's own connection count
   # is the part of that contention this file controls.
-  poetry config installer.max-workers 2 && \
-  PYTHONDONTWRITEBYTECODE=1 poetry install --without dev --with ml && \
+  PYTHONDONTWRITEBYTECODE=1 POETRY_INSTALLER_MAX_WORKERS=2 /tmp/poetry/bin/poetry install --without dev --with ml && \
+  # The app's environment must not hold poetry: the build fails if it does.
+  ! python3 -m pip show poetry >/dev/null 2>&1 && \
   (python3 -m pip uninstall -y onnxruntime onnxruntime-openvino onnxruntime-gpu || true) && \
   # diffq is CC BY-NC 4.0 (non-commercial). audio-separator pulls it in only for Demucs's
   # quantized models; the MDX-Net models HolyWhisper isolates vocals with never import it
@@ -278,6 +288,8 @@ USER nobody
 
 FROM deps-cpu AS cpu
 ENV WHISPER_IMAGE_EDITION=cpu
+# Vocal separation is off on the CPU (set ENABLE_VOCAL_SEPARATION=true to turn it on).
+ENV ENABLE_VOCAL_SEPARATION=false
 COPY --from=ort-builder /out/cpu /app/libs/cpu
 USER root
 RUN /usr/local/build/strip_build_artifacts.sh && /usr/local/build/verify_mdx_without_diffq.sh
@@ -291,6 +303,9 @@ CMD ["python3", "whisper_pro_asr.py"]
 
 FROM sys-intel AS intel
 ENV WHISPER_IMAGE_EDITION=intel
+# Intel defaults: the OpenVINO engine on the best Intel device, with word timing, and vocal
+# separation (intel-xpu inherits all four). Each can be set otherwise at run time.
+ENV ASR_ENGINE=INTEL-WHISPER ASR_DEVICE=AUTO INTEL_WORD_TIMESTAMPS=true ENABLE_VOCAL_SEPARATION=true
 COPY --from=ort-builder /out/cpu /app/libs/cpu
 COPY --from=ort-builder /out/intel /app/libs/intel
 USER root
@@ -305,6 +320,7 @@ CMD ["python3", "whisper_pro_asr.py"]
 
 FROM sys-cuda AS nvidia
 ENV WHISPER_IMAGE_EDITION=nvidia
+ENV ENABLE_VOCAL_SEPARATION=true
 COPY --from=ort-builder /out/cpu /app/libs/cpu
 COPY --from=ort-builder /out/nvidia /app/libs/nvidia
 USER root
@@ -319,6 +335,7 @@ CMD ["python3", "whisper_pro_asr.py"]
 
 FROM sys-nvidia-intel AS nvidia-intel
 ENV WHISPER_IMAGE_EDITION=nvidia-intel
+ENV ENABLE_VOCAL_SEPARATION=true
 COPY --from=ort-builder /out/cpu /app/libs/cpu
 COPY --from=ort-builder /out/nvidia /app/libs/nvidia
 COPY --from=ort-builder /out/intel /app/libs/intel
@@ -338,6 +355,7 @@ CMD ["python3", "whisper_pro_asr.py"]
 # the CPU build its lock pins.
 FROM sys-cuda AS nvidia-whisperx
 ENV WHISPER_IMAGE_EDITION=nvidia-whisperx
+ENV ENABLE_VOCAL_SEPARATION=true
 COPY --from=ort-builder /out/cpu /app/libs/cpu
 COPY --from=ort-builder /out/nvidia /app/libs/nvidia
 COPY --from=whisperx-libs /out/whisperx /app/libs/whisperx
@@ -380,6 +398,7 @@ CMD ["python3", "whisper_pro_asr.py"]
 # "Which Image Should I Pick?" guidance in README.md; keep the two in step.
 FROM sys-full AS full
 ENV WHISPER_IMAGE_EDITION=full
+ENV ENABLE_VOCAL_SEPARATION=true
 COPY --from=ort-builder /out/cpu /app/libs/cpu
 COPY --from=ort-builder /out/nvidia /app/libs/nvidia
 COPY --from=ort-builder /out/intel /app/libs/intel

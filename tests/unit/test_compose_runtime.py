@@ -115,3 +115,26 @@ def test_both_api_key_names_reach_the_container():
     assert env["API_KEY"] == "${API_KEY:-}"
     assert env["WHISPER_API_KEY"] == "${WHISPER_API_KEY:-}"
     assert env["ADMIN_API_KEY"] == "${ADMIN_API_KEY:-}"
+
+
+def test_the_image_defaults_are_not_named_in_compose():
+    """Each image sets these four; any compose line naming one replaces the image's value.
+
+    Even a bare ``- ASR_ENGINE`` with nothing set on the host reaches Docker as an unset variable,
+    which drops the image's ENV (checked with docker compose v5.8.1). So they stay commented out.
+    """
+    env = _env()
+    for name in ("ASR_ENGINE", "ASR_DEVICE", "INTEL_WORD_TIMESTAMPS", "ENABLE_VOCAL_SEPARATION"):
+        assert name not in env, name
+
+
+def test_validation_runs_still_get_their_flags():
+    """remote_validate.sh layers the validate override right after the base file, so --device,
+    --engine and --separation reach the container (the base file leaves them to the image) while
+    a target override, layered after it, still wins."""
+    root = COMPOSE_PATH.parent
+    override = yaml.safe_load((root / "compose" / "docker-compose.validate.yml").read_text(encoding="utf-8"))
+    forwarded = {str(item).partition("=")[0] for item in override["services"]["whisper-pro-asr"]["environment"]}
+    assert forwarded == {"ASR_ENGINE", "ASR_DEVICE", "INTEL_WORD_TIMESTAMPS", "ENABLE_VOCAL_SEPARATION"}
+    script = (root / "scripts" / "remote_validate.sh").read_text(encoding="utf-8")
+    assert 'COMPOSE_FILES="-f docker-compose.yml -f compose/docker-compose.validate.yml -f compose/' in script

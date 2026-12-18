@@ -8,7 +8,7 @@ import uuid
 from types import SimpleNamespace
 from typing import Optional
 
-from modules.core import config, logging_setup, utils
+from modules.core import config, job_temp, logging_setup, utils
 from modules.inference.scheduler import state_helpers as scheduler_state_helpers
 from modules.inference.scheduler import task_helpers as scheduler_task_helpers
 from modules.monitoring import history_manager, task_analytics
@@ -331,6 +331,9 @@ def early_task_registration(task_type="ASR/LD", stage="Initializing", filename=N
     finally:
         # Always release priority if this task entered priority flow.
         release_priority()
+        # The job's peak temp use goes in its task log, and its overflow folder (if any) goes.
+        # job_temp.finish never raises, so the task is always finalized.
+        job_temp.finish(task_id, utils.get_tracked_files(), config.TEMP_DIR, config.PERSISTENT_DIR)
         _finalize_registered_task(task_id)
 
 
@@ -496,9 +499,9 @@ def record_task_failure(msg: str, code: int = 400, context: str = "Task") -> Non
     scheduler_task_helpers.record_task_failure(STATE, msg, code, context)
 
 
-def update_task_progress(progress, stage=None):
+def update_task_progress(progress, stage=None, *, sample_temp=True):
     """Updates progress percentage and stage."""
-    scheduler_task_helpers.update_task_progress(STATE, progress, stage=stage)
+    scheduler_task_helpers.update_task_progress(STATE, progress, stage=stage, sample_temp=sample_temp)
 
 
 def increment_active_session():

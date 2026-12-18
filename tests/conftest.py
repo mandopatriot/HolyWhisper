@@ -18,6 +18,7 @@ from modules.api.routes import asr as routes_asr
 from modules.api.routes import detect as routes_detect
 from modules.api.routes import system as routes_system
 from modules.core import config as core_config
+from modules.core import utils as core_utils
 from modules.inference import scheduler
 from modules.inference.pipeline.vad import reset_vad_state
 from modules.inference.runtime import model_manager
@@ -249,6 +250,9 @@ def approve_pytest_temp_as_media_root(tmp_path_factory):
 def reset_module_state():
     """Reset module-level state between tests to prevent test pollution."""
     # Force reset module state before test
+    # The request context too: a task id another test leaves on the main thread made get_temp_dir
+    # treat a later test as a running task (job_temp's overflow folder).
+    core_utils.THREAD_CONTEXT.reset()
     model_manager.MODEL_POOL = {}
     model_manager.PREPROCESSOR_POOL = {}
     prep_module.Separator = None
@@ -260,6 +264,7 @@ def reset_module_state():
     yield
 
     # Also reset after test
+    core_utils.THREAD_CONTEXT.reset()
     model_manager.MODEL_POOL = {}
     model_manager.PREPROCESSOR_POOL = {}
     prep_module.Separator = None
