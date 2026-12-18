@@ -8,28 +8,59 @@ on:
       - release/*
     tags:
       - 'v*'
+  # Every pull request runs, so the required "CI result" check always reports. The changes job
+  # decides whether the test image and everything after it are needed.
   pull_request:
     branches:
       - main
-    paths-ignore:
-      - 'docs/**'
-      - '*.md'
-      - '.gitignore'
-      - 'LICENSE'
   # Weekly, so the targets pull requests skip (full) are still built from main.
   schedule:
     - cron: "17 4 * * 0"
   workflow_dispatch:
 
 # Keyed on the event too, so the weekly run never cancels a push to main that is still
-# publishing its images (or the other way round).
+# publishing its images (or the other way round). A newer push cancels an older run, except on
+# main: there a run that is publishing images finishes, and the next one waits for it.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
+  changes:
+    name: Changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    outputs:
+      code: ${{ steps.files.outputs.code }}
+    steps:
+      - name: Find out whether anything besides documentation changed
+        id: files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          # Only a pull request that changes nothing but documentation skips the image jobs (the
+          # files the old paths-ignore listed). A renamed file counts under its old name as well.
+          if [ "$EVENT" != pull_request ]; then
+            echo "code=true" >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          files=$(gh api --paginate "repos/$GH_REPO/pulls/$PR/files" --jq '.[] | .filename, (.previous_filename // empty)')
+          if [ -z "$files" ] || grep -vqE '^(docs/.+|[^/]+\.md|\.gitignore|LICENSE)$' <<<"$files"; then
+            echo "code=true" >>"$GITHUB_OUTPUT"
+          else
+            echo "Documentation only: the image jobs are skipped."
+            echo "code=false" >>"$GITHUB_OUTPUT"
+          fi
+
   build-image:
     name: Build & Cache Test Image
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -40,10 +71,11 @@ jobs:
           persist-credentials: false
 
       - name: Enforce Up-to-date Poetry Lock File
-        env:
-          PIP_VERSION: "26.3"
-          POETRY_VERSION: "2.4.1"
         run: |
+          # The pip and Poetry versions come from the file the images and the local gate read.
+          set -a
+          . scripts/ci/dependencies.env
+          set +a
           docker run --rm \
             -u "$(id -u):$(id -g)" \
             -v "$PWD/pyproject.toml:/workspace/pyproject.toml" \
@@ -247,9 +279,6 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      pull-requests: write
-      issues: write
-      checks: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -307,19 +336,6 @@ jobs:
             fi
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Generate PR Coverage Comment
-        # Only on pull_request: the action posts a PR comment (pull-requests: write).
-        # On push it tries a commit comment, which needs contents: write and is not
-        # useful for our PR-centric review flow -- skip it so push CI stays green.
-        # Not for a pull request from another repository: its token is read-only, so the comment would 403.
-        if: >-
-          (success() || failure()) && github.event_name == 'pull_request' &&
-          github.event.pull_request.head.repo.full_name == github.repository
-        uses: MishaKav/pytest-coverage-comment@4cfb48edc8f875ac019afdcfd97c48d78ad2b723  # v1.13.1
-        with:
-          pytest-coverage-path: ./reports/coverage_output.txt
-          junitxml-path: ./reports/pytest.xml
 
   js-unit-tests:
     name: JS Unit Tests
@@ -649,7 +665,6 @@ jobs:
         with:
           persist-credentials: false
 
-
       # No disk cleanup, Buildx or registry login here: this job builds and pushes nothing.
       - name: Create GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
@@ -669,3 +684,48 @@ jobs:
               --title "${RELEASE_NAME}" \
               --notes-file "${RELEASE_NOTES_PATH}"
           fi
+
+  ci-result:
+    name: CI result
+    # The one check the ruleset requires, so it must report on every pull request: always(),
+    # even when a job it needs failed or was skipped.
+    if: always()
+    needs:
+      - changes
+      - build-image
+      - build-targets
+      - lint-and-security
+      - python-tests
+      - js-unit-tests
+      - e2e-fixture
+      - e2e-real
+      - release-description-validation
+      # Only on main, release/* and v* tags (their own `if`); skipped everywhere else.
+      - publish-images
+      - publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Check every job's result
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          CODE: ${{ needs.changes.outputs.code }}
+        run: |
+          # Every job must have succeeded. A skip passes only for a documentation-only pull
+          # request, where the changes job skipped the image jobs on purpose, and for the two
+          # publishing jobs, which skip themselves off main, release/* and tags.
+          bad=$(jq -r --arg code "$CODE" '
+            to_entries[]
+            | select(.value.result != "success")
+            | select(
+                .key == "changes" or
+                (.value.result != "skipped") or
+                ((.key | IN("publish-images", "publish")) | not) and $code != "false")
+            | "\(.key): \(.value.result)"' <<<"$NEEDS")
+          if [ -n "$bad" ]; then
+            echo "Not passed:"
+            echo "$bad"
+            exit 1
+          fi
+          echo "All jobs passed."

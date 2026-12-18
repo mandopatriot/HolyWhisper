@@ -386,8 +386,8 @@ if stage_active python-tests; then
 	# the next line (coverage xml has nothing to read from).
 	python3 -m coverage combine --rcfile=pyproject.toml || true
 	python3 -m coverage xml --rcfile=pyproject.toml -o coverage.xml
-	# Prepend a pytest-cov-style header so CI's MishaKav/pytest-coverage-comment
-	# parser accepts the file (plain `coverage report` omits the `coverage:` line).
+	# Prepend a pytest-cov-style header. CI's coverage summary step finds the table by
+	# it (plain `coverage report` omits the `coverage:` line).
 	set +e
 	{
 		echo "----------- coverage: platform linux, python $(python3 -c 'import sys; print("%d.%d.%d" % sys.version_info[:3])') -----------"

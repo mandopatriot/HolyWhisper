@@ -1,10 +1,12 @@
 name: dependabot auto-merge
 
-# Turns on auto-merge for Dependabot's patch and minor updates, so they merge once the required
-# checks pass (the ruleset). Majors wait for a person, and so does the GPU stack (OpenVINO,
-# GenAI, the tokenizers, Level Zero, torch and ONNX Runtime) whatever the update type: those
-# change what runs on the Arc A380 and are checked there first. pull_request, not
-# pull_request_target; nothing from the pull request is checked out or run.
+# Turns on auto-merge for Dependabot's low-risk updates, so they merge once the required checks
+# pass (the ruleset requires "CI result", which needs every CI job). That means patch updates of
+# Python packages, and patch or minor updates of npm packages and GitHub Actions. Everything else
+# waits for a person: majors, Docker base images, and the GPU and ML stack whatever the update
+# type (the gpu-ml group, OpenVINO, GenAI, the tokenizers, Level Zero, torch and ONNX Runtime),
+# since those change what runs on the hardware and are checked there first. pull_request, not
+# pull_request_target. Nothing from the pull request is checked out or run.
 on:
   pull_request:
     types: [opened, synchronize, reopened]
@@ -22,22 +24,36 @@ jobs:
     steps:
       - id: meta
         uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98  # v3.1.0
-      - name: Auto-merge patch and minor, outside the GPU stack
+      - name: Auto-merge low-risk updates, outside the GPU stack
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
           UPDATE: ${{ steps.meta.outputs.update-type }}
           NAMES: ${{ steps.meta.outputs.dependency-names }}
+          GROUP: ${{ steps.meta.outputs.dependency-group }}
+          ECOSYSTEM: ${{ steps.meta.outputs.package-ecosystem }}
         run: |
-          # The GPU stack first, so its majors are labelled too.
-          if grep -Eiq 'openvino|genai|tokenizers|level-zero|level_zero|torch|onnxruntime' <<<"$NAMES"; then
+          # The GPU stack first, so its majors are labelled too. A group is held if any one of its
+          # dependencies is in the stack, so each name is checked on its own.
+          # tests/unit/test_dependabot_automerge.py runs this script.
+          gpu='openvino|genai|tokenizers|level-zero|level_zero|torch|onnxruntime|cuda|triton'
+          held=""
+          IFS=',' read -ra names <<<"$NAMES"
+          for name in "${names[@]}"; do
+            name="$(echo "$name" | xargs)"
+            if grep -Eiq "$gpu" <<<"$name"; then held="$name"; fi
+          done
+          if [ "$GROUP" = gpu-ml ] || [ -n "$held" ]; then
             gh pr edit "$PR" --add-label "needs-a380-check"
-            echo "GPU stack ($NAMES): waits for an Arc A380 check."
+            echo "GPU stack (${held:-group $GROUP}): waits for a hardware check."
             exit 0
           fi
-          case "$UPDATE" in
-            version-update:semver-patch|version-update:semver-minor) ;;
-            *) echo "A $UPDATE update waits for a person."; exit 0 ;;
+          # A group goes by its highest bump (fetch-metadata's update-type), under the same rules.
+          case "$ECOSYSTEM:$UPDATE" in
+            pip:version-update:semver-patch) ;;
+            npm_and_yarn:version-update:semver-patch | npm_and_yarn:version-update:semver-minor) ;;
+            github_actions:version-update:semver-patch | github_actions:version-update:semver-minor) ;;
+            *) echo "A $ECOSYSTEM $UPDATE update waits for a person."; exit 0 ;;
           esac
           gh pr merge "$PR" --auto --merge
