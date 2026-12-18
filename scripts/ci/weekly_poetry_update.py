@@ -18,13 +18,12 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import fnmatch
-import json
 import re
 import sys
 import tomllib
-import urllib.request
 from pathlib import Path
 
+import requests  # poetry depends on it, so it's in the workflow's poetry venv
 from packaging.specifiers import SpecifierSet
 from packaging.version import InvalidVersion, Version
 
@@ -76,8 +75,9 @@ def _release_ok(files: list[dict], cutoff: dt.datetime) -> bool:
 
 def newest(name: str, current: str, cutoff: dt.datetime) -> tuple[str | None, str | None]:
     """The newest same-major release and the newest release overall, each only if newer than current."""
-    with urllib.request.urlopen(f"https://pypi.org/pypi/{name}/json", timeout=60) as response:  # noqa: S310 (fixed https URL)
-        releases = json.load(response)["releases"]
+    response = requests.get(f"https://pypi.org/pypi/{name}/json", timeout=60)
+    response.raise_for_status()
+    releases = response.json()["releases"]
     now = Version(current)
     candidates = []
     for text, files in releases.items():
