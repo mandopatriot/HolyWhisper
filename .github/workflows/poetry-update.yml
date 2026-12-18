@@ -63,6 +63,15 @@ jobs:
             echo "Nothing to update this week."
             exit 0
           fi
+          # A maintainer's commit on the weekly branch (a fix asked for in review) must not be wiped
+          # by the force push below: leave the branch alone while it has any commit not made here.
+          others=$(gh api "repos/$GITHUB_REPOSITORY/compare/main...$BRANCH" \
+            --jq '[.commits[] | select(.author.login != "github-actions[bot]")] | length' 2> /dev/null || echo 0)
+          if [ "$others" != "0" ]; then
+            echo "::warning::$BRANCH has $others commit(s) not made by this workflow; leaving it as it is."
+            echo "The weekly branch has commits not made by this workflow, so it wasn't refreshed." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           # The labels the pull request gets. They exist for Dependabot, but don't rely on it.
@@ -71,8 +80,10 @@ jobs:
           git switch --create "$BRANCH"
           git commit --quiet --message "Weekly poetry update (minor and patch, outside the GPU/ML stack)" -- pyproject.toml poetry.lock
           git push --force origin "$BRANCH"
-          if gh pr view "$BRANCH" --json number > /dev/null 2>&1; then
-            gh pr edit "$BRANCH" --body-file "$RUNNER_TEMP/summary.md"
+          # Only an open pull request is edited; a closed or merged one gets a new pull request.
+          number=$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number // empty')
+          if [ -n "$number" ]; then
+            gh pr edit "$number" --body-file "$RUNNER_TEMP/summary.md"
           else
             gh pr create --base main --head "$BRANCH" --label dependencies --label python \
               --title "Weekly poetry update" --body-file "$RUNNER_TEMP/summary.md"

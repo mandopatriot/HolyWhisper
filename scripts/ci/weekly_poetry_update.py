@@ -141,8 +141,12 @@ def set_pin(text: str, name: str, old: str, new: str) -> str:
 
 
 def locked_versions(lock_text: str) -> dict[str, str]:
-    lock = tomllib.loads(lock_text)
-    return {package["name"]: package["version"] for package in lock.get("package", [])}
+    """Each package's locked versions, sorted and joined. A name can be locked twice under different
+    markers (two nvidia-cublas versions, say), and a change to either must show."""
+    versions: dict[str, list[str]] = {}
+    for package in tomllib.loads(lock_text).get("package", []):
+        versions.setdefault(package["name"], []).append(package["version"])
+    return {name: ", ".join(sorted(found)) for name, found in versions.items()}
 
 
 def _plan_one(name: str, current: str, cutoff: dt.datetime, raised: list, majors: list) -> None:
