@@ -17,6 +17,7 @@ import threading
 from typing import Any, Optional
 
 from modules.core import config_paths, utils
+from modules.inference import scheduler
 from modules.inference.engines import worker_channel, worker_runtime
 from modules.inference.pipeline import preprocessing_worker
 
@@ -68,6 +69,19 @@ def shutdown_all() -> None:
     for device_type, channel in tuple(_CHANNELS.items()):
         logger.info("[Isolated] Shutting down UVR %s worker", device_type)
         channel.shutdown()
+
+
+def apply_worker_progress(event: dict) -> None:
+    """Apply a ``progress`` event from the UVR worker to this request's task (we're on its thread).
+
+    Any other event (a ``tick``) carries nothing to apply.
+    """
+    if event.get("event") != "progress":
+        return
+    if event.get("metadata"):
+        scheduler.update_task_metadata(**event["metadata"])
+    if "progress" in event or "stage" in event:
+        scheduler.update_task_progress(event.get("progress"), event.get("stage"))
 
 
 class _SeparatorProbe:
@@ -214,6 +228,10 @@ class IsolatedPreprocessor:
             logger.warning("[Isolated] UVR %s worker died (%s); retrying once on a fresh worker.", self._device_type, exc)
             self._handle = None
             self._state_cache = {"loaded": False, "providers": []}
+            # The retry starts separation from the beginning, and a progress update lower than the
+            # task's current one is ignored, so the bar would freeze at the pre-crash value. A
+            # metadata write isn't checked that way.
+            scheduler.update_task_metadata(progress=0)
             return self._separate_once(audio_path, force, yield_cb, stage)
 
     def _separate_once(self, audio_path, force, yield_cb, stage):
@@ -228,6 +246,7 @@ class IsolatedPreprocessor:
                     # The worker skipped isolation and logged why: carry the reason to this request's thread.
                     utils.THREAD_CONTEXT.isolation_skip_reason = event.get("skipped")
                     break
+                apply_worker_progress(event)
                 if yield_cb:
                     yield_cb()
         finally:

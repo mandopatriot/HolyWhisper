@@ -58,6 +58,39 @@ class _Cancelled(Exception):
     """Raised inside the separation thread when the parent cancels."""
 
 
+class ProgressRelay:
+    """Collects the separation thread's progress updates for the parent to apply.
+
+    Stands in for the scheduler on the separation thread (same two methods). This process has no
+    entry for the request's task, so the updates travel back as ``progress`` events instead, and
+    the parent applies them on the request's thread. Only the latest values are kept: a heartbeat
+    carries the newest state, not every intermediate one.
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._pending: dict[str, Any] = {}
+
+    def update_task_progress(self, progress, stage=None) -> None:
+        """Record the newest progress and stage. A stage-only update (progress None) keeps the last percentage."""
+        with self._lock:
+            if progress is not None:
+                self._pending["progress"] = progress
+            if stage:
+                self._pending["stage"] = stage
+
+    def update_task_metadata(self, **kwargs) -> None:
+        """Record metadata fields (current_position), merged with any not yet sent."""
+        with self._lock:
+            self._pending.setdefault("metadata", {}).update(kwargs)
+
+    def take(self) -> Optional[dict[str, Any]]:
+        """Return the pending updates as one ``progress`` event, or None when there are none."""
+        with self._lock:
+            pending, self._pending = self._pending, {}
+        return {"event": "progress", **pending} if pending else None
+
+
 def _load(unit: dict, env: Optional[dict] = None) -> str:
     """Create the manager for ``unit``, applying device visibility first."""
     handle = unit["id"]
@@ -133,6 +166,7 @@ def _separate(handle: str, audio_path: str, force: bool = False, stage: str = "V
     manager = _get(handle)
     abort = threading.Event()
     outcome: dict[str, Any] = {}
+    relay = ProgressRelay()
 
     def _yield_cb():
         if abort.is_set():
@@ -144,6 +178,7 @@ def _separate(handle: str, audio_path: str, force: bool = False, stage: str = "V
         # request. Track them on a list of the thread's own and remove them below.
         tracked, utils = [], importlib.import_module("modules.core.utils")
         token = utils.REQUEST_TRACKED_FILES_VAR.set(tracked)
+        utils.THREAD_CONTEXT.uvr_progress_sink = relay
         try:
             outcome["path"] = manager.preprocess_audio(audio_path, force=force, yield_cb=_yield_cb, stage=stage)
             outcome["skipped"] = importlib.import_module("modules.inference.pipeline.preprocessing.stems").take_isolation_skip()
@@ -157,14 +192,12 @@ def _separate(handle: str, audio_path: str, force: bool = False, stage: str = "V
         finally:
             remove_intermediates(tracked, keep=(outcome.get("path"), audio_path))
             utils.REQUEST_TRACKED_FILES_VAR.reset(token)
+            utils.THREAD_CONTEXT.uvr_progress_sink = None
 
     thread = threading.Thread(target=_run, name="uvr-separate", daemon=True)
     thread.start()
     try:
-        while thread.is_alive():
-            thread.join(timeout=_HEARTBEAT_SEC)
-            if thread.is_alive():
-                yield {"event": "tick"}
+        yield from _heartbeats(thread, relay)
         if "error" in outcome:
             raise RuntimeError(outcome["error"])
         outcome["handed_over"] = True  # from here the parent owns the result and removes it
@@ -176,6 +209,17 @@ def _separate(handle: str, audio_path: str, force: bool = False, stage: str = "V
         abort.set()
         thread.join(timeout=30)
         _remove_unclaimed(outcome, audio_path)
+
+
+def _heartbeats(thread: threading.Thread, relay: ProgressRelay) -> Iterator[dict[str, Any]]:
+    """Yield the newest progress (a ``tick`` when there is none) while the thread runs, then any last update."""
+    while thread.is_alive():
+        thread.join(timeout=_HEARTBEAT_SEC)
+        if thread.is_alive():
+            yield relay.take() or {"event": "tick"}
+    last = relay.take()
+    if last:
+        yield last
 
 
 def _remove_unclaimed(outcome: dict[str, Any], audio_path: str) -> None:

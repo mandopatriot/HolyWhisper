@@ -18,7 +18,6 @@ except ImportError:
 import sys
 
 from modules.core import config, utils
-from modules.inference import scheduler
 from modules.inference.pipeline import mdx_batching, onnx_session_watch, openvino_provider_dispatch, openvino_resolver
 
 from . import execution as preprocessing_execution
@@ -26,6 +25,7 @@ from . import init_locks, isolation_policy
 from . import provider as preprocessing_provider
 from .helpers import apply_onnx_optimizations as _apply_onnx_optimizations
 from .helpers import log_isolation_complete as _log_isolation_complete_impl
+from .helpers import progress_target as _progress_target
 from .helpers import rebind_replaced_onnxruntime as _rebind_replaced_onnxruntime
 from .helpers import run_optional_yield as _run_optional_yield_impl
 from .helpers import separate_with_fallback as _separate_with_fallback_impl
@@ -493,7 +493,7 @@ class PreprocessingManager:
         audio_path = utils.prepare_for_uvr(audio_path, yield_cb=yield_cb)
         if not audio_path:
             return original_path
-        scheduler.update_task_progress(5, stage)
+        _progress_target().update_task_progress(5, stage)
         _run_optional_yield_impl(yield_cb)
         sep = self._init_separator()
         stems, effective_sep = self._run_isolation_pipeline(sep, audio_path, yield_cb=yield_cb)

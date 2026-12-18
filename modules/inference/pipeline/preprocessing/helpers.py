@@ -111,12 +111,23 @@ def _is_valid_chunk_duration(audio_dur: float, chunk_duration) -> bool:
     )
 
 
+def progress_target():
+    """Where separation progress goes: the scheduler, or the relay the isolated worker sets.
+
+    In the isolated UVR worker the scheduler has no entry for the request's task (that lives in
+    the API process), so every update was dropped with a "Missing task registry entry" warning.
+    The worker sets ``uvr_progress_sink`` on its separation thread, and the parent applies the
+    relayed updates to the request's task.
+    """
+    return getattr(utils.THREAD_CONTEXT, "uvr_progress_sink", None) or scheduler
+
+
 def _reset_chunk_tracking_state(current_sep, yield_cb=None):
     utils.THREAD_CONTEXT.uvr_chunk_paths_len = 0
     utils.THREAD_CONTEXT.uvr_chunk_index = 0
     utils.THREAD_CONTEXT.uvr_audio_dur = 0.0
     utils.THREAD_CONTEXT.uvr_chunk_duration = 0
-    utils.THREAD_CONTEXT.uvr_scheduler = scheduler
+    utils.THREAD_CONTEXT.uvr_scheduler = progress_target()
     utils.THREAD_CONTEXT.uvr_yield_cb = yield_cb
     setattr(current_sep, "_chunk_paths_len", 0)
     setattr(current_sep, "_chunk_index", 0)

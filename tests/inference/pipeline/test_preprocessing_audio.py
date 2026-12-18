@@ -123,7 +123,7 @@ class TestPreprocessAudio:
                     side_effect=_prep,
                 ),
                 mock.patch(
-                    "modules.inference.pipeline.preprocessing.scheduler.update_task_progress",
+                    "modules.inference.scheduler.update_task_progress",
                     side_effect=_stage,
                 ),
             ):

@@ -345,8 +345,11 @@ def _publish_ffmpeg_stage_if_needed(pct: float, last_stage_pct: float, yield_cb=
 
 def _update_scheduler_ffmpeg_stage(pct_int: int):
     try:
-        scheduler = importlib.import_module("modules.inference.scheduler")
-        scheduler.update_task_progress(None, f"FFmpeg ({pct_int}%)")
+        # In the isolated UVR worker the request's task lives in the API process: its separation
+        # thread sets uvr_progress_sink, which relays the update there.
+        utils = importlib.import_module("modules.core.utils")
+        target = getattr(utils.THREAD_CONTEXT, "uvr_progress_sink", None) or importlib.import_module("modules.inference.scheduler")
+        target.update_task_progress(None, f"FFmpeg ({pct_int}%)")
     except (ImportError, RuntimeError, AttributeError, ValueError, TypeError, KeyError):
         pass
 
