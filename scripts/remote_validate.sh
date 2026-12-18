@@ -407,6 +407,17 @@ remote_dest() {
 	esac
 }
 
+# The --env settings as a prefix for the remote command line. Each is quoted for the remote
+# shell, which parses the line again: unquoted, a value with a space (--env FOO="a b") ran its
+# second word as a command. tests/unit/test_remote_env_quoting.py runs this function.
+remote_env_prefix() {
+	local setting out=""
+	for setting in "$@"; do
+		out+="$(printf '%q' "$setting") "
+	done
+	printf '%s' "$out"
+}
+
 ssh_raw() {
 	if [[ "$LOCAL" = true ]]; then bash -c "$*"; else ssh -i "$KEY" "${SSH_OPTS[@]}" "$REMOTE" "$@"; fi
 }
@@ -830,9 +841,9 @@ hdr "Start ${TARGET} (ASR_DEVICE=${DEVICE}, vocal separation=${SEPARATION})"
 ssh_run "cd ${WORK_DIR} && docker compose ${COMPOSE_FILES} down --remove-orphans >/dev/null 2>&1; docker rm -f whisper-pro-asr >/dev/null 2>&1; true"
 extra_env_prefix=""
 for setting in ${EXTRA_ENV+"${EXTRA_ENV[@]}"}; do
-	extra_env_prefix="${extra_env_prefix}${setting} "
 	note "extra env: ${setting}"
 done
+extra_env_prefix="$(remote_env_prefix ${EXTRA_ENV+"${EXTRA_ENV[@]}"})"
 ssh_run "cd ${WORK_DIR} && HOST_INTEL_RENDER_GID=${RENDER_GID} BUILD_TARGET=${TARGET} ASR_DEVICE=${DEVICE} \
   ASR_ENGINE=${ENGINE} ASR_PREPROCESS_DEVICE=${PREPROCESS} ENABLE_VOCAL_SEPARATION=${SEPARATION} \
   ${extra_env_prefix}docker compose ${COMPOSE_FILES} up -d --no-build" || die "remote start failed"
