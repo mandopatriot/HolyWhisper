@@ -24,8 +24,11 @@ def _has_control_or_space(value: str) -> bool:
 
 
 def _http_url_without_credentials(value: str) -> bool:
-    parts = urllib.parse.urlsplit(value)
-    return parts.scheme in ("http", "https") and bool(parts.hostname) and "@" not in parts.netloc
+    try:  # a malformed host or port (http://[::1) raises here, at import time
+        parts = urllib.parse.urlsplit(value)
+        return parts.scheme in ("http", "https") and bool(parts.hostname) and "@" not in parts.netloc
+    except ValueError:
+        return False
 
 
 def _acceptable(value: str) -> bool:
