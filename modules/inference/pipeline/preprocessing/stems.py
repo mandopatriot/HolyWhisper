@@ -1,0 +1,50 @@
+"""Where UVR stems may be resolved, and how a skipped isolation is reported.
+
+A stem's resolved path is tracked and deleted at request cleanup, so it may only ever be inside the
+service's own output folders. A full-band WAV goes to separation unconverted, so the source can be
+a client's file in a media folder, and a stem resolved next to it would delete a file there.
+"""
+
+import logging
+import os
+
+from modules.core import utils
+
+from .helpers import existing_stem_candidates, is_inside_any
+
+logger = logging.getLogger(__name__)
+
+
+class StemOutsideServiceFoldersError(RuntimeError):
+    """A UVR stem resolved outside the service's own output folders. It's neither used nor deleted."""
+
+
+def resolve_stem_path(path_value, candidate_dirs: list[str], cache_dir: str) -> str:
+    """The stem's absolute path inside the candidate dirs or the cache, else StemOutsideServiceFoldersError."""
+    found = next(existing_stem_candidates(path_value, candidate_dirs), None)
+    resolved = path_value if os.path.isabs(path_value) else found or os.path.join(cache_dir, path_value)
+    if not is_inside_any(resolved, [*candidate_dirs, cache_dir]):
+        raise StemOutsideServiceFoldersError("UVR stem resolved outside the service's output folders; not using or deleting it")
+    return resolved
+
+
+def note_isolation_skipped(audio_path, reason: str) -> None:
+    """Log why isolation was skipped and keep the reason for the request's task (see take_isolation_skip)."""
+    # Basename only: WARNING lines become Sentry breadcrumbs, and redact() scrubs file names there too.
+    logger.warning("[UVR] Isolation skipped for %s: %s. Using the unseparated audio.", os.path.basename(str(audio_path)), reason)
+    utils.THREAD_CONTEXT.isolation_skip_reason = reason
+
+
+def take_isolation_skip() -> str | None:
+    """The reason isolation was skipped on this thread since the last call, if it was, and clear it."""
+    reason = getattr(utils.THREAD_CONTEXT, "isolation_skip_reason", None)
+    utils.THREAD_CONTEXT.isolation_skip_reason = None
+    return reason
+
+
+def skip_if_stem_refused(error: BaseException, audio_path) -> bool:
+    """For a refused stem: note the skipped isolation (no CPU retry, it isn't a device fault) and return True."""
+    if not isinstance(error, StemOutsideServiceFoldersError):
+        return False
+    note_isolation_skipped(audio_path, "a stem resolved outside the service's folders")
+    return True

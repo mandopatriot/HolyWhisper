@@ -146,6 +146,7 @@ def _separate(handle: str, audio_path: str, force: bool = False, stage: str = "V
         token = utils.REQUEST_TRACKED_FILES_VAR.set(tracked)
         try:
             outcome["path"] = manager.preprocess_audio(audio_path, force=force, yield_cb=_yield_cb, stage=stage)
+            outcome["skipped"] = importlib.import_module("modules.inference.pipeline.preprocessing.stems").take_isolation_skip()
         except _Cancelled:
             outcome["cancelled"] = True
         # Deliberately broad: this runs on the separation thread, and ANY escape would be
@@ -167,7 +168,10 @@ def _separate(handle: str, audio_path: str, force: bool = False, stage: str = "V
         if "error" in outcome:
             raise RuntimeError(outcome["error"])
         outcome["handed_over"] = True  # from here the parent owns the result and removes it
-        yield {"event": "result", "path": outcome.get("path", audio_path)}
+        result = {"event": "result", "path": outcome.get("path", audio_path)}
+        if outcome.get("skipped"):
+            result["skipped"] = outcome["skipped"]  # why isolation was skipped, for the request's task
+        yield result
     finally:
         abort.set()
         thread.join(timeout=30)
