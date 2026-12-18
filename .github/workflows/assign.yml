@@ -1,6 +1,7 @@
 name: assign the owner
 
-# Assigns the repository's owner to each new issue and pull request. Nothing
+# Assigns the repository's owner to each new issue and pull request someone else opens (the
+# owner's own need no assigning). Nothing
 # from the issue or pull request is checked out or run; its number goes to
 # gh through the environment, never into the script. pull_request, not
 # pull_request_target, which GitHub restricts on public repositories by
@@ -19,7 +20,10 @@ jobs:
   assign:
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    if: github.event_name == 'issues' || github.event.pull_request.head.repo.full_name == github.repository
+    if: >-
+      (github.event_name == 'issues' && github.event.issue.user.login != github.repository_owner) ||
+      (github.event_name == 'pull_request' && github.event.pull_request.user.login != github.repository_owner &&
+      github.event.pull_request.head.repo.full_name == github.repository)
     permissions:
       issues: write
       pull-requests: write
