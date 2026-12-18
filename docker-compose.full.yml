@@ -9,7 +9,7 @@ services:
   whisper-pro-asr:
     build:
       args:
-        RUNTIME_BASE: openvino/ubuntu24_runtime:2026.5.1@sha256:10c6bdf111559f1022c50e1cce245e33cda9364433fdddfdb1d7f971425a71b0
+        OS_BASE: os-openvino-cuda
     deploy:
       resources:
         reservations:

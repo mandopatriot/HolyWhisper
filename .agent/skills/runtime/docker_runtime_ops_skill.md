@@ -58,12 +58,13 @@ Ensure stable containerized operation across CPU, Intel and NVIDIA hosts (AMD ho
      without materializing images:
 
      ```bash
-     docker buildx build --target <t> --build-arg RUNTIME_BASE=<base> --output type=cacheonly .
+     docker buildx build --target <t> --build-arg OS_BASE=<stage> --output type=cacheonly .
      ```
 
-     `RUNTIME_BASE` is the OpenVINO runtime for `intel`, `intel-xpu`, `nvidia-intel` and
-     `full`, and pinned Ubuntu for the rest -- the same split `.github/workflows/ci.yml`
-     makes in its `build-targets` matrix.
+     `OS_BASE` names the prebuilt base stage: `os-ubuntu` for `cpu`, `os-ubuntu-cuda` for
+     `nvidia` and `nvidia-whisperx`, `os-openvino` for `intel` and `intel-xpu`, and
+     `os-openvino-cuda` for `nvidia-intel` and `full` -- the same split
+     `.github/workflows/ci.yml` makes in its `build-targets` matrix.
      - Per-vendor image targets, selected by `BUILD_TARGET` and tagged `whisper-pro-asr:${BUILD_TARGET}`.
      Vendor apt blocks live in `scripts/docker/install_{cuda,intel}.sh` so composed
      targets share one implementation. ONNX Runtime variants are built once in the

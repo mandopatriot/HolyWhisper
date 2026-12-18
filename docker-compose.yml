@@ -37,15 +37,13 @@ services:
       #   nvidia-intel (~17.9GB) | nvidia-whisperx (~18.4GB) | full (adds WhisperX diarization)
       #   No AMD image: AMD GPUs aren't supported for now; use cpu.
       #
-      # intel, intel-xpu, nvidia-intel and full need /opt/intel/openvino, which the default
-      # RUNTIME_BASE below does NOT provide -- the base file deliberately defaults to Ubuntu
-      # for CPU compatibility. Merge the matching docker-compose.<target>.yml (each
-      # Intel-bearing override restores the pinned OpenVINO base), or pass a RUNTIME_BASE
-      # that carries it. Building one of those targets on the bare base file loses the
-      # bundled Level Zero runtime and then fails installing Ubuntu packages that do not exist.
+      # OS_BASE picks the prebuilt base image the target starts from (docs/BASE_IMAGES.md):
+      # os-ubuntu (cpu), os-ubuntu-cuda (nvidia, nvidia-whisperx), os-openvino (intel,
+      # intel-xpu), os-openvino-cuda (nvidia-intel, full). This base file defaults to the cpu
+      # pair; merge the matching docker-compose.<target>.yml, which sets both, for any other.
       target: ${BUILD_TARGET:-cpu}
       args:
-        RUNTIME_BASE: ${RUNTIME_BASE:-ubuntu:24.04@sha256:33ceb71981b602c1a7443a53469e4dba065f7503eab3078a2d7a57a2ab987517}
+        OS_BASE: ${OS_BASE:-os-ubuntu}
       # Persist BuildKit cache across docker compose builds (especially useful on Windows/WSL2).
       #
       # mode=min, not max. mode=max exports every intermediate layer of every stage, and

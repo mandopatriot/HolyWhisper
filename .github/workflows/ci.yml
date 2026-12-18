@@ -166,15 +166,15 @@ jobs:
       - name: Resolve Base Image For Target
         id: base
         env:
-          OPENVINO_BASE: >-
-            openvino/ubuntu24_runtime:2026.5.1@sha256:10c6bdf111559f1022c50e1cce245e33cda9364433fdddfdb1d7f971425a71b0
-          UBUNTU_BASE: >-
-            ubuntu:24.04@sha256:33ceb71981b602c1a7443a53469e4dba065f7503eab3078a2d7a57a2ab987517
+          TARGET: ${{ matrix.target }}
         run: |
-          # Only Intel-bearing targets need the OpenVINO runtime base.
-          case "${{ matrix.target }}" in
-            intel|intel-xpu|nvidia-intel|full) echo "image=$OPENVINO_BASE" >> "$GITHUB_OUTPUT" ;;
-            *)                       echo "image=$UBUNTU_BASE"   >> "$GITHUB_OUTPUT" ;;
+          # The prebuilt base flavour each target starts from (named stages in the Dockerfile).
+          case "$TARGET" in
+            cpu)                    echo "stage=os-ubuntu" >> "$GITHUB_OUTPUT" ;;
+            nvidia|nvidia-whisperx) echo "stage=os-ubuntu-cuda" >> "$GITHUB_OUTPUT" ;;
+            intel|intel-xpu)        echo "stage=os-openvino" >> "$GITHUB_OUTPUT" ;;
+            nvidia-intel|full)      echo "stage=os-openvino-cuda" >> "$GITHUB_OUTPUT" ;;
+            *) echo "::error::no base flavour for target $TARGET"; exit 1 ;;
           esac
 
       - name: Build ${{ matrix.target }} Target (Validation)
@@ -184,7 +184,7 @@ jobs:
           target: ${{ matrix.target }}
           load: false
           build-args: |
-            RUNTIME_BASE=${{ steps.base.outputs.image }}
+            OS_BASE=${{ steps.base.outputs.stage }}
           cache-from: type=gha,scope=whisper-pro-asr-${{ matrix.target }}
           # mode=min, not max: this job only proves the target builds, and its output is
           # discarded (load: false, no push). mode=max additionally exports every
@@ -596,15 +596,15 @@ jobs:
       - name: Resolve Base Image For Target
         id: base
         env:
-          OPENVINO_BASE: >-
-            openvino/ubuntu24_runtime:2026.5.1@sha256:10c6bdf111559f1022c50e1cce245e33cda9364433fdddfdb1d7f971425a71b0
-          UBUNTU_BASE: >-
-            ubuntu:24.04@sha256:33ceb71981b602c1a7443a53469e4dba065f7503eab3078a2d7a57a2ab987517
+          TARGET: ${{ matrix.target }}
         run: |
-          # Only Intel-bearing targets need the OpenVINO runtime base.
-          case "${{ matrix.target }}" in
-            intel|intel-xpu|nvidia-intel|full) echo "image=$OPENVINO_BASE" >> "$GITHUB_OUTPUT" ;;
-            *)                       echo "image=$UBUNTU_BASE"   >> "$GITHUB_OUTPUT" ;;
+          # The prebuilt base flavour each target starts from (named stages in the Dockerfile).
+          case "$TARGET" in
+            cpu)                    echo "stage=os-ubuntu" >> "$GITHUB_OUTPUT" ;;
+            nvidia|nvidia-whisperx) echo "stage=os-ubuntu-cuda" >> "$GITHUB_OUTPUT" ;;
+            intel|intel-xpu)        echo "stage=os-openvino" >> "$GITHUB_OUTPUT" ;;
+            nvidia-intel|full)      echo "stage=os-openvino-cuda" >> "$GITHUB_OUTPUT" ;;
+            *) echo "::error::no base flavour for target $TARGET"; exit 1 ;;
           esac
 
       - name: Finalize & Push ${{ matrix.target }} Image
@@ -614,7 +614,7 @@ jobs:
           target: ${{ matrix.target }}
           push: true
           build-args: |
-            RUNTIME_BASE=${{ steps.base.outputs.image }}
+            OS_BASE=${{ steps.base.outputs.stage }}
           tags: ${{ steps.meta.outputs.tags }}
           cache-from: type=gha,scope=whisper-pro-asr-${{ matrix.target }}
           labels: |

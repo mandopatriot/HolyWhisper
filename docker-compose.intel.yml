@@ -9,7 +9,7 @@ services:
       # The base Compose file intentionally defaults CPU to Ubuntu; Intel targets must
       # restore the pinned OpenVINO base that supplies Level Zero and NPU support.
       args:
-        RUNTIME_BASE: openvino/ubuntu24_runtime:2026.5.1@sha256:10c6bdf111559f1022c50e1cce245e33cda9364433fdddfdb1d7f971425a71b0
+        OS_BASE: os-openvino
     group_add:
       - "${HOST_INTEL_RENDER_GID:-990}"
     devices:
