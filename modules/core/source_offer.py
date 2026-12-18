@@ -19,12 +19,18 @@ LICENCE = "AGPL-3.0-only"
 _COMMIT_SHA = re.compile(r"[0-9a-f]{7,40}")
 
 
-def _acceptable(value: str) -> bool:
-    """An http(s) URL with a host, no credentials, and no whitespace or control characters."""
-    if any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in value):
-        return False
+def _has_control_or_space(value: str) -> bool:
+    return any(ch.isspace() or not ch.isprintable() for ch in value)
+
+
+def _http_url_without_credentials(value: str) -> bool:
     parts = urllib.parse.urlsplit(value)
     return parts.scheme in ("http", "https") and bool(parts.hostname) and "@" not in parts.netloc
+
+
+def _acceptable(value: str) -> bool:
+    """An http(s) URL with a host, no credentials, and no whitespace or control characters."""
+    return not _has_control_or_space(value) and _http_url_without_credentials(value)
 
 
 def checked_source_url(raw: str | None) -> str:
