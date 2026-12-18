@@ -30,7 +30,7 @@ MAX_AGE_SEC = 6 * 3600
 #:   hidden partial, ``.<stem name>.<8 random>.wav``, which a failed write leaves behind;
 #: - request uploads copied to disk: ``upload_<uuid hex>`` + the upload's extension (at most 5);
 #: - selective isolation's stretches: ``selective-music|spliced-<uuid hex>.wav``.
-_STEM = r"tmp[a-z0-9_]{1,8}(?:\.uvr-full-band)?_\([A-Za-z0-9 _-]+\)(?:_[^/]+)?\.wav"
+_STEM = r"tmp[a-z0-9_]{1,8}(?:\.uvr-full-band)?_\([^()/]+\)(?:_[^/]+)?\.wav"
 PATTERNS = (
     re.compile(r"tmp[a-z0-9_]{8}(?:\.uvr-full-band)?\.wav"),
     re.compile(_STEM),
