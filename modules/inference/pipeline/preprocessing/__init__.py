@@ -30,8 +30,8 @@ from .helpers import rebind_replaced_onnxruntime as _rebind_replaced_onnxruntime
 from .helpers import run_optional_yield as _run_optional_yield_impl
 from .helpers import separate_with_fallback as _separate_with_fallback_impl
 from .helpers import stem_resolution_candidates as _stem_resolution_candidates_impl
-from .stems import skip_if_stem_refused
 from .stems import resolve_stem_path as _resolve_stem_path_impl
+from .stems import skip_if_stem_refused
 
 logger = logging.getLogger(__name__)
 
