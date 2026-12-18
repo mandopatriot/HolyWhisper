@@ -51,6 +51,20 @@ class StemOutsideServiceFoldersError(RuntimeError):
     """A UVR stem resolved outside the service's own output folders. It's neither used nor deleted."""
 
 
+def note_isolation_skipped(audio_path, reason: str) -> None:
+    """Log why isolation was skipped and keep the reason for the request's task (see take_isolation_skip)."""
+    # Basename only: WARNING lines become Sentry breadcrumbs, and redact() scrubs file names there too.
+    logger.warning("[UVR] Isolation skipped for %s: %s. Using the unseparated audio.", os.path.basename(str(audio_path)), reason)
+    utils.THREAD_CONTEXT.isolation_skip_reason = reason
+
+
+def take_isolation_skip() -> str | None:
+    """The reason isolation was skipped on this thread since the last call, if it was, and clear it."""
+    reason = getattr(utils.THREAD_CONTEXT, "isolation_skip_reason", None)
+    utils.THREAD_CONTEXT.isolation_skip_reason = None
+    return reason
+
+
 class UVRAcceleratorUnavailableError(RuntimeError):
     """Raised when UVR cannot initialize the requested accelerator provider."""
 
@@ -532,7 +546,7 @@ class PreprocessingManager:
 
     def _handle_preprocess_error(self, audio_path, yield_cb, error: Exception, stage=_DEFAULT_STAGE):
         if isinstance(error, StemOutsideServiceFoldersError):  # not a device problem, so no CPU retry
-            logger.error("[UVR] %s", error)
+            note_isolation_skipped(audio_path, "a stem resolved outside the service's folders")
             return audio_path
         if isinstance(error, UVRAcceleratorUnavailableError) or self._should_cpu_fallback(error):
             return self._run_cpu_fallback(audio_path, yield_cb, error, stage=stage)

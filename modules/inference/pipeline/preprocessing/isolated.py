@@ -16,7 +16,7 @@ import logging
 import threading
 from typing import Any, Optional
 
-from modules.core import config_paths
+from modules.core import config_paths, utils
 from modules.inference.engines import worker_channel, worker_runtime
 from modules.inference.pipeline import preprocessing_worker
 
@@ -225,6 +225,8 @@ class IsolatedPreprocessor:
             for event in stream:
                 if event.get("event") == "result":
                     result_path = event.get("path") or audio_path
+                    # The worker skipped isolation and logged why: carry the reason to this request's thread.
+                    utils.THREAD_CONTEXT.isolation_skip_reason = event.get("skipped")
                     break
                 if yield_cb:
                     yield_cb()

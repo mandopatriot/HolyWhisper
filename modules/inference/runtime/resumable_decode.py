@@ -40,8 +40,9 @@ import logging
 import math
 
 from modules.core import config
+from modules.inference import scheduler
 from modules.inference.engines import extra_speech, worker_channel
-from modules.inference.pipeline import vad
+from modules.inference.pipeline import preprocessing, vad
 from modules.inference.runtime import model_segment_processing, resume_tail, speech_clips, vad_threshold
 from modules.inference.runtime.concurrency import _determine_preemption_needed, _get_current_task_info
 
@@ -96,14 +97,22 @@ def separate(preprocessor, audio_path: str, *, force: bool, stage: str, preempti
     in-process manager has no channel and keeps the blocking yield it always had.
     """
     if getattr(preprocessor, "yield_may_block", True):
-        return preprocessor.preprocess_audio(audio_path, force=force, yield_cb=preemption_check, stage=stage)
+        return _record_skip(preprocessor.preprocess_audio(audio_path, force=force, yield_cb=preemption_check, stage=stage))
     while True:
         try:
-            return preprocessor.preprocess_audio(audio_path, force=force, yield_cb=_abandon_if_pause_pending, stage=stage)
+            return _record_skip(preprocessor.preprocess_audio(audio_path, force=force, yield_cb=_abandon_if_pause_pending, stage=stage))
         except _PausePending:
             logger.info("[UVR] Paused during %s; the preprocessing worker is released for the priority task", stage)
             preemption_check()
             logger.info("[UVR] Resuming %s from the start", stage)
+
+
+def _record_skip(path: str) -> str:
+    """Mark the task when isolation was skipped, so /history shows it rather than a silent quality drop."""
+    reason = preprocessing.take_isolation_skip()
+    if reason:
+        scheduler.update_task_metadata(isolation="skipped", isolation_skip_reason=reason)
+    return path
 
 
 def decode(model, processed_path: str, call: dict, clips: list | None, *, consume: dict, progress_window=None) -> tuple:
