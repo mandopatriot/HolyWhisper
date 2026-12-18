@@ -8,10 +8,53 @@
 # Dependabot ecosystem reads. They're GPU stack anyway, updated by hand after an A380 check.
 version: 2
 updates:
-  - package-ecosystem: pip  # poetry.lock and pyproject.toml, and the pinned files the images install from
-    directories:
-      - /  # also covers requirements/whisperx.lock.txt; listing /requirements too opened every bump twice
-      - /.github/security  # the pip-audit tool pins
+  # poetry.lock and pyproject.toml. Version updates are off here (limit 0) and come from the weekly
+  # poetry workflow instead: one poetry resolution of this lock takes 3 to 6 minutes, Dependabot runs one
+  # per package, and its jobs were cancelled at about 55 minutes before any group finished. Security
+  # updates still come, since they're a separate job that updates one package.
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:  # a release waits 5 days (a major 14) before Dependabot offers it
+      default-days: 5
+      semver-major-days: 14
+      semver-minor-days: 5
+      semver-patch-days: 5
+    open-pull-requests-limit: 0  # security updates only, see above
+    labels: [dependencies, python]
+    groups:
+      gpu-ml:  # every update type: these wait for a hardware check either way
+        patterns: ["openvino*", "torch*", "onnxruntime*", "ctranslate2", "faster-whisper", "transformers",
+                   "nemo*", "numpy", "nvidia-*", "intel-*", "lightning", "pyannote*", "whisperx"]
+      python:
+        update-types: [minor, patch]
+        patterns: ["*"]
+  # The WhisperX lock (pip-compile with hashes, used by the nvidia-whisperx and full images). Its own
+  # entry, so it keeps version updates while "/" has them off. With "/" at limit 0 the two don't open
+  # the same bump twice.
+  - package-ecosystem: pip
+    directory: /requirements
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:  # a release waits 5 days (a major 14) before Dependabot offers it
+      default-days: 5
+      semver-major-days: 14
+      semver-minor-days: 5
+      semver-patch-days: 5
+    open-pull-requests-limit: 10
+    labels: [dependencies, python]
+    groups:
+      gpu-ml:  # every update type: these wait for a hardware check either way
+        patterns: ["openvino*", "torch*", "onnxruntime*", "ctranslate2", "faster-whisper", "transformers",
+                   "nemo*", "numpy", "nvidia-*", "intel-*", "lightning", "pyannote*", "whisperx"]
+      python:
+        update-types: [minor, patch]
+        patterns: ["*"]
+  - package-ecosystem: pip  # the pip-audit tool pins
+    directory: /.github/security
     schedule:
       interval: weekly
       day: monday
