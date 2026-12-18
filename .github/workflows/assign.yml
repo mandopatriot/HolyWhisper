@@ -1,7 +1,8 @@
 name: assign the owner
 
-# Assigns the repository's owner to each new issue and pull request someone else opens (the
-# owner's own need no assigning). Nothing
+# Assigns the repository's owner to each new issue and pull request a person other than the
+# owner opens. The owner's own and any bot's (Dependabot's included) are left unassigned, since
+# each assignment sends the owner an email. Nothing
 # from the issue or pull request is checked out or run; its number goes to
 # gh through the environment, never into the script. pull_request, not
 # pull_request_target, which GitHub restricts on public repositories by
@@ -21,8 +22,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     if: >-
-      (github.event_name == 'issues' && github.event.issue.user.login != github.repository_owner) ||
-      (github.event_name == 'pull_request' && github.event.pull_request.user.login != github.repository_owner &&
+      (github.event_name == 'issues' &&
+      github.event.issue.user.login != github.repository_owner &&
+      github.event.issue.user.type != 'Bot' && !endsWith(github.event.issue.user.login, '[bot]')) ||
+      (github.event_name == 'pull_request' &&
+      github.event.pull_request.user.login != github.repository_owner &&
+      github.event.pull_request.user.type != 'Bot' && !endsWith(github.event.pull_request.user.login, '[bot]') &&
       github.event.pull_request.head.repo.full_name == github.repository)
     permissions:
       issues: write
