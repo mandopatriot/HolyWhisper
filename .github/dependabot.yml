@@ -2,6 +2,8 @@
 # patch updates. Majors come one per pull request. The GPU/ML stack is its own group, because it
 # needs an Arc A380 (or NVIDIA) check before it merges. Nothing merges on its own: each update
 # merges by hand once the full CI is green.
+# Cooldown holds back new releases for 5 days (majors 14 where the ecosystem has semver keys).
+# It applies to version updates only, so security updates still come at once.
 # Not covered: the ONNX Runtime pins inside the Dockerfile's ort-builder RUN line, which no
 # Dependabot ecosystem reads. They're GPU stack anyway, updated by hand after an A380 check.
 version: 2
@@ -13,6 +15,11 @@ updates:
     schedule:
       interval: weekly
       day: monday
+    cooldown:  # a release waits 5 days (a major 14) before Dependabot offers it
+      default-days: 5
+      semver-major-days: 14
+      semver-minor-days: 5
+      semver-patch-days: 5
     open-pull-requests-limit: 10
     labels: [dependencies, python]
     groups:
@@ -27,6 +34,11 @@ updates:
     schedule:
       interval: weekly
       day: monday
+    cooldown:  # a release waits 5 days (a major 14) before Dependabot offers it
+      default-days: 5
+      semver-major-days: 14
+      semver-minor-days: 5
+      semver-patch-days: 5
     open-pull-requests-limit: 5
     labels: [dependencies, javascript]
     groups:
@@ -38,6 +50,8 @@ updates:
     schedule:
       interval: weekly
       day: monday
+    cooldown:  # a release waits 5 days before Dependabot offers it (no semver keys for this ecosystem)
+      default-days: 5
     labels: [dependencies, docker]
     groups:
       docker:
@@ -60,6 +74,8 @@ updates:
     schedule:
       interval: weekly
       day: monday
+    cooldown:  # a release waits 5 days before Dependabot offers it (no semver keys for this ecosystem)
+      default-days: 5
     labels: [dependencies, docker]
     groups:
       base-images:
@@ -73,6 +89,8 @@ updates:
     schedule:
       interval: weekly
       day: monday
+    cooldown:  # a release waits 5 days before Dependabot offers it (no semver keys for this ecosystem)
+      default-days: 5
     labels: [dependencies, ci]
     groups:
       codeql:  # init and analyze must run the same version, so they always move together
