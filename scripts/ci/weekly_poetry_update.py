@@ -64,13 +64,22 @@ def pinned_versions(pyproject: dict) -> dict[str, str]:
     return pins
 
 
+def _uploaded(file: dict) -> dt.datetime:
+    return dt.datetime.fromisoformat(file["upload_time_iso_8601"].replace("Z", "+00:00"))
+
+
+def _supports(file: dict, python: str) -> bool:
+    requires = file.get("requires_python")
+    return not requires or SpecifierSet(requires).contains(python)
+
+
 def _release_ok(files: list[dict], cutoff: dt.datetime) -> bool:
+    """Old enough and usable: its newest file is past the cooldown (a file added late restarts it), and
+    each supported Python has a file whose requires_python allows it."""
     live = [f for f in files if not f.get("yanked")]
-    if not live:
+    if not live or max(_uploaded(f) for f in live) > cutoff:
         return False
-    uploaded = min(dt.datetime.fromisoformat(f["upload_time_iso_8601"].replace("Z", "+00:00")) for f in live)
-    requires = next((f.get("requires_python") for f in live if f.get("requires_python")), None)
-    return uploaded <= cutoff and (not requires or all(SpecifierSet(requires).contains(p) for p in PYTHONS))
+    return all(any(_supports(f, python) for f in live) for python in PYTHONS)
 
 
 def newest(name: str, current: str, cutoff: dt.datetime) -> tuple[str | None, str | None]:
