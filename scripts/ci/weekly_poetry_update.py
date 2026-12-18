@@ -33,12 +33,22 @@ GPU_ML = (
     "openvino*", "torch*", "onnxruntime*", "ctranslate2", "faster-whisper", "transformers",
     "nemo*", "numpy", "nvidia-*", "intel-*", "lightning", "pyannote*", "whisperx", "cuda-*", "triton",
 )  # fmt: skip
+# Packages on the audio path (decoding, resampling, vocal isolation, the NeMo engine). A change to
+# any of them is called out in the pull request, to decide whether it needs an A380 smoke first.
+AUDIO_PATH = (
+    "audio-separator", "librosa", "soundfile", "soxr", "audioread", "pydub", "ffmpeg-python", "av",
+    "scipy", "resampy", "numba", "llvmlite", "onnx-asr", "silero*", "samplerate",
+)  # fmt: skip
 PYTHONS = ("3.12", "3.13")
 _EXACT = re.compile(r"\d+(\.\d+)*")
 
 
+def _matches(name: str, patterns: tuple[str, ...]) -> bool:
+    return any(fnmatch.fnmatch(name.lower(), pattern) for pattern in patterns)
+
+
 def is_gpu_ml(name: str) -> bool:
-    return any(fnmatch.fnmatch(name.lower(), pattern) for pattern in GPU_ML)
+    return _matches(name, GPU_ML)
 
 
 def pinned_versions(pyproject: dict) -> dict[str, str]:
@@ -119,6 +129,7 @@ def bump(args: argparse.Namespace) -> None:
 def _summary(raised: list, majors: list, cooldown_days: int) -> str:
     lines = [
         "Weekly update of poetry.lock for everything outside the GPU/ML stack, in one poetry resolution.",
+        "It's never merged automatically. It merges like any other pull request, on a full CI pass with review threads clean and a maintainer's OK.",
         f"Releases newer than {cooldown_days} days are left for next week. The GPU/ML stack waits for a hardware check.",
         "",
         "## Raised pins (minor and patch)",
@@ -138,6 +149,13 @@ def check(args: argparse.Namespace) -> None:
         changes = ", ".join(f"{n} {before.get(n)} to {after.get(n)}" for n in moved)
         sys.exit(f"GPU/ML packages changed, which this update must not do: {changes}")
     print("GPU/ML stack unchanged")
+    audio = sorted(n for n in set(before) | set(after) if _matches(n, AUDIO_PATH) and before.get(n) != after.get(n))
+    if audio and args.summary:
+        lines = ["", "## Audio path changes", "", "Decide whether these need an A380 smoke before merging.", ""]
+        lines += [f"- {n} {before.get(n, 'new')} to {after.get(n, 'removed')}" for n in audio]
+        with open(args.summary, "a", encoding="utf-8") as summary:
+            summary.write("\n".join(lines) + "\n")
+    print(f"audio path changes: {', '.join(audio) or 'none'}")
 
 
 def main() -> None:
@@ -153,6 +171,7 @@ def main() -> None:
     c = sub.add_parser("check")
     c.add_argument("--before", required=True)
     c.add_argument("--after", required=True)
+    c.add_argument("--summary", help="append the audio path changes to this pull request body")
     c.set_defaults(func=check)
     args = parser.parse_args()
     args.func(args)

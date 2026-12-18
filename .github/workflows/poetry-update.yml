@@ -4,7 +4,9 @@ name: Weekly poetry update
 # open-pull-requests-limit 0, so it opens security updates only). One poetry resolution of this
 # lock takes 3 to 6 minutes and Dependabot runs one per package, so its jobs were cancelled before
 # any group finished. This raises the minor and patch pins outside the GPU/ML stack and updates the
-# lock in a single resolution, then opens or refreshes one pull request.
+# lock in a single resolution, then opens or refreshes one pull request. That pull request is never
+# merged automatically: it merges like any other, on a full CI pass with review threads clean and
+# a maintainer's OK.
 on:
   schedule:
     - cron: "23 6 * * 1"
@@ -46,10 +48,10 @@ jobs:
       - name: Update the lock in one resolution
         run: xargs --arg-file="$RUNNER_TEMP/names.txt" poetry update --lock --no-interaction
 
-      - name: Check the GPU/ML stack didn't move
+      - name: Check the GPU/ML stack didn't move, and list audio path changes
         run: |
           "$RUNNER_TEMP/poetry/bin/python" scripts/ci/weekly_poetry_update.py check \
-            --before "$RUNNER_TEMP/poetry.lock.before" --after poetry.lock
+            --before "$RUNNER_TEMP/poetry.lock.before" --after poetry.lock --summary "$RUNNER_TEMP/summary.md"
 
       - name: Open or update the pull request
         env:
