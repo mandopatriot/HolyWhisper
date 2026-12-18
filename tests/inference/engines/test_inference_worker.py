@@ -404,7 +404,7 @@ class TestDetectLanguageBatch:
         # worker serves every unit of its engine type, and the chunks interleave.
         list(inference_worker._detect_language_regions("u", "/a.wav", [{"start": 2.0, "end": 3.0}]))
         assert decodes == ["/a.wav", "/b.wav"], "each file decoded once, whatever the interleaving"
-        assert list(inference_worker._REGION_AUDIO) == ["/a.wav", "/b.wav"]
+        assert list(inference_worker._REGION_AUDIO) == ["/b.wav", "/a.wav"], "most recently used last"
         inference_worker._unload_all()
         assert not inference_worker._REGION_AUDIO, "an idle purge releases it"
 
@@ -443,6 +443,28 @@ class TestDetectLanguageBatch:
         list(inference_worker._detect_language_regions("u", "/b.wav", [{"start": 0.0, "end": 1.0}]))
         assert inference_worker._release_region_audio("/a.wav") is True
         assert list(inference_worker._REGION_AUDIO) == ["/b.wav"], "only the finished file is dropped"
+        inference_worker._REGION_AUDIO.clear()
+
+    def test_a_file_still_in_use_is_not_the_one_evicted(self, monkeypatch):
+        """Least recently used goes first: a file whose chunks keep arriving keeps its samples
+        while four other files are decoded, instead of being decoded again."""
+        decoded: list[str] = []
+
+        def import_module(name):
+            if name.endswith("vad"):
+                return SimpleNamespace(decode_audio=lambda path: decoded.append(path) or [0.0])
+            return SimpleNamespace()
+
+        inference_worker._REGION_AUDIO.clear()
+        monkeypatch.setattr(inference_worker.importlib, "import_module", import_module)
+        inference_worker._region_audio("/film.wav")
+        for other in ("/a.wav", "/b.wav", "/c.wav"):
+            inference_worker._region_audio(other)
+            inference_worker._region_audio("/film.wav")  # the film's next chunk
+        inference_worker._region_audio("/d.wav")
+        assert decoded.count("/film.wav") == 1
+        assert "/film.wav" in inference_worker._REGION_AUDIO
+        assert "/a.wav" not in inference_worker._REGION_AUDIO, "the least recently used goes"
         inference_worker._REGION_AUDIO.clear()
 
     def test_no_regions_yields_nothing(self, monkeypatch):

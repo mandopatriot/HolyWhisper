@@ -554,8 +554,8 @@ class TestNemoProvisioning:
         assert "encoder-model.int8.onnx" in kwargs["allow_patterns"]
         assert (target / "encoder-model.onnx.data").exists(), "the fp32 export was not purged"
 
-    def test_a_failed_fill_in_falls_through_to_a_clean_download(self, tmp_path, caplog):
-        """A fill-in that cannot complete is logged and the ordinary purge-and-retry takes over."""
+    def test_a_failed_fill_in_keeps_the_directory(self, tmp_path, caplog):
+        """A fill-in that can't download is logged, and the directory is kept for the next start."""
         spec = self._spec()
         target = tmp_path / "p"
         self._write(target, ["config.json"])
@@ -564,3 +564,17 @@ class TestNemoProvisioning:
         with mock.patch("importlib.import_module", return_value=hub):
             assert model_provisioning.ensure_nemo_onnx(str(target), spec, ["int8"]) is False
         assert "could not complete" in caplog.text.lower()
+        assert hub.snapshot_download.call_count == 1, "no purge-and-retry download after a failed fill"
+        assert (target / "config.json").exists()
+
+    def test_a_failed_fill_in_never_purges_a_valid_variant(self, tmp_path):
+        """Adding int8 while offline must not cost the valid fp32 export already there."""
+        spec = self._spec()
+        target = tmp_path / "p"
+        fp32 = model_provisioning.nemo_catalog.required_files(spec, None)
+        self._write(target, fp32)
+        hub = mock.MagicMock()
+        hub.snapshot_download.side_effect = OSError("network down")
+        with mock.patch("importlib.import_module", return_value=hub):
+            assert model_provisioning.ensure_nemo_onnx(str(target), spec, [None, "int8"]) is False
+        assert all((target / name).exists() for name in fp32), "the fp32 export was purged"

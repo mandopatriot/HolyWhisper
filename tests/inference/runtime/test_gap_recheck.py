@@ -262,3 +262,10 @@ def test_internal_segments_report_no_progress(monkeypatch):
     monkeypatch.setattr(model_segment_processing.scheduler, "update_task_progress", lambda *a, **kw: reported.append(a))
     out = model_segment_processing.segment_dicts([SimpleNamespace(start=1.0, end=2.0, text=" Hi. ", words=None)])
     assert out == [{"start": 1.0, "end": 2.0, "text": "Hi."}] and not reported
+
+
+def test_an_empty_or_reversed_span_makes_no_piece():
+    """A span clamped to nothing (or reversed) is skipped, not turned into a zero-length piece."""
+    assert not gap_recheck_pack._parts(5.0, 5.0)
+    assert not gap_recheck_pack._parts(6.0, 5.0)
+    assert not gap_recheck_pack.plan([(120.0, 121.0)], 0.0, 100.0)

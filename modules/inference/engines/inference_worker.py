@@ -248,12 +248,18 @@ def _detect_language_regions(handle: str, audio_path: str, regions: list) -> Ite
 
 
 def _region_audio(audio_path: str):
-    """The decoded samples of ``audio_path``, decoded once per file across region chunks."""
-    if audio_path not in _REGION_AUDIO:
-        vad = importlib.import_module(_VAD_MODULE)
-        while len(_REGION_AUDIO) >= _REGION_AUDIO_LIMIT:
-            _REGION_AUDIO.pop(next(iter(_REGION_AUDIO)))
-        _REGION_AUDIO[audio_path] = vad.decode_audio(audio_path)
+    """The decoded samples of ``audio_path``, decoded once per file across region chunks.
+
+    Least recently used goes first: a hit moves the file to the end, so a detection that paused
+    between chunks keeps its samples while other files come and go.
+    """
+    if audio_path in _REGION_AUDIO:
+        _REGION_AUDIO[audio_path] = _REGION_AUDIO.pop(audio_path)
+        return _REGION_AUDIO[audio_path]
+    vad = importlib.import_module(_VAD_MODULE)
+    while len(_REGION_AUDIO) >= _REGION_AUDIO_LIMIT:
+        _REGION_AUDIO.pop(next(iter(_REGION_AUDIO)))
+    _REGION_AUDIO[audio_path] = vad.decode_audio(audio_path)
     return _REGION_AUDIO[audio_path]
 
 

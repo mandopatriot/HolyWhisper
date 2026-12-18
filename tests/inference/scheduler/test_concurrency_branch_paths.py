@@ -472,3 +472,20 @@ def test_handle_preemption_pause_resume_self_heals_stale_pause_gate_without_prio
     assert u_sync["resume_event"].is_set()
     assert not pause_req_evt.is_set()
     assert unit_id not in scheduler.STATE.preemptible_units
+
+
+def test_a_failing_priority_setup_still_returns_the_unit(monkeypatch):
+    """Everything after the acquisition is inside the try, so the unit goes back even if the priority setup raises."""
+    unit = {"id": "u0"}
+    cleaned = []
+
+    def failing_setup(_unit):
+        raise RuntimeError("setup failed")
+
+    monkeypatch.setattr(concurrency, "_acquire_unit_for_task", lambda _is_priority: (unit, False))
+    monkeypatch.setattr(concurrency, "_handle_priority_unit_setup", failing_setup)
+    monkeypatch.setattr(concurrency, "_cleanup_unit_after_task", lambda u, borrowed: cleaned.append((u["id"], borrowed)))
+    with pytest.raises(RuntimeError, match="setup failed"):
+        with concurrency.model_lock_ctx(priority=True):
+            pass
+    assert cleaned == [("u0", False)]

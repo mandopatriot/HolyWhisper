@@ -230,8 +230,15 @@ function _resolveHistoryFilename(h) {
     return resolved || _resolveHistoryFilenameFallback(h);
 }
 
+// The card's id goes into inline handlers (ontoggle, onclick), so only one made of uuid characters
+// is used. Task ids are the server's uuid4s; anything else falls back to the card's index.
+function _historyCardId(h, i) {
+    const taskId = h.task_id;
+    return typeof taskId === "string" && /^[A-Za-z0-9_-]+$/.test(taskId) ? taskId : `hist-${i}`;
+}
+
 function _buildHistoryCardData(h, i) {
-    const id = h.task_id || `hist-${i}`;
+    const id = _historyCardId(h, i);
     const result = _historyResultPayload(h);
     const category = getTaskFilterCategory(h);
     const isAsrLike = isAsrLikeCategory(category);
@@ -452,7 +459,7 @@ function _renderHistoryCardHtml(card) {
                         </span>
                     </div>
                     <div class="item-secondary">
-                        <span class="meta-tag" title="Completed At"><span class="material-icons-sharp" style="font-size:12px;color:var(--md-sys-color-secondary)">schedule</span>${card.h.completed_at}</span>
+                        <span class="meta-tag" title="Completed At"><span class="material-icons-sharp" style="font-size:12px;color:var(--md-sys-color-secondary)">schedule</span>${escapeHtml(card.h.completed_at)}</span>
                         <span class="meta-tag"><span class="material-icons-sharp" style="font-size:12px">movie</span>${formatDur(card.h.video_duration)}</span>
                         <span class="meta-tag" title="Processing Time"><span class="material-icons-sharp" style="font-size:12px">timer</span>Took: ${formatDur(card.processingDuration)}</span>
                         <span class="meta-tag" title="Queue Time"><span class="material-icons-sharp" style="font-size:12px">hourglass_empty</span>Queue: ${formatDur(card.queueDuration)}</span>
