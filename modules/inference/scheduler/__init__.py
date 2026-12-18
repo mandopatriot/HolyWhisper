@@ -332,9 +332,8 @@ def early_task_registration(task_type="ASR/LD", stage="Initializing", filename=N
         # Always release priority if this task entered priority flow.
         release_priority()
         # The job's peak temp use goes in its task log, and its overflow folder (if any) goes.
-        job_temp.sample(task_id, utils.get_tracked_files(), config.TEMP_DIR)
-        job_temp.log_peak(task_id)
-        job_temp.remove_job_dir(config.PERSISTENT_DIR, task_id)
+        # job_temp.finish never raises, so the task is always finalized.
+        job_temp.finish(task_id, utils.get_tracked_files(), config.TEMP_DIR, config.PERSISTENT_DIR)
         _finalize_registered_task(task_id)
 
 

@@ -10,6 +10,8 @@ import pytest
 
 from modules.core import job_temp, utils
 
+T1, T2, T3 = (f"{n}" * 8 + "-1111-4111-8111-" + "1" * 12 for n in "abc")
+
 
 @pytest.fixture(name="folders")
 def _folders(tmp_path):
@@ -23,18 +25,18 @@ def _folders(tmp_path):
 
 def test_a_task_that_falls_back_gets_its_own_folder_once_logged(folders, monkeypatch, caplog):
     """The persistent fallback becomes the running task's own folder, announced once."""
-    monkeypatch.setattr(utils.THREAD_CONTEXT, "task_id", "t1", raising=False)
+    monkeypatch.setattr(utils.THREAD_CONTEXT, "task_id", T1, raising=False)
     with caplog.at_level(logging.INFO, logger="modules.core.job_temp"):
         first = job_temp.choose(folders.persistent_temp, folders.persistent_temp, folders.persistent)
         second = job_temp.choose(folders.persistent_temp, folders.persistent_temp, folders.persistent)
-    assert first == second == f"{folders.persistent}/tmp/job_t1"
+    assert first == second == f"{folders.persistent}/tmp/job_{T1}"
     assert caplog.text.count("short of space for this job") == 1
-    job_temp.remove_job_dir(folders.persistent, "t1")
+    job_temp.remove_job_dir(folders.persistent, T1)
 
 
 def test_the_temp_folder_itself_and_tasks_outside_a_job_are_unchanged(folders, monkeypatch):
     """No fallback, or no running task: the chosen folder is returned as it is."""
-    monkeypatch.setattr(utils.THREAD_CONTEXT, "task_id", "t1", raising=False)
+    monkeypatch.setattr(utils.THREAD_CONTEXT, "task_id", T1, raising=False)
     assert job_temp.choose(folders.tmpfs, folders.persistent_temp, folders.persistent) == folders.tmpfs
     monkeypatch.setattr(utils.THREAD_CONTEXT, "task_id", None, raising=False)
     assert job_temp.choose(folders.persistent_temp, folders.persistent_temp, folders.persistent) == folders.persistent_temp
@@ -42,18 +44,18 @@ def test_the_temp_folder_itself_and_tasks_outside_a_job_are_unchanged(folders, m
 
 def test_a_finished_task_s_folder_is_removed_with_its_files(folders, monkeypatch):
     """The task's overflow folder goes when it ends, files and all."""
-    monkeypatch.setattr(utils.THREAD_CONTEXT, "task_id", "t2", raising=False)
+    monkeypatch.setattr(utils.THREAD_CONTEXT, "task_id", T2, raising=False)
     folder = job_temp.choose(folders.persistent_temp, folders.persistent_temp, folders.persistent)
     with open(f"{folder}/part.wav", "wb") as handle:
         handle.write(b"x" * 10)
-    job_temp.remove_job_dir(folders.persistent, "t2")
+    job_temp.remove_job_dir(folders.persistent, T2)
     assert not job_temp.os.path.exists(folder)
 
 
 def test_startup_removes_leftover_job_folders_only(folders):
     """A crash leaves job folders behind; startup removes them and nothing else under tmp/."""
     parent = job_temp.parent_dir(folders.persistent)
-    job_temp.os.makedirs(f"{parent}/job_old/sub")
+    job_temp.os.makedirs(f"{parent}/job_{T1}/sub")
     job_temp.os.makedirs(f"{parent}/keep")
     assert job_temp.sweep_job_dirs(folders.persistent) == 1
     assert sorted(job_temp.os.listdir(parent)) == ["keep"]
@@ -98,12 +100,39 @@ def test_the_peak_is_the_highest_sample_and_is_logged_once(tmp_path, caplog):
     small.write_bytes(b"x" * 1_000_000)
     used = iter([5_000_000, 9_000_000, 2_000_000])
     with mock.patch.object(job_temp.shutil, "disk_usage", side_effect=lambda _p: SimpleNamespace(used=next(used))):
-        job_temp.sample("t3", [str(small)], str(tmp_path))
-        job_temp.sample("t3", [str(small), str(big)], str(tmp_path))
-        job_temp.sample("t3", [str(small)], str(tmp_path))
+        job_temp.sample(T3, [str(small)], str(tmp_path))
+        job_temp.sample(T3, [str(small), str(big)], str(tmp_path))
+        job_temp.sample(T3, [str(small)], str(tmp_path))
     with caplog.at_level(logging.INFO, logger="modules.core.job_temp"):
-        job_temp.log_peak("t3")
-        job_temp.log_peak("t3")
+        job_temp.log_peak(T3)
+        job_temp.log_peak(T3)
     assert caplog.text.count("Peak temp use") == 1
     assert "4.0 MB of its own files" in caplog.text
     assert "peaked at 9.0 MB in use" in caplog.text
+
+
+def test_anything_but_a_task_id_never_names_a_folder(folders, monkeypatch):
+    """A task id is a uuid; anything else (a path, "..") keeps the shared fallback and removes nothing."""
+    for bad in ("../../etc", "a/b", "..", "not-a-uuid"):
+        monkeypatch.setattr(utils.THREAD_CONTEXT, "task_id", bad, raising=False)
+        assert job_temp.choose(folders.persistent_temp, folders.persistent_temp, folders.persistent) == folders.persistent_temp
+    job_temp.remove_job_dir(folders.persistent, "..")
+    assert job_temp.os.path.isdir(folders.persistent)
+
+
+def test_the_sweep_leaves_other_folders_and_links_alone(folders, tmp_path):
+    """Only job_<uuid> folders go: not job_something, and not a link to elsewhere."""
+    parent = job_temp.parent_dir(folders.persistent)
+    job_temp.os.makedirs(f"{parent}/job_backup")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    job_temp.os.symlink(outside, f"{parent}/job_{T2}")
+    assert job_temp.sweep_job_dirs(folders.persistent) == 0
+    assert outside.is_dir()
+    assert sorted(job_temp.os.listdir(parent)) == ["job_backup", f"job_{T2}"]
+
+
+def test_finishing_a_task_never_raises(folders):
+    """A failure in the bookkeeping is logged, so the scheduler always finalizes the task."""
+    with mock.patch.object(job_temp, "sample", side_effect=RuntimeError("boom")):
+        job_temp.finish(T3, [], folders.tmpfs, folders.persistent)

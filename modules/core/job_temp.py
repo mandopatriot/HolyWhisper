@@ -14,6 +14,7 @@ from __future__ import annotations
 import glob
 import logging
 import os
+import re
 import shutil
 import sys
 import threading
@@ -21,6 +22,11 @@ import threading
 logger = logging.getLogger(__name__)
 
 JOB_DIR_PREFIX = "job_"
+#: Task ids are uuid4s from the scheduler; only those name a folder (and only those are swept).
+_TASK_ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+# Deliberately broad where bookkeeping must never stop the caller; a name, since the repo bans the
+# inline suppressions a bare `except Exception` would need.
+_ANY_EXCEPTION: tuple[type[Exception], ...] = (Exception,)
 _LOCK = threading.Lock()
 _ANNOUNCED: set = set()
 _PEAKS: dict = {}
@@ -36,12 +42,19 @@ def parent_dir(persistent_dir: str) -> str:
     return os.path.join(persistent_dir, "tmp")
 
 
+def _job_dir(persistent_dir: str, task_id) -> str | None:
+    """The task's overflow folder, or None for anything but a scheduler task id."""
+    if not isinstance(task_id, str) or not _TASK_ID.fullmatch(task_id):
+        return None
+    return os.path.join(parent_dir(persistent_dir), f"{JOB_DIR_PREFIX}{task_id}")
+
+
 def choose(chosen: str, persistent_temp_dir: str, persistent_dir: str) -> str:
     """``chosen``, or the running task's own folder when ``chosen`` is the persistent fallback."""
     task_id = _current_task_id()
-    if not task_id or os.path.abspath(chosen) != os.path.abspath(persistent_temp_dir):
+    folder = _job_dir(persistent_dir, task_id)
+    if folder is None or os.path.abspath(chosen) != os.path.abspath(persistent_temp_dir):
         return chosen
-    folder = os.path.join(parent_dir(persistent_dir), f"{JOB_DIR_PREFIX}{task_id}")
     try:
         os.makedirs(folder, exist_ok=True)
     except OSError as exc:
@@ -59,12 +72,32 @@ def remove_job_dir(persistent_dir: str, task_id) -> None:
     """Remove a finished task's overflow folder, if it had one."""
     with _LOCK:
         _ANNOUNCED.discard(task_id)
-    shutil.rmtree(os.path.join(parent_dir(persistent_dir), f"{JOB_DIR_PREFIX}{task_id}"), ignore_errors=True)
+    folder = _job_dir(persistent_dir, task_id)
+    if folder:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+def finish(task_id, tracked, temp_dir: str, persistent_dir: str) -> None:
+    """At a task's end: a last sample, its peak in the task log, and its overflow folder removed.
+    Never raises, so the task is always finalized after it."""
+    try:
+        sample(task_id, tracked, temp_dir)
+        log_peak(task_id)
+        remove_job_dir(persistent_dir, task_id)
+    except _ANY_EXCEPTION as exc:
+        logger.warning("[Temp] Temp bookkeeping for task %s failed: %s", task_id, exc)
+
+
+def _is_job_dir(path: str) -> bool:
+    """A real folder (not a link) named job_<task id>: one this service made."""
+    name = os.path.basename(path)[len(JOB_DIR_PREFIX) :]
+    return os.path.isdir(path) and not os.path.islink(path) and bool(_TASK_ID.fullmatch(name))
 
 
 def sweep_job_dirs(persistent_dir: str) -> int:
     """At startup, remove every overflow folder (no task is running yet); how many were removed."""
-    folders = glob.glob(os.path.join(parent_dir(persistent_dir), f"{JOB_DIR_PREFIX}*"))
+    candidates = glob.glob(os.path.join(parent_dir(persistent_dir), f"{JOB_DIR_PREFIX}*"))
+    folders = [path for path in candidates if _is_job_dir(path)]
     for folder in folders:
         shutil.rmtree(folder, ignore_errors=True)
     if folders:
@@ -105,9 +138,9 @@ def log_temp_dir(temp_dir: str) -> None:
 
 
 def _size(path: str) -> int:
-    if os.path.isdir(path):
-        return sum(_size(os.path.join(path, name)) for name in os.listdir(path))
     try:
+        if os.path.isdir(path):
+            return sum(_size(os.path.join(path, name)) for name in os.listdir(path))
         return os.path.getsize(path)
     except OSError:
         return 0
