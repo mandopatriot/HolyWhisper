@@ -1,10 +1,41 @@
 # Notice
 
-HolyWhisper is © 2026 mandopatriot and builds on Whisper Pro ASR, © 2026 Sergiu Alexandrescu; both are MIT-licensed (see [LICENSE](LICENSE)).
+## Licence
 
-## Third-party models
+HolyWhisper as a whole is distributed under the GNU Affero General Public License, version 3 only (AGPL-3.0-only, [LICENSE](LICENSE)), © 2026 mandopatriot.
 
-HolyWhisper downloads the models below at run time; none is part of this repository or of the container image. Each download is pinned to one file by its sha256 (`modules/core/model_provisioning.py`), and a file that does not match is refused. The sung-lines models are downloaded at startup when every request would use them: the tagger under `SUNG_LINES=always`, and both under `auto` on a server with `ENABLE_VOCAL_SEPARATION=true`; otherwise each is downloaded by the first request that needs it, and `SUNG_LINES=never` downloads neither.
+It builds on [Whisper Pro ASR](https://github.com/ventura8/Whisper-Pro-ASR), © 2026 Sergiu Alexandrescu. Code that comes from Whisper Pro ASR, whoever wrote it, stays under the MIT licence it was released with. The full text is in [LICENSES/MIT-Whisper-Pro-ASR.txt](LICENSES/MIT-Whisper-Pro-ASR.txt), and that code is also available under MIT from github.com/ventura8/Whisper-Pro-ASR. Changes and additions made in the mandopatriot/Whisper-Pro-ASR fork and in HolyWhisper are under AGPL-3.0. They were contributed by mandopatriot, apart from automated dependency updates from Dependabot and GitHub Actions. One commit there (505c667, by bsaurusrex) is a copy of Whisper Pro ASR commit e410a3f, so it's Whisper Pro ASR code and stays under MIT like the rest.
+
+The running service offers its source to everyone who uses it, as AGPL-3.0 section 13 asks: the dashboard footer links to it, and `/` and `/status` return the link as `source`, naming the running commit when the image records one. A modified version run as a network service must offer its own source the same way, by setting `HOLYWHISPER_SOURCE_URL`.
+
+HolyWhisper's history continues from Whisper Pro ASR commit 330e2d4 ("Merge pull request #68", 2026-12-14, the v1.6.2 line). In HolyWhisper's own history that commit is 7deea18, with the same tree. The git history shows which lines came from where.
+
+## Container images
+
+The images include Python packages and system libraries under their own licences. All of them can be distributed with AGPL-3.0 code, with these notes.
+
+- **NVIDIA CUDA libraries.** The nvidia, nvidia-intel, nvidia-whisperx and full images include NVIDIA's CUDA libraries as Python wheels (cuBLAS, cuDNN and others). They're proprietary, redistributed under NVIDIA's licence terms, and not covered by AGPL-3.0. The cpu, intel and intel-xpu images don't include them.
+- **diffq.** audio-separator depends on diffq (CC BY-NC 4.0) for its Demucs models. The images remove it, because HolyWhisper's vocal isolation uses MDX-Net, which doesn't need it, and every image build checks that.
+
+## Downloaded models
+
+HolyWhisper downloads its models at run time. None is part of this repository or of the container images. The table lists the defaults and the optional engines. A model named in `ASR_MODEL` is downloaded from the repository it names, under that repository's licence.
+
+| Model | Used for | Source | Licence |
+| --- | --- | --- | --- |
+| Whisper large-v3 (CTranslate2) | Default on an NVIDIA GPU | [Systran/faster-whisper-large-v3](https://huggingface.co/Systran/faster-whisper-large-v3) | MIT |
+| Whisper large-v3-turbo (CTranslate2) | Default on the CPU | [dropbox-dash/faster-whisper-large-v3-turbo](https://huggingface.co/dropbox-dash/faster-whisper-large-v3-turbo) (faster-whisper asks for mobiuslabsgmbh/faster-whisper-large-v3-turbo, which now redirects there) | MIT |
+| Whisper large-v3-turbo (OpenVINO, fp16) | Default on an Intel GPU | [OpenVINO/whisper-large-v3-turbo-fp16-ov](https://huggingface.co/OpenVINO/whisper-large-v3-turbo-fp16-ov) | MIT |
+| Whisper large-v3 (OpenVINO, fp16) | Intel, when large-v3 is chosen | [OpenVINO/whisper-large-v3-fp16-ov](https://huggingface.co/OpenVINO/whisper-large-v3-fp16-ov) | Apache-2.0 |
+| Parakeet TDT 0.6B v3 and v2, Canary 1B v2 (ONNX) | The NeMo engine, when chosen | [istupakov](https://huggingface.co/istupakov)'s ONNX exports of NVIDIA's models | CC BY 4.0 |
+| UVR-MDX-NET-Inst_HQ_3 | Vocal isolation | [TRvlvr/model_repo](https://github.com/TRvlvr/model_repo) release files | Not stated by the publisher |
+| PANNs MobileNetV2, WeSpeaker ResNet34 | Sung lines | See the next section | CC BY 4.0 weights |
+| wav2vec2 alignment models | WhisperX images, word alignment per language | Chosen by WhisperX | Each model's own licence |
+| pyannote speaker-diarization-3.1 | WhisperX images, speaker diarization when requested | [pyannote/speaker-diarization-3.1](https://huggingface.co/pyannote/speaker-diarization-3.1) (gated) | MIT |
+
+## Sung-lines models in detail
+
+Each download is pinned to one file by its sha256 (`modules/core/model_provisioning.py`), and a file that does not match is refused. The sung-lines models are downloaded at startup when every request would use them: the tagger under `SUNG_LINES=always`, and both under `auto` on a server with `ENABLE_VOCAL_SEPARATION=true`; otherwise each is downloaded by the first request that needs it, and `SUNG_LINES=never` downloads neither.
 
 ### Sung lines (`SUNG_LINES`)
 

@@ -15,7 +15,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 
 from modules.api.support import request_utils as routes_utils
 from modules.api.support import security
-from modules.core import config, config_nemo, engine_registry, logging_setup, utils
+from modules.core import config, config_nemo, engine_registry, logging_setup, source_offer, utils
 from modules.inference.runtime import model_manager
 from modules.monitoring import dashboard, error_reporting, history_manager, telemetry_manager
 
@@ -62,6 +62,8 @@ def root(request: Request):
         "app": config.APP_NAME,
         "version": config.VERSION,
         "build": config.IMAGE_BUILD,
+        "source": source_offer.SOURCE_LINK,
+        "licence": source_offer.LICENCE,
         "dashboard": f"{request.base_url}dashboard",
     }
 

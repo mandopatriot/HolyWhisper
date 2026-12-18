@@ -60,6 +60,7 @@ Every environment variable the service reads, one row each. A setting already de
 | `VOCAL_SEPARATION_MODEL` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `WHISPERX_LIB_PATH` | — | Described in [ARCHITECTURE.md, Speaker Diarization Pipeline](ARCHITECTURE.md#speaker-diarization-pipeline). |
 | `WHISPER_BUILD` | set by the image | The git commit the image was built from, stamped at build time from the `WHISPER_BUILD` build arg (the fork's image workflow passes it); not a setting to change. Shown as `build` in `/` and `/status`, so an HTTP check can confirm which build a server runs; empty when the image was built without it. |
+| `HOLYWHISPER_SOURCE_URL` | `https://github.com/mandopatriot/HolyWhisper` | Where the service's source is. It must be a plain http or https URL with a host, and no credentials, query, fragment, spaces or control characters. Anything else falls back to the default with a warning, so check the log after changing it. The dashboard footer links to it and `/` and `/status` return it as `source`, with `licence`, as AGPL-3.0 section 13 asks of a network service. When `WHISPER_BUILD` is a commit sha the link points at that commit (`<url>/tree/<sha>`). A fork that changes the code sets this to its own source. |
 | `WHISPER_IMAGE_EDITION` | set by each published image | The image's edition (its build target, such as `intel`). Shown next to the version on the dashboard and in `/status`; empty when running outside a published image. |
 
 ## INTEL-WHISPER
