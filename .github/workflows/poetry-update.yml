@@ -1,0 +1,77 @@
+name: Weekly poetry update
+
+# Version updates for poetry.lock, in place of Dependabot's (its "/" pip entry is at
+# open-pull-requests-limit 0, so it opens security updates only). One poetry resolution of this
+# lock takes 3 to 6 minutes and Dependabot runs one per package, so its jobs were cancelled before
+# any group finished. This raises the minor and patch pins outside the GPU/ML stack and updates the
+# lock in a single resolution, then opens or refreshes one pull request.
+on:
+  schedule:
+    - cron: "23 6 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: poetry-update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    name: Update poetry.lock
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: write  # push the update branch
+      pull-requests: write  # open or edit its pull request
+      actions: write  # start CI and CodeQL on the branch, see the last step
+    env:
+      BRANCH: deps/weekly-poetry-update
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - name: Install poetry (the version the images use)
+        run: |
+          version=$(sed -n 's/^ARG POETRY_VERSION=//p' Dockerfile)
+          python3 -m venv "$RUNNER_TEMP/poetry"
+          "$RUNNER_TEMP/poetry/bin/pip" install --quiet --no-cache-dir "poetry==${version}"
+          echo "$RUNNER_TEMP/poetry/bin" >> "$GITHUB_PATH"
+
+      - name: Raise the minor and patch pins outside the GPU/ML stack
+        run: |
+          cp poetry.lock "$RUNNER_TEMP/poetry.lock.before"
+          "$RUNNER_TEMP/poetry/bin/python" scripts/ci/weekly_poetry_update.py bump \
+            --names "$RUNNER_TEMP/names.txt" --summary "$RUNNER_TEMP/summary.md"
+
+      - name: Update the lock in one resolution
+        run: xargs --arg-file="$RUNNER_TEMP/names.txt" poetry update --lock --no-interaction
+
+      - name: Check the GPU/ML stack didn't move
+        run: |
+          "$RUNNER_TEMP/poetry/bin/python" scripts/ci/weekly_poetry_update.py check \
+            --before "$RUNNER_TEMP/poetry.lock.before" --after poetry.lock
+
+      - name: Open or update the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if git diff --quiet -- pyproject.toml poetry.lock; then
+            echo "Nothing to update this week."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch --create "$BRANCH"
+          git commit --quiet --message "Weekly poetry update (minor and patch, outside the GPU/ML stack)" -- pyproject.toml poetry.lock
+          git push --force origin "$BRANCH"
+          if gh pr view "$BRANCH" --json number > /dev/null 2>&1; then
+            gh pr edit "$BRANCH" --body-file "$RUNNER_TEMP/summary.md"
+          else
+            gh pr create --base main --head "$BRANCH" --label dependencies --label python \
+              --title "Weekly poetry update" --body-file "$RUNNER_TEMP/summary.md"
+          fi
+          # A pull request opened or pushed with GITHUB_TOKEN starts no pull_request workflows, so
+          # CI and CodeQL are started here on the branch. Their checks attach to the head commit,
+          # which is the pull request's head, so the required checks can pass.
+          gh workflow run ci.yml --ref "$BRANCH"
+          gh workflow run codeql.yml --ref "$BRANCH"
