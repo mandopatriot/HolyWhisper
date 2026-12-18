@@ -177,8 +177,11 @@ def resolve_runtime_dirs() -> dict[str, object]:
         os.path.join(runtime_fallback_root, "logs"),
     )
 
+    temp_dir = _temp_dir()
+    persistent_temp_dir = _persistent_temp_dir(ov_cache_dir)
+    own_dirs = [persistent_dir, ov_cache_dir, state_dir, log_dir, persistent_temp_dir, temp_dir, "/tmp/whisper", os.getcwd()]
     approved_roots = [p.strip() for p in os.environ.get("WHISPER_APPROVED_ROOTS", "").split(",") if p.strip()]
-    approved_roots.extend(_auto_approved_mount_roots())
+    approved_roots.extend(_auto_approved_mount_roots(own_dirs))
 
     return {
         "RUNTIME_FALLBACK_ROOT": runtime_fallback_root,
@@ -188,13 +191,13 @@ def resolve_runtime_dirs() -> dict[str, object]:
         "STATE_DIR": state_dir,
         "LOG_DIR": log_dir,
         "APPROVED_ROOTS": approved_roots,
-        "TEMP_DIR": _temp_dir(),
+        "TEMP_DIR": temp_dir,
         "TEMP_DIR_MIN_FREE_BYTES": _temp_min_free_mb() * 1024 * 1024,
-        "PERSISTENT_TEMP_DIR": _persistent_temp_dir(ov_cache_dir),
+        "PERSISTENT_TEMP_DIR": persistent_temp_dir,
     }
 
 
-def _auto_approved_mount_roots() -> list[str]:
+def _auto_approved_mount_roots(own_dirs: list[str] | None = None) -> list[str]:
     """Bind mounts to admit as approved roots, and a log line saying which.
 
     APPROVED_ROOTS decides which caller-supplied ``local_path`` values the API will read from
@@ -210,7 +213,10 @@ def _auto_approved_mount_roots() -> list[str]:
     """
     if os.environ.get("WHISPER_AUTO_APPROVE_MOUNTS", "true").strip().lower() in ("0", "false", "no", "off"):
         return []
-    roots = get_custom_mount_points()
+    # The service's own mounts (data, model cache, temp) hold its state, not media: a caller's
+    # path never reaches them, so they're left out here and out of the log line.
+    own = [os.path.realpath(d) for d in (own_dirs or []) if d]
+    roots = [r for r in get_custom_mount_points() if not any(_is_within(os.path.realpath(r), d) for d in own)]
     if roots:
         # Logged rather than assumed: an implicit authorisation nobody can see is one nobody
         # can review, and this is the line that makes it reviewable.
@@ -221,6 +227,10 @@ def _auto_approved_mount_roots() -> list[str]:
             ", ".join(roots),
         )
     return roots
+
+
+def _is_within(path: str, root: str) -> bool:
+    return path == root or path.startswith(os.path.join(root, ""))
 
 
 def preprocessing_cache_dir(base: str) -> str:

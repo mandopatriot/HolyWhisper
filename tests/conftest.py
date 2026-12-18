@@ -223,6 +223,22 @@ def disable_engine_isolation():
 
 
 @pytest.fixture(autouse=True)
+def approve_pytest_temp_as_media_root(tmp_path_factory, monkeypatch):
+    """Treat pytest's base temp folder as a mounted media library.
+
+    Many tests write a file under ``tmp_path`` and send it as ``local_path`` or ``video_file``,
+    standing in for a file on a media mount. A caller's path only reaches the operator's roots,
+    so the base temp folder is added to ``APPROVED_ROOTS`` here. The service's own directories
+    stay refused even when they sit under it. Tests about the roots themselves set
+    ``APPROVED_ROOTS`` explicitly.
+    """
+    from modules.core import config
+
+    monkeypatch.setattr(config, "APPROVED_ROOTS", [*config.APPROVED_ROOTS, str(tmp_path_factory.getbasetemp())])
+    yield
+
+
+@pytest.fixture(autouse=True)
 def reset_module_state():
     """Reset module-level state between tests to prevent test pollution."""
     # Force reset module state before test

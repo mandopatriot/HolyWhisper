@@ -1,0 +1,103 @@
+"""Caller-supplied paths (local_path, video_file) reach the operator's media roots only.
+
+The service's own directories (persistent data, model cache, state, logs, the temp
+directories, the working directory) are never readable through such a path, even when an
+approved root contains them, and a symlink from a media root into them is refused too. Uploads
+the service materializes itself are trusted by type and don't go through this check.
+"""
+
+import os
+
+import pytest
+
+from modules.api.support import source_resolution
+from modules.api.support.local_path import get_approved_roots, is_path_approved
+from modules.api.support.request_utils import MaterializedUploadPath
+from modules.core import config, config_paths
+
+
+def _file(path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b"RIFF" + b"\x00" * 40)
+    return str(path)
+
+
+@pytest.fixture
+def layout(tmp_path, monkeypatch):
+    """A media root and the service's own directories, all under one approved parent."""
+    own = {
+        "PERSISTENT_DIR": tmp_path / "app" / "data",
+        "PERSISTENT_TEMP_DIR": tmp_path / "app" / "model_cache" / "temp",
+        "OV_CACHE_DIR": tmp_path / "app" / "model_cache",
+        "STATE_DIR": tmp_path / "app" / "data" / "state",
+        "LOG_DIR": tmp_path / "app" / "logs",
+        "TEMP_DIR": tmp_path / "run" / "whisper",
+    }
+    for name, path in own.items():
+        path.mkdir(parents=True, exist_ok=True)
+        monkeypatch.setattr(config, name, str(path))
+    (tmp_path / "movies").mkdir()
+    # The broadest root an operator could give: the parent of everything above.
+    monkeypatch.setattr(config, "APPROVED_ROOTS", [str(tmp_path)])
+    return tmp_path, own
+
+
+def test_media_path_is_accepted(layout):
+    root, _ = layout
+    movie = _file(root / "movies" / "Movie (2024).mkv")
+    assert source_resolution.resolve_local_path(movie) == os.path.realpath(movie)
+
+
+@pytest.mark.parametrize("own_dir", ["PERSISTENT_DIR", "PERSISTENT_TEMP_DIR", "OV_CACHE_DIR", "STATE_DIR", "LOG_DIR", "TEMP_DIR"])
+def test_path_under_a_service_directory_is_refused(layout, own_dir):
+    _, own = layout
+    target = _file(own[own_dir] / "upload_0123.wav")
+    assert source_resolution.resolve_local_path(target) is None
+
+
+def test_path_under_the_working_directory_is_refused(layout, monkeypatch):
+    root, _ = layout
+    app = root / "app"
+    monkeypatch.chdir(app)
+    target = _file(app / "modules" / "something.wav")
+    assert source_resolution.resolve_local_path(target) is None
+
+
+def test_tmp_whisper_is_refused_even_inside_an_approved_root(monkeypatch):
+    monkeypatch.setattr(config, "APPROVED_ROOTS", ["/"])
+    assert not is_path_approved("/tmp/whisper/upload_0123.wav", get_approved_roots())
+
+
+def test_symlink_from_media_into_a_service_directory_is_refused(layout):
+    root, own = layout
+    secret = _file(own["PERSISTENT_DIR"] / "history.json")
+    link = root / "movies" / "Totally A Movie.mkv"
+    link.symlink_to(secret)
+    assert source_resolution.resolve_local_path(str(link)) is None
+
+
+def test_approved_roots_are_only_the_operators(monkeypatch, tmp_path):
+    monkeypatch.setattr(config, "APPROVED_ROOTS", [str(tmp_path / "movies")])
+    assert get_approved_roots() == [os.path.realpath(tmp_path / "movies")]
+
+
+def test_a_materialized_upload_without_a_client_filename_is_still_trusted(layout):
+    _, own = layout
+    upload = MaterializedUploadPath(_file(own["TEMP_DIR"] / "upload_abc.wav"))  # original_filename stays None
+    resolved = source_resolution._resolve_pre_materialized_upload(upload, None)
+    assert resolved is not None and resolved[0] == os.path.realpath(upload)
+
+
+def test_a_plain_string_audio_file_in_a_service_directory_is_refused(layout):
+    _, own = layout
+    target = _file(own["TEMP_DIR"] / "upload_abc.wav")
+    assert source_resolution._resolve_pre_materialized_upload(target, None) is None
+
+
+def test_auto_approval_leaves_out_the_services_own_mounts(monkeypatch):
+    monkeypatch.delenv("WHISPER_AUTO_APPROVE_MOUNTS", raising=False)
+    monkeypatch.setattr(
+        config_paths, "get_custom_mount_points", lambda: ["/movies", "/tv", "/app/data", "/app/model_cache", "/app/model_cache/temp"]
+    )
+    roots = config_paths._auto_approved_mount_roots(["/app/data", "/app/model_cache"])
+    assert roots == ["/movies", "/tv"]

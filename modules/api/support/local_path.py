@@ -2,6 +2,7 @@
 
 import logging
 import os
+import tempfile
 from typing import Optional
 
 from modules.core import config, utils
@@ -23,33 +24,53 @@ _MEDIA_PATH_EXTENSIONS = (
 )
 
 
-def get_approved_roots() -> list[str]:
-    """Return canonical roots allowed for local-path optimization.
+def _app_owned_dirs() -> list[str]:
+    """The service's own directories, which a caller-supplied path may never name.
 
-    Includes ``PERSISTENT_TEMP_DIR`` as well as ``TEMP_DIR``: when tmpfs is
-    unwritable or low on space, ``get_temp_dir`` materializes Bazarr uploads under
-    the persistent temp directory, and those paths must still pass the approved-roots
-    gate in ``resolve_local_path`` / ``_resolve_pre_materialized_upload``.
+    History, settings, keys, logs, models and other requests' uploads live here, and so does
+    the code (the working directory). ``TEMP_DIR`` counts unless it's the bare system temp
+    root, which an install without ``WHISPER_TEMP_DIR`` resolves to; then the whisper-owned
+    temp directories count instead, so unrelated paths under /tmp aren't caught.
     """
-
-    roots = [
-        os.path.realpath(config.TEMP_DIR),
-        os.path.realpath(config.PERSISTENT_TEMP_DIR),
-        os.path.realpath(config.PERSISTENT_DIR),
-        os.path.realpath(os.getcwd()),
+    system_temp = os.path.realpath(tempfile.gettempdir())
+    dirs = [
+        config.PERSISTENT_DIR,
+        config.PERSISTENT_TEMP_DIR,
+        config.OV_CACHE_DIR,
+        getattr(config, "STATE_DIR", None),
+        getattr(config, "LOG_DIR", None),
+        getattr(config, "PREPROCESSING_CACHE_DIR", None),
+        os.getcwd(),
+        "/tmp/whisper",
+        os.path.join(system_temp, "whisper-runtime"),
     ]
-    for root in config.APPROVED_ROOTS:
-        roots.append(os.path.realpath(root))
-    return roots
+    if os.path.realpath(config.TEMP_DIR) != system_temp:
+        dirs.append(config.TEMP_DIR)
+    return sorted({os.path.realpath(d) for d in dirs if d})
+
+
+def get_approved_roots() -> list[str]:
+    """Return the canonical roots a caller-supplied path (``local_path``, ``video_file``) may name.
+
+    These are the operator's media roots only: ``WHISPER_APPROVED_ROOTS`` and the bind mounts
+    auto-approved at startup. The service's own directories are never among them, see
+    :func:`is_path_approved`. Uploads the service materializes itself, which can sit under
+    ``TEMP_DIR`` or ``PERSISTENT_TEMP_DIR``, don't come through here: they're trusted as
+    ``MaterializedUploadPath`` in ``_trust_server_materialized_upload``.
+    """
+    return [os.path.realpath(root) for root in config.APPROVED_ROOTS]
 
 
 def is_path_approved(normalized_path: str, approved_roots: list[str]) -> bool:
-    """Return True when path is equal to or nested under an approved root."""
+    """Return True when the (realpath-normalized) path is under an approved root and outside
+    every one of the service's own directories, whatever the roots contain."""
 
-    for root in approved_roots:
-        if normalized_path == root or normalized_path.startswith(os.path.join(root, "")):
-            return True
-    return False
+    def _within(root: str) -> bool:
+        return normalized_path == root or normalized_path.startswith(os.path.join(root, ""))
+
+    if any(_within(own) for own in _app_owned_dirs()):
+        return False
+    return any(_within(root) for root in approved_roots)
 
 
 def log_local_path_optimization(logger: logging.Logger, normalized_path: str):
