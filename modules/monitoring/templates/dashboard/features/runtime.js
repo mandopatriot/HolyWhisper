@@ -20,15 +20,53 @@ async function updateStats() {
     if (!refreshEnabled) return;
     const requestSeq = ++latestStatusRequestSeq;
     try {
-        const data = await _fetchStatusData();
+        // /status carries no history or task details: those come from /history and
+        // /system/tasks/{id}, which need the admin key when ADMIN_API_KEY is set.
+        const [data, history] = await Promise.all([_fetchStatusData(), _fetchHistoryData()]);
         if (requestSeq !== latestStatusRequestSeq) {
             return;
         }
         if (!_hasValidStatusData(data)) {
             return;
         }
+        data.history = history;
+        await _attachOpenTaskDetails(data);
         _renderStatusData(data);
     } catch (e) { console.error(e); }
+}
+
+async function _fetchHistoryData() {
+    const response = await fetch('/history', { headers: getAuthHeaders(null, true) });
+    if (!response.ok) {
+        console.warn('History fetch failed:', response.status, response.statusText);
+        return null;
+    }
+    return response.json();
+}
+
+// The live text and logs of each active task whose live or log section is open, in the
+// same order the list renders them in (the sections are keyed by position).
+async function _attachOpenTaskDetails(data) {
+    const ordered = _filteredActiveTasks(data.tasks || []).slice().sort(_compareTaskOrder);
+    const open = ordered.filter((task, index) => _isTaskSectionOpen(_makeOpaqueDomKey(index)));
+    await Promise.all(open.map(_attachTaskDetail));
+}
+
+function _isTaskSectionOpen(domKey) {
+    return expandedElements.has(`${domKey}_live`) || expandedElements.has(`${domKey}_logs`);
+}
+
+async function _attachTaskDetail(task) {
+    if (!task.task_id) {
+        return;
+    }
+    const response = await fetch(`/system/tasks/${encodeURIComponent(task.task_id)}`, { headers: getAuthHeaders(null, true) });
+    if (!response.ok) {
+        return;
+    }
+    const detail = await response.json();
+    task.live_text = detail.live_text;
+    task.logs = detail.logs;
 }
 
 async function _fetchStatusData() {
@@ -91,8 +129,11 @@ function _prepopulateTelemetryHistory(data, nowSec) {
 }
 
 function _refreshHistoryAndTabs(data) {
-    globalThis.fullTaskHistory = data.history || [];
-    const historicalSpeeds = calculateHistoricalSpeeds(data.history);
+    // A failed /history fetch (no admin key) keeps the last list rather than emptying it.
+    if (Array.isArray(data.history)) {
+        globalThis.fullTaskHistory = data.history;
+    }
+    const historicalSpeeds = calculateHistoricalSpeeds(fullTaskHistory);
     if (currentTab === 'charts') {
         renderCharts();
     }

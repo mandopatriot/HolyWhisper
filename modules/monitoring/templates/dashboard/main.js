@@ -28,7 +28,7 @@ function showTab(tab) {
         }, 50);
     }
     if (tab === 'history') {
-        fetch('/history', { headers: getAuthHeaders() })
+        fetch('/history', { headers: getAuthHeaders(null, true) })
             .then(res => res.json())
             .then(data => {
                 globalThis.fullTaskHistory = data || [];
@@ -46,6 +46,10 @@ function showTab(tab) {
 function handleToggle(id, isOpen, detailsEl) {
     if (isOpen) {
         expandedElements.add(id);
+        // A task's live text and logs are fetched only while its section is open: refresh now.
+        if (id.endsWith('_live') || id.endsWith('_logs')) {
+            void updateStats();
+        }
         setTimeout(() => {
             const taskCard = detailsEl ? detailsEl.closest('.task-card') : null;
             if (!taskCard) {

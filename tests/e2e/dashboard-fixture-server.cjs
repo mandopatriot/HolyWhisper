@@ -867,6 +867,19 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  // One task's live text and logs, as the real server serves them behind the admin guard.
+  if (url.pathname.startsWith("/system/tasks/")) {
+    const taskId = decodeURIComponent(url.pathname.slice("/system/tasks/".length));
+    const task = (buildStatusPayload().tasks || []).find((t) => String(t.task_id) === taskId);
+    if (!task) {
+      res.writeHead(404, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ error: "No active task with that id" }));
+      return;
+    }
+    respondJson(res, { task_id: taskId, live_text: task.live_text || "", logs: task.logs || [] });
+    return;
+  }
+
   if (url.pathname === "/settings" || url.pathname === "/system/settings") {
     if (req.method === "POST") {
       eventState.lastSettingsHeaders = req.headers;

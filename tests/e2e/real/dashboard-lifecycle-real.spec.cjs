@@ -1,7 +1,7 @@
 const fs = require("fs");
 const path = require("path");
 const { test, expect } = require("@playwright/test");
-const { resetRealBackendState } = require("./helpers");
+const { adminHeaders, resetRealBackendState, useAdminKeyInDashboard } = require("./helpers");
 
 // Runs against the REAL FastAPI app (see tests/e2e/real_backend/serve_real_app.py) with
 // only ASR inference/language-detection patched to deterministic fakes. Proves the
@@ -52,13 +52,13 @@ test.describe("Real backend: task lifecycle end-to-end", () => {
     // History must reflect the completed task via the real history_manager.
     await expect
       .poll(async () => {
-        const historyResp = await request.get("/history");
+        const historyResp = await request.get("/history", { headers: adminHeaders() });
         const history = await historyResp.json();
         return history.length;
       }, { timeout: 5_000 })
       .toBeGreaterThan(0);
 
-    const historyResp = await request.get("/history");
+    const historyResp = await request.get("/history", { headers: adminHeaders() });
     const history = await historyResp.json();
     expect(history[0].status).toBe("completed");
     expect(history[0].endpoint).toBe("/v1/audio/transcriptions");
@@ -73,6 +73,7 @@ test.describe("Real backend: task lifecycle end-to-end", () => {
     // record's own type label is actually rendered, not just that the empty-state
     // placeholder is gone (which a stale/unrelated history entry would also satisfy).
     await page.reload();
+    await useAdminKeyInDashboard(page);
     await page.click("#tab-history");
     const historyList = page.locator("#history-list");
     await expect(historyList).not.toContainText("No history yet", { timeout: 10_000 });
@@ -98,7 +99,7 @@ test.describe("Real backend: task lifecycle end-to-end", () => {
 
     await expect
       .poll(async () => {
-        const historyResp = await request.get("/history");
+        const historyResp = await request.get("/history", { headers: adminHeaders() });
         const history = await historyResp.json();
         return history.some((entry) => entry.endpoint === "/asr");
       }, { timeout: 5_000 })

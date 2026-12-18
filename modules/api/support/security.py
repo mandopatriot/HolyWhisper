@@ -229,8 +229,7 @@ API_KEY_PROTECTED_PATHS = frozenset(
     {
         "/status",
         "/system/stats",
-        "/history",
-        "/system/history",
+        # /history and /system/history are behind the admin guard instead (they carry transcripts).
         "/analytics",
         "/system/analytics",
         "/asr",

@@ -49,6 +49,13 @@ record this block.
 
 **Ordering Guarantee**: Returned task lists are sorted by task start/arrival time (`start_time`, then `task_id`) so dashboard and API consumers observe a stable FIFO chronology.
 
+**What `/status` shows of a task**: `task_id`, `type`, `status`, `stage`, `progress`, `unit_id`,
+`unit_name`, `video_duration`, `current_position`, `start_time`, `start_active`,
+`start_inference`, `is_priority` and `filename`, the upload's base name only. A task's transcript
+and live text, logs, caller details, request body and paths aren't in `/status`; they're in
+`GET /history` and `GET /system/tasks/{task_id}`, behind the admin check. `/status` has no
+`history` list either.
+
 ### `POST /detect-language`
 
 Detect audio language with **High Priority**. All ingested audio is automatically standardized to **16kHz, mono, 16-bit PCM WAV** before entering the voting consensus, ensuring maximum compatibility across Intel iGPU/NPU and NVIDIA backends.
@@ -347,11 +354,19 @@ curl -X POST -H "Content-Type: application/json" -H "X-API-Key: <ADMIN_KEY>" \
 
 ### `GET /history`
 
-Retrieves the full list of completed and active tasks from persistent storage.
+Retrieves the full list of completed and active tasks from persistent storage, with their
+transcripts, logs and caller details. `/system/history` is an alias. It's an admin route: with
+`ADMIN_API_KEY` set it needs that key, and without one it answers only a same-origin request (an
+`Origin` or `Referer` from the dashboard's host).
 
 ```bash
-curl -H "X-API-Key: <KEY>" http://localhost:9000/history
+curl -H "X-API-Key: <ADMIN_KEY>" http://localhost:9000/history
 ```
+
+### `GET /system/tasks/{task_id}`
+
+One active task's `live_text` and `logs`, for the dashboard's live panel. Same admin check as
+`/history`. An unknown or finished task answers 404.
 
 ### `POST /system/history/clear`
 
@@ -393,8 +408,8 @@ curl http://localhost:9000/help
 
 When configured via environment variables, the service supports API key authentication:
 
-- **`API_KEY`**: Secures transcription, language detection, status, and history endpoints.
-- **`ADMIN_API_KEY`**: Distinct administrative credential that must be set explicitly. Secures `/system/settings`, `/system/history/clear`, `/system/telemetry/clear`, `/system/cleanup`, and `/logs/download`. It does not fall back to `API_KEY`.
+- **`API_KEY`**: Secures transcription, language detection and status endpoints.
+- **`ADMIN_API_KEY`**: Distinct administrative credential that must be set explicitly. Secures `/history`, `/system/history`, `/system/tasks/{task_id}`, `/system/settings`, `/system/history/clear`, `/system/telemetry/clear`, `/system/cleanup`, and `/logs/download`. It does not fall back to `API_KEY`.
 
 Pass the key using either standard header:
 
