@@ -105,7 +105,10 @@ def test_the_peak_is_the_highest_sample_and_is_logged_once(tmp_path, caplog):
     small = tmp_path / "small.wav"
     small.write_bytes(b"x" * 1_000_000)
     used = iter([5_000_000, 9_000_000, 2_000_000])
-    with mock.patch.object(job_temp.shutil, "disk_usage", side_effect=lambda _p: SimpleNamespace(used=next(used))):
+    with (
+        mock.patch.object(job_temp.shutil, "disk_usage", side_effect=lambda _p: SimpleNamespace(used=next(used))),
+        mock.patch.object(job_temp, "_mount_type", return_value="tmpfs"),
+    ):
         job_temp.sample(T3, [str(small)], str(tmp_path))
         job_temp.sample(T3, [str(small), str(big)], str(tmp_path))
         job_temp.sample(T3, [str(small)], str(tmp_path))
@@ -114,7 +117,7 @@ def test_the_peak_is_the_highest_sample_and_is_logged_once(tmp_path, caplog):
         job_temp.log_peak(T3)
     assert caplog.text.count("Peak temp use") == 1
     assert "4.0 MB of its own files" in caplog.text
-    assert "peaked at 9.0 MB in use" in caplog.text
+    assert "the tmpfs peaked at 9.0 MB in use" in caplog.text
 
 
 def test_anything_but_a_task_id_never_names_a_folder(folders, monkeypatch):
@@ -198,7 +201,10 @@ def test_failures_fall_back_quietly(folders, monkeypatch, tmp_path):
         assert job_temp._mountinfo() == []
         assert job_temp._mount_type("/tmp/whisper") == "unknown"
     assert job_temp._mountinfo_row(["too", "short"]) is None
-    with mock.patch.object(job_temp.shutil, "disk_usage", side_effect=OSError("gone")):
+    with (
+        mock.patch.object(job_temp.shutil, "disk_usage", side_effect=OSError("gone")),
+        mock.patch.object(job_temp, "_mount_type", return_value="tmpfs"),
+    ):
         job_temp.log_temp_dir(str(tmp_path))
         assert job_temp._used(str(tmp_path)) == 0
     with mock.patch.object(job_temp.os.path, "getsize", side_effect=OSError("vanished")):
@@ -250,7 +256,6 @@ def test_a_lock_that_cannot_be_opened_is_skipped(tmp_path):
     assert job_temp._in_use(missing) is False
 
 
-
 def test_a_folder_just_made_is_left_until_it_has_had_time_to_be_locked(folders, monkeypatch):
     """Another instance creates a job folder and locks it a moment later: a sweep in between keeps
     a folder younger than FRESH_SEC, and removes it once it's older and still unlocked."""
@@ -271,3 +276,13 @@ def test_no_task_while_utils_is_still_importing(monkeypatch):
     monkeypatch.setitem(job_temp.sys.modules, "modules.core.utils", SimpleNamespace())
     assert job_temp._current_task_id() is None
 
+
+def test_on_disk_only_the_job_s_own_files_are_reported(tmp_path, caplog):
+    """A disk-backed temp folder's usage is the whole filesystem's, so it isn't reported."""
+    (tmp_path / "part.wav").write_bytes(b"x" * 2_000_000)
+    with mock.patch.object(job_temp, "_mount_type", return_value="ext4"):
+        job_temp.sample(T2, [str(tmp_path / "part.wav")], str(tmp_path))
+    with caplog.at_level(logging.INFO, logger="modules.core.job_temp"):
+        job_temp.log_peak(T2)
+    assert "2.0 MB of its own files (disk-backed; folder usage not measured)" in caplog.text
+    assert "peaked" not in caplog.text

@@ -251,6 +251,10 @@ def _size(path: str) -> int:
 
 
 def _used(folder: str) -> int:
+    """Bytes in use on ``folder``'s tmpfs, all jobs together; -1 on a disk, where that would be the
+    whole filesystem's usage and says nothing about the temp folder."""
+    if _mount_type(folder) != "tmpfs":
+        return -1
     try:
         return shutil.disk_usage(folder).used
     except OSError:
@@ -269,7 +273,7 @@ def sample(task_id, paths, temp_dir: str) -> None:
         logger.debug("[Temp] Could not sample temp use: %s", exc)
         return
     with _LOCK:
-        old_tracked, old_used = _PEAKS.get(task_id, (0, 0))
+        old_tracked, old_used = _PEAKS.get(task_id, (0, -1))
         _PEAKS[task_id] = (max(tracked, old_tracked), max(used, old_used))
 
 
@@ -277,10 +281,14 @@ def log_peak(task_id) -> None:
     """Write the task's peak temp use to its log (the task log, on the task's thread) and forget it."""
     with _LOCK:
         peak = _PEAKS.pop(task_id, None)
-    if peak:
-        logger.info(
-            "[Temp] Peak temp use for this job: %.1f MB of its own files; the temp folder peaked at %.1f MB in use "
-            "(all jobs), sampled at each stage.",
-            peak[0] / 1e6,
-            peak[1] / 1e6,
-        )
+    if not peak:
+        return
+    if peak[1] < 0:
+        logger.info("[Temp] Peak temp use for this job: %.1f MB of its own files (disk-backed; folder usage not measured).", peak[0] / 1e6)
+        return
+    logger.info(
+        "[Temp] Peak temp use for this job: %.1f MB of its own files; the tmpfs peaked at %.1f MB in use (all jobs), "
+        "sampled at each stage.",
+        peak[0] / 1e6,
+        peak[1] / 1e6,
+    )
