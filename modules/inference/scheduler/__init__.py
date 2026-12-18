@@ -499,9 +499,9 @@ def record_task_failure(msg: str, code: int = 400, context: str = "Task") -> Non
     scheduler_task_helpers.record_task_failure(STATE, msg, code, context)
 
 
-def update_task_progress(progress, stage=None):
+def update_task_progress(progress, stage=None, *, sample_temp=True):
     """Updates progress percentage and stage."""
-    scheduler_task_helpers.update_task_progress(STATE, progress, stage=stage)
+    scheduler_task_helpers.update_task_progress(STATE, progress, stage=stage, sample_temp=sample_temp)
 
 
 def increment_active_session():

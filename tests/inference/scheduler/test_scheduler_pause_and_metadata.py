@@ -1,6 +1,7 @@
 """Scheduler pause confirmation and metadata regression tests split from test_scheduler.py."""
 
 import threading
+from pathlib import Path
 from unittest import mock
 
 import pytest
@@ -344,3 +345,23 @@ def test_should_skip_pause_confirmation_no_target_waits_when_standard_still_acti
         "unit_id": "CPU",
     }
     assert scheduler_state_helpers.should_skip_pause_confirmation(state, None) is False
+
+
+def test_a_stage_samples_temp_use_but_the_scheduler_s_pause_and_resume_do_not():
+    """Sampling at a pause or resume made the yielding task 1 ms slower to let go of its unit, so a
+    waiting priority task took another unit (test_concurrency_targeted_preemption_npu_gpu_cuda
+    failed 18 of 30 runs). Those two pass sample_temp=False; any other stage samples."""
+    utils.THREAD_CONTEXT.task_id = "task-1"
+    with mock.patch("modules.core.job_temp.sample") as sample:
+        scheduler.update_task_progress(10, "Transcribing")
+        assert sample.call_count == 1
+        scheduler.update_task_progress(10, "Paused for Priority Task", sample_temp=False)
+        scheduler.update_task_progress(10, "Transcribing", sample_temp=False)
+        assert sample.call_count == 1
+
+
+def test_preemption_and_resume_pass_sample_temp_false():
+    """The two scheduler call sites keep their stage writes free of sampling."""
+    source = (Path(__file__).resolve().parents[3] / "modules" / "inference" / "runtime" / "concurrency.py").read_text("utf-8")
+    assert "update_task_progress(progress, _PAUSED_STAGE, sample_temp=False)" in source
+    assert "update_task_progress(current_progress, restored_stage, sample_temp=False)" in source

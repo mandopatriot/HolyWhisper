@@ -513,7 +513,7 @@ def _restore_task_state(task_id, thread_id, old_status, old_stage, unit_id):
     restored_stage = _resolve_restored_stage(current_stage, old_stage)
 
     scheduler.update_task_metadata(status=restored_status)
-    scheduler.update_task_progress(current_progress, restored_stage)
+    scheduler.update_task_progress(current_progress, restored_stage, sample_temp=False)
     logger.info(
         "[Engine] Resumed task on %s (status=%s, stage=%s, progress=%d%%)",
         unit_id,
@@ -587,7 +587,7 @@ def _execute_preemption_flow(
     # Temporarily mark task as queued during preemption/pause
     scheduler.update_task_metadata(status="queued")
     progress = task.get("progress") if task else 0
-    scheduler.update_task_progress(progress, _PAUSED_STAGE)
+    scheduler.update_task_progress(progress, _PAUSED_STAGE, sample_temp=False)
     task_analytics.report_preempted(unit_id)  # also logs the dashboard-contract pause at DEBUG
 
     scheduler.mark_unit_preemptible(unit_id)
