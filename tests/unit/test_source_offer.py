@@ -6,7 +6,7 @@ import pytest
 
 from modules.core import source_offer
 from modules.core.source_offer import DEFAULT_SOURCE_URL, checked_source_url, source_link
-from modules.monitoring import dashboard_ui, telemetry
+from modules.monitoring import dashboard_ui
 
 
 @pytest.mark.parametrize(
@@ -46,13 +46,15 @@ def test_an_http_source_url_is_kept(raw):
         "https://example.org/fork\x00",
         "http://[::1",
         "https://example.org:notaport/fork",
+        "https://example.org/fork?tab=readme",
+        "https://example.org/fork#readme",
     ],
 )
 def test_any_other_source_url_falls_back_to_the_default_with_a_warning(raw, caplog):
     """Only http(s) URLs reach the dashboard's href; anything else is replaced by the default and logged."""
     with caplog.at_level("WARNING"):
         assert checked_source_url(raw) == DEFAULT_SOURCE_URL
-    assert "must be an http(s) URL" in caplog.text
+    assert "must be a plain http(s) repository URL" in caplog.text
     assert "token" not in caplog.text
 
 
@@ -69,12 +71,12 @@ def test_the_dashboard_links_to_the_source(monkeypatch):
     assert "{{SOURCE_LINK}}" not in page
 
 
-def test_the_status_data_names_the_source_and_licence(monkeypatch):
-    """/status's data (built by telemetry) carries the source link and the licence for API-only clients."""
+def test_the_status_endpoint_names_the_source_and_licence(routes_client, monkeypatch):
+    """/status itself returns the source link and the licence, for API-only clients."""
     monkeypatch.setattr(source_offer, "SOURCE_LINK", "https://example.org/fork/tree/0283ff6")
-    stats = telemetry.get_service_stats()
-    assert stats["source"] == "https://example.org/fork/tree/0283ff6"
-    assert stats["licence"] == "AGPL-3.0-only"
+    status = json.loads(routes_client.get("/status").data)
+    assert status["source"] == "https://example.org/fork/tree/0283ff6"
+    assert status["licence"] == "AGPL-3.0-only"
 
 
 def test_the_health_json_names_the_source_and_licence(routes_client, monkeypatch):

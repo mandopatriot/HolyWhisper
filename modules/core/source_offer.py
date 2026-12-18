@@ -33,13 +33,18 @@ def _parts(value: str) -> urllib.parse.SplitResult | None:
         return None
 
 
+def _plain_repository_url(parts: urllib.parse.SplitResult) -> bool:
+    """No credentials, query or fragment, so /tree/<sha> can be appended to the path."""
+    return "@" not in parts.netloc and not parts.query and not parts.fragment
+
+
 def _http_url_without_credentials(value: str) -> bool:
     parts = _parts(value)
-    return parts is not None and parts.scheme in ("http", "https") and bool(parts.hostname) and "@" not in parts.netloc
+    return parts is not None and parts.scheme in ("http", "https") and bool(parts.hostname) and _plain_repository_url(parts)
 
 
 def _acceptable(value: str) -> bool:
-    """An http(s) URL with a host, no credentials, and no whitespace or control characters."""
+    """An http(s) URL with a host, and no credentials, query, fragment, whitespace or control characters."""
     return not _has_control_or_space(value) and _http_url_without_credentials(value)
 
 
@@ -54,7 +59,7 @@ def checked_source_url(raw: str | None) -> str:
         return DEFAULT_SOURCE_URL
     if _acceptable(value):
         return value.rstrip("/")
-    logger.warning("[Config] HOLYWHISPER_SOURCE_URL must be an http(s) URL without credentials; using %s.", DEFAULT_SOURCE_URL)
+    logger.warning("[Config] HOLYWHISPER_SOURCE_URL must be a plain http(s) repository URL; using %s.", DEFAULT_SOURCE_URL)
     return DEFAULT_SOURCE_URL
 
 
