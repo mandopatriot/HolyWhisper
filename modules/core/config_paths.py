@@ -185,8 +185,9 @@ def resolve_runtime_dirs() -> dict[str, object]:
     temp_dir = _temp_dir()
     persistent_temp_dir = _persistent_temp_dir(ov_cache_dir)
     own_dirs = [persistent_dir, ov_cache_dir, state_dir, log_dir, persistent_temp_dir, temp_dir, _image_temp_dir(), os.getcwd()]
-    approved_roots = [p.strip() for p in os.environ.get("WHISPER_APPROVED_ROOTS", "").split(",") if p.strip()]
-    approved_roots.extend(_auto_approved_mount_roots(own_dirs))
+    explicit_roots = [p.strip() for p in os.environ.get("WHISPER_APPROVED_ROOTS", "").split(",") if p.strip()]
+    warn_broad_roots(explicit_roots, [*own_dirs, tempfile.gettempdir()])
+    approved_roots = [*explicit_roots, *_auto_approved_mount_roots(own_dirs)]
 
     return {
         "RUNTIME_FALLBACK_ROOT": runtime_fallback_root,
@@ -233,6 +234,27 @@ def _auto_approved_mount_roots(own_dirs: list[str] | None = None) -> list[str]:
 
 def _is_within(path: str, root: str) -> bool:
     return path == root or path.startswith(os.path.join(root, ""))
+
+
+def warn_broad_roots(roots: list[str], own_dirs: list[str]) -> list[str]:
+    """Warn at startup about each approved root that contains the service's own folders.
+
+    Client paths under those folders are refused anyway (``is_path_approved``), but that's a
+    deny-list, so a narrow root is the safer setting. Returns the roots it warned about.
+    """
+    service = sorted({os.path.realpath(d) for d in filter(None, own_dirs)})
+    warned = []
+    for root in roots:
+        contained = [d for d in service if _is_within(d, os.path.realpath(root))]
+        if contained:
+            logger.warning(
+                "[Config] Approved root %s contains service folders (%s). Client paths under them are refused, "
+                "but consider a narrower root.",
+                root,
+                ", ".join(contained),
+            )
+            warned.append(root)
+    return warned
 
 
 def _without_own_dirs(mounts: list[str], own_dirs: list[str]) -> list[str]:

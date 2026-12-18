@@ -118,3 +118,15 @@ def test_the_preprocessing_fallback_under_system_temp_is_refused(monkeypatch):
     monkeypatch.setattr(config, "APPROVED_ROOTS", ["/"])
     path = os.path.join(os.path.realpath(tempfile.gettempdir()), "preprocessing", "chunk_0001.wav")
     assert not is_path_approved(path, get_approved_roots())
+
+
+def test_a_broad_approved_root_logs_a_warning(tmp_path, caplog):
+    """An approved root that contains service folders ("/", or a parent of the data dir) is warned about at startup."""
+    data = tmp_path / "app" / "data"
+    movies = tmp_path / "movies"
+    with caplog.at_level("WARNING"):
+        warned = config_paths.warn_broad_roots(["/", str(tmp_path), str(movies)], [str(data)])
+    assert warned == ["/", str(tmp_path)]
+    assert "consider a narrower root" in caplog.text
+    assert str(movies) not in warned
+
