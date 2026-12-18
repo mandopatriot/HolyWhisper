@@ -19,6 +19,14 @@ LICENCE = "AGPL-3.0-only"
 _COMMIT_SHA = re.compile(r"[0-9a-f]{7,40}")
 
 
+def _acceptable(value: str) -> bool:
+    """An http(s) URL with a host, no credentials, and no whitespace or control characters."""
+    if any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in value):
+        return False
+    parts = urllib.parse.urlsplit(value)
+    return parts.scheme in ("http", "https") and bool(parts.hostname) and "@" not in parts.netloc
+
+
 def checked_source_url(raw: str | None) -> str:
     """The configured source URL when it's an http(s) URL with a host and no credentials, else the default.
 
@@ -28,8 +36,7 @@ def checked_source_url(raw: str | None) -> str:
     value = (raw or "").strip()
     if not value:
         return DEFAULT_SOURCE_URL
-    parts = urllib.parse.urlsplit(value)
-    if parts.scheme in ("http", "https") and parts.hostname and "@" not in parts.netloc:
+    if _acceptable(value):
         return value.rstrip("/")
     logger.warning("[Config] HOLYWHISPER_SOURCE_URL must be an http(s) URL without credentials; using %s.", DEFAULT_SOURCE_URL)
     return DEFAULT_SOURCE_URL

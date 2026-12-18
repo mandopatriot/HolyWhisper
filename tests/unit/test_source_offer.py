@@ -41,6 +41,9 @@ def test_an_http_source_url_is_kept(raw):
         "x.org",
         "https://user:token@example.org/fork",
         "https://token@example.org/fork",
+        "https://example.org/fork\r\nX-Injected: 1",
+        "https://example.org/fork with space",
+        "https://example.org/fork\x00",
     ],
 )
 def test_any_other_source_url_falls_back_to_the_default_with_a_warning(raw, caplog):
