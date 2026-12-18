@@ -1,11 +1,13 @@
 # Weekly dependency updates, grouped so each ecosystem opens one pull request for its minor and
 # patch updates. Majors come one per pull request. The GPU/ML stack is its own group, because it
-# needs an Arc A380 (or NVIDIA) check before it merges. Nothing merges on its own: each update
-# merges by hand once the full CI is green.
+# needs a test on the GPU it runs on before it merges (needs-nvidia-gpu-check, needs-intel-gpu-check).
+# Low-risk updates merge on their own once CI result passes (.github/workflows/dependabot-automerge.yml);
+# everything else merges by hand.
 # Cooldown holds back new releases for 5 days (majors 14 where the ecosystem has semver keys).
 # It applies to version updates only, so security updates still come at once.
 # Not covered: the ONNX Runtime pins inside the Dockerfile's ort-builder RUN line, which no
-# Dependabot ecosystem reads. They're GPU stack anyway, updated by hand after an A380 check.
+# Dependabot ecosystem reads. They're GPU stack anyway, updated by hand after a test on an
+# Intel GPU (OpenVINO) and an NVIDIA GPU (CUDA).
 version: 2
 updates:
   # poetry.lock and pyproject.toml. Version updates are off here (limit 0) and come from the weekly
@@ -25,10 +27,10 @@ updates:
     open-pull-requests-limit: 0  # security updates only, see above
     labels: [dependencies, python]
     groups:
-      # Every update type: these wait for a hardware check either way, mostly on the A380 or the RTX
-      # 5080. tokenizers and huggingface-hub (every model download and integrity check, and
-      # faster-whisper's tokenizer) touch the Intel and CPU images too, so theirs is an A380 and CPU
-      # smoke instead: model provisioning from a clean cache, plus one SRT.
+      # Every update type: these wait for a test on the GPU they run on, an Intel GPU, an NVIDIA GPU
+      # or both. tokenizers and huggingface-hub (every model download and integrity check, and
+      # faster-whisper's tokenizer) touch the Intel and CPU images too, so theirs is an Intel GPU and
+      # CPU smoke: model provisioning from a clean cache, plus one SRT.
       gpu-ml:
         patterns: ["openvino*", "torch*", "onnxruntime*", "ctranslate2", "faster-whisper", "transformers",
                    "nemo*", "numpy", "nvidia-*", "intel-*", "lightning", "pyannote*", "whisperx", "cuda-*", "triton",
@@ -51,11 +53,16 @@ updates:
       semver-patch-days: 5
     open-pull-requests-limit: 10
     labels: [dependencies, python]
+    ignore:
+      # Until sympy allows mpmath 1.4: sympy 1.14.0 (the latest) requires mpmath<1.4, so a 1.4 bump
+      # fails the image build's requirements check (#112). Drop this when a sympy release allows it.
+      - dependency-name: mpmath
+        versions: [">=1.4"]
     groups:
-      # Every update type: these wait for a hardware check either way, mostly on the A380 or the RTX
-      # 5080. tokenizers and huggingface-hub (every model download and integrity check, and
-      # faster-whisper's tokenizer) touch the Intel and CPU images too, so theirs is an A380 and CPU
-      # smoke instead: model provisioning from a clean cache, plus one SRT.
+      # Every update type: these wait for a test on an NVIDIA GPU, since this lock is only in the
+      # NVIDIA images. tokenizers and huggingface-hub (every model download and integrity check, and
+      # faster-whisper's tokenizer) touch the Intel and CPU images too, so theirs also gets an Intel
+      # GPU and CPU smoke: model provisioning from a clean cache, plus one SRT.
       gpu-ml:
         patterns: ["openvino*", "torch*", "onnxruntime*", "ctranslate2", "faster-whisper", "transformers",
                    "nemo*", "numpy", "nvidia-*", "intel-*", "lightning", "pyannote*", "whisperx", "cuda-*", "triton",
@@ -78,10 +85,10 @@ updates:
     open-pull-requests-limit: 10
     labels: [dependencies, python]
     groups:
-      # Every update type: these wait for a hardware check either way, mostly on the A380 or the RTX
-      # 5080. tokenizers and huggingface-hub (every model download and integrity check, and
-      # faster-whisper's tokenizer) touch the Intel and CPU images too, so theirs is an A380 and CPU
-      # smoke instead: model provisioning from a clean cache, plus one SRT.
+      # Every update type: these wait for a test on the GPU they run on, an Intel GPU, an NVIDIA GPU
+      # or both. tokenizers and huggingface-hub (every model download and integrity check, and
+      # faster-whisper's tokenizer) touch the Intel and CPU images too, so theirs is an Intel GPU and
+      # CPU smoke: model provisioning from a clean cache, plus one SRT.
       gpu-ml:
         patterns: ["openvino*", "torch*", "onnxruntime*", "ctranslate2", "faster-whisper", "transformers",
                    "nemo*", "numpy", "nvidia-*", "intel-*", "lightning", "pyannote*", "whisperx", "cuda-*", "triton",
