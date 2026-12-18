@@ -6,11 +6,13 @@ directory, so pip never checks that its lock is consistent. A single-package bum
 opentelemetry package without the rest of its family) would otherwise ship without an error.
 
 Usage:
-  check_requirements.py [--path DIR] [--allow-missing NAME ...]
+  check_requirements.py [--path DIR] [--allow-missing NAME ...] [--allow-version-mismatch NAME:REQUIRED:INSTALLED ...]
 
 --path            check only the distributions in DIR (default: everything on sys.path)
 --allow-missing   a package the build removes deliberately (diffq, onnxruntime*). A requirement
                   on it isn't an error when it's absent, but a wrong version still is.
+--allow-version-mismatch  an exact NAME:REQUIRED:INSTALLED triple to accept, e.g.
+                  nvidia-cublas:==13.1.1.3.*:13.6.1.10. Any other installed version fails again.
 """
 
 from __future__ import annotations
@@ -102,21 +104,33 @@ def _missing(name: str, allow_missing: list[str]) -> str | None:
     return None if allowed else "which is not installed"
 
 
+def _mismatch_allowed(requirement: Requirement, installed: str, allowed: list[str]) -> bool:
+    """True for an exact NAME:REQUIRED:INSTALLED triple from --allow-version-mismatch."""
+    key = f"{canonicalize_name(requirement.name)}:{requirement.specifier}:{installed}"
+    return key in allowed
+
+
 def _check(requirement: Requirement, dists: dict[str, metadata.Distribution], allow_missing: list[str]) -> str | None:
     wanted = canonicalize_name(requirement.name)
     dist = dists.get(wanted)
     if dist is None:
         return _missing(wanted, allow_missing)
-    if not requirement.specifier.contains(dist.version, prereleases=True):
-        return f"but {dist.version} is installed"
-    return None
+    if requirement.specifier.contains(dist.version, prereleases=True) or _mismatch_allowed(requirement, dist.version, ALLOWED_MISMATCHES):
+        return None
+    return f"but {dist.version} is installed"
+
+
+#: Exact version mismatches the build accepts, as NAME:REQUIRED:INSTALLED, set from --allow-version-mismatch.
+ALLOWED_MISMATCHES: list[str] = []
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--path")
     parser.add_argument("--allow-missing", nargs="*", default=[])
+    parser.add_argument("--allow-version-mismatch", nargs="*", default=[])
     args = parser.parse_args()
+    ALLOWED_MISMATCHES[:] = args.allow_version_mismatch
     dists = installed(args.path)
     found = problems(dists, args.allow_missing)
     where = args.path or "sys.path"

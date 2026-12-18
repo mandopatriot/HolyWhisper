@@ -126,7 +126,11 @@ RUN --mount=type=cache,target=/root/.cache \
   python3 -m pip uninstall -y diffq && \
   python3 -c "import importlib.util, sys; sys.exit(importlib.util.find_spec('diffq') is not None)" && \
   # Every installed package's requirements are met, apart from the ones removed on purpose above.
-  python3 /usr/local/build/check_requirements.py --allow-missing diffq 'onnxruntime*' && \
+  # One known mismatch: torch 2.13's cuda-toolkit extras pin cuBLAS 13.1.1.3 and NVRTC 13.0.88,
+  # while cuDNN and cuSOLVER pull the newest 13.x, so poetry.lock holds both and installs the newer
+  # (same CUDA 13 major, ABI-compatible). Exact versions only; resolve at the RTX 5080 check.
+  python3 /usr/local/build/check_requirements.py --allow-missing diffq 'onnxruntime*' \
+    --allow-version-mismatch 'nvidia-cublas:==13.1.1.3.*:13.6.1.10' 'nvidia-cuda-nvrtc:==13.0.88.*:13.3.33' && \
   # UVR's torch path loads the Torch CUDA dependency set dynamically, including NCCL,
   # cuSPARSELt, and NVSHMEM. Keep the set intact even for a single-GPU model.
   /usr/local/build/strip_build_artifacts.sh
@@ -162,7 +166,11 @@ RUN --mount=type=cache,target=/root/.cache \
   python3 -m pip uninstall -y diffq && \
   python3 -c "import importlib.util, sys; sys.exit(importlib.util.find_spec('diffq') is not None)" && \
   # Every installed package's requirements are met, apart from the ones removed on purpose above.
-  python3 /usr/local/build/check_requirements.py --allow-missing diffq 'onnxruntime*' && \
+  # One known mismatch: torch 2.13's cuda-toolkit extras pin cuBLAS 13.1.1.3 and NVRTC 13.0.88,
+  # while cuDNN and cuSOLVER pull the newest 13.x, so poetry.lock holds both and installs the newer
+  # (same CUDA 13 major, ABI-compatible). Exact versions only; resolve at the RTX 5080 check.
+  python3 /usr/local/build/check_requirements.py --allow-missing diffq 'onnxruntime*' \
+    --allow-version-mismatch 'nvidia-cublas:==13.1.1.3.*:13.6.1.10' 'nvidia-cuda-nvrtc:==13.0.88.*:13.3.33' && \
   # Required by no installed package and never imported unguarded (transformers only sets its
   # log level in logging_setup); Cython was diffq's build-time tool. ~93MB, in this same layer.
   python3 -m pip uninstall -y transformers cuda-bindings cython && \
