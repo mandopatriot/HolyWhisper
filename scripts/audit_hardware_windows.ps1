@@ -8,9 +8,8 @@
 # What matters on Windows is narrower than it looks. The container stack is Linux, so
 # every accelerator claim depends on what reaches a Linux container through WSL2:
 #   NVIDIA - yes, via the WSL CUDA driver.
-#   AMD    - the adapter is visible and /dev/dxg exists, but ROCm's WSL support covers
-#            only specific discrete cards; an integrated Radeon falls back to CPU while
-#            still looking present. Reported, never assumed.
+#   AMD    - HolyWhisper has no AMD (ROCm) image, so an AMD adapter only runs the CPU
+#            target. Its presence is reported (by name), nothing more.
 #   Intel  - GPU and NPU are not exposed to Linux containers on Windows at all.
 
 $ErrorActionPreference = 'SilentlyContinue'
@@ -19,26 +18,6 @@ $gpus = @(Get-CimInstance Win32_VideoController | ForEach-Object { $_.Name })
 $nvidia = @($gpus -match 'NVIDIA').Count -gt 0
 $amd    = @($gpus -match 'AMD|Radeon').Count -gt 0
 $intel  = @($gpus -match 'Intel').Count -gt 0
-
-# An integrated Radeon and a discrete one are the same string to WMI in many builds, so
-# distinguish by dedicated video memory rather than by name.
-# AdapterRAM is a uint32, so it cannot represent more than 4GB and reports a wrapped or
-# clamped value for exactly the cards this test is meant to catch -- an 8GB or 16GB discrete
-# Radeon can read *smaller* than the 2GB bar. The 64-bit size Windows actually knows lives in
-# the adapter's registry key; AdapterRAM stays as the fallback for drivers that omit it.
-$amdDiscrete = $false
-foreach ($c in Get-CimInstance Win32_VideoController) {
-    if ($c.Name -notmatch 'AMD|Radeon') { continue }
-    $memBytes = 0
-    if ($c.PNPDeviceID) {
-        $key = Get-ChildItem 'HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}' -ErrorAction SilentlyContinue |
-            Where-Object { (Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue).'HardwareInformation.qwMemorySize' } |
-            Select-Object -First 1
-        if ($key) { $memBytes = [int64](Get-ItemProperty $key.PSPath -ErrorAction SilentlyContinue).'HardwareInformation.qwMemorySize' }
-    }
-    if (-not $memBytes -and $c.AdapterRAM) { $memBytes = [int64]$c.AdapterRAM }
-    if ($memBytes -gt 2GB) { $amdDiscrete = $true }
-}
 
 $env:WSL_UTF8 = '1'
 $distros = @()
@@ -189,7 +168,6 @@ $result = [ordered]@{
     os                 = 'windows'
     nvidia             = $nvidia
     amd                = $amd
-    amd_discrete       = $amdDiscrete
     intel_gpu          = $intel
     gpus               = @($gpus | Where-Object { $_ })
     wsl_distro         = "$distro"

@@ -234,13 +234,13 @@ while [[ $# -gt 0 ]]; do
 			echo "--env needs a KEY=VALUE argument" >&2
 			exit 2
 		fi
-		case "$2" in
-		[A-Za-z_]*=*) EXTRA_ENV+=("$2") ;;
-		*)
-			echo "--env expects KEY=VALUE, got: $2" >&2
+		# KEY must be a plain variable name: it goes unquoted into the remote command line.
+		if [[ "$2" =~ ^[A-Za-z_][A-Za-z0-9_]*= ]]; then
+			EXTRA_ENV+=("$2")
+		else
+			echo "--env expects KEY=VALUE with KEY a variable name, got: $2" >&2
 			exit 2
-			;;
-		esac
+		fi
 		shift 2
 		;;
 	--full)
@@ -405,6 +405,22 @@ remote_dest() {
 	"~/"*) printf '%s/%s' "$REMOTE_HOME" "${REMOTE_WORK_DIR#\~/}" ;;
 	*) printf '%s' "$REMOTE_WORK_DIR" ;;
 	esac
+}
+
+# The --env settings as a prefix for the remote command line. The remote shell parses the line
+# again, so each value is quoted: unquoted, a value with a space (--env FOO="a b") ran its
+# second word as a command. KEY stays bare so the word is still an assignment, and must be a
+# variable name. POSIX single quotes (each ' becoming '\''), not printf %q, whose $'...' form a
+# dash login shell can't read. tests/unit/test_remote_env_quoting.py runs this function.
+remote_env_prefix() {
+	local setting name value out="" sq="'" esc="'\\''"
+	for setting in "$@"; do
+		name="${setting%%=*}"
+		value="${setting#*=}"
+		[[ "$name" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || return 1
+		out+="${name}=${sq}${value//${sq}/${esc}}${sq} "
+	done
+	printf '%s' "$out"
 }
 
 ssh_raw() {
@@ -830,9 +846,9 @@ hdr "Start ${TARGET} (ASR_DEVICE=${DEVICE}, vocal separation=${SEPARATION})"
 ssh_run "cd ${WORK_DIR} && docker compose ${COMPOSE_FILES} down --remove-orphans >/dev/null 2>&1; docker rm -f whisper-pro-asr >/dev/null 2>&1; true"
 extra_env_prefix=""
 for setting in ${EXTRA_ENV+"${EXTRA_ENV[@]}"}; do
-	extra_env_prefix="${extra_env_prefix}${setting} "
 	note "extra env: ${setting}"
 done
+extra_env_prefix="$(remote_env_prefix ${EXTRA_ENV+"${EXTRA_ENV[@]}"})" || die "an --env name is not a variable name"
 ssh_run "cd ${WORK_DIR} && HOST_INTEL_RENDER_GID=${RENDER_GID} BUILD_TARGET=${TARGET} ASR_DEVICE=${DEVICE} \
   ASR_ENGINE=${ENGINE} ASR_PREPROCESS_DEVICE=${PREPROCESS} ENABLE_VOCAL_SEPARATION=${SEPARATION} \
   ${extra_env_prefix}docker compose ${COMPOSE_FILES} up -d --no-build" || die "remote start failed"
