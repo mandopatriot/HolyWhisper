@@ -44,6 +44,11 @@ RUN ldconfig && ffmpeg -version && ffprobe -version
 WORKDIR /app
 COPY pyproject.toml poetry.lock* ./
 COPY scripts/docker/ /usr/local/build/
+# The entrypoint (scripts/docker/entrypoint.sh): starts as root only to hand the app folders to
+# PUID:PGID and add the GPU groups, then drops to that identity (65534, nobody, by default) with
+# setpriv before Python starts. A container started with `user:` skips it.
+COPY --chmod=0755 scripts/docker/entrypoint.sh /usr/local/bin/holywhisper-entrypoint
+RUN /usr/bin/setpriv --version
 
 RUN --mount=type=cache,target=/root/.cache \
   python3 -m pip install --no-cache-dir --upgrade "pip==${PIP_VERSION}"
@@ -293,7 +298,7 @@ ENV ENABLE_VOCAL_SEPARATION=false
 COPY --from=ort-builder /out/cpu /app/libs/cpu
 USER root
 RUN /usr/local/build/strip_build_artifacts.sh && /usr/local/build/verify_mdx_without_diffq.sh
-USER nobody
+ENTRYPOINT ["/usr/local/bin/holywhisper-entrypoint"]
 EXPOSE 9000
 # The commit this image was built from (shown as "build" in / and /status). Last, so a new
 # commit rebuilds only this layer.
@@ -310,7 +315,7 @@ COPY --from=ort-builder /out/cpu /app/libs/cpu
 COPY --from=ort-builder /out/intel /app/libs/intel
 USER root
 RUN /usr/local/build/strip_build_artifacts.sh && /usr/local/build/verify_mdx_without_diffq.sh
-USER nobody
+ENTRYPOINT ["/usr/local/bin/holywhisper-entrypoint"]
 EXPOSE 9000
 # The commit this image was built from (shown as "build" in / and /status). Last, so a new
 # commit rebuilds only this layer.
@@ -325,7 +330,7 @@ COPY --from=ort-builder /out/cpu /app/libs/cpu
 COPY --from=ort-builder /out/nvidia /app/libs/nvidia
 USER root
 RUN /usr/local/build/strip_build_artifacts.sh && /usr/local/build/verify_mdx_without_diffq.sh
-USER nobody
+ENTRYPOINT ["/usr/local/bin/holywhisper-entrypoint"]
 EXPOSE 9000
 # The commit this image was built from (shown as "build" in / and /status). Last, so a new
 # commit rebuilds only this layer.
@@ -341,7 +346,7 @@ COPY --from=ort-builder /out/nvidia /app/libs/nvidia
 COPY --from=ort-builder /out/intel /app/libs/intel
 USER root
 RUN /usr/local/build/strip_build_artifacts.sh && /usr/local/build/verify_mdx_without_diffq.sh
-USER nobody
+ENTRYPOINT ["/usr/local/bin/holywhisper-entrypoint"]
 EXPOSE 9000
 # The commit this image was built from (shown as "build" in / and /status). Last, so a new
 # commit rebuilds only this layer.
@@ -364,7 +369,8 @@ USER root
 RUN /usr/local/build/strip_build_artifacts.sh && /usr/local/build/verify_mdx_without_diffq.sh
 # Same executable-stack audit the full target runs; WhisperX ships the libraries it covers.
 RUN /usr/local/build/clear_execstack.sh
-USER nobody
+USER root
+ENTRYPOINT ["/usr/local/bin/holywhisper-entrypoint"]
 EXPOSE 9000
 # The commit this image was built from (shown as "build" in / and /status). Last, so a new
 # commit rebuilds only this layer.
@@ -382,7 +388,7 @@ FROM intel AS intel-xpu
 ENV WHISPER_IMAGE_EDITION=intel-xpu
 USER root
 RUN --mount=type=cache,target=/root/.cache /usr/local/build/install_xpu_torch.sh
-USER nobody
+ENTRYPOINT ["/usr/local/bin/holywhisper-entrypoint"]
 EXPOSE 9000
 # The commit this image was built from (shown as "build" in / and /status). Last, so a new
 # commit rebuilds only this layer.
@@ -408,7 +414,7 @@ USER root
 RUN /usr/local/build/verify_ort_provider_links.sh
 RUN /usr/local/build/strip_build_artifacts.sh && /usr/local/build/verify_mdx_without_diffq.sh
 RUN /usr/local/build/clear_execstack.sh
-USER nobody
+ENTRYPOINT ["/usr/local/bin/holywhisper-entrypoint"]
 EXPOSE 9000
 # The commit this image was built from (shown as "build" in / and /status). Last, so a new
 # commit rebuilds only this layer.

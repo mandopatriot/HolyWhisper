@@ -29,9 +29,6 @@ services:
     #   nvidia-intel      (see the image table below)
     image: ghcr.io/mandopatriot/holywhisper:latest
     container_name: whisper-pro-asr
-    # Runs as you, so it can write ./model_cache and ./data. Create both first
-    # (mkdir -p model_cache data) and set USER_ID and GROUP_ID (id -u, id -g) in .env.
-    user: "${USER_ID:?set USER_ID in .env}:${GROUP_ID:?set GROUP_ID in .env}"
     ports:
       # Reachable from other machines? Set BOTH API_KEY (status, transcription) and
       # ADMIN_API_KEY (history, settings, logs, purge). Use "127.0.0.1:9000:9000" to keep it local.
@@ -39,9 +36,7 @@ services:
     restart: unless-stopped
 
     # 1. Intel Silicon (NPU/GPU)
-    # Linux Intel hosts:
-    # group_add:
-    #   - "${HOST_INTEL_RENDER_GID:?set it in .env}"  # the render nodes' group: stat -c '%g' /dev/dri/renderD* | head -1
+    # Linux Intel hosts (the entrypoint adds the nodes' groups itself):
     # devices:
     #   - /dev/dri:/dev/dri # Intel iGPU / Arc (all render nodes)
     #   - /dev/accel:/dev/accel # Intel NPU (all accel nodes)
@@ -64,6 +59,10 @@ services:
     #           capabilities: [ gpu ]
 
     environment:
+      # Runs as you (id -u, id -g): the container gives ./model_cache and ./data to that user
+      # and drops root before Python starts. Set USER_ID and GROUP_ID in .env.
+      - PUID=${USER_ID:?set USER_ID in .env}
+      - PGID=${GROUP_ID:?set GROUP_ID in .env}
       - HOME=/tmp  # the image has no home directory for your user
       # --- [AUTHENTICATION] --- set both in .env when the port is reachable from other machines
       - API_KEY=${API_KEY:-}
@@ -453,6 +452,9 @@ The service is highly tunable via environment variables in `docker-compose.yml`.
 | `ASR_PREPROCESS_THREADS` | `4` | CPU core allocation for UVR/ONNX (Auto-capped by hardware). |
 | **SSD Protection** | | |
 | `WHISPER_TEMP_DIR` | `/tmp/whisper` | Redirects transient I/O (uploads, WAVs, stems) to this path. Unset, it's `<system temp>/whisper` (`/tmp/whisper` on Linux), never the bare system temp, since client paths are refused inside it. |
+| `PUID` | `65534` | The user the service runs as. Started as root (the default), the entrypoint gives `/app/data`, `/app/model_cache` and the temp folders to `PUID:PGID` when their owner differs (never following a symlink), adds the groups of `/dev/dri` and `/dev/accel` nodes, then drops to that user with no capabilities and no-new-privs. A container started with `user:` ignores it. |
+| `PGID` | `PUID` | The service's group, with `PUID`. |
+| `HOLYWHISPER_EXTRA_GIDS` | (empty) | More supplementary groups for the service, as numeric GIDs separated by commas. GID 0 is never added from a device node, only from here. |
 | `WHISPER_TEMP_MIN_FREE_MB` | `2048` | Fallback threshold to disk if RAM-disk is full. |
 | **Preprocessing** | | |
 | `ENABLE_VOCAL_SEPARATION` | `true` in the GPU images, `false` in `cpu` | UVR background removal. On clean test speech it gains nothing: measured on an RTX 5090 as 76% slower (RTF 0.063 -> 0.110), with no gain on clean speech and 1.7 points lost on harder audio. On for the GPU images because films carry music and effects under the dialogue. |

@@ -214,15 +214,23 @@ jobs:
         with:
           context: .
           target: ${{ matrix.target }}
-          load: false
+          # The cpu image is loaded for the entrypoint check below; the others are only built.
+          load: ${{ matrix.target == 'cpu' }}
+          tags: whisper-pro-asr:ci-${{ matrix.target }}
           build-args: |
             OS_BASE=${{ steps.base.outputs.stage }}
           cache-from: type=gha,scope=whisper-pro-asr-${{ matrix.target }}
           # mode=min, not max: this job only proves the target builds, and its output is
-          # discarded (load: false, no push). mode=max additionally exports every
+          # discarded (no push; only cpu is loaded, for the entrypoint check). mode=max exports every
           # intermediate stage's layers for seven targets, which is a large multiple of the
           # GHA cache budget spent on layers no later job restores from.
           cache-to: type=gha,mode=min,scope=whisper-pro-asr-${{ matrix.target }}
+
+      # The service runs as PUID:PGID (65534 by default) with no capabilities and no-new-privs,
+      # user: still works and skips the chown, and chown never follows a symlink.
+      - name: Entrypoint privilege drop (cpu)
+        if: matrix.target == 'cpu'
+        run: scripts/ci/check_entrypoint_privileges.sh whisper-pro-asr:ci-cpu
 
   lint-and-security:
     name: Lint & Security

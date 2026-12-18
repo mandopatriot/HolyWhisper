@@ -39,17 +39,16 @@ it's `holywhisper` there, though the project is HolyWhisper. Pick the tag for yo
 from the table below. Models download on first start into `./model_cache` (about 3 GB for an
 Intel GPU).
 
-Intel Arc or iGPU, with `docker run`. The container runs as your user, so it can write the
-two folders it keeps. It joins the group that owns the GPU's render nodes (`/dev/dri/renderD*`,
-the `render` group on most distributions, the same for every node). From a clone of the repo,
-`scripts/audit_hardware.sh --env` writes that group to `.env` for you:
+Intel Arc or iGPU, with `docker run`. `PUID` and `PGID` are your user (`id -u`, `id -g`): the
+container gives its two folders to that user, joins the groups of the GPU's device nodes
+(`/dev/dri/renderD*`) by itself, and then runs the service as that user with no root powers left:
 
 ```bash
 mkdir -p model_cache data
 export ADMIN_API_KEY="$(openssl rand -hex 32)"   # keep it, the settings page asks for it
-docker run -d --name holywhisper -p 9000:9000 --user "$(id -u):$(id -g)" -e HOME=/tmp \
+docker run -d --name holywhisper -p 9000:9000 -e PUID="$(id -u)" -e PGID="$(id -g)" -e HOME=/tmp \
   -e ADMIN_API_KEY="${ADMIN_API_KEY:?set it first}" \
-  --device /dev/dri:/dev/dri --group-add "$(stat -c '%g' /dev/dri/renderD* | head -1)" \
+  --device /dev/dri:/dev/dri \
   -v ./model_cache:/app/model_cache -v ./data:/app/data \
   ghcr.io/mandopatriot/holywhisper:intel
 ```
@@ -61,15 +60,13 @@ services:
   holywhisper:
     image: ghcr.io/mandopatriot/holywhisper:intel
     container_name: holywhisper
-    user: "1000:1000" # your user (id -u, id -g), so it can write model_cache and data
     ports:
       - "9000:9000"
     devices:
       - /dev/dri:/dev/dri
-    group_add:
-      # In .env: echo "HOST_INTEL_RENDER_GID=$(stat -c '%g' /dev/dri/renderD* | head -1)" >> .env
-      - "${HOST_INTEL_RENDER_GID:?set HOST_INTEL_RENDER_GID in .env}"
     environment:
+      - PUID=1000 # your user (id -u, id -g): it owns model_cache and data, and the service runs as it
+      - PGID=1000
       - HOME=/tmp
       # In .env: echo "ADMIN_API_KEY=$(openssl rand -hex 32)" >> .env
       - ADMIN_API_KEY=${ADMIN_API_KEY:?set ADMIN_API_KEY in .env}
@@ -90,9 +87,14 @@ key yet. So with either of them leave `API_KEY` empty and keep port 9000 on your
 never forwarded from the internet. OpenAI-style clients that send a key work with it set.
 
 The `intel` image already transcribes on the Intel GPU (`INTEL-WHISPER`) with word timings and
-vocal isolation on. For the CPU, use the `cpu` tag and leave out `devices` and `group_add`; vocal
+vocal isolation on. For the CPU, use the `cpu` tag and leave out `devices`; vocal
 isolation is off there, and `ENABLE_VOCAL_SEPARATION=true` turns it on. In Bazarr, add the Whisper provider with the address `http://<host>:9000`. The status page is at
 `http://<host>:9000`.
+
+Without `PUID`, the service runs as `nobody` (65534). A container started with `user:` (or
+`--user`) is run as that user unchanged, as before, and then needs `group_add` for the GPU. The
+entrypoint needs Docker's default `CHOWN`, `SETUID` and `SETGID` capabilities; under rootless Docker
+or Podman, or Kubernetes with `runAsNonRoot`, use `user:` instead.
 
 ## Hardware
 

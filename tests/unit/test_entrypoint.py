@@ -1,0 +1,130 @@
+"""scripts/docker/entrypoint.sh, in its dry-run mode: the plan for each way the container starts.
+
+The container job in CI runs the same cases for real (ownership, groups, capabilities).
+"""
+
+from __future__ import annotations
+
+import os
+import subprocess
+from pathlib import Path
+
+import pytest
+
+SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "docker" / "entrypoint.sh"
+APP_DIRS = ("app/data", "app/model_cache", "app/.cache", "tmp/whisper", "tmp/numba-cache")
+ALL_CAPS = "00000000a80425fb"  # Docker's default set: CHOWN, SETGID and SETUID among them
+MY_IDS = f"{os.getuid()}:{os.getgid()}"
+
+
+def _run(root: Path, uid: int = 0, caps: str = ALL_CAPS, **env) -> subprocess.CompletedProcess:
+    """The script's dry run under ``root``, as ``uid``, with ``env`` added."""
+    full = {
+        "PATH": os.environ["PATH"],
+        "HOLYWHISPER_ENTRYPOINT_DRY_RUN": "1",
+        "HOLYWHISPER_DRY_RUN_ROOT": str(root),
+        "HOLYWHISPER_DRY_RUN_UID": str(uid),
+        "HOLYWHISPER_DRY_RUN_CAPEFF": caps,
+        **env,
+    }
+    return subprocess.run(["bash", str(SCRIPT), "python3", "whisper_pro_asr.py"], env=full, capture_output=True, text=True, check=False)
+
+
+@pytest.fixture(name="root")
+def _root(tmp_path):
+    """A filesystem root with the five app folders, owned by whoever runs the tests."""
+    for folder in APP_DIRS:
+        (tmp_path / folder).mkdir(parents=True)
+    return tmp_path
+
+
+def test_started_with_user_it_runs_the_command_as_it_is(root):
+    """`user:` (not root): no chown, no groups, just the command."""
+    result = _run(root, uid=1234, PUID="1000")
+    assert result.returncode == 0
+    assert result.stdout == "EXEC python3 whisper_pro_asr.py\n"
+
+
+def test_as_root_without_puid_it_runs_as_nobody(root):
+    """No PUID or PGID: 65534, the image's identity before the entrypoint; no groups."""
+    result = _run(root)
+    assert result.returncode == 0, result.stderr
+    assert "SETPRIV --reuid=65534 --regid=65534 --clear-groups -- python3 whisper_pro_asr.py" in result.stdout
+    assert sorted(line for line in result.stdout.splitlines() if line.startswith("CHOWN")) == sorted(f"CHOWN /{d}" for d in APP_DIRS)
+
+
+def test_puid_and_pgid_take_the_app_folders_whose_owner_differs(root):
+    """Only folders not already owned by PUID:PGID are chowned; a restart costs nothing."""
+    uid, gid = MY_IDS.split(":")
+    result = _run(root, PUID=uid, PGID=gid)
+    assert result.returncode == 0, result.stderr
+    assert "CHOWN" not in result.stdout
+    assert f"--reuid={uid} --regid={gid}" in result.stdout
+    assert "ownership given to PUID:PGID for: none." in result.stderr
+
+
+def test_pgid_defaults_to_puid(root):
+    """PUID alone gives that user its own group, not nobody's."""
+    assert "--reuid=4321 --regid=4321" in _run(root, PUID="4321").stdout
+
+
+def test_a_symlinked_app_folder_is_skipped(root, tmp_path_factory):
+    """/app/data as a link to elsewhere is never chowned (nor anything it points to)."""
+    elsewhere = tmp_path_factory.mktemp("elsewhere")
+    (root / "app" / "data").rmdir()
+    (root / "app" / "data").symlink_to(elsewhere)
+    result = _run(root, PUID="4321")
+    assert "CHOWN /app/data" not in result.stdout
+    assert "Skipping /app/data: it's a symlink." in result.stderr
+
+
+def test_gpu_and_npu_node_groups_are_added_once(root):
+    """renderD*, card* and accel* nodes' groups go in the supplementary groups, without repeats."""
+    for node in ("dev/dri/renderD128", "dev/dri/card0", "dev/accel/accel0"):
+        (root / node).parent.mkdir(parents=True, exist_ok=True)
+        (root / node).write_text("")
+    result = _run(root, PUID="4321")
+    assert f"--groups={os.getgid()} --" in result.stdout
+
+
+def test_extra_gids_are_added_after_the_gpu_groups(root):
+    """HOLYWHISPER_EXTRA_GIDS adds numeric GIDs (spaces and repeats tolerated)."""
+    result = _run(root, PUID="4321", HOLYWHISPER_EXTRA_GIDS="4343, 4444,4343")
+    assert "--groups=4343,4444 --" in result.stdout
+
+
+@pytest.mark.parametrize(
+    ("env", "message"),
+    [
+        ({"HOLYWHISPER_EXTRA_GIDS": "video"}, "HOLYWHISPER_EXTRA_GIDS must be numeric GIDs"),
+        ({"PUID": "abc"}, "PUID and PGID must be numbers"),
+        ({"PUID": "1000", "PGID": "-1"}, "PUID and PGID must be numbers"),
+    ],
+)
+def test_bad_ids_stop_the_start(root, env, message):
+    """A typo fails fast with a clear line instead of starting as someone else."""
+    result = _run(root, **env)
+    assert result.returncode == 1
+    assert message in result.stderr
+    assert "SETPRIV" not in result.stdout
+
+
+def test_without_the_needed_capabilities_it_stops_with_the_fix(root):
+    """cap_drop: [ALL] can't chown or change identity: say so and exit, rather than half-start."""
+    result = _run(root, caps="0000000000000000", PUID="1000")
+    assert result.returncode == 1
+    assert "PUID/PGID need CAP_CHOWN, CAP_SETUID and CAP_SETGID" in result.stderr
+
+
+def test_the_overrides_are_ignored_outside_a_dry_run(root):
+    """Only a dry run reads the stand-ins; a real start can't be pointed at another root or uid."""
+    env = {"PATH": os.environ["PATH"], "HOLYWHISPER_DRY_RUN_UID": "0", "HOLYWHISPER_DRY_RUN_ROOT": str(root)}
+    result = subprocess.run(["bash", str(SCRIPT), "echo", "ran"], env=env, capture_output=True, text=True, check=False)
+    assert result.stdout == "ran\n"
+
+
+def test_the_command_gets_the_image_s_path_not_the_entrypoint_s(tmp_path):
+    """The entrypoint's fixed PATH is for its own steps; python3 must still resolve to /opt/venv."""
+    env = {"PATH": f"{tmp_path}:/usr/bin:/bin"}
+    result = subprocess.run(["bash", str(SCRIPT), "sh", "-c", 'printf %s "$PATH"'], env=env, capture_output=True, text=True, check=False)
+    assert result.stdout == f"{tmp_path}:/usr/bin:/bin"

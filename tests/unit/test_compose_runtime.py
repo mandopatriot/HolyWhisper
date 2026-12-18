@@ -138,3 +138,11 @@ def test_validation_runs_still_get_their_flags():
     assert forwarded == {"ASR_ENGINE", "ASR_DEVICE", "INTEL_WORD_TIMESTAMPS", "ENABLE_VOCAL_SEPARATION"}
     script = (root / "scripts" / "remote_validate.sh").read_text(encoding="utf-8")
     assert 'COMPOSE_FILES="-f docker-compose.yml -f compose/docker-compose.validate.yml -f compose/' in script
+
+
+def test_the_service_runs_as_puid_pgid_not_a_fixed_user():
+    """The entrypoint drops to PUID:PGID; a user: line would bypass it (and the GPU groups)."""
+    assert "user" not in _service()
+    env = _env()
+    assert env["PUID"] == "${USER_ID:-1000}"
+    assert env["PGID"] == "${GROUP_ID:-1000}"
