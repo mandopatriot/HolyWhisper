@@ -185,6 +185,8 @@ def test_a_folder_its_owner_cant_write_is_handed_over(root):
     """Already PUID:PGID but 0555: still handed over, so the chmod makes it writable."""
     uid, gid = map(str, OWNER)
     (root / "app" / "model_cache").chmod(0o555)
+    (root / "app" / "data" / "history.json").write_text("{}")
+    (root / "app" / "data" / "history.json").chmod(0o200)
     result = _run(root, PUID=uid, PGID=gid)
     (root / "app" / "model_cache").chmod(0o755)
-    assert [line for line in result.stdout.splitlines() if line.startswith("CHOWN")] == ["CHOWN /app/model_cache"]
+    assert [line for line in result.stdout.splitlines() if line.startswith("CHOWN")] == ["CHOWN /app/data", "CHOWN /app/model_cache"]

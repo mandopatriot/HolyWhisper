@@ -82,10 +82,10 @@ take_app_dirs() {
 			continue
 		fi
 		[ -d "$path" ] || continue
-		# Anything in it (the folder included) not already PUID:PGID, or that its owner can't write?
-		# find stops at the first one and never follows a link, so a restart with nothing to change
-		# costs one quick walk.
-		[ -n "$(/usr/bin/find "$path" \( ! -user "$PUID" -o ! -group "$PGID" -o ! -perm -u+w \) -print -quit)" ] || continue
+		# Anything in it (the folder included) not already PUID:PGID, a folder its owner can't fully
+		# use, or a file it can't read and write? find stops at the first one and never follows a
+		# link, so a restart with nothing to change costs one quick walk.
+		[ -n "$(/usr/bin/find "$path" \( ! -user "$PUID" -o ! -group "$PGID" -o \( -type d ! -perm -u+rwx \) -o \( -type f ! -perm -u+rw \) \) -print -quit)" ] || continue
 		if [ -n "$DRY_RUN" ]; then
 			printf 'CHOWN %s\n' "$dir"
 		elif ! /usr/bin/chown -R -P -h "${PUID}:${PGID}" "$path"; then
