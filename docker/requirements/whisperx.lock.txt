@@ -1978,9 +1978,9 @@ pytorch-lightning==2.6.6 \
     --hash=sha256:52c52b20522dd3d3feb3bb3aae2dbe3f291e8e836d4111a74cfd72e9df018834 \
     --hash=sha256:71f95c7b22f25c4f91cc659e1734bcdc6c69c8b66543f2ed2d78dbe29ce2f167
     # via lightning
-pytorch-metric-learning==2.9.0 \
-    --hash=sha256:27a626caf5e2876a0fd666605a78cb67ef7597e25d7a68c18053dd503830701f \
-    --hash=sha256:d51646006dc87168f00cf954785db133a4c5aac81253877248737aa42ef6432a
+pytorch-metric-learning==3.0.4 \
+    --hash=sha256:1c80e1b42f98790dc75f2fa20bf11e52f0f36235ec3be658d26f5f28ea91e98d \
+    --hash=sha256:f50aa0bf42703f603eb35b4d5f440f259569b60ff6434f96c461703bff31be31
     # via pyannote-audio
 pyyaml==6.0.4 \
     --hash=sha256:070c22b6f490d6cc30912be9fb9ab1af9c752769b39b53616f6510c3f038ee6a \
