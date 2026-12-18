@@ -1,0 +1,14 @@
+# For scripts/remote_validate.sh only, not for a deployment.
+#
+# docker-compose.yml leaves these four out so each image keeps its own defaults. A validation
+# run must instead use exactly what its --device, --engine and --separation flags (and --env)
+# say, as the run's banner reports them, so this file forwards them with the same fallbacks the
+# base compose file used before the image defaults. The script layers it right after
+# docker-compose.yml, so a target override (the cpu one pins ASR_DEVICE=CPU) still wins.
+services:
+  whisper-pro-asr:
+    environment:
+      - ASR_DEVICE=${ASR_DEVICE:-AUTO}
+      - ASR_ENGINE=${ASR_ENGINE:-AUTO}
+      - INTEL_WORD_TIMESTAMPS=${INTEL_WORD_TIMESTAMPS:-false}
+      - ENABLE_VOCAL_SEPARATION=${ENABLE_VOCAL_SEPARATION:-false}

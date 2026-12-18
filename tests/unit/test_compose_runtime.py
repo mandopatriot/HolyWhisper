@@ -126,3 +126,15 @@ def test_the_image_defaults_are_not_named_in_compose():
     env = _env()
     for name in ("ASR_ENGINE", "ASR_DEVICE", "INTEL_WORD_TIMESTAMPS", "ENABLE_VOCAL_SEPARATION"):
         assert name not in env, name
+
+
+def test_validation_runs_still_get_their_flags():
+    """remote_validate.sh layers the validate override right after the base file, so --device,
+    --engine and --separation reach the container (the base file leaves them to the image) while
+    a target override, layered after it, still wins."""
+    root = COMPOSE_PATH.parent
+    override = yaml.safe_load((root / "compose" / "docker-compose.validate.yml").read_text(encoding="utf-8"))
+    forwarded = {str(item).partition("=")[0] for item in override["services"]["whisper-pro-asr"]["environment"]}
+    assert forwarded == {"ASR_ENGINE", "ASR_DEVICE", "INTEL_WORD_TIMESTAMPS", "ENABLE_VOCAL_SEPARATION"}
+    script = (root / "scripts" / "remote_validate.sh").read_text(encoding="utf-8")
+    assert 'COMPOSE_FILES="-f docker-compose.yml -f compose/docker-compose.validate.yml -f compose/' in script

@@ -205,3 +205,40 @@ def test_the_size_of_a_folder_is_the_sum_of_its_files(tmp_path):
     (tmp_path / "a.wav").write_bytes(b"x" * 10)
     (tmp_path / "sub" / "b.wav").write_bytes(b"x" * 5)
     assert job_temp._size(str(tmp_path)) == 15
+
+
+def test_startup_leaves_a_folder_another_instance_is_using(folders, monkeypatch):
+    """Two instances can share PERSISTENT_DIR: a running task's folder is locked, so the other
+    instance's startup sweep skips it; once the task ends, a leftover would go."""
+    monkeypatch.setattr(utils.THREAD_CONTEXT, "task_id", T1, raising=False)
+    folder = job_temp.choose(folders.persistent_temp, folders.persistent_temp, folders.persistent)
+    assert job_temp.sweep_job_dirs(folders.persistent) == 0
+    assert job_temp.os.path.isdir(folder)
+    job_temp.remove_job_dir(folders.persistent, T1)
+    job_temp.os.makedirs(folder)
+    assert job_temp.sweep_job_dirs(folders.persistent) == 1
+
+
+def test_glob_characters_in_the_data_folder_reach_only_that_folder(tmp_path):
+    """/data[1] is one folder, not a pattern that also sweeps /data1's job folders."""
+    odd, lookalike = tmp_path / "data[1]", tmp_path / "data1"
+    for base in (odd, lookalike):
+        job_temp.os.makedirs(f"{job_temp.parent_dir(str(base))}/job_{T2}")
+    assert job_temp.sweep_job_dirs(str(odd)) == 1
+    assert job_temp.os.path.isdir(f"{job_temp.parent_dir(str(lookalike))}/job_{T2}")
+
+
+def test_without_flock_nothing_is_locked(folders, monkeypatch):
+    """On a platform without flock the folder is simply never reported in use."""
+    monkeypatch.setattr(job_temp, "fcntl", None)
+    job_temp._hold(T3, folders.persistent)
+    assert job_temp._in_use(folders.persistent) is False
+    assert T3 not in job_temp._HELD
+
+
+def test_a_lock_that_cannot_be_opened_is_skipped(tmp_path):
+    """A folder that's gone or unwritable is neither held nor reported in use."""
+    missing = str(tmp_path / "gone")
+    job_temp._hold(T3, missing)
+    assert T3 not in job_temp._HELD
+    assert job_temp._in_use(missing) is False

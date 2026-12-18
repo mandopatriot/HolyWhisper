@@ -19,6 +19,11 @@ import shutil
 import sys
 import threading
 
+try:
+    import fcntl
+except ImportError:  # Windows has no flock: there each data folder serves one instance
+    fcntl = None
+
 logger = logging.getLogger(__name__)
 
 JOB_DIR_PREFIX = "job_"
@@ -30,6 +35,10 @@ _ANY_EXCEPTION: tuple[type[Exception], ...] = (Exception,)
 _LOCK = threading.Lock()
 _ANNOUNCED: set = set()
 _PEAKS: dict = {}
+#: The open lock file of each running task's folder. Another instance sharing PERSISTENT_DIR sees
+#: the lock and leaves the folder alone at its startup; a crashed process drops it.
+_HELD: dict = {}
+LOCK_NAME = ".lock"
 
 
 def _current_task_id():
@@ -64,17 +73,51 @@ def choose(chosen: str, persistent_temp_dir: str, persistent_dir: str) -> str:
         first = task_id not in _ANNOUNCED
         _ANNOUNCED.add(task_id)
     if first:
+        _hold(task_id, folder)
         logger.info("[Temp] The temp folder is short of space for this job; using %s on persistent storage.", folder)
     return folder
 
 
+def _hold(task_id: str, folder: str) -> None:
+    """Lock the task's folder for as long as the task runs (see :data:`_HELD`)."""
+    if fcntl is None:
+        return
+    try:
+        descriptor = os.open(os.path.join(folder, LOCK_NAME), os.O_CREAT | os.O_RDWR, 0o600)
+        fcntl.flock(descriptor, fcntl.LOCK_EX)
+    except OSError:
+        return
+    with _LOCK:
+        _HELD[task_id] = descriptor
+
+
+def _in_use(folder: str) -> bool:
+    """Whether a running task (in any instance) holds ``folder``'s lock."""
+    if fcntl is None:
+        return False
+    try:
+        descriptor = os.open(os.path.join(folder, LOCK_NAME), os.O_CREAT | os.O_RDWR, 0o600)
+    except OSError:
+        return False
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return True
+    finally:
+        os.close(descriptor)
+    return False
+
+
 def remove_job_dir(persistent_dir: str, task_id) -> None:
-    """Remove a finished task's overflow folder, if it had one."""
+    """Remove a finished task's overflow folder, if it had one, then release its lock."""
     with _LOCK:
         _ANNOUNCED.discard(task_id)
+        descriptor = _HELD.pop(task_id, None)
     folder = _job_dir(persistent_dir, task_id)
     if folder:
         shutil.rmtree(folder, ignore_errors=True)
+    if descriptor is not None:
+        os.close(descriptor)
 
 
 def finish(task_id, tracked, temp_dir: str, persistent_dir: str) -> None:
@@ -95,10 +138,16 @@ def _is_job_dir(path: str) -> bool:
     return os.path.isdir(path) and not os.path.islink(path) and bool(_TASK_ID.fullmatch(name))
 
 
+def _is_leftover(path: str) -> bool:
+    """A job folder this service made that no running task holds."""
+    return _is_job_dir(path) and not _in_use(path)
+
+
 def sweep_job_dirs(persistent_dir: str) -> int:
-    """At startup, remove every overflow folder (no task is running yet); how many were removed."""
-    candidates = glob.glob(os.path.join(parent_dir(persistent_dir), f"{JOB_DIR_PREFIX}*"))
-    folders = [path for path in candidates if _is_job_dir(path)]
+    """At startup, remove every overflow folder no running task holds (this instance runs none
+    yet; another sharing PERSISTENT_DIR may); how many were removed."""
+    candidates = glob.glob(os.path.join(glob.escape(parent_dir(persistent_dir)), f"{JOB_DIR_PREFIX}*"))
+    folders = [path for path in candidates if _is_leftover(path)]
     for folder in folders:
         shutil.rmtree(folder, ignore_errors=True)
     if folders:

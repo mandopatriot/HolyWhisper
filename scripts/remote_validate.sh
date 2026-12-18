@@ -787,7 +787,9 @@ fi
 # is layered in only when the host really has /dev/accel. Without it OpenVINO enumerates
 # "CPU, GPU" and an ASR_DEVICE=NPU request runs on the iGPU while every log line still
 # says NPU -- a false pass that looks exactly like a real one.
-COMPOSE_FILES="-f docker-compose.yml -f compose/docker-compose.${COMPOSE:-$TARGET}.yml"
+# The validate override forwards --device, --engine, --separation and --env to the container,
+# which the base compose file leaves to each image's own defaults.
+COMPOSE_FILES="-f docker-compose.yml -f compose/docker-compose.validate.yml -f compose/docker-compose.${COMPOSE:-$TARGET}.yml"
 [[ -z "$COMPOSE" ]] || note "starting the ${TARGET} image with the ${COMPOSE} compose override"
 # Pass the NPU through whenever the host has one, not only when --device NPU is given.
 # Tying this to --device was wrong: that flag selects the *ASR* device, and the NPU cannot

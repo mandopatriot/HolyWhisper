@@ -617,7 +617,7 @@ services:
  
       # --- [ENGINE CONFIGURATION] ---
       # Hardware Target: AUTO (Automated detection), CUDA (NVIDIA), GPU (Intel GPU), NPU (Intel NPU), CPU
-      - ASR_DEVICE=AUTO
+      # - ASR_DEVICE=AUTO  # each image sets it; uncomment to override
       # Computation Precision: AUTO, int8, float16 (default: AUTO)
       - ASR_COMPUTE_TYPE=AUTO
       # Model Weight Source (Faster-Whisper ID or local path). Empty: large-v3, or
@@ -629,7 +629,7 @@ services:
       # CPU), not the engine. An explicit ASR_DEVICE constrains which unit is chosen.
       # PARAKEET / CANARY: NVIDIA NeMo models for 25 European languages, with ASR_MODEL as
       # their Whisper companion for language detection and every other language.
-      - ASR_ENGINE=AUTO
+      # - ASR_ENGINE=INTEL-WHISPER  # each image sets it; uncomment to override
       # NeMo engines only (see the Configuration Reference).
       - NEMO_MODEL=
       - NEMO_QUANTIZATION=AUTO
@@ -638,7 +638,7 @@ services:
       - NEMO_COMPANION_DEVICE=AUTO
       - NEMO_GPU_MEM_LIMIT_MB=0
       - INTEL_ASR_CHUNK_DURATION=300
-      - INTEL_WORD_TIMESTAMPS=false
+      # - INTEL_WORD_TIMESTAMPS=true  # each image sets it; uncomment to override
       - INTEL_WORD_LEAD_SEC=${INTEL_WORD_LEAD_SEC:-}  # empty: each model its own lead (large-v3 0.17 s, turbo 0.08 s)
       - INTEL_KEEP_DRIFTED_GRID_WORDS=false
       - INTEL_WORKER_GPU_MEM_LIMIT_MB=

@@ -6,6 +6,8 @@ import logging
 import os
 from types import SimpleNamespace
 
+import pytest
+
 from modules.core import temp_sweep, utils
 
 
@@ -17,10 +19,10 @@ def _file(path, size, age_sec, now):
 
 
 def test_old_temp_wavs_go_and_recent_or_other_files_stay(tmp_path, caplog):
-    """Only tmp*.wav and upload_* older than 6 h go; other names and recent files stay."""
+    """Only the app's temp names older than 6 h go; other names and recent files stay."""
     now = 1_800_000_000.0
-    old = _file(tmp_path / "tmpabc123.wav", 1000, 7 * 3600, now)
-    recent = _file(tmp_path / "tmpdef456.wav", 1000, 3600, now)
+    old = _file(tmp_path / "tmpabc12345.wav", 1000, 7 * 3600, now)
+    recent = _file(tmp_path / "tmpdef45678.wav", 1000, 3600, now)
     other = _file(tmp_path / "model.bin", 1000, 9 * 3600, now)
     stem = _file(tmp_path / "vocals.wav", 1000, 9 * 3600, now)
     with caplog.at_level(logging.INFO, logger=temp_sweep.__name__):
@@ -42,7 +44,7 @@ def test_subdirectories_are_left_alone(tmp_path):
 def test_the_same_directory_twice_or_missing_directories_are_fine(tmp_path):
     """TEMP_DIR and PERSISTENT_TEMP_DIR can be the same, or absent."""
     now = 1_800_000_000.0
-    _file(tmp_path / "tmp1.wav", 5, 9 * 3600, now)
+    _file(tmp_path / "tmp1_234567.wav", 5, 9 * 3600, now)
     assert temp_sweep.sweep([str(tmp_path), str(tmp_path) + "/", "", str(tmp_path / "missing")], now=now) == (1, 5)
 
 
@@ -125,13 +127,13 @@ def test_reset_outside_a_request_still_starts_a_list():
 def test_a_file_that_vanishes_or_cannot_be_removed_is_skipped(tmp_path, monkeypatch):
     """A file gone before its stat, or one os.remove refuses, isn't counted, and the sweep goes on."""
     now = 1_000_000.0
-    _file(tmp_path / "tmpgone.wav", 1000, 7 * 3600, now)
-    _file(tmp_path / "tmpkept.wav", 2000, 7 * 3600, now)
+    _file(tmp_path / "tmpgone_xyz.wav", 1000, 7 * 3600, now)
+    _file(tmp_path / "tmpkept_xyz.wav", 2000, 7 * 3600, now)
     real_stat = os.stat
 
     def stat(path, *args, **kwargs):
-        """Report tmpgone.wav as already removed by someone else."""
-        if str(path).endswith("tmpgone.wav"):
+        """Report tmpgone_xyz.wav as already removed by someone else."""
+        if str(path).endswith("tmpgone_xyz.wav"):
             raise FileNotFoundError(path)
         return real_stat(path, *args, **kwargs)
 
@@ -142,13 +144,13 @@ def test_a_file_that_vanishes_or_cannot_be_removed_is_skipped(tmp_path, monkeypa
     monkeypatch.setattr(temp_sweep.os, "stat", stat)
     monkeypatch.setattr(temp_sweep.os, "remove", remove)
     assert temp_sweep.sweep([str(tmp_path)], now=now) == (0, 0)
-    assert (tmp_path / "tmpkept.wav").exists()
+    assert (tmp_path / "tmpkept_xyz.wav").exists()
 
 
 def test_a_shared_system_temp_root_is_never_swept(tmp_path, monkeypatch):
     """TEMP_DIR can be /tmp itself outside the image; other programs' tmp*.wav there stay."""
     now = 1_000_000.0
-    other = _file(tmp_path / "tmpother.wav", 1000, 7 * 3600, now)
+    other = _file(tmp_path / "tmpother_xy.wav", 1000, 7 * 3600, now)
     monkeypatch.setattr(temp_sweep.tempfile, "tempdir", str(tmp_path))
     assert temp_sweep.sweep([str(tmp_path), "/tmp", "/var/tmp"], now=now) == (0, 0)
     assert other.exists()
@@ -160,19 +162,41 @@ def test_glob_characters_in_a_directory_name_match_only_that_directory(tmp_path)
     odd, lookalike = tmp_path / "whisper[1]", tmp_path / "whisper1"
     odd.mkdir()
     lookalike.mkdir()
-    gone = _file(odd / "tmpa.wav", 100, 7 * 3600, now)
-    kept = _file(lookalike / "tmpb.wav", 100, 7 * 3600, now)
+    gone = _file(odd / "tmpaaaaaaaa.wav", 100, 7 * 3600, now)
+    kept = _file(lookalike / "tmpbbbbbbbb.wav", 100, 7 * 3600, now)
     assert temp_sweep.sweep([str(odd)], now=now) == (1, 100)
     assert not gone.exists() and kept.exists()
 
 
 def test_an_age_zero_sweep_removes_only_the_app_s_own_names(tmp_path, caplog):
     """On a private tmpfs startup removes leftovers whatever their age, but only names the app
-    makes: a host's /dev/shm mounted there by mistake keeps everything else, and it's logged."""
-    for name in ("tmp1.wav", "upload_ab12.mkv", "selective-3.wav", "pulse-shm-1234", "sem.lock"):
+    makes: a host's /dev/shm mounted there by mistake keeps everything else, and it's logged.
+    The app's own preprocessing/ folder isn't reported."""
+    ours = ("tmpk3_x9qzb.wav", "upload_0123456789abcdef0123456789abcdef.mkv", "selective-music-0123456789abcdef0123456789abcdef.wav")
+    for name in (*ours, "pulse-shm-1234", "sem.lock"):
         (tmp_path / name).write_bytes(b"x")
+    (tmp_path / "preprocessing").mkdir()
     with caplog.at_level(logging.INFO, logger="modules.core.temp_sweep"):
         count, _ = temp_sweep.sweep([str(tmp_path)], max_age_sec=0)
     assert count == 3
-    assert sorted(os.listdir(tmp_path)) == ["pulse-shm-1234", "sem.lock"]
+    assert sorted(os.listdir(tmp_path)) == ["preprocessing", "pulse-shm-1234", "sem.lock"]
     assert "Left 2 other entries" in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("ours", "near_miss"),
+    [
+        ("tmpk3_x9qzb.wav", "tmpnotes.wav"),
+        ("tmpk3_x9qzb.wav", "tmpk3_x9qzb.wav.bak"),
+        ("upload_0123456789abcdef0123456789abcdef.mka", "upload_holiday.mka"),
+        ("upload_0123456789abcdef0123456789abcdef.mka", "upload_0123456789abcdef0123456789abcdef.backup"),
+        ("selective-spliced-0123456789abcdef0123456789abcdef.wav", "selective-notes.wav"),
+        ("selective-spliced-0123456789abcdef0123456789abcdef.wav", "selective-music-0123456789abcdef0123456789abcdef.txt"),
+    ],
+)
+def test_a_near_miss_name_survives_an_age_zero_sweep(tmp_path, ours, near_miss):
+    """Each pattern matches exactly what the app writes; a user's look-alike file stays."""
+    (tmp_path / ours).write_bytes(b"x")
+    (tmp_path / near_miss).write_bytes(b"x")
+    assert temp_sweep.sweep([str(tmp_path)], max_age_sec=0)[0] == 1
+    assert os.listdir(tmp_path) == [near_miss]

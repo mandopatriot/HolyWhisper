@@ -5,8 +5,11 @@
 # start on every Intel host that has a GPU but no NPU -- which is most of them. Layer this
 # file on top only when `ls /dev/accel` shows a device:
 #
-#   BUILD_TARGET=intel ASR_DEVICE=NPU docker compose \
+#   BUILD_TARGET=intel docker compose \
 #     -f docker-compose.yml -f compose/docker-compose.intel.yml -f compose/docker-compose.intel-npu.yml up -d
+#
+# With ASR_PREPROCESS_DEVICE=AUTO (the default) vocal isolation picks the NPU up on its own.
+# ASR_DEVICE is the image's (AUTO on intel); to set it, uncomment its line in docker-compose.yml.
 #
 # Requires on the host: the `intel_vpu` kernel module loaded, and /dev/accel/accel0 owned
 # by the `render` group (the group_add in compose/docker-compose.intel.yml already covers access).
