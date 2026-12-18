@@ -126,4 +126,3 @@ def test_the_image_defaults_are_not_named_in_compose():
     env = _env()
     for name in ("ASR_ENGINE", "ASR_DEVICE", "INTEL_WORD_TIMESTAMPS", "ENABLE_VOCAL_SEPARATION"):
         assert name not in env, name
-
