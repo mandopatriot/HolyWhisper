@@ -17,6 +17,7 @@ import threading
 from typing import Any, Optional
 
 from modules.core import config_paths, utils
+from modules.inference import scheduler
 from modules.inference.engines import worker_channel, worker_runtime
 from modules.inference.pipeline import preprocessing_worker
 
@@ -68,6 +69,14 @@ def shutdown_all() -> None:
     for device_type, channel in tuple(_CHANNELS.items()):
         logger.info("[Isolated] Shutting down UVR %s worker", device_type)
         channel.shutdown()
+
+
+def apply_worker_progress(event: dict) -> None:
+    """Apply a ``progress`` event from the UVR worker to this request's task (we're on its thread)."""
+    if event.get("metadata"):
+        scheduler.update_task_metadata(**event["metadata"])
+    if "progress" in event:
+        scheduler.update_task_progress(event["progress"], event.get("stage"))
 
 
 class _SeparatorProbe:
@@ -228,6 +237,8 @@ class IsolatedPreprocessor:
                     # The worker skipped isolation and logged why: carry the reason to this request's thread.
                     utils.THREAD_CONTEXT.isolation_skip_reason = event.get("skipped")
                     break
+                if event.get("event") == "progress":
+                    apply_worker_progress(event)
                 if yield_cb:
                     yield_cb()
         finally:
