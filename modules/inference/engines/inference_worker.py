@@ -36,8 +36,8 @@ _ENGINES: dict[str, Any] = {}
 #: chunk would have made that chunking cost a second each. Keyed by path because one worker
 #: serves every unit of its engine type: two transcriptions on two units interleave their
 #: chunks through this process, and a one-entry cache re-decoded both files on every chunk.
-#: Bounded (oldest out) so an abandoned request cannot pin memory; the parent releases a
-#: file by path when its detection is over.
+#: Bounded (least recently used out) so an abandoned request cannot pin memory; the parent
+#: releases a file by path when its detection is over.
 _REGION_AUDIO: dict[str, Any] = {}
 #: Files kept at once: one per unit a worker is likely to serve, plus one being released.
 _REGION_AUDIO_LIMIT = 4
@@ -248,12 +248,19 @@ def _detect_language_regions(handle: str, audio_path: str, regions: list) -> Ite
 
 
 def _region_audio(audio_path: str):
-    """The decoded samples of ``audio_path``, decoded once per file across region chunks."""
-    if audio_path not in _REGION_AUDIO:
-        vad = importlib.import_module(_VAD_MODULE)
-        while len(_REGION_AUDIO) >= _REGION_AUDIO_LIMIT:
-            _REGION_AUDIO.pop(next(iter(_REGION_AUDIO)))
-        _REGION_AUDIO[audio_path] = vad.decode_audio(audio_path)
+    """The decoded samples of ``audio_path``, decoded once per file across region chunks.
+
+    Least recently used goes first: a hit moves the file to the end, so files whose chunks keep
+    arriving outlast one that stopped. A detection paused long enough for four other files to be
+    decoded still loses its samples and decodes again; the bound is what keeps memory in check.
+    """
+    if audio_path in _REGION_AUDIO:
+        _REGION_AUDIO[audio_path] = _REGION_AUDIO.pop(audio_path)
+        return _REGION_AUDIO[audio_path]
+    vad = importlib.import_module(_VAD_MODULE)
+    while len(_REGION_AUDIO) >= _REGION_AUDIO_LIMIT:
+        _REGION_AUDIO.pop(next(iter(_REGION_AUDIO)))
+    _REGION_AUDIO[audio_path] = vad.decode_audio(audio_path)
     return _REGION_AUDIO[audio_path]
 
 

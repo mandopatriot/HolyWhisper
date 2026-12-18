@@ -312,10 +312,10 @@ def model_lock_ctx(priority=None):
     is_priority = priority if priority is not None else getattr(utils.THREAD_CONTEXT, "is_priority", False)
     unit, borrowed = _acquire_unit_for_task(is_priority)
 
-    if is_priority:
-        _handle_priority_unit_setup(unit)
-
+    # Everything after the acquisition sits inside the try, so the unit always goes back.
     try:
+        if is_priority:
+            _handle_priority_unit_setup(unit)
         model = _initialize_unit_model_and_preprocessor(unit)
         yield model, unit["id"]
     finally:

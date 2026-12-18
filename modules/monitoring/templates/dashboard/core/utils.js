@@ -129,8 +129,14 @@ function downloadSrt(filename, content) {
     a.remove();
 }
 
+// A history card's entry: by the card's id (fallback ids included), else by task id or filename.
+function _historyTaskById(id) {
+    const card = globalThis.historyCardTasks?.get(id);
+    return card || fullTaskHistory.find(t => (t.task_id || t.filename) === id);
+}
+
 function downloadSrtById(id) {
-    const task = fullTaskHistory.find(t => (t.task_id || t.filename) === id);
+    const task = _historyTaskById(id);
     if (task?.result?.text) {
         downloadSrt(task.filename, task.result.text);
     } else {

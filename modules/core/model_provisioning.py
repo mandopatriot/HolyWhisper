@@ -250,8 +250,11 @@ def ensure_nemo_onnx(target_dir, spec, quantizations):
     def _validate(path):
         return model_integrity.verify_nemo_onnx_dir(path, required)
 
-    if os.path.isdir(target_dir) and not _validate(target_dir):
-        _fill_in_missing_variant(_download, spec)
+    if _fill_in_failed(target_dir, _validate, _download, spec):
+        # The fill-in couldn't download. A purge and fresh download would need the same network,
+        # and would only throw away the variants that are still valid, so the directory is kept
+        # as it is for the next start.
+        return False
 
     return model_integrity.download_with_integrity_retry(
         download_fn=_download,
@@ -262,12 +265,25 @@ def ensure_nemo_onnx(target_dir, spec, quantizations):
     )
 
 
-def _fill_in_missing_variant(download, spec) -> None:
-    """Fetch only the files a partial directory lacks; validation afterwards decides the rest."""
-    try:
-        download()
-    except _DOWNLOAD_ERRORS as exc:
-        logger.warning("[Provisioning] Could not complete %s in place (%s); it will be re-downloaded.", spec.name, exc)
+def _fill_in_failed(target_dir, validate, download, spec) -> bool:
+    """Whether an incomplete directory was there and couldn't be filled in place."""
+    return os.path.isdir(target_dir) and not validate(target_dir) and not _fill_in_missing_variant(download, spec)
+
+
+#: Tries at filling a partial NeMo directory in place. A fill never purges, so a second try is free.
+_FILL_IN_ATTEMPTS = 2
+
+
+def _fill_in_missing_variant(download, spec) -> bool:
+    """Fetch only the files a partial directory lacks. Whether the download ran; validation afterwards decides the rest."""
+    for attempt in range(1, _FILL_IN_ATTEMPTS + 1):
+        try:
+            download()
+            return True
+        except _DOWNLOAD_ERRORS as exc:
+            logger.warning("[Provisioning] Could not complete %s in place (try %d of %d: %s).", spec.name, attempt, _FILL_IN_ATTEMPTS, exc)
+    logger.warning("[Provisioning] Keeping %s as it is for the next start.", spec.name)
+    return False
 
 
 def _nemo_assets(config) -> list:

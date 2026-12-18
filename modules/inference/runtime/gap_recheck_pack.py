@@ -55,8 +55,10 @@ def _place(clips: list, index: int, part: tuple) -> None:
 
 
 def _parts(start: float, end: float) -> list:
-    """``start``-``end`` cut into stretches no longer than a clip."""
-    count = max(1, math.ceil((end - start) / MAX_CLIP_SEC))
+    """``start``-``end`` cut into stretches no longer than a clip. Nothing for an empty or reversed span."""
+    if end <= start:
+        return []
+    count = math.ceil((end - start) / MAX_CLIP_SEC)
     step = (end - start) / count
     return [(start + k * step, start + (k + 1) * step) for k in range(count)]
 

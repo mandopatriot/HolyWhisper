@@ -600,6 +600,42 @@ describe("main.js", () => {
     expect(html).not.toContain("Intel GPU (GPU.0)");
   });
 
+  it("keeps a malformed task id out of the history card's inline handlers and escapes completed_at", () => {
+    evalInContext(
+      context,
+      `fullTaskHistory = ${JSON.stringify([
+        {
+          task_id: "x');alert(1);//",
+          filename: "hostile.mp4",
+          type: "Transcription",
+          completed_at: "<img src=x onerror=alert(2)>",
+          status: "completed",
+          video_duration: 10,
+          active_elapsed_sec: 1,
+          queue_elapsed_sec: 0,
+          result: { text: "ok", segments: [{ start: 0, end: 1, text: "ok" }] },
+          logs: ["ok"],
+        },
+      ])}`
+    );
+
+    context.renderHistory();
+    const list = dom.window.document.getElementById("history-list");
+    const handlers = [...list.querySelectorAll("[ontoggle],[onclick]")].map(
+      (el) => `${el.getAttribute("ontoggle") || ""} ${el.getAttribute("onclick") || ""}`
+    );
+    expect(handlers.length).toBeGreaterThan(0);
+    expect(handlers.join(" ")).not.toContain("alert");
+    expect(handlers.join(" ")).toContain("hist-0");
+    expect(list.querySelector("img")).toBeNull();
+
+    // The SRT button on that card still finds its entry by the fallback id.
+    const saved = [];
+    context.downloadSrt = (filename, text) => saved.push([filename, text]);
+    context.downloadSrtById("hist-0");
+    expect(saved).toEqual([["hostile.mp4", "ok"]]);
+  });
+
   it("renders history filename from request_json.local_path when stored filename is generic", () => {
     evalInContext(
       context,
