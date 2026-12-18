@@ -180,3 +180,28 @@ def test_sampling_does_not_follow_symlinks(tmp_path):
     link = tmp_path / "link"
     link.symlink_to(elsewhere)
     assert job_temp._size(str(link)) == 0
+
+
+def test_failures_fall_back_quietly(folders, monkeypatch, tmp_path):
+    """Each probe that can't run gives a safe answer instead of raising."""
+    monkeypatch.setattr(utils.THREAD_CONTEXT, "task_id", T1, raising=False)
+    with mock.patch.object(job_temp.os, "makedirs", side_effect=OSError("read-only")):
+        assert job_temp.choose(folders.persistent_temp, folders.persistent_temp, folders.persistent) == folders.persistent_temp
+    with mock.patch("builtins.open", side_effect=OSError("no proc")):
+        assert job_temp._mount_entries() == []
+        assert job_temp._mountinfo() == []
+        assert job_temp._mount_type("/tmp/whisper") == "unknown"
+    assert job_temp._mountinfo_row(["too", "short"]) is None
+    with mock.patch.object(job_temp.shutil, "disk_usage", side_effect=OSError("gone")):
+        job_temp.log_temp_dir(str(tmp_path))
+        assert job_temp._used(str(tmp_path)) == 0
+    with mock.patch.object(job_temp.os.path, "getsize", side_effect=OSError("vanished")):
+        assert job_temp._size(str(tmp_path / "missing.wav")) == 0
+
+
+def test_the_size_of_a_folder_is_the_sum_of_its_files(tmp_path):
+    """A tracked folder counts the files inside it, one level down and deeper."""
+    (tmp_path / "sub").mkdir()
+    (tmp_path / "a.wav").write_bytes(b"x" * 10)
+    (tmp_path / "sub" / "b.wav").write_bytes(b"x" * 5)
+    assert job_temp._size(str(tmp_path)) == 15

@@ -10,6 +10,7 @@ than :data:`MAX_AGE_SEC` are removed, and the count and size freed are logged.
 
 from __future__ import annotations
 
+import fnmatch
 import glob
 import logging
 import os
@@ -84,10 +85,33 @@ def _removed_sizes(directories: Iterable[str], cutoff: float) -> list:
     return [size for size in sizes if size >= 0]
 
 
+def _log_left_alone(directories: Iterable[str]) -> None:
+    """One line per folder for the entries the sweep never touches: names the app doesn't make.
+
+    Even with no age limit (a private tmpfs) only :data:`PATTERNS` go, so a folder mounted there by
+    mistake (a host's /dev/shm) keeps everything else.
+    """
+    for directory in sorted(_own_directories(directories)):
+        others = _other_names(directory)
+        if others:
+            logger.info("[System] Left %d other entries in %s alone: not the app's.", len(others), directory)
+
+
+def _other_names(directory: str) -> list:
+    """Names in ``directory`` that no :data:`PATTERNS` entry matches (none when it can't be read)."""
+    try:
+        names = os.listdir(directory)
+    except OSError:
+        return []
+    return [name for name in names if not any(fnmatch.fnmatch(name, pattern) for pattern in PATTERNS)]
+
+
 def sweep(directories: Iterable[str], max_age_sec: float = MAX_AGE_SEC, now: float | None = None) -> tuple:
     """Remove ``tmp*.wav`` and ``upload_*`` files directly in ``directories`` older than ``max_age_sec``; ``(count, bytes)`` freed."""
+    directories = list(directories)
     cutoff = (time.time() if now is None else now) - max_age_sec
     sizes = _removed_sizes(directories, cutoff)
+    _log_left_alone(directories)
     count, freed = len(sizes), sum(sizes)
     if count:
         logger.info("[System] Removed %d leftover temp file(s), %.1f MB, older than %.0f h.", count, freed / 1e6, max_age_sec / 3600)

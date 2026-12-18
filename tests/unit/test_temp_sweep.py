@@ -164,3 +164,15 @@ def test_glob_characters_in_a_directory_name_match_only_that_directory(tmp_path)
     kept = _file(lookalike / "tmpb.wav", 100, 7 * 3600, now)
     assert temp_sweep.sweep([str(odd)], now=now) == (1, 100)
     assert not gone.exists() and kept.exists()
+
+
+def test_an_age_zero_sweep_removes_only_the_app_s_own_names(tmp_path, caplog):
+    """On a private tmpfs startup removes leftovers whatever their age, but only names the app
+    makes: a host's /dev/shm mounted there by mistake keeps everything else, and it's logged."""
+    for name in ("tmp1.wav", "upload_ab12.mkv", "selective-3.wav", "pulse-shm-1234", "sem.lock"):
+        (tmp_path / name).write_bytes(b"x")
+    with caplog.at_level(logging.INFO, logger="modules.core.temp_sweep"):
+        count, _ = temp_sweep.sweep([str(tmp_path)], max_age_sec=0)
+    assert count == 3
+    assert sorted(os.listdir(tmp_path)) == ["pulse-shm-1234", "sem.lock"]
+    assert "Left 2 other entries" in caplog.text
