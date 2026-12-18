@@ -89,6 +89,12 @@ if output=$(docker run --rm --cap-drop ALL -e PUID=1000 "$image" true 2>&1); the
 fi
 grep -q "PUID/PGID need CAP_CHOWN" <<<"$output" || fail "ep-nocaps: no explanation in '$output'"
 
+# PUID=0 is refused: root would keep its capabilities.
+if output=$(docker run --rm -e PUID=0 "$image" true 2>&1); then
+	fail "ep-root: PUID=0 started"
+fi
+grep -q "can't be 0" <<<"$output" || fail "ep-root: no explanation in '$output'"
+
 # (g) A symlink in a mounted folder: the link is chowned, its target never is.
 mkdir "$work/data"
 ln -s /etc/passwd "$work/data/link"
@@ -100,4 +106,4 @@ if [ "$failures" -gt 0 ]; then
 	echo "$failures entrypoint check(s) failed"
 	exit 1
 fi
-echo "Entrypoint privilege checks passed: plain, PUID/PGID, user:, groups, no caps, symlinks."
+echo "Entrypoint privilege checks passed: plain, PUID/PGID, user:, groups, no caps, PUID=0, symlinks."

@@ -99,6 +99,9 @@ def test_extra_gids_are_added_after_the_gpu_groups(root):
         ({"HOLYWHISPER_EXTRA_GIDS": "video"}, "HOLYWHISPER_EXTRA_GIDS must be numeric GIDs"),
         ({"PUID": "abc"}, "PUID and PGID must be numbers"),
         ({"PUID": "1000", "PGID": "-1"}, "PUID and PGID must be numbers"),
+        ({"PUID": "0"}, "PUID and PGID can't be 0"),
+        ({"PUID": "000"}, "PUID and PGID can't be 0"),
+        ({"PUID": "1000", "PGID": "0"}, "PUID and PGID can't be 0"),
     ],
 )
 def test_bad_ids_stop_the_start(root, env, message):

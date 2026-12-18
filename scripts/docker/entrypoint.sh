@@ -123,6 +123,11 @@ if ! is_number "$PUID" || ! is_number "$PGID"; then
 	log "PUID and PGID must be numbers, not '${PUID}' and '${PGID}'."
 	exit 1
 fi
+# Root would keep its capabilities through setpriv, so the drop wouldn't happen.
+if [ "$((10#$PUID))" -eq 0 ] || [ "$((10#$PGID))" -eq 0 ]; then
+	log "PUID and PGID can't be 0: the service never runs as root through PUID. Use user: 0:0 to choose that."
+	exit 1
+fi
 if (((0x$(effective_caps) & NEEDED_CAPS) != NEEDED_CAPS)); then
 	log "PUID/PGID need CAP_CHOWN, CAP_SETUID and CAP_SETGID; add them back, or run with user: instead."
 	exit 1

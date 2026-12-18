@@ -230,7 +230,7 @@ jobs:
       # user: still works and skips the chown, and chown never follows a symlink.
       - name: Entrypoint privilege drop (cpu)
         if: matrix.target == 'cpu'
-        run: scripts/ci/check_entrypoint_privileges.sh whisper-pro-asr:ci-cpu
+        run: tests/container/check_entrypoint_privileges.sh whisper-pro-asr:ci-cpu
 
   lint-and-security:
     name: Lint & Security
