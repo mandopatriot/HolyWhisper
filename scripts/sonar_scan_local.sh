@@ -60,7 +60,7 @@ if [[ "${WITH_COVERAGE}" = "1" ]]; then
 	# as the runner's uid and needs the bind mounts writable by it. These two containers
 	# run as root, which is not subject to the mode at all, so widening it to everyone on
 	# the developer's own checkout buys nothing.
-	mkdir -p assets reports
+	mkdir -p docs/assets reports
 	# Remove any report from a previous run FIRST. Otherwise a stage that fails, or an
 	# export that does not happen, leaves yesterday's coverage.xml in the checkout and the
 	# scanner uploads it as though it measured this tree -- a wrong number is worse than
@@ -75,7 +75,7 @@ if [[ "${WITH_COVERAGE}" = "1" ]]; then
 	docker run --rm \
 		-e CI=true \
 		-e PIPELINE_STAGE=python-tests \
-		-v "${PWD}/assets:/app/assets" \
+		-v "${PWD}/docs/assets:/app/docs/assets" \
 		-v "${PWD}:/out" \
 		-v whisper-pro-asr-tool-cache:/var/cache/whisper-pro-asr-tools \
 		whisper-pro-asr-test /bin/bash -c "tests/run_suite.sh; SUITE=\$?; \

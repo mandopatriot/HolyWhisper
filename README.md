@@ -211,7 +211,7 @@ subtitles.
 - [Tuning](docs/TUNING.md): every default and the measurements behind it.
 - [Setup](docs/SETUP.md): building images and running the validation checks.
 - [API](docs/API.md) and [architecture](docs/ARCHITECTURE.md).
-- [Security](SECURITY.md): reporting a vulnerability.
+- [Security](.github/SECURITY.md): reporting a vulnerability.
 - [Contributing](.github/CONTRIBUTING.md): pull requests, the check suite and the licence for contributions.
 
 ## Credits and licence

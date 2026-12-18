@@ -1,7 +1,7 @@
 #!/bin/bash
 # Audit the host's accelerators BEFORE choosing a build target or claiming any
 # hardware validation. Prints what the machine actually has, then recommends a
-# BUILD_TARGET + docker-compose.<target>.yml override.
+# BUILD_TARGET + compose/docker-compose.<target>.yml override.
 #
 # A target whose accelerator is absent may only be reported as "boots and falls
 # back to CPU cleanly" -- never as hardware-validated.
@@ -196,7 +196,7 @@ fi
 
 hdr "Recommendation"
 note "BUILD_TARGET=$target"
-note "docker compose -f docker-compose.yml -f docker-compose.${target}.yml up -d --build"
+note "docker compose -f docker-compose.yml -f compose/docker-compose.${target}.yml up -d --build"
 if { [[ "$target" = "intel" ]] || [[ "$target" = "nvidia-intel" ]]; } && [[ -n "$render_gid" ]]; then
 	note "HOST_INTEL_RENDER_GID=$render_gid"
 fi

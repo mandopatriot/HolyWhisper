@@ -1,0 +1,31 @@
+---
+# Full target: NVIDIA + Intel, with WhisperX speaker diarization.
+# Usage: docker compose -f docker-compose.yml -f compose/docker-compose.full.yml up -d
+# Set BUILD_TARGET=full in .env.
+#
+# Passes through both vendors' devices. On a host missing one of them, prefer the narrower
+# override file instead -- Compose fails if a listed device does not exist.
+services:
+  whisper-pro-asr:
+    build:
+      args:
+        OS_BASE: os-openvino-cuda
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    # The Intel render node's group:
+    #   echo "HOST_INTEL_RENDER_GID=$(stat -c '%g' /dev/dri/renderD* | head -n 1)" >> .env
+    group_add:
+      - "${HOST_INTEL_RENDER_GID:-990}"
+    devices:
+      - /dev/dri:/dev/dri
+    volumes:
+      - /dev/dri:/dev/dri
+    environment:
+      - NVIDIA_VISIBLE_DEVICES=${NVIDIA_VISIBLE_DEVICES:-all}
+      - NVIDIA_DRIVER_CAPABILITIES=${NVIDIA_DRIVER_CAPABILITIES:-compute,utility}
+      - DIARIZATION_HF_TOKEN=${DIARIZATION_HF_TOKEN:-}

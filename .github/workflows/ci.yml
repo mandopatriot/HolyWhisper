@@ -102,7 +102,7 @@ jobs:
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
         with:
           context: .
-          file: Dockerfile.test
+          file: docker/Dockerfile.test
           target: test
           load: false
           cache-from: type=gha,scope=whisper-pro-asr-test
@@ -210,7 +210,7 @@ jobs:
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
         with:
           context: .
-          file: Dockerfile.test
+          file: docker/Dockerfile.test
           target: test
           load: true
           tags: whisper-pro-asr-test
@@ -262,7 +262,7 @@ jobs:
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
         with:
           context: .
-          file: Dockerfile.test
+          file: docker/Dockerfile.test
           target: test
           load: true
           tags: whisper-pro-asr-test
@@ -270,12 +270,12 @@ jobs:
 
       - name: Run Python Tests Stage
         run: |
-          mkdir -p assets reports
-          chmod 0777 assets reports
+          mkdir -p docs/assets reports
+          chmod 0777 docs/assets reports
           docker run --rm \
             -e CI=true \
             -e PIPELINE_STAGE=python-tests \
-            -v "$PWD/assets:/app/assets" \
+            -v "$PWD/docs/assets:/app/docs/assets" \
             -v "$PWD/reports:/reports" \
             -v whisper-pro-asr-tool-cache:/var/cache/whisper-pro-asr-tools \
             whisper-pro-asr-test /bin/bash -c "tests/run_suite.sh; TEST_EXIT_CODE=\$?; \
@@ -339,7 +339,7 @@ jobs:
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
         with:
           context: .
-          file: Dockerfile.test
+          file: docker/Dockerfile.test
           target: test
           load: true
           tags: whisper-pro-asr-test
@@ -376,7 +376,7 @@ jobs:
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
         with:
           context: .
-          file: Dockerfile.test
+          file: docker/Dockerfile.test
           target: test
           load: true
           tags: whisper-pro-asr-test
@@ -408,7 +408,7 @@ jobs:
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
         with:
           context: .
-          file: Dockerfile.test
+          file: docker/Dockerfile.test
           target: test
           load: true
           tags: whisper-pro-asr-test

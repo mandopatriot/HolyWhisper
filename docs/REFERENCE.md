@@ -126,7 +126,7 @@ scripts/sonar_scan_local.sh                  # findings only
 scripts/sonar_scan_local.sh --with-coverage  # runs the test stages first
 ```
 
-Coverage measures `modules/`, `whisper_pro_asr.py` and `scripts/`. The last was omitted from `.coveragerc` until v1.4.1 — the fixture generator, audio catalog and model preloader were unmeasured, and three security fixes landed there untested as a result.
+Coverage measures `modules/`, `whisper_pro_asr.py` and `scripts/`. The last was omitted from `pyproject.toml's [tool.coverage]` until v1.4.1 — the fixture generator, audio catalog and model preloader were unmeasured, and three security fixes landed there untested as a result.
 
 ## Frontend Quality Gates
 
@@ -140,9 +140,9 @@ scripts/ci/build-and-test.sh
 ./scripts/ci/build-and-test.ps1
 ```
 
-These build `Dockerfile.test` and run `tests/run_suite.sh` inside it, which executes each step of the frontend gate list individually (HTML/JS/JS-complexity/CSS/TOML lint, `npm audit --audit-level=low`, Vitest, fixture-mock Playwright, and the real-backend Playwright project) — the same steps as the `npm run quality:frontend` aggregate script, run one by one rather than via that single command.
+These build `docker/Dockerfile.test` and run `tests/run_suite.sh` inside it, which executes each step of the frontend gate list individually (HTML/JS/JS-complexity/CSS/TOML lint, `npm audit --audit-level=low`, Vitest, fixture-mock Playwright, and the real-backend Playwright project) — the same steps as the `npm run quality:frontend` aggregate script, run one by one rather than via that single command.
 
-A second, real-backend Playwright project (`tests/e2e/real/`) runs the same dashboard/analytics/docs UI against the actual FastAPI app (`tests/e2e/real_backend/serve_real_app.py`) instead of the fixture mock server — only ASR inference and language-detection are patched to deterministic fakes, so routing, history/telemetry persistence, settings, and the auth middleware are exercised for real. Like the rest of the Playwright suite, this must run inside the Docker test image via the repository's Docker quality wrapper (`scripts/ci/build-and-test.sh` / `scripts/ci/build-and-test.ps1`, which build `Dockerfile.test` and run `tests/run_suite.sh` inside it) rather than `npm run test:e2e:real` directly on the host.
+A second, real-backend Playwright project (`tests/e2e/real/`) runs the same dashboard/analytics/docs UI against the actual FastAPI app (`tests/e2e/real_backend/serve_real_app.py`) instead of the fixture mock server — only ASR inference and language-detection are patched to deterministic fakes, so routing, history/telemetry persistence, settings, and the auth middleware are exercised for real. Like the rest of the Playwright suite, this must run inside the Docker test image via the repository's Docker quality wrapper (`scripts/ci/build-and-test.sh` / `scripts/ci/build-and-test.ps1`, which build `docker/Dockerfile.test` and run `tests/run_suite.sh` inside it) rather than `npm run test:e2e:real` directly on the host.
 
 By default `tests/run_suite.sh` always runs this real-backend project (`npm run test:e2e:real`). Setting `SKIP_REAL_E2E=1` in the environment skips just that step, leaving every other gate (lint, Vitest, fixture-mock Playwright, coverage, etc.) mandatory; it's intended for local iteration only — CI and release workflows never set it, so the real-backend project always runs there.
 
@@ -167,14 +167,14 @@ case "$BUILD_TARGET" in
   cpu|intel|intel-xpu|nvidia|nvidia-intel|nvidia-whisperx|full) ;;
   *) echo "BUILD_TARGET in .env is missing or unsupported: '$BUILD_TARGET'" >&2; exit 1 ;;
 esac
-docker compose -f docker-compose.yml -f "docker-compose.${BUILD_TARGET}.yml" up -d
+docker compose -f docker-compose.yml -f "compose/docker-compose.${BUILD_TARGET}.yml" up -d
 
 # 2. Run the real-engine checks through the Docker test image, never on the host.
 RUN_REAL_ASR=1 PIPELINE_STAGE=real-audio scripts/ci/build-and-test.sh          # smoke, <20 min
 RUN_REAL_ASR=1 PIPELINE_STAGE=real-audio-stress scripts/ci/build-and-test.sh   # full matrix, ~2h
 ```
 
-`docker-compose.nvidia.yml` is not a default: the override has to match `BUILD_TARGET`, or
+`compose/docker-compose.nvidia.yml` is not a default: the override has to match `BUILD_TARGET`, or
 an Intel, AMD or CPU host either fails to start or silently validates the wrong thing. Run
 `scripts/audit_hardware.sh` first if you are unsure which one applies.
 
@@ -205,28 +205,28 @@ fallback transcribes correctly too. Confirm acceleration with `nvidia-smi
 
 ## Python Quality Gates
 
-Backend quality checks run in CI and local parity scripts with a strict lint stack. Like the frontend gates above, these run exclusively inside the Docker test image via `scripts/ci/build-and-test.sh` / `scripts/ci/build-and-test.ps1` (which build `Dockerfile.test` and run `tests/run_suite.sh` inside it) — the commands below are the actual steps `tests/run_suite.sh` executes in-container, shown for reference, not meant to be run directly on the host.
+Backend quality checks run in CI and local parity scripts with a strict lint stack. Like the frontend gates above, these run exclusively inside the Docker test image via `scripts/ci/build-and-test.sh` / `scripts/ci/build-and-test.ps1` (which build `docker/Dockerfile.test` and run `tests/run_suite.sh` inside it) — the commands below are the actual steps `tests/run_suite.sh` executes in-container, shown for reference, not meant to be run directly on the host.
 
-Local parity pipeline runs (`scripts/ci/build-and-test.sh` and `scripts/ci/build-and-test.ps1`) always regenerate and overwrite `assets/coverage.svg` from the latest successful coverage results.
+Local parity pipeline runs (`scripts/ci/build-and-test.sh` and `scripts/ci/build-and-test.ps1`) always regenerate and overwrite `docs/assets/coverage.svg` from the latest successful coverage results.
 
 ```bash
 python3 -m ruff format --check .
 python3 -m ruff check .
 python3 -m flake8 modules whisper_pro_asr.py tests tests/check_coverage.py
 python3 -m pylint modules whisper_pro_asr.py
-python3 -m pylint --rcfile=.pylintrc-tests tests tests/check_coverage.py
+python3 -m pylint --rcfile=tests/config/pylintrc tests tests/check_coverage.py
 find . -name '*.py' -not -path './.git/*' -not -path '*/__pycache__/*' -print0 | xargs -0 -r python3 -m radon cc -n B
-hadolint Dockerfile Dockerfile.test
+hadolint Dockerfile docker/Dockerfile.test
 # Every shell script, discovered. The three remote-driving scripts exclude SC2016/SC2088:
 # there the flagged pattern is the correct one, because the command string is expanded on
 # the remote host rather than locally.
-mapfile -d '' -t sh < <(find scripts tests .agent -name '*.sh' -type f -print0 | sort -z)
+mapfile -d '' -t sh < <(find scripts tests .agents -name '*.sh' -type f -print0 | sort -z)
 shfmt -d "${sh[@]}"
 shellcheck -x $(printf '%s\n' "${sh[@]}" | grep -vE 'remote_validate|setup_(linux|macos)_remote')
 shellcheck -x -e SC2016 -e SC2088 scripts/remote_validate.sh scripts/setup_linux_remote.sh scripts/setup_macos_remote.sh
 npm run lint:html
 npm run lint:css
-pwsh -NoLogo -NoProfile -Command "$issues = Invoke-ScriptAnalyzer -Path scripts -Recurse -Settings ./PSScriptAnalyzerSettings.psd1; if ($issues) { $issues | Format-Table ScriptName,Line,Severity,RuleName,Message -AutoSize; exit 1 }"
+pwsh -NoLogo -NoProfile -Command "$issues = Invoke-ScriptAnalyzer -Path scripts -Recurse -Settings ./.config/PSScriptAnalyzerSettings.psd1; if ($issues) { $issues | Format-Table ScriptName,Line,Severity,RuleName,Message -AutoSize; exit 1 }"
 ```
 
 Cyclomatic complexity policy is strict: any Radon result with rank `B` or worse fails CI and local parity build pipelines. Required baseline is 100% rank `A` (complexity <= 5).
@@ -238,8 +238,8 @@ Ruff and Flake8 policy are strict at `140` columns, with no ignore directives.
 disable` anywhere in the tree. Where a check genuinely does not apply, the exemption is a
 reviewable line in a config file rather than an invisible comment:
 
-- Production code is linted with `.pylintrc`, which disables nothing.
-- Tests are linted with `.pylintrc-tests`, which relaxes exactly six checks that make a
+- Production code is linted with `pyproject.toml's [tool.pylint]`, which disables nothing.
+- Tests are linted with `tests/config/pylintrc`, which relaxes exactly six checks that make a
   test suite unwritable otherwise (`protected-access` — reaching into internals is the
   unit under test; `attribute-defined-outside-init` — pytest sets state in fixtures;
   `too-few-public-methods`; `duplicate-code`; `unused-argument`, because a test double
@@ -252,7 +252,7 @@ reviewable line in a config file rather than an invisible comment:
   `except tuple([Exception])` spelling satisfied pylint but is a SonarQube finding
   (python:S7496), so it is gone from the tree.
 
-`.gitleaks.toml`, `.taplo.toml`, `.yamllint` and the checker's own `EXCLUDE_DIRS` share one
+`.config/.gitleaks.toml`, `.config/.taplo.toml`, `.config/.yamllint` and the checker's own `EXCLUDE_DIRS` share one
 exclusion set for the gitignored local caches (`.fixture-tooling/`, `model_cache/`,
 `test_data/`). Those hold third-party source and do not exist on a CI runner, so scanning
 them made these gates pass in CI and fail on a developer machine.
@@ -271,8 +271,6 @@ Coverage policy for monitored dashboard and analytics JavaScript files (`modules
 
 - Per-file minimum `90%` for `lines` and `statements`.
 - CI fails when any monitored file drops below threshold.
-
-CodeRabbit review guidance is stored in [.coderabbit.yaml](../.coderabbit.yaml) and covers both dashboard JavaScript and Python modules.
 
 ## 🚀 Key Features
 

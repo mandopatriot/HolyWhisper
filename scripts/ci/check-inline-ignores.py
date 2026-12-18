@@ -29,7 +29,8 @@ EXCLUDE_DIRS = {
 
 # File extensions to scan
 EXTENSIONS = {".py", ".js", ".cjs", ".mjs", ".css", ".html", ".md", ".sh", ".ps1", ".yml", ".yaml", ".toml"}
-SPECIAL_FILENAMES = {"Dockerfile", "Dockerfile.test"}
+# Files with no scanned extension, matched by their path's ending (a bare name matches in any folder).
+SPECIAL_FILENAMES = {"Dockerfile", "docker/Dockerfile.test"}
 
 # Regex patterns for suppression comments
 PATTERNS = {
@@ -47,7 +48,7 @@ PATTERNS = {
     "html-validate-disable": re.compile(r"html-validate-disable"),
     # PSScriptAnalyzer's attribute form. Absent from this list, four of them lived in
     # scripts/*.ps1 for months under a policy that bans exactly this -- invisible rather
-    # than allowed. The exemption now lives in PSScriptAnalyzerSettings.psd1.
+    # than allowed. The exemption now lives in .config/PSScriptAnalyzerSettings.psd1.
     # The "Attribute" suffix is optional in PowerShell attribute syntax, so
     # [Diagnostics.CodeAnalysis.SuppressMessage(...)] is the same suppression written in
     # the shorter spelling and slipped past a pattern anchored on the long one.
@@ -60,10 +61,15 @@ PATTERNS = {
 logger = logging.getLogger(__name__)
 
 
+def _is_special_file(filepath: str) -> bool:
+    path = filepath.replace(os.sep, "/")
+    return any(path == name or path.endswith("/" + name) for name in SPECIAL_FILENAMES)
+
+
 def should_scan_file(filepath: str) -> bool:
     if os.path.basename(filepath) == "check-inline-ignores.py":
         return False
-    if os.path.basename(filepath) in SPECIAL_FILENAMES:
+    if _is_special_file(filepath):
         return True
     return os.path.splitext(filepath)[1] in EXTENSIONS
 

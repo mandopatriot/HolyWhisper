@@ -104,8 +104,8 @@ def test_nemo_settings_are_forwarded_with_the_code_defaults():
 
 
 def test_the_cpu_target_honours_the_requested_engine():
-    """docker-compose.cpu.yml hardcoded AUTO, so --engine PARAKEET never reached a CPU run."""
-    override = yaml.safe_load((COMPOSE_PATH.parent / "docker-compose.cpu.yml").read_text(encoding="utf-8"))
+    """compose/docker-compose.cpu.yml hardcoded AUTO, so --engine PARAKEET never reached a CPU run."""
+    override = yaml.safe_load((COMPOSE_PATH.parent / "compose/docker-compose.cpu.yml").read_text(encoding="utf-8"))
     assert "ASR_ENGINE=${ASR_ENGINE:-AUTO}" in override["services"]["whisper-pro-asr"]["environment"]
 
 

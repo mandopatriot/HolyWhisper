@@ -220,7 +220,7 @@ New-Item -ItemType Directory -Force -Path $dockerBuildCacheDir | Out-Null
 New-Item -ItemType Directory -Force -Path $dockerBuildCacheDirNew | Out-Null
 $testBuildArgs = @(
     "buildx", "build", "--progress=plain",
-    "-f", "Dockerfile.test", "--target", "test", "-t", "whisper-pro-asr-test",
+    "-f", "docker/Dockerfile.test", "--target", "test", "-t", "whisper-pro-asr-test",
     "--cache-from", "type=local,src=$dockerBuildCacheDir",
     "--cache-to", "type=local,dest=$dockerBuildCacheDirNew,mode=max",
     "--load", "."
@@ -238,7 +238,7 @@ if (Test-Path $dockerBuildCacheDirOld) {
 }
 
 Write-Output "`n--- Execute Test Suite ---"
-New-Item -ItemType Directory -Force -Path assets | Out-Null
+New-Item -ItemType Directory -Force -Path docs/assets | Out-Null
 $reportsDir = Join-Path $root "reports"
 New-Item -ItemType Directory -Force -Path $reportsDir | Out-Null
 $reportFiles = @(
@@ -254,14 +254,14 @@ foreach ($reportFile in $reportFiles) {
     }
 }
 if ($isUnix) {
-    & chmod 0777 assets $reportsDir
+    & chmod 0777 docs/assets $reportsDir
     $null = $LASTEXITCODE
 }
 $runArgs = @(
     "run",
     "--rm",
     "-e", "CI=true",
-    "-v", "${root}/assets:/app/assets",
+    "-v", "${root}/docs/assets:/app/docs/assets",
     "-v", "${reportsDir}:/reports",
     "-v", "${toolCacheVolume}:/var/cache/whisper-pro-asr-tools",
     "whisper-pro-asr-test",
@@ -275,23 +275,23 @@ Write-Output "`n--- Regenerating Coverage Badge (Mandatory Final Stage) ---"
 $badgeArgs = @(
     "run",
     "--rm",
-    "-v", "${root}/assets:/app/assets",
+    "-v", "${root}/docs/assets:/app/docs/assets",
     "-v", "${reportsDir}:/reports",
     "-v", "${toolCacheVolume}:/var/cache/whisper-pro-asr-tools",
     "whisper-pro-asr-test",
     "/bin/bash",
     "-lc",
-    'test -s /reports/coverage.xml || { echo missing_coverage_xml; exit 1; }; genbadge coverage -i /reports/coverage.xml -o /app/assets/coverage.svg'
+    'test -s /reports/coverage.xml || { echo missing_coverage_xml; exit 1; }; genbadge coverage -i /reports/coverage.xml -o /app/docs/assets/coverage.svg'
 )
 Invoke-Docker -Arguments $badgeArgs
 
-$badgePath = Join-Path $root "assets/coverage.svg"
+$badgePath = Join-Path $root "docs/assets/coverage.svg"
 if (-not (Test-Path $badgePath)) {
-    throw "Mandatory coverage badge is missing at assets/coverage.svg"
+    throw "Mandatory coverage badge is missing at docs/assets/coverage.svg"
 }
 $badgeInfo = Get-Item $badgePath
 if ($badgeInfo.Length -le 0) {
-    throw "Mandatory coverage badge is empty at assets/coverage.svg"
+    throw "Mandatory coverage badge is empty at docs/assets/coverage.svg"
 }
 
 Write-Output "`n--- Cyclomatic Complexity Summary (Radon cc) ---"

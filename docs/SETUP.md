@@ -88,12 +88,12 @@ echo "BUILD_TARGET=nvidia" >> .env          # cpu | intel | intel-xpu | nvidia |
 echo "HOST_INTEL_RENDER_GID=$(stat -c '%g' /dev/dri/renderD* | head -n 1)" >> .env
 
 # 3. Resolve BUILD_TARGET to its overlay files. Most targets are one file, but two are not:
-#    intel-xpu declares no devices of its own and REQUIRES docker-compose.intel.yml as its
+#    intel-xpu declares no devices of its own and REQUIRES compose/docker-compose.intel.yml as its
 #    parent (on its own it starts with no render-group membership, so the XPU torch build
 #    finds no device and openai-whisper silently runs on the CPU), and any Intel target
-#    additionally needs docker-compose.intel-npu.yml when NPU preprocessing is wanted --
+#    additionally needs compose/docker-compose.intel-npu.yml when NPU preprocessing is wanted --
 #    `devices:` is mandatory in Compose, so /dev/accel cannot be listed unconditionally.
-#    There is no default here: docker-compose.nvidia.yml on an Intel, AMD or CPU host
+#    There is no default here: compose/docker-compose.nvidia.yml on an Intel, AMD or CPU host
 #    either fails on a device that does not exist or starts an image with no passthrough.
 # Read only BUILD_TARGET, without executing .env. `. ./.env` runs the whole file as
 # shell and exports every variable in it; the one value needed here is the target the
@@ -104,13 +104,13 @@ case "$BUILD_TARGET" in
   *) echo "BUILD_TARGET in .env is missing or unsupported: '$BUILD_TARGET'" >&2; exit 1 ;;
 esac
 case "$BUILD_TARGET" in
-  intel-xpu) OVERLAYS="-f docker-compose.intel.yml -f docker-compose.intel-xpu.yml" ;;
-  *)         OVERLAYS="-f docker-compose.${BUILD_TARGET}.yml" ;;
+  intel-xpu) OVERLAYS="-f compose/docker-compose.intel.yml -f compose/docker-compose.intel-xpu.yml" ;;
+  *)         OVERLAYS="-f compose/docker-compose.${BUILD_TARGET}.yml" ;;
 esac
 # Add the NPU passthrough only on an Intel-bearing target whose host actually has one.
 case "$BUILD_TARGET" in
   intel*|nvidia-intel|full)
-    [ -e /dev/accel ] && OVERLAYS="$OVERLAYS -f docker-compose.intel-npu.yml" ;;
+    [ -e /dev/accel ] && OVERLAYS="$OVERLAYS -f compose/docker-compose.intel-npu.yml" ;;
 esac
 docker compose -f docker-compose.yml $OVERLAYS up -d --build
 ```
@@ -129,13 +129,13 @@ compressed number.
 
 | Target | Override file | Size |
 | :--- | :--- | ---: |
-| `cpu` | `docker-compose.cpu.yml` | ~4.9 GB |
-| `intel` | `docker-compose.intel.yml` | ~5.2 GB |
-| `nvidia` | `docker-compose.nvidia.yml` | ~17.5 GB |
-| `nvidia-intel` | `docker-compose.nvidia-intel.yml` | ~17.9 GB |
-| `nvidia-whisperx` | `docker-compose.nvidia-whisperx.yml` | ~18.4 GB (adds speaker diarization) |
-| `full` | `docker-compose.full.yml` | NVIDIA + Intel ONNX Runtime + WhisperX; preferred for diarization |
-| `intel-xpu` | `docker-compose.intel-xpu.yml` | ~11.2 GB (adds openai-whisper on the Intel GPU) |
+| `cpu` | `compose/docker-compose.cpu.yml` | ~4.9 GB |
+| `intel` | `compose/docker-compose.intel.yml` | ~5.2 GB |
+| `nvidia` | `compose/docker-compose.nvidia.yml` | ~17.5 GB |
+| `nvidia-intel` | `compose/docker-compose.nvidia-intel.yml` | ~17.9 GB |
+| `nvidia-whisperx` | `compose/docker-compose.nvidia-whisperx.yml` | ~18.4 GB (adds speaker diarization) |
+| `full` | `compose/docker-compose.full.yml` | NVIDIA + Intel ONNX Runtime + WhisperX; preferred for diarization |
+| `intel-xpu` | `compose/docker-compose.intel-xpu.yml` | ~11.2 GB (adds openai-whisper on the Intel GPU) |
 | AMD GPUs | — | Not supported for now: use `cpu`. |
 
 The `Dockerfile` also supports direct target builds. Each target starts from a prebuilt
@@ -160,7 +160,7 @@ cuSPARSELt, and NVSHMEM, because UVR loads those libraries dynamically, includin
 single-GPU deployments.
 
 Using the base file alone starts the container with **no accelerator passthrough**. WSL2
-hosts additionally merge `docker-compose.wsl.yml`.
+hosts additionally merge `compose/docker-compose.wsl.yml`.
 
 Models are not baked into the images; the first start downloads them into `./model_cache`
 (see the *Runtime model provisioning note* below) and later starts reuse them.
@@ -191,7 +191,7 @@ mkdir -p data model_cache
 
 **Automatic permission fix**: The `init-permissions` service in `docker-compose.yml` runs once on every `docker compose up`, fixing bind-mount ownership so the runtime user can write task history and model cache. This ensures history persists across image updates and stack redeployments without any manual intervention.
 
-For local quality runs, `Dockerfile.test` uses BuildKit cache mounts for `apt`, `pip`, `poetry`, `npm`, and Playwright browser downloads to speed repeated builds. Keep Docker BuildKit enabled.
+For local quality runs, `docker/Dockerfile.test` uses BuildKit cache mounts for `apt`, `pip`, `poetry`, `npm`, and Playwright browser downloads to speed repeated builds. Keep Docker BuildKit enabled.
 
 **Note**: The system automatically detects NVIDIA CUDA, Intel GPU, and Intel NPU resources. Manual device selection (`ASR_DEVICE`) is optional; Intel NPUs accelerate vocal isolation rather than Whisper ASR.
 
@@ -306,7 +306,7 @@ This emits `[intel-telemetry]` log lines showing discovered sysfs paths, vendor 
 
 **OpenVINO runtime env note**: The container exports `INTEL_OPENVINO_DIR=/opt/intel/openvino` and extends `LD_LIBRARY_PATH` with OpenVINO runtime library paths so `onnxruntime-openvino` can load provider dependencies in non-interactive startup paths. In hybrid images, the system OpenCL ICD loader remains ahead of CUDA's bundled OpenCL library so Intel GPU discovery can use `intel.icd`; CUDA libraries remain available later in the path. `LD_LIBRARY_PATH` is composed per build target inside the image and must **not** be restated in `docker-compose.yml`.
 
-**Intel compose note**: `docker-compose.yml` exposes `LIBVA_DRIVER_NAME`, `ONEAPI_DEVICE_SELECTOR`, `ZE_AFFINITY_MASK`, and `OCL_ICD_VENDORS` as optional pass-through variables so the banner can show the exact container runtime environment when OpenVINO reports `devices=['CPU']`. Intel device passthrough lives in `docker-compose.intel.yml` (or `docker-compose.nvidia-intel.yml`), merged onto the base file.
+**Intel compose note**: `docker-compose.yml` exposes `LIBVA_DRIVER_NAME`, `ONEAPI_DEVICE_SELECTOR`, `ZE_AFFINITY_MASK`, and `OCL_ICD_VENDORS` as optional pass-through variables so the banner can show the exact container runtime environment when OpenVINO reports `devices=['CPU']`. Intel device passthrough lives in `compose/docker-compose.intel.yml` (or `compose/docker-compose.nvidia-intel.yml`), merged onto the base file.
 
 **ONNX Runtime policy note**: The container uses deterministic ONNX runtime paths under `/app/libs/*` (`/app/libs/cpu`, `/app/libs/nvidia`, `/app/libs/intel`) instead of relying on ambiguous site-packages resolution. This avoids accidental CPU-only runtime selection on Intel preprocessing targets. Per-vendor images ship only their own runtime plus `/app/libs/cpu`; `modules/core/bootstrap.py` existence-checks every candidate, including explicit `ASR_DEVICE` selections, and degrades to the CPU runtime when the requested vendor library is absent.
 
@@ -319,7 +319,7 @@ Every other test mocks the ASR engine, so a broken accelerator path still passes
 # 1. Bring up the stack for the target the audit recommended (BUILD_TARGET in .env):
 #    cpu | intel | intel-xpu | nvidia | nvidia-intel | nvidia-whisperx | full
 # Same overlay resolution as the Method 2 build above: intel-xpu requires
-# docker-compose.intel.yml as its parent, and Intel targets add docker-compose.intel-npu.yml
+# compose/docker-compose.intel.yml as its parent, and Intel targets add compose/docker-compose.intel-npu.yml
 # when the host has an NPU. BUILD_TARGET is read without executing .env, exactly as there.
 BUILD_TARGET="$(sed -n 's/^[[:space:]]*BUILD_TARGET[[:space:]]*=[[:space:]]*//p' .env | tail -n1 | tr -d '"'"'"'\r')"
 case "$BUILD_TARGET" in
@@ -327,12 +327,12 @@ case "$BUILD_TARGET" in
   *) echo "BUILD_TARGET in .env is missing or unsupported: '$BUILD_TARGET'" >&2; exit 1 ;;
 esac
 case "$BUILD_TARGET" in
-  intel-xpu) OVERLAYS="-f docker-compose.intel.yml -f docker-compose.intel-xpu.yml" ;;
-  *)         OVERLAYS="-f docker-compose.${BUILD_TARGET}.yml" ;;
+  intel-xpu) OVERLAYS="-f compose/docker-compose.intel.yml -f compose/docker-compose.intel-xpu.yml" ;;
+  *)         OVERLAYS="-f compose/docker-compose.${BUILD_TARGET}.yml" ;;
 esac
 case "$BUILD_TARGET" in
   intel*|nvidia-intel|full)
-    [ -e /dev/accel ] && OVERLAYS="$OVERLAYS -f docker-compose.intel-npu.yml" ;;
+    [ -e /dev/accel ] && OVERLAYS="$OVERLAYS -f compose/docker-compose.intel-npu.yml" ;;
 esac
 docker compose -f docker-compose.yml $OVERLAYS up -d
 
@@ -341,10 +341,10 @@ RUN_REAL_ASR=1 PIPELINE_STAGE=real-audio scripts/ci/build-and-test.sh          #
 RUN_REAL_ASR=1 PIPELINE_STAGE=real-audio-stress scripts/ci/build-and-test.sh   # full matrix, ~2h
 ```
 
-The override must match `BUILD_TARGET`; `docker-compose.nvidia.yml` is an example, not a
+The override must match `BUILD_TARGET`; `compose/docker-compose.nvidia.yml` is an example, not a
 default. `pytest` runs inside the test image because the real engine needs the per-vendor
 ONNX Runtime under `/app/libs`, which a host interpreter does not have -- and because this
-project runs every quality gate through `Dockerfile.test` rather than on the host.
+project runs every quality gate through `docker/Dockerfile.test` rather than on the host.
 
 It posts `tests/e2e/fixtures/speech_known_text.wav` to the running service and asserts the
 transcript contains both known sentences -- *"The quick brown fox jumps over the lazy

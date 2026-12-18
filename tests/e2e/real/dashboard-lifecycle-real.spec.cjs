@@ -22,7 +22,7 @@ test.describe("Real backend: task lifecycle end-to-end", () => {
     await page.click("#tab-active");
 
     // Fire the real transcription request in the background. Fake ASR delay is pinned to
-    // WHISPER_E2E_FAKE_DELAY_SEC=3.0 in playwright.real.config.cjs (above the ~2s dashboard
+    // WHISPER_E2E_FAKE_DELAY_SEC=3.0 in .config/playwright.real.config.cjs (above the ~2s dashboard
     // poll) so there is a real window to observe active_sessions and #task-list before completion.
     const submitPromise = request.post("/v1/audio/transcriptions?output=json", {
       multipart: { file: { name: "clip.wav", mimeType: "audio/wav", buffer: fs.readFileSync(FIXTURE_WAV) } },

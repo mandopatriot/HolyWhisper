@@ -40,7 +40,7 @@ updates:
   # entry, so it keeps version updates while "/" has them off. With "/" at limit 0 the two don't open
   # the same bump twice.
   - package-ecosystem: pip
-    directory: /requirements
+    directory: /docker/requirements
     schedule:
       interval: weekly
       day: monday

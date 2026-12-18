@@ -40,7 +40,7 @@ services:
       # OS_BASE picks the prebuilt base image the target starts from (docs/BASE_IMAGES.md):
       # os-ubuntu (cpu), os-ubuntu-cuda (nvidia, nvidia-whisperx), os-openvino (intel,
       # intel-xpu), os-openvino-cuda (nvidia-intel, full). This base file defaults to the cpu
-      # pair; merge the matching docker-compose.<target>.yml, which sets both, for any other.
+      # pair; merge the matching compose/docker-compose.<target>.yml, which sets both, for any other.
       target: ${BUILD_TARGET:-cpu}
       args:
         OS_BASE: ${OS_BASE:-os-ubuntu}
@@ -78,13 +78,13 @@ services:
     # Device passthrough lives in the per-target override files, because it differs by
     # vendor and a CPU-only host must not be forced to have nvidia-container-toolkit:
     #
-    #   docker compose -f docker-compose.yml -f docker-compose.cpu.yml          up -d
-    #   docker compose -f docker-compose.yml -f docker-compose.intel.yml        up -d
-    #   docker compose -f docker-compose.yml -f docker-compose.nvidia.yml       up -d
-    #   docker compose -f docker-compose.yml -f docker-compose.nvidia-intel.yml up -d
+    #   docker compose -f docker-compose.yml -f compose/docker-compose.cpu.yml          up -d
+    #   docker compose -f docker-compose.yml -f compose/docker-compose.intel.yml        up -d
+    #   docker compose -f docker-compose.yml -f compose/docker-compose.nvidia.yml       up -d
+    #   docker compose -f docker-compose.yml -f compose/docker-compose.nvidia-intel.yml up -d
     #
     # Set BUILD_TARGET in .env to the matching target. WSL2 hosts also merge
-    # docker-compose.wsl.yml.
+    # compose/docker-compose.wsl.yml.
 
     environment:
       - TZ=${TZ:-UTC}

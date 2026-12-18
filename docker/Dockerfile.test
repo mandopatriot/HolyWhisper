@@ -1,0 +1,148 @@
+# Stage 1: Base - Install system dependencies
+FROM hadolint/hadolint:v2.16.1-debian@sha256:951bcea0b2477d88ccee6bb87c5b089a2f7820e47a0690ad57ba3e1595124d90 AS hadolint-bin
+FROM koalaman/shellcheck:v0.12.0@sha256:58f379f5dc85dd049c9795f66706745f7cf9c8638f5149f4a5b87c0d42de4149 AS shellcheck-bin
+FROM rhysd/actionlint:1.7.12@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 AS actionlint-bin
+FROM mvdan/shfmt:v3.15.0@sha256:4c931dbe323812524e4ca7bd8d845eca0733067ad89123d518d2a4aa5c886a25 AS shfmt-bin
+FROM zricethezav/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f AS gitleaks-bin
+FROM mcr.microsoft.com/powershell:7.5-ubuntu-24.04@sha256:042240d57ec9e47e511033b92625a8d95875ee5860af3015992c248b58a8be81 AS powershell-bin
+FROM node:24-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8 AS node-bin
+
+FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 AS base
+
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+
+ENV PYTHONUNBUFFERED=1
+# Tests and CI must never report to Sentry, even with a SENTRY_DSN in the environment (this build sends nothing without one).
+ENV SENTRY_ENABLED=false
+
+ARG POETRY_VERSION=2.5.1
+# Keep in sync with PIP_VERSION in scripts/ci/dependencies.env
+ARG PIP_VERSION=26.3
+ARG SETUPTOOLS_VERSION=84.2.1
+ARG NPM_VERSION=12.2.2
+ARG FFMPEG_VERSION=9.0.2
+ARG FFMPEG_TARBALL=ffmpeg-${FFMPEG_VERSION}.tar.xz
+ARG FFMPEG_URL=https://ffmpeg.org/releases/${FFMPEG_TARBALL}
+ARG FFMPEG_SIG_URL=${FFMPEG_URL}.asc
+ARG PSSCRIPTANALYZER_VERSION=1.25.0
+
+ENV CCACHE_DIR=/root/.ccache
+ENV CCACHE_MAXSIZE=2G
+
+# Install Node.js from the official node image and upgrade npm
+COPY --from=node-bin /usr/local/ /usr/local/
+RUN npm install -g "npm@${NPM_VERSION}"
+
+# Install system dependencies (cached)
+RUN --mount=type=cache,id=whisper-pro-asr-apt-cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,id=whisper-pro-asr-apt-lib,target=/var/lib/apt,sharing=locked \
+    apt-get update && apt-get install -y --no-install-recommends \
+    wget=* \
+    gnupg=* \
+    libicu-dev=* \
+    xz-utils=* \
+    build-essential=* \
+    nasm=* \
+    pkg-config=* \
+    git=* \
+    ccache=* \
+    libmp3lame-dev=* \
+    && wget --progress=dot:giga -O /tmp/ffmpeg.tar.xz "${FFMPEG_URL}" \
+    && wget --progress=dot:giga -O /tmp/ffmpeg.tar.xz.asc "${FFMPEG_SIG_URL}" \
+    && wget --progress=dot:giga -O /tmp/ffmpeg-devel.asc https://ffmpeg.org/ffmpeg-devel.asc \
+    && gpg --batch --import /tmp/ffmpeg-devel.asc \
+    && gpg --batch --verify /tmp/ffmpeg.tar.xz.asc /tmp/ffmpeg.tar.xz \
+    && tar -xf /tmp/ffmpeg.tar.xz -C /tmp
+
+# The ffmpeg build below asserts libmp3lame is present. The audio matrix has an adversarial
+# entry that is an mp3 named .wav, and without the encoder the generator fails that one clip
+# with "Encoder not found" -- which surfaces only during a full regeneration, long after the
+# image was built. Two traps in that one line, both already paid for once here:
+#   * a comment cannot go inside the RUN chain -- '#' there is a *shell* comment and
+#     swallows the rest of the continued line, truncating the build mid-ffmpeg;
+#   * the grep must NOT be `-q`. The RUN executes under `bash -o pipefail`, and `grep -q`
+#     exits on its first match, closing the pipe and handing ffmpeg a SIGPIPE that pipefail
+#     then reports as a failed build -- the same trap `find | head -n1` sprang in
+#     scripts/docker/verify_no_build_artifacts.sh. Plain grep consumes the whole stream.
+WORKDIR /tmp/ffmpeg-${FFMPEG_VERSION}
+
+RUN --mount=type=cache,id=whisper-pro-asr-ccache,target=/root/.ccache,sharing=locked \
+    CC="ccache gcc" CXX="ccache g++" ./configure --prefix=/usr/local --disable-debug --disable-doc --disable-static --enable-shared --enable-pic --enable-libmp3lame --enable-gpl --cc="ccache gcc" --cxx="ccache g++" \
+    && make -j"$(nproc)" \
+    && make install \
+    && ldconfig \
+    && ffmpeg -version \
+    && ffmpeg -hide_banner -encoders 2>/dev/null | grep libmp3lame >/dev/null \
+    && ffprobe -version \
+    && rm -rf /tmp/ffmpeg* /root/.gnupg \
+    && rm -rf /var/lib/apt/lists/*
+
+# Set working directory early
+WORKDIR /
+
+WORKDIR /app
+
+# Copy only the dependency definition files first (pyproject.toml, poetry.lock)
+COPY pyproject.toml poetry.lock* ./
+COPY --from=hadolint-bin /bin/hadolint /usr/local/bin/hadolint
+COPY --from=shellcheck-bin /bin/shellcheck /usr/local/bin/shellcheck
+COPY --from=actionlint-bin /usr/local/bin/actionlint /usr/local/bin/actionlint
+COPY --from=shfmt-bin /bin/shfmt /usr/local/bin/shfmt
+COPY --from=gitleaks-bin /usr/bin/gitleaks /usr/local/bin/gitleaks
+COPY --from=powershell-bin /opt/microsoft/powershell/7 /opt/microsoft/powershell/7
+
+RUN ln -sf /opt/microsoft/powershell/7/pwsh /usr/local/bin/pwsh
+
+# Keep pip resolver behavior aligned with production image and install Poetry + dependencies
+# huggingface-hub is pulled in on its own afterwards. It lives in the `ml` group, which this
+# image deliberately skips because that group drags torch and CTranslate2, but skipping it
+# also meant the one test that checks our snapshot_download call against the *real* installed
+# signature was silently importorskip-ed away -- and that test exists precisely because
+# huggingface_hub 1.x dropped a keyword we were passing. The version is read back out of
+# pyproject.toml rather than repeated here, so the two cannot drift apart.
+RUN --mount=type=cache,id=whisper-pro-asr-poetry,target=/root/.cache/pypoetry,sharing=locked \
+    python -m pip install --no-cache-dir --upgrade "pip==${PIP_VERSION}" "poetry==${POETRY_VERSION}" "setuptools==${SETUPTOOLS_VERSION}" && \
+    poetry config virtualenvs.create false && \
+    poetry config installer.max-workers 4 && \
+    poetry config cache-dir /root/.cache/pypoetry && \
+    poetry install --no-root && \
+    hub_version="$(python -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['tool']['poetry']['group']['ml']['dependencies']['huggingface-hub'])")" && \
+    python -m pip install --no-cache-dir "huggingface-hub==${hub_version}"
+
+
+# Stage 2: Test - Final image for running all quality gates and tests
+FROM base AS test
+ENV POETRY_HTTP_TIMEOUT=1800
+ENV PIP_DEFAULT_TIMEOUT=1800
+ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
+# Marker required by tests/run_suite.sh for real-backend E2E (Docker test image only).
+ENV WHISPER_PRO_ASR_TEST_IMAGE=1
+# Default location for tools (e.g. pylint) that honor the XDG cache spec; the
+# actual persistence across separate `docker run` invocations comes from the
+# whisper-pro-asr-tool-cache volume mounted at this path by the wrapper scripts/CI.
+ENV XDG_CACHE_HOME=/var/cache/whisper-pro-asr-tools/xdg
+
+# Copy frontend dependency manifests first so npm install is source-change resistant.
+COPY package.json package-lock.json ./
+# Vendored npm packages the lockfile resolves by path (docker/vendor/npm/braces: GHSA-vfj7-8cjw-p6xm).
+COPY docker/vendor/npm ./docker/vendor/npm
+
+# Install frontend and markdown tooling dependencies used by quality gates executed inside tests/run_suite.sh
+RUN --mount=type=cache,id=whisper-pro-asr-npm,target=/root/.npm,sharing=locked \
+    --mount=type=cache,id=whisper-pro-asr-playwright,target=/var/cache/ms-playwright,sharing=locked \
+    npm ci && \
+    pwsh -NoLogo -NoProfile -Command "Set-PSRepository -Name PSGallery -InstallationPolicy Trusted; Install-Module -Name PSScriptAnalyzer -RequiredVersion ${PSSCRIPTANALYZER_VERSION} -Scope AllUsers -Force -AllowClobber" && \
+    PLAYWRIGHT_BROWSERS_PATH=/var/cache/ms-playwright npx playwright install --with-deps chromium && \
+    mkdir -p /ms-playwright && cp -a /var/cache/ms-playwright/. /ms-playwright/
+
+# Copy the rest of the source code after dependency layers.
+COPY . .
+
+# Drop any leaked bytecode caches so inspect/co_filename cannot retain host paths.
+RUN find /app -type d -name '__pycache__' -prune -exec rm -rf {} + \
+    && find /app -type f -name '*.pyc' -delete \
+    && sed -i 's/\r$//' tests/run_suite.sh \
+    && chmod +x tests/run_suite.sh
+
+# Default command
+CMD ["/bin/bash", "tests/run_suite.sh"]

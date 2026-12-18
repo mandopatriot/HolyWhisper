@@ -124,16 +124,16 @@ while [[ $# -gt 0 ]]; do
 	# silent CPU run, twenty minutes and one image build into the session.
 	--target)
 		TARGET="${2:?--target needs a value}"
-		if [[ ! -f "${REPO_ROOT}/docker-compose.${TARGET}.yml" ]]; then
-			echo "unknown --target '${TARGET}': no docker-compose.${TARGET}.yml in ${REPO_ROOT}" >&2
+		if [[ ! -f "${REPO_ROOT}/compose/docker-compose.${TARGET}.yml" ]]; then
+			echo "unknown --target '${TARGET}': no compose/docker-compose.${TARGET}.yml in ${REPO_ROOT}" >&2
 			exit 2
 		fi
 		shift 2
 		;;
 	--compose)
 		COMPOSE="${2:?--compose needs a value}"
-		if [[ ! -f "${REPO_ROOT}/docker-compose.${COMPOSE}.yml" ]]; then
-			echo "unknown --compose '${COMPOSE}': no docker-compose.${COMPOSE}.yml in ${REPO_ROOT}" >&2
+		if [[ ! -f "${REPO_ROOT}/compose/docker-compose.${COMPOSE}.yml" ]]; then
+			echo "unknown --compose '${COMPOSE}': no compose/docker-compose.${COMPOSE}.yml in ${REPO_ROOT}" >&2
 			exit 2
 		fi
 		shift 2
@@ -771,7 +771,7 @@ fi
 # is layered in only when the host really has /dev/accel. Without it OpenVINO enumerates
 # "CPU, GPU" and an ASR_DEVICE=NPU request runs on the iGPU while every log line still
 # says NPU -- a false pass that looks exactly like a real one.
-COMPOSE_FILES="-f docker-compose.yml -f docker-compose.${COMPOSE:-$TARGET}.yml"
+COMPOSE_FILES="-f docker-compose.yml -f compose/docker-compose.${COMPOSE:-$TARGET}.yml"
 [[ -z "$COMPOSE" ]] || note "starting the ${TARGET} image with the ${COMPOSE} compose override"
 # Pass the NPU through whenever the host has one, not only when --device NPU is given.
 # Tying this to --device was wrong: that flag selects the *ASR* device, and the NPU cannot
@@ -780,7 +780,7 @@ COMPOSE_FILES="-f docker-compose.yml -f docker-compose.${COMPOSE:-$TARGET}.yml"
 case "$TARGET" in
 intel* | nvidia-intel | full)
 	if ssh_run 'test -e /dev/accel'; then
-		COMPOSE_FILES="${COMPOSE_FILES} -f docker-compose.intel-npu.yml"
+		COMPOSE_FILES="${COMPOSE_FILES} -f compose/docker-compose.intel-npu.yml"
 		note "Intel NPU passthrough enabled (/dev/accel present)"
 	elif [[ "$DEVICE" = "NPU" ]]; then
 		die "--device NPU requested but the host has no /dev/accel. Load the intel_vpu module, or drop --device NPU."
@@ -859,7 +859,7 @@ if ssh_run 'docker image inspect whisper-pro-asr-test:latest >/dev/null 2>&1'; t
 	note "whisper-pro-asr-test:latest already present"
 else
 	note "building whisper-pro-asr-test:latest (not present on remote)"
-	ssh_run "cd ${WORK_DIR} && docker build -f Dockerfile.test --target test -t whisper-pro-asr-test:latest ." ||
+	ssh_run "cd ${WORK_DIR} && docker build -f docker/Dockerfile.test --target test -t whisper-pro-asr-test:latest ." ||
 		die "remote build of the test image failed"
 fi
 

@@ -16,7 +16,7 @@ git config --global --add safe.directory "$(pwd)" || true
 # minutes of unrelated work. SKIP_REAL_E2E stays scoped to skipping only the
 # real-backend E2E phase further below; it must never bypass this Docker requirement.
 if [[ "${WHISPER_PRO_ASR_TEST_IMAGE:-}" != "1" ]]; then
-	echo "Error: quality gates require WHISPER_PRO_ASR_TEST_IMAGE=1 (Dockerfile.test target test)." >&2
+	echo "Error: quality gates require WHISPER_PRO_ASR_TEST_IMAGE=1 (docker/Dockerfile.test target test)." >&2
 	echo "Use scripts/ci/build-and-test.sh or scripts/ci/build-and-test.ps1." >&2
 	exit 1
 fi
@@ -158,9 +158,9 @@ run_powershell_script_analyzer() {
 	pwsh -NoLogo -NoProfile -Command - <<'POWERSHELL'
 $ErrorActionPreference = "Stop"
 # -Settings, not repeated inline attributes: the PSAvoidUsingWriteHost exemption for these
-# operator-facing console tools lives in PSScriptAnalyzerSettings.psd1, so it is one
+# operator-facing console tools lives in .config/PSScriptAnalyzerSettings.psd1, so it is one
 # reviewable decision rather than a suppression pasted into each script.
-$issues = Invoke-ScriptAnalyzer -Path scripts -Recurse -Settings ./PSScriptAnalyzerSettings.psd1
+$issues = Invoke-ScriptAnalyzer -Path scripts -Recurse -Settings ./.config/PSScriptAnalyzerSettings.psd1
 if ($issues) {
 	$issues | Sort-Object ScriptName,Line,RuleName |
 		Format-Table ScriptName,Line,Severity,RuleName,Message -AutoSize
@@ -227,7 +227,7 @@ if stage_active lint; then
 		# find, not `git ls-files`: the Docker test image carries no .git metadata.
 		# -print0/-d '' so a path containing whitespace stays one element.
 		mapfile -d '' -t shell_files < <(
-			find scripts tests .agent whisper_pro_asr.py -name '*.sh' -type f -print0 2>/dev/null | sort -z
+			find scripts tests .agents whisper_pro_asr.py -name '*.sh' -type f -print0 2>/dev/null | sort -z
 		)
 		shell_files+=("scripts/ci/build-and-test.sh" ".github/security/report.sh")
 		# Deduplicate: build-and-test.sh is already under scripts/, and shellcheck reports a
@@ -271,29 +271,29 @@ if stage_active lint; then
 		run_bg "PSScriptAnalyzer" run_powershell_script_analyzer
 		run_bg "actionlint" actionlint
 		run_bg "check-jsonschema" check-jsonschema --builtin-schema vendor.github-workflows .github/workflows/*.yml
-		run_bg "Yamllint" yamllint -s -f parsable -c .yamllint .
+		run_bg "Yamllint" yamllint -s -f parsable -c .config/.yamllint .
 		run_bg "shfmt" shfmt -d "${shell_files[@]}"
 		run_bg "taplo" npm run lint:toml
-		run_bg "Black" black --check modules scripts tests whisper_pro_asr.py tests/check_coverage.py
-		run_bg "isort" isort --check-only modules scripts tests whisper_pro_asr.py tests/check_coverage.py
-		run_bg "Ruff Format" ruff format --check .
+		run_bg "Black" black --config pyproject.toml --check modules scripts tests whisper_pro_asr.py tests/check_coverage.py
+		run_bg "isort" isort --settings-path pyproject.toml --check-only modules scripts tests whisper_pro_asr.py tests/check_coverage.py
+		run_bg "Ruff Format" ruff format --config pyproject.toml --check .
 		run_bg "ShellCheck" shellcheck -x "${strict_shell_files[@]}"
 		run_bg "ShellCheck (remote)" shellcheck -x -e SC2016 -e SC2088 "${remote_shell_files[@]}"
-		run_bg "Hadolint" hadolint --failure-threshold warning --disable-ignore-pragma Dockerfile Dockerfile.test docker/base.Dockerfile
+		run_bg "Hadolint" hadolint --failure-threshold warning --disable-ignore-pragma Dockerfile docker/Dockerfile.test docker/base.Dockerfile
 		run_bg "ESLint" npm run lint:js
 		run_bg "ESLint (complexity)" npm run lint:js:complexity
 		run_bg "Stylelint" npm run lint:css
 		run_bg "HTMLHint & HTML-Validate" npm run lint:html
 		run_bg "Markdownlint" npm run lint:md
-		run_bg "Ruff Check" ruff check .
-		run_bg "Flake8" flake8 modules whisper_pro_asr.py tests tests/check_coverage.py
-		# Two runs, two configs. Production code gets .pylintrc, which disables nothing.
-		# Tests get .pylintrc-tests, which relaxes exactly the four checks that make a test
+		run_bg "Ruff Check" ruff check --config pyproject.toml .
+		run_bg "Flake8" flake8 --config .config/.flake8 modules whisper_pro_asr.py tests tests/check_coverage.py
+		# Two runs, two configs. Production code gets pyproject.toml's [tool.pylint], which disables nothing.
+		# Tests get tests/config/pylintrc, which relaxes exactly the four checks that make a test
 		# suite unwritable without inline disables -- and inline disables are banned here by
 		# check-inline-ignores. The relaxation is a reviewable decision in one file rather
 		# than a comment scattered across fourteen.
-		run_bg "Pylint" pylint modules whisper_pro_asr.py
-		run_bg "Pylint (tests)" pylint --rcfile=.pylintrc-tests tests tests/check_coverage.py
+		run_bg "Pylint" pylint --rcfile=pyproject.toml modules whisper_pro_asr.py
+		run_bg "Pylint (tests)" pylint --rcfile=tests/config/pylintrc tests tests/check_coverage.py
 		run_bg "Bandit" bandit -r modules whisper_pro_asr.py -x modules/core/utils.py,modules/core/utils_helpers.py,modules/inference/language_detection.py,modules/inference/vad.py,modules/monitoring/metrics_discovery.py,modules/inference/engines/whisperx_worker.py,modules/inference/engines/worker_runtime.py
 		# These two only import pickle to catch PicklingError when serializing RPC replies over
 		# multiprocessing.connection (no untrusted deserialization anywhere -- the pipe's peer
@@ -307,7 +307,7 @@ if stage_active lint; then
 		# separately with only B403 skipped so every other Bandit check still runs against them.
 		run_bg "Bandit (worker pickle files, B403 only)" bandit modules/inference/engines/whisperx_worker.py modules/inference/engines/worker_runtime.py --skip B403
 		run_bg "pip-audit" pip-audit
-		run_bg "gitleaks" gitleaks detect --source=. --no-git --verbose
+		run_bg "gitleaks" gitleaks detect --config .config/.gitleaks.toml --source=. --no-git --verbose
 		run_bg "npm audit" npm audit --audit-level=low
 		run_bg "check-inline-ignores" python3 scripts/ci/check-inline-ignores.py
 		run_bg "Radon" run_radon_complexity_gate
@@ -364,7 +364,7 @@ if stage_active python-tests; then
 	# CI stage the same way the multi-minute ones are. They carried their own skip guards,
 	# so this changes nothing today -- which is the point: a guard that is deleted or that
 	# mis-detects should not be the only thing keeping a GPU test out of a CPU-only runner.
-	python3 -m pytest --verbosity=0 -ra -m "not gpu and not slow" "${IGNORE_ARGS[@]}" -n auto --dist=loadscope \
+	python3 -m pytest -c pyproject.toml --verbosity=0 -ra -m "not gpu and not slow" "${IGNORE_ARGS[@]}" -n auto --dist=loadscope \
 		--cov=. --cov-report= --junitxml=pytest-bulk.xml | tee coverage_output_bulk.txt
 	BULK_EXIT=${PIPESTATUS[0]}
 	set -e
@@ -372,7 +372,7 @@ if stage_active python-tests; then
 	echo ""
 	echo "--- Running Pytest (serial, timing-sensitive concurrency tests) ---"
 	set +e
-	python3 -m pytest --verbosity=0 -ra -m "not gpu and not slow" "${SERIAL_TEST_PATHS[@]}" \
+	python3 -m pytest -c pyproject.toml --verbosity=0 -ra -m "not gpu and not slow" "${SERIAL_TEST_PATHS[@]}" \
 		--cov=. --cov-append --cov-report= --junitxml=pytest-serial.xml | tee coverage_output_serial.txt
 	SERIAL_EXIT=${PIPESTATUS[0]}
 	set -e
@@ -384,14 +384,14 @@ if stage_active python-tests; then
 	# and --cov-append already consolidates into one .coverage file directly. Treat
 	# that as non-fatal; a genuine data problem still surfaces as a hard failure on
 	# the next line (coverage xml has nothing to read from).
-	python3 -m coverage combine || true
-	python3 -m coverage xml -o coverage.xml
+	python3 -m coverage combine --rcfile=pyproject.toml || true
+	python3 -m coverage xml --rcfile=pyproject.toml -o coverage.xml
 	# Prepend a pytest-cov-style header so CI's MishaKav/pytest-coverage-comment
 	# parser accepts the file (plain `coverage report` omits the `coverage:` line).
 	set +e
 	{
 		echo "----------- coverage: platform linux, python $(python3 -c 'import sys; print("%d.%d.%d" % sys.version_info[:3])') -----------"
-		python3 -m coverage report --fail-under=90
+		python3 -m coverage report --rcfile=pyproject.toml --fail-under=90
 	} | tee coverage_output.txt
 	COMBINE_EXIT=${PIPESTATUS[0]}
 	set -e
@@ -422,11 +422,11 @@ PYEOF
 	python3 tests/check_coverage.py
 	echo ""
 	echo "--- Generating Coverage Badge ---"
-	mkdir -p assets
-	genbadge coverage -i coverage.xml -o assets/coverage.svg
+	mkdir -p docs/assets
+	genbadge coverage -i coverage.xml -o docs/assets/coverage.svg
 
-	if [[ ! -s assets/coverage.svg ]]; then
-		echo "Error: Coverage badge was not generated or is empty at assets/coverage.svg" >&2
+	if [[ ! -s docs/assets/coverage.svg ]]; then
+		echo "Error: Coverage badge was not generated or is empty at docs/assets/coverage.svg" >&2
 		exit 1
 	fi
 
