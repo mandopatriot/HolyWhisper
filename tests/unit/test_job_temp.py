@@ -263,3 +263,11 @@ def test_a_folder_just_made_is_left_until_it_has_had_time_to_be_locked(folders, 
     assert job_temp.sweep_job_dirs(folders.persistent) == 1
     with mock.patch.object(job_temp.os.path, "getmtime", side_effect=OSError("gone")):
         assert job_temp._age(folder) == 0.0
+
+
+def test_no_task_while_utils_is_still_importing(monkeypatch):
+    """config computes TEMP_DIR while utils, which imports it, is half made and has no
+    THREAD_CONTEXT yet: that reads as no running task, not an error."""
+    monkeypatch.setitem(job_temp.sys.modules, "modules.core.utils", SimpleNamespace())
+    assert job_temp._current_task_id() is None
+

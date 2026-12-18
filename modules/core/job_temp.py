@@ -46,8 +46,9 @@ FRESH_SEC = 60
 
 
 def _current_task_id():
-    utils = sys.modules.get("modules.core.utils")
-    return getattr(utils.THREAD_CONTEXT, "task_id", None) if utils else None
+    """The running task's id, or None, also while utils is still importing (it imports config)."""
+    context = getattr(sys.modules.get("modules.core.utils"), "THREAD_CONTEXT", None)
+    return getattr(context, "task_id", None)
 
 
 def parent_dir(persistent_dir: str) -> str:
