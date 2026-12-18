@@ -29,6 +29,7 @@ EXCLUDE_DIRS = {
 
 # File extensions to scan
 EXTENSIONS = {".py", ".js", ".cjs", ".mjs", ".css", ".html", ".md", ".sh", ".ps1", ".yml", ".yaml", ".toml"}
+# Files with no scanned extension, matched by their path's ending (a bare name matches in any folder).
 SPECIAL_FILENAMES = {"Dockerfile", "docker/Dockerfile.test"}
 
 # Regex patterns for suppression comments
@@ -60,10 +61,15 @@ PATTERNS = {
 logger = logging.getLogger(__name__)
 
 
+def _is_special_file(filepath: str) -> bool:
+    path = filepath.replace(os.sep, "/")
+    return any(path == name or path.endswith("/" + name) for name in SPECIAL_FILENAMES)
+
+
 def should_scan_file(filepath: str) -> bool:
     if os.path.basename(filepath) == "check-inline-ignores.py":
         return False
-    if os.path.basename(filepath) in SPECIAL_FILENAMES:
+    if _is_special_file(filepath):
         return True
     return os.path.splitext(filepath)[1] in EXTENSIONS
 
