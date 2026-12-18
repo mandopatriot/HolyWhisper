@@ -12,7 +12,8 @@ import pytest
 
 from modules.core import utils
 from modules.inference.pipeline import preprocessing
-from modules.inference.pipeline.preprocessing import execution
+from modules.inference.pipeline.preprocessing import execution, stems
+from modules.inference.runtime import resumable_decode
 
 
 @pytest.fixture(name="media")
@@ -62,14 +63,14 @@ def test_cleanup_leaves_the_media_folder_alone(media):
 
 def test_an_absolute_stem_outside_the_service_folders_is_refused(media):
     """A stem path the separator reports outside the service's folders is refused, not used or deleted."""
-    with pytest.raises(preprocessing.StemOutsideServiceFoldersError):
+    with pytest.raises(stems.StemOutsideServiceFoldersError):
         _resolve(str(media["planted"]), media["sep"], media["source"])
 
 
 def test_a_refused_stem_falls_back_to_the_unseparated_audio_without_a_cpu_retry():
     """The refusal isn't a device failure: preprocessing returns the original audio and skips the CPU retry."""
     manager = mock.MagicMock()
-    error = preprocessing.StemOutsideServiceFoldersError("outside")
+    error = stems.StemOutsideServiceFoldersError("outside")
     result = preprocessing.PreprocessingManager._handle_preprocess_error(manager, "/media/song.wav", None, error)
     assert result == "/media/song.wav"
     manager._run_cpu_fallback.assert_not_called()
@@ -78,35 +79,33 @@ def test_a_refused_stem_falls_back_to_the_unseparated_audio_without_a_cpu_retry(
 def test_a_skip_is_logged_with_the_basename_and_handed_to_the_task(caplog):
     """The skip logs one WARNING naming only the file's basename, and its reason is taken once."""
     with caplog.at_level("WARNING"):
-        preprocessing.note_isolation_skipped("/media/movies/Secret Film/song.wav", "a stem resolved outside the service's folders")
+        stems.note_isolation_skipped("/media/movies/Secret Film/song.wav", "a stem resolved outside the service's folders")
     assert "song.wav" in caplog.text
     assert "/media/movies" not in caplog.text
-    assert preprocessing.take_isolation_skip() == "a stem resolved outside the service's folders"
-    assert preprocessing.take_isolation_skip() is None
+    assert stems.take_isolation_skip() == "a stem resolved outside the service's folders"
+    assert stems.take_isolation_skip() is None
 
 
 def test_separate_marks_the_task_when_isolation_was_skipped():
     """resumable_decode.separate records isolation=skipped on the task, which /history keeps."""
-    from modules.inference.runtime import resumable_decode
-
     preprocessor = mock.MagicMock()
     preprocessor.yield_may_block = True
 
     def _skips(path, **_kwargs):
-        preprocessing.note_isolation_skipped(path, "a stem resolved outside the service's folders")
+        stems.note_isolation_skipped(path, "a stem resolved outside the service's folders")
         return path
 
     preprocessor.preprocess_audio.side_effect = _skips
     with mock.patch.object(resumable_decode.scheduler, "update_task_metadata") as update:
-        result = resumable_decode.separate(preprocessor, "/media/song.wav", force=False, stage="Vocal Separation", preemption_check=lambda: None)
+        result = resumable_decode.separate(
+            preprocessor, "/media/song.wav", force=False, stage="Vocal Separation", preemption_check=lambda: None
+        )
     assert result == "/media/song.wav"
     update.assert_called_once_with(isolation="skipped", isolation_skip_reason="a stem resolved outside the service's folders")
 
 
 def test_separate_leaves_the_task_alone_when_isolation_ran():
     """A normal separation records nothing extra on the task."""
-    from modules.inference.runtime import resumable_decode
-
     preprocessor = mock.MagicMock()
     preprocessor.yield_may_block = True
     preprocessor.preprocess_audio.return_value = "/tmp/whisper/vocals.wav"

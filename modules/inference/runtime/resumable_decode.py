@@ -42,7 +42,8 @@ import math
 from modules.core import config
 from modules.inference import scheduler
 from modules.inference.engines import extra_speech, worker_channel
-from modules.inference.pipeline import preprocessing, vad
+from modules.inference.pipeline import vad
+from modules.inference.pipeline.preprocessing import stems
 from modules.inference.runtime import model_segment_processing, resume_tail, speech_clips, vad_threshold
 from modules.inference.runtime.concurrency import _determine_preemption_needed, _get_current_task_info
 
@@ -109,7 +110,7 @@ def separate(preprocessor, audio_path: str, *, force: bool, stage: str, preempti
 
 def _record_skip(path: str) -> str:
     """Mark the task when isolation was skipped, so /history shows it rather than a silent quality drop."""
-    reason = preprocessing.take_isolation_skip()
+    reason = stems.take_isolation_skip()
     if reason:
         scheduler.update_task_metadata(isolation="skipped", isolation_skip_reason=reason)
     return path

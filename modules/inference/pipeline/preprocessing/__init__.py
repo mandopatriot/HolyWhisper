@@ -25,13 +25,13 @@ from . import execution as preprocessing_execution
 from . import init_locks, isolation_policy
 from . import provider as preprocessing_provider
 from .helpers import apply_onnx_optimizations as _apply_onnx_optimizations
-from .helpers import existing_stem_candidates as _existing_stem_candidates_impl
-from .helpers import is_inside_any as _is_inside_any
 from .helpers import log_isolation_complete as _log_isolation_complete_impl
 from .helpers import rebind_replaced_onnxruntime as _rebind_replaced_onnxruntime
 from .helpers import run_optional_yield as _run_optional_yield_impl
 from .helpers import separate_with_fallback as _separate_with_fallback_impl
 from .helpers import stem_resolution_candidates as _stem_resolution_candidates_impl
+from .stems import StemOutsideServiceFoldersError, note_isolation_skipped
+from .stems import resolve_stem_path as _resolve_stem_path_impl
 
 logger = logging.getLogger(__name__)
 
@@ -45,24 +45,6 @@ _isolation_supported = isolation_policy.isolation_supported
 #: OpenVINO session creation is serialised per accelerator family; see init_locks.
 _openvino_init_lock_for = init_locks.lock_for
 _openvino_init_lock_key = init_locks.lock_key
-
-
-class StemOutsideServiceFoldersError(RuntimeError):
-    """A UVR stem resolved outside the service's own output folders. It's neither used nor deleted."""
-
-
-def note_isolation_skipped(audio_path, reason: str) -> None:
-    """Log why isolation was skipped and keep the reason for the request's task (see take_isolation_skip)."""
-    # Basename only: WARNING lines become Sentry breadcrumbs, and redact() scrubs file names there too.
-    logger.warning("[UVR] Isolation skipped for %s: %s. Using the unseparated audio.", os.path.basename(str(audio_path)), reason)
-    utils.THREAD_CONTEXT.isolation_skip_reason = reason
-
-
-def take_isolation_skip() -> str | None:
-    """The reason isolation was skipped on this thread since the last call, if it was, and clear it."""
-    reason = getattr(utils.THREAD_CONTEXT, "isolation_skip_reason", None)
-    utils.THREAD_CONTEXT.isolation_skip_reason = None
-    return reason
 
 
 class UVRAcceleratorUnavailableError(RuntimeError):
@@ -502,18 +484,8 @@ class PreprocessingManager:
         )
 
     def _resolve_stem_path(self, path_value, effective_sep, _source_audio_path):
-        """Resolve a UVR stem's absolute path, only ever inside the service's own output folders.
-
-        The path is tracked and deleted at request cleanup, so one outside those folders (a client's
-        media folder, say) is refused rather than returned. The source path is accepted for the
-        callers' signature but never searched: the source can be a client's own file.
-        """
-        dirs = _stem_resolution_candidates(effective_sep)
-        found = next(_existing_stem_candidates_impl(path_value, dirs), None)
-        resolved = path_value if os.path.isabs(path_value) else found or str(CACHE_DIR / path_value)
-        if not _is_inside_any(resolved, [*dirs, str(CACHE_DIR)]):
-            raise StemOutsideServiceFoldersError("UVR stem resolved outside the service's output folders; not using or deleting it")
-        return resolved
+        """A UVR stem's path inside the service's own output folders, never the source's folder (stems.py)."""
+        return _resolve_stem_path_impl(path_value, _stem_resolution_candidates(effective_sep), str(CACHE_DIR))
 
     def _run_preprocess_pipeline(self, audio_path, yield_cb=None, stage=_DEFAULT_STAGE):
         """Run the vocal-separation preprocessing pipeline and return resolved output path."""

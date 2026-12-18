@@ -146,7 +146,7 @@ def _separate(handle: str, audio_path: str, force: bool = False, stage: str = "V
         token = utils.REQUEST_TRACKED_FILES_VAR.set(tracked)
         try:
             outcome["path"] = manager.preprocess_audio(audio_path, force=force, yield_cb=_yield_cb, stage=stage)
-            outcome["skipped"] = importlib.import_module("modules.inference.pipeline.preprocessing").take_isolation_skip()
+            outcome["skipped"] = importlib.import_module("modules.inference.pipeline.preprocessing.stems").take_isolation_skip()
         except _Cancelled:
             outcome["cancelled"] = True
         # Deliberately broad: this runs on the separation thread, and ANY escape would be
