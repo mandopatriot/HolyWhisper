@@ -129,4 +129,3 @@ def test_a_broad_approved_root_logs_a_warning(tmp_path, caplog):
     assert warned == ["/", str(tmp_path)]
     assert "consider a narrower root" in caplog.text
     assert str(movies) not in warned
-

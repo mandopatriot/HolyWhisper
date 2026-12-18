@@ -245,7 +245,7 @@ def warn_broad_roots(roots: list[str], own_dirs: list[str]) -> list[str]:
     service = sorted({os.path.realpath(d) for d in filter(None, own_dirs)})
     warned = []
     for root in roots:
-        contained = [d for d in service if _is_within(d, os.path.realpath(root))]
+        contained = _dirs_within(service, os.path.realpath(root))
         if contained:
             logger.warning(
                 "[Config] Approved root %s contains service folders (%s). Client paths under them are refused, "
@@ -255,6 +255,10 @@ def warn_broad_roots(roots: list[str], own_dirs: list[str]) -> list[str]:
             )
             warned.append(root)
     return warned
+
+
+def _dirs_within(dirs: list[str], root: str) -> list[str]:
+    return [d for d in dirs if _is_within(d, root)]
 
 
 def _without_own_dirs(mounts: list[str], own_dirs: list[str]) -> list[str]:
