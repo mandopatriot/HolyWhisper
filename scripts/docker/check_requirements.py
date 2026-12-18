@@ -40,31 +40,60 @@ def installed(path: str | None) -> dict[str, metadata.Distribution]:
     return found
 
 
-def _applies(requirement: Requirement) -> bool:
-    if requirement.marker is None:
-        return True
-    environment = dict(default_environment(), extra="")
-    return requirement.marker.evaluate(environment)
-
-
-def _requirements(dist: metadata.Distribution):
-    """The distribution's requirements that apply here (valid, and with no extra or a true marker)."""
+def _parsed(dist: metadata.Distribution):
+    """Each Requires-Dist entry as (requirement, None), or (None, text) for one that can't be parsed."""
     for text in dist.requires or []:
         try:
-            requirement = Requirement(text)
+            yield Requirement(text), None
         except InvalidRequirement:
-            continue
-        if _applies(requirement):
-            yield requirement
+            yield None, text
+
+
+def _applies(requirement: Requirement, extras: set[str]) -> bool:
+    """True when the marker holds here, with no extra or with one of the extras asked of the package."""
+    if requirement.marker is None:
+        return True
+    base = default_environment()
+    return any(requirement.marker.evaluate(dict(base, extra=extra)) for extra in ("", *sorted(extras)))
+
+
+def _extras_requested_by(dist: metadata.Distribution, own_extras: set[str]):
+    for requirement, _text in _parsed(dist):
+        if requirement is not None and requirement.extras and _applies(requirement, own_extras):
+            yield canonicalize_name(requirement.name), set(requirement.extras)
+
+
+def _add_requested_extras(dists: dict[str, metadata.Distribution], extras: dict[str, set[str]]) -> bool:
+    before = sum(len(found) for found in extras.values())
+    for name, dist in dists.items():
+        for wanted, asked in _extras_requested_by(dist, extras.get(name, set())):
+            extras.setdefault(wanted, set()).update(asked)
+    return sum(len(found) for found in extras.values()) != before
+
+
+def requested_extras(dists: dict[str, metadata.Distribution]) -> dict[str, set[str]]:
+    """The extras installed packages ask of each other (pkg[extra]), followed until no new ones appear."""
+    extras: dict[str, set[str]] = {}
+    while _add_requested_extras(dists, extras):
+        pass
+    return extras
+
+
+def _dist_issues(dist, dists, extras: set[str], allow_missing: list[str]):
+    for requirement, text in _parsed(dist):
+        if requirement is None:
+            yield f"has a requirement that can't be parsed: {text!r}"
+        elif _applies(requirement, extras):
+            issue = _check(requirement, dists, allow_missing)
+            if issue:
+                yield f"requires {requirement}, {issue}"
 
 
 def problems(dists: dict[str, metadata.Distribution], allow_missing: list[str]) -> list[str]:
+    extras = requested_extras(dists)
     found = []
     for name, dist in sorted(dists.items()):
-        for requirement in _requirements(dist):
-            issue = _check(requirement, dists, allow_missing)
-            if issue:
-                found.append(f"{name} {dist.version} requires {requirement}, {issue}")
+        found += [f"{name} {dist.version} {issue}" for issue in _dist_issues(dist, dists, extras.get(name, set()), allow_missing)]
     return found
 
 
