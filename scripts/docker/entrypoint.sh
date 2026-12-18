@@ -4,7 +4,7 @@
 # Started with `user:` (not root), it runs the command as it is and does nothing else. As root it:
 #   1. takes PUID and PGID (default 65534, nobody, the image's identity before this entrypoint;
 #      PGID defaults to PUID when only PUID is set);
-#   2. gives the five app-owned folders to PUID:PGID when their owner differs. Nothing else is
+#   2. gives the five app-owned folders to PUID:PGID when anything in them isn't. Nothing else is
 #      touched, chown never follows a symlink, and a symlinked app folder is skipped;
 #   3. adds the groups of /dev/dri/renderD*, /dev/dri/card* and /dev/accel/accel* (never GID 0),
 #      plus HOLYWHISPER_EXTRA_GIDS (comma-separated numbers), so `group_add` isn't needed;
@@ -60,7 +60,7 @@ is_number() {
 
 # Give each app folder to PUID:PGID when its owner differs; prints the folders changed.
 take_app_dirs() {
-	local dir path owner changed=()
+	local dir path changed=()
 	for dir in "${APP_DIRS[@]}"; do
 		path="${ROOT}${dir}"
 		if [ -L "$path" ]; then
@@ -68,8 +68,9 @@ take_app_dirs() {
 			continue
 		fi
 		[ -d "$path" ] || continue
-		owner=$(/usr/bin/stat -c '%u:%g' "$path")
-		[ "$owner" = "${PUID}:${PGID}" ] && continue
+		# Anything in it (the folder included) not already PUID:PGID? find stops at the first one
+		# and never follows a link, so a restart with nothing to change costs one quick walk.
+		[ -n "$(/usr/bin/find "$path" \( ! -user "$PUID" -o ! -group "$PGID" \) -print -quit)" ] || continue
 		if [ -n "$DRY_RUN" ]; then
 			printf 'CHOWN %s\n' "$dir"
 		elif ! /usr/bin/chown -R -P -h "${PUID}:${PGID}" "$path"; then

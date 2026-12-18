@@ -132,3 +132,13 @@ def test_the_command_gets_the_image_s_path_not_the_entrypoint_s(tmp_path):
     env = {"PATH": f"{tmp_path}:/usr/bin:/bin"}
     result = subprocess.run(["bash", str(SCRIPT), "sh", "-c", 'printf %s "$PATH"'], env=env, capture_output=True, text=True, check=False)
     assert result.stdout == f"{tmp_path}:/usr/bin:/bin"
+
+
+def test_a_stray_file_inside_an_owned_folder_still_triggers_the_handover(root):
+    """The folder's own owner isn't enough: one file owned by someone else means a chown."""
+    uid, gid = MY_IDS.split(":")
+    (root / "app" / "data" / "copied-in.json").write_text("{}")
+    other = _run(root, PUID=str(int(uid) + 1), PGID=gid)
+    assert "CHOWN /app/data" in other.stdout
+    same = _run(root, PUID=uid, PGID=gid)
+    assert "CHOWN" not in same.stdout
