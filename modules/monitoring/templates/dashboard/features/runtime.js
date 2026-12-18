@@ -16,9 +16,13 @@ function _renderStatusData(data) {
     _renderLastUpdate();
 }
 
-// force: one refresh even while Refresh is paused (opening a task's live or log section).
-async function updateStats(options = {}) {
-    if (!refreshEnabled && !options.force) return;
+// options.force: one refresh even while Refresh is paused (opening a task's live or log section).
+function _refreshAllowed(options) {
+    return refreshEnabled || Boolean(options?.force);
+}
+
+async function updateStats(options) {
+    if (!_refreshAllowed(options)) return;
     const requestSeq = ++latestStatusRequestSeq;
     try {
         const data = await _loadStatusWithDetails(requestSeq);

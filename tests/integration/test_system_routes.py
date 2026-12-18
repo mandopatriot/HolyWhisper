@@ -528,9 +528,10 @@ TASK_DATA_MODES = [
 
 
 @pytest.mark.parametrize("path", ["/history", "/system/history", "/system/tasks/t1"])
-@pytest.mark.parametrize(("keys", "headers", "expected"), TASK_DATA_MODES)
-def test_task_data_needs_the_strongest_key_set(client, monkeypatch, path, keys, headers, expected):
+@pytest.mark.parametrize("mode", TASK_DATA_MODES)
+def test_task_data_needs_the_strongest_key_set(client, monkeypatch, path, mode):
     """History and task detail carry transcripts, logs and caller details."""
+    keys, headers, expected = mode
     for name in ("ADMIN_API_KEY", "API_KEY", "WHISPER_API_KEY"):
         monkeypatch.delenv(name, raising=False)
     for name, value in keys.items():
