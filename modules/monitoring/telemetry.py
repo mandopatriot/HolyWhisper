@@ -9,7 +9,7 @@ import time
 from collections import deque
 from typing import Any
 
-from modules.core import config, logging_setup, model_precision, model_provisioning, utils
+from modules.core import config, logging_setup, model_precision, model_provisioning, source_offer, utils
 from modules.inference import scheduler
 from modules.inference.runtime import model_manager, preprocessor_pool
 from modules.monitoring import execution_status, history_manager, metrics_discovery
@@ -177,8 +177,8 @@ def get_service_stats() -> dict[str, Any]:
         "edition": config.IMAGE_EDITION,
         "version_display": config.VERSION_DISPLAY,
         "build": config.IMAGE_BUILD,
-        "source": config.SOURCE_LINK,  # AGPL-3.0 section 13: keep this field in any /status trim
-        "licence": config.LICENCE,
+        "source": source_offer.SOURCE_LINK,  # AGPL-3.0 section 13: keep this field in any /status trim
+        "licence": source_offer.LICENCE,
         "uptime_sec": time.time() - SERVICE_START_TIME,
         "scheduler": {"active": actual_active, "queued": actual_queued},
         "active_sessions": actual_active,

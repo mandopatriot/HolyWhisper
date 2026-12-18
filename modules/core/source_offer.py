@@ -1,0 +1,42 @@
+"""The service's offer of its own source to every user (AGPL-3.0 section 13).
+
+The dashboard footer links to it, and ``/`` and ``/status`` return it as ``source`` with
+``licence``. A modified version run as a network service sets ``HOLYWHISPER_SOURCE_URL`` to its
+own source.
+"""
+
+import logging
+import os
+import re
+import urllib.parse
+
+from modules.core import config
+
+logger = logging.getLogger(__name__)
+
+DEFAULT_SOURCE_URL = "https://github.com/mandopatriot/HolyWhisper"
+LICENCE = "AGPL-3.0-only"
+_COMMIT_SHA = re.compile(r"[0-9a-f]{7,40}")
+
+
+def checked_source_url(raw: str | None) -> str:
+    """The configured source URL when it's an http(s) URL with a host, else the default (with a warning).
+
+    It goes into a dashboard href, where HTML escaping wouldn't stop a ``javascript:`` URL.
+    """
+    value = (raw or "").strip()
+    if not value:
+        return DEFAULT_SOURCE_URL
+    parts = urllib.parse.urlsplit(value)
+    if parts.scheme in ("http", "https") and parts.netloc:
+        return value.rstrip("/")
+    logger.warning("[Config] HOLYWHISPER_SOURCE_URL must be an http(s) URL; using %s instead.", DEFAULT_SOURCE_URL)
+    return DEFAULT_SOURCE_URL
+
+
+def source_link(source_url: str, build: str) -> str:
+    """The running version's source: the build's commit tree when ``build`` is a commit sha, else the repository."""
+    return f"{source_url}/tree/{build}" if _COMMIT_SHA.fullmatch(build or "") else source_url
+
+
+SOURCE_LINK = source_link(checked_source_url(os.environ.get("HOLYWHISPER_SOURCE_URL")), config.IMAGE_BUILD)

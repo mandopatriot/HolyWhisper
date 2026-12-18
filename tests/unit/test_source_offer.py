@@ -1,10 +1,11 @@
 """The service offers its source to every user (AGPL-3.0 section 13): a dashboard link and /status fields."""
 
 import json
+
 import pytest
 
-from modules.core import config
-from modules.core.config_helpers import source_link
+from modules.core import source_offer
+from modules.core.source_offer import DEFAULT_SOURCE_URL, checked_source_url, source_link
 from modules.monitoring import dashboard_ui, telemetry
 
 
@@ -20,12 +21,33 @@ from modules.monitoring import dashboard_ui, telemetry
 )
 def test_the_link_names_the_running_commit_when_the_build_is_a_sha(build, expected):
     """A commit sha links to that commit's tree; anything else falls back to the repository."""
-    assert source_link("https://example.org/fork/", build) == expected
+    assert source_link("https://example.org/fork", build) == expected
+
+
+@pytest.mark.parametrize("raw", ["https://example.org/fork/", "http://git.lan/fork"])
+def test_an_http_source_url_is_kept(raw):
+    """An http(s) URL with a host is used as given, without a trailing slash."""
+    assert checked_source_url(raw) == raw.rstrip("/")
+
+
+@pytest.mark.parametrize(
+    "raw", ["javascript:alert(1)", "JavaScript:alert(1)", "data:text/html,x", "ftp://x.org/f", "//evil.org/x", "x.org"]
+)
+def test_any_other_source_url_falls_back_to_the_default_with_a_warning(raw, caplog):
+    """Only http(s) URLs reach the dashboard's href; anything else is replaced by the default and logged."""
+    with caplog.at_level("WARNING"):
+        assert checked_source_url(raw) == DEFAULT_SOURCE_URL
+    assert "must be an http(s) URL" in caplog.text
+
+
+def test_an_unset_source_url_is_the_default():
+    """With nothing set, the source is HolyWhisper's repository."""
+    assert checked_source_url(None) == DEFAULT_SOURCE_URL
 
 
 def test_the_dashboard_links_to_the_source(monkeypatch):
     """The dashboard's footer links to the source of the running version."""
-    monkeypatch.setattr(config, "SOURCE_LINK", "https://example.org/fork/tree/0283ff6")
+    monkeypatch.setattr(source_offer, "SOURCE_LINK", "https://example.org/fork/tree/0283ff6")
     page = dashboard_ui.get_dashboard_html()
     assert 'href="https://example.org/fork/tree/0283ff6"' in page
     assert "{{SOURCE_LINK}}" not in page
@@ -33,7 +55,7 @@ def test_the_dashboard_links_to_the_source(monkeypatch):
 
 def test_the_status_data_names_the_source_and_licence(monkeypatch):
     """/status's data (built by telemetry) carries the source link and the licence for API-only clients."""
-    monkeypatch.setattr(config, "SOURCE_LINK", "https://example.org/fork/tree/0283ff6")
+    monkeypatch.setattr(source_offer, "SOURCE_LINK", "https://example.org/fork/tree/0283ff6")
     stats = telemetry.get_service_stats()
     assert stats["source"] == "https://example.org/fork/tree/0283ff6"
     assert stats["licence"] == "AGPL-3.0-only"
@@ -41,7 +63,7 @@ def test_the_status_data_names_the_source_and_licence(monkeypatch):
 
 def test_the_health_json_names_the_source_and_licence(routes_client, monkeypatch):
     """The root health check's JSON carries them too."""
-    monkeypatch.setattr(config, "SOURCE_LINK", "https://example.org/fork/tree/0283ff6")
+    monkeypatch.setattr(source_offer, "SOURCE_LINK", "https://example.org/fork/tree/0283ff6")
     health = json.loads(routes_client.get("/", headers={"accept": "application/json"}).data)
     assert health["source"] == "https://example.org/fork/tree/0283ff6"
     assert health["licence"] == "AGPL-3.0-only"

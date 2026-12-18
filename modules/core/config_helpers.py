@@ -5,18 +5,10 @@ Configuration Helper Utilities for Whisper Pro ASR
 import importlib
 import logging
 import os
-import re
 import sys
 from typing import Any
 
 logger = logging.getLogger(__name__)
-
-
-def source_link(source_url: str, build: str) -> str:
-    """The running version's source (AGPL-3.0 section 13): the build's commit tree when ``build`` is a
-    commit sha, else the repository itself."""
-    base = source_url.strip().rstrip("/")
-    return f"{base}/tree/{build}" if re.fullmatch(r"[0-9a-f]{7,40}", build or "") else base
 
 
 def get_unit_limit(env_var: str, default: int = 1, min_value: int = 0) -> int:
