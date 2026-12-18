@@ -88,6 +88,10 @@ collect_groups() {
 	nodes=("${ROOT}"/dev/dri/renderD* "${ROOT}"/dev/dri/card* "${ROOT}"/dev/accel/accel*)
 	shopt -u nullglob
 	for node in "${nodes[@]}"; do
+		# Only a real device node grants its group: not a symlink, nor a regular file mounted there.
+		# (A dry run's stand-in nodes are plain files; the container check uses real ones.)
+		[ ! -L "$node" ] || continue
+		[ -c "$node" ] || [ -n "$DRY_RUN" ] || continue
 		gid=$(/usr/bin/stat -c '%g' "$node")
 		if [ "$gid" = 0 ]; then
 			log "Not adding GID 0 from ${node#"$ROOT"}; add it through HOLYWHISPER_EXTRA_GIDS if it's really needed."

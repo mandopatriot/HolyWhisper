@@ -73,15 +73,20 @@ sleep 2
 [ "$(docker exec ep-user stat -c '%u:%g' /app/data)" = "$image_owner" ] || fail "ep-user: /app/data owner changed"
 
 # (d, e) The GPU node's group is added, GID 0 never is, and HOLYWHISPER_EXTRA_GIDS adds more.
-touch "$work/renderD128" "$work/card0"
+# Real character devices (null's numbers), made through the image; a regular file mounted as card1
+# must not grant its group.
+as_root mknod "$work/renderD128" c 1 3
+as_root mknod "$work/card0" c 1 3
 as_root chgrp 4242 "$work/renderD128"
-as_root chown 0:0 "$work/card0"
+touch "$work/card1"
+as_root chgrp 4545 "$work/card1"
 start ep-groups -e PUID=1000 -e HOLYWHISPER_EXTRA_GIDS=4343 \
-	-v "$work/renderD128:/dev/dri/renderD128" -v "$work/card0:/dev/dri/card0"
+	-v "$work/renderD128:/dev/dri/renderD128" -v "$work/card0:/dev/dri/card0" -v "$work/card1:/dev/dri/card1"
 groups=" $(field ep-groups Groups) "
 [[ "$groups" == *" 4242 "* ]] || fail "ep-groups: render group 4242 missing from '$groups'"
 [[ "$groups" == *" 4343 "* ]] || fail "ep-groups: extra group 4343 missing from '$groups'"
 [[ "$groups" != *" 0 "* ]] || fail "ep-groups: GID 0 was added: '$groups'"
+[[ "$groups" != *" 4545 "* ]] || fail "ep-groups: a regular file's group 4545 was added: '$groups'"
 
 # (f) Without the capabilities it needs, PUID stops the start with the fix.
 if output=$(docker run --rm --cap-drop ALL -e PUID=1000 "$image" true 2>&1); then
