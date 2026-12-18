@@ -170,3 +170,13 @@ def test_startup_keeps_the_age_guard_for_a_shared_temp_folder():
         assert job_temp.startup_sweep_age("/tmp/whisper", 21600) == 21600
     with mock.patch.object(job_temp, "is_private_tmpfs", return_value=True):
         assert job_temp.startup_sweep_age("/tmp/whisper", 21600) == 0
+
+
+def test_sampling_does_not_follow_symlinks(tmp_path):
+    """A tracked link to a big folder elsewhere adds nothing and isn't walked."""
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (elsewhere / "big.bin").write_bytes(b"x" * 5_000_000)
+    link = tmp_path / "link"
+    link.symlink_to(elsewhere)
+    assert job_temp._size(str(link)) == 0

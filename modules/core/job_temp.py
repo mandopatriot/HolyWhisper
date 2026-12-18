@@ -174,7 +174,10 @@ def log_temp_dir(temp_dir: str) -> None:
 
 
 def _size(path: str) -> int:
+    """Bytes in ``path``, descending into real folders only: a symlink counts as nothing."""
     try:
+        if os.path.islink(path):
+            return 0
         if os.path.isdir(path):
             return sum(_size(os.path.join(path, name)) for name in os.listdir(path))
         return os.path.getsize(path)
