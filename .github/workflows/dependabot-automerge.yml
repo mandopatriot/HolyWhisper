@@ -5,8 +5,10 @@ name: dependabot auto-merge
 # Python packages, and patch or minor updates of npm packages and GitHub Actions. Everything else
 # waits for a person: majors, Docker base images, and the GPU and ML stack whatever the update
 # type (the gpu-ml group, OpenVINO, GenAI, the tokenizers, Level Zero, torch and ONNX Runtime),
-# since those change what runs on the hardware and are checked there first. pull_request, not
-# pull_request_target. Nothing from the pull request is checked out or run.
+# since those change what runs on the hardware and are tested there first. A held update is
+# labelled with the test it waits for: needs-nvidia-gpu-check (an NVIDIA GPU) or
+# needs-intel-gpu-check (an Intel GPU). pull_request, not pull_request_target. Nothing from the pull
+# request is checked out or run.
 on:
   pull_request:
     types: [opened, synchronize, reopened]
@@ -33,27 +35,43 @@ jobs:
           NAMES: ${{ steps.meta.outputs.dependency-names }}
           GROUP: ${{ steps.meta.outputs.dependency-group }}
           ECOSYSTEM: ${{ steps.meta.outputs.package-ecosystem }}
+          DIRECTORY: ${{ steps.meta.outputs.directory }}
         run: |
-          # The GPU stack first, so its majors are labelled too. A group is held if any one of its
-          # dependencies is in the stack, so each name is checked on its own.
+          # The GPU stack first, so its majors are labelled too. Each name is checked on its own, so
+          # a group with one GPU or ML dependency is held. The label names the test the update waits
+          # for: needs-nvidia-gpu-check for the CUDA stack, needs-intel-gpu-check for the Intel stack,
+          # both for packages both use. The WhisperX lock (/docker/requirements) is only in the NVIDIA
+          # images, so a held update there waits for the NVIDIA test.
           # tests/unit/test_dependabot_automerge.py runs this script.
-          gpu='openvino|genai|tokenizers|level-zero|level_zero|torch|onnxruntime|cuda|triton'
-          held=""
+          nvidia='torch|cuda|triton|^nvidia-|onnxruntime|tokenizers'
+          intel='openvino|genai|level-zero|level_zero|onnxruntime|tokenizers'
+          labels=()
+          if [ "$GROUP" = gpu-ml ]; then labels+=(needs-nvidia-gpu-check); fi
           IFS=',' read -ra names <<<"$NAMES"
           for name in "${names[@]}"; do
             name="$(echo "$name" | xargs)"
-            if grep -Eiq "$gpu" <<<"$name"; then held="$name"; fi
+            if grep -Eiq "$nvidia" <<<"$name"; then labels+=(needs-nvidia-gpu-check); fi
+            if grep -Eiq "$intel" <<<"$name"; then labels+=(needs-intel-gpu-check); fi
           done
-          if [ "$GROUP" = gpu-ml ] || [ -n "$held" ]; then
-            gh pr edit "$PR" --add-label "needs-a380-check"
-            echo "GPU stack (${held:-group $GROUP}): waits for a hardware check."
+          whisperx=false
+          case "${DIRECTORY%/}" in /docker/requirements) whisperx=true ;; esac
+          hold() {
+            # Each label once; a held WhisperX-lock update waits for the NVIDIA check.
+            if [ "$whisperx" = true ]; then labels+=(needs-nvidia-gpu-check); fi
+            for label in $(printf '%s\n' ${labels[@]+"${labels[@]}"} | sort -u); do
+              gh pr edit "$PR" --add-label "$label"
+            done
+            echo "$1"
             exit 0
+          }
+          if [ ${#labels[@]} -gt 0 ]; then
+            hold "GPU stack ($NAMES): waits for a hardware check."
           fi
           # A group goes by its highest bump (fetch-metadata's update-type), under the same rules.
           case "$ECOSYSTEM:$UPDATE" in
             pip:version-update:semver-patch) ;;
             npm_and_yarn:version-update:semver-patch | npm_and_yarn:version-update:semver-minor) ;;
             github_actions:version-update:semver-patch | github_actions:version-update:semver-minor) ;;
-            *) echo "A $ECOSYSTEM $UPDATE update waits for a person."; exit 0 ;;
+            *) hold "A $ECOSYSTEM $UPDATE update waits for a person." ;;
           esac
           gh pr merge "$PR" --auto --merge
