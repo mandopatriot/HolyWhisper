@@ -224,7 +224,7 @@ def disable_engine_isolation():
 
 
 @pytest.fixture(autouse=True)
-def approve_pytest_temp_as_media_root(tmp_path_factory, monkeypatch):
+def approve_pytest_temp_as_media_root(tmp_path_factory):
     """Treat pytest's base temp folder as a mounted media library.
 
     Many tests write a file under ``tmp_path`` and send it as ``local_path`` or ``video_file``,
@@ -232,9 +232,17 @@ def approve_pytest_temp_as_media_root(tmp_path_factory, monkeypatch):
     so the base temp folder is added to ``APPROVED_ROOTS`` here. The service's own directories
     stay refused even when they sit under it. Tests about the roots themselves set
     ``APPROVED_ROOTS`` explicitly.
+
+    A plain save and restore, not ``monkeypatch``. Requesting ``monkeypatch`` here would set it up
+    before ``reset_module_state`` and tear it down after, so a test's own patches (such as
+    ``HARDWARE_UNITS``) would still be in place when that teardown rebuilds the scheduler.
     """
-    monkeypatch.setattr(core_config, "APPROVED_ROOTS", [*core_config.APPROVED_ROOTS, str(tmp_path_factory.getbasetemp())])
-    yield
+    saved = core_config.APPROVED_ROOTS
+    core_config.APPROVED_ROOTS = [*saved, str(tmp_path_factory.getbasetemp())]
+    try:
+        yield
+    finally:
+        core_config.APPROVED_ROOTS = saved
 
 
 @pytest.fixture(autouse=True)
