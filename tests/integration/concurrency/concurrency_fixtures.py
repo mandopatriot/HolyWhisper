@@ -17,7 +17,7 @@ from urllib.parse import quote
 
 import pytest
 
-from modules.core import config, utils
+from modules.core import utils
 from modules.inference import scheduler
 from modules.inference.runtime import model_manager
 from tests.conftest import FlaskCompatibleClient
@@ -25,9 +25,14 @@ from whisper_pro_asr import create_app
 
 
 @pytest.fixture
-def sample_wav() -> Generator[str, None, None]:
-    """Generate a temporary sample WAV file for concurrency integration tests."""
-    file_path = os.path.abspath(os.path.join(str(config.PREPROCESSING_CACHE_DIR), f"sample_concurrency_{uuid.uuid4().hex}.wav"))
+def sample_wav(tmp_path_factory) -> Generator[str, None, None]:
+    """Generate a temporary sample WAV file for concurrency integration tests.
+
+    It lives in a media folder under pytest's base temp folder, which the suite approves as a
+    media root. The service's own directories (the preprocessing cache among them) are never
+    readable through a caller's local_path.
+    """
+    file_path = os.path.abspath(str(tmp_path_factory.mktemp("media") / f"sample_concurrency_{uuid.uuid4().hex}.wav"))
     create_test_wav_file(file_path, duration_sec=1.5)
     try:
         yield file_path

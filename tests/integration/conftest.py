@@ -14,7 +14,7 @@ from modules.api.routes import asr as routes_asr
 from modules.api.routes import detect as routes_detect
 from modules.api.routes import system as routes_system
 from modules.api.support import translation_guard
-from modules.core import whisper_family
+from modules.core import config, whisper_family
 from tests.conftest import FlaskCompatibleClient
 from whisper_pro_asr import create_app
 
@@ -35,10 +35,15 @@ _BAZARR_DETECTION_RESULT = {
 
 
 @pytest.fixture
-def bazarr_wav(tmp_path):
-    """Create a realistic WAV file simulating a Bazarr volume-mapped media path."""
+def bazarr_wav(tmp_path, monkeypatch):
+    """Create a realistic WAV file simulating a Bazarr volume-mapped media path.
+
+    The media folder is an approved root, as a mounted media library is in a real install
+    (auto-approved bind mount or WHISPER_APPROVED_ROOTS).
+    """
     media_dir = tmp_path / "media" / "movies"
     media_dir.mkdir(parents=True)
+    monkeypatch.setattr(config, "APPROVED_ROOTS", [*config.APPROVED_ROOTS, str(tmp_path / "media")])
     wav_file = media_dir / "Movie (2024).mkv"
     wav_file.write_bytes(b"RIFF" + b"\x00" * 40)
     return str(wav_file)

@@ -99,14 +99,22 @@ Transcribe audio to SRT/VTT/JSON with optional speaker diarization. All incoming
 - Media volume mounts are optional. When neither mapped path resolves, the uploaded `audio_file` is materialized under a writable temp dir (`TEMP_DIR`, falling back to `PERSISTENT_TEMP_DIR` if needed).
 - If neither path is usable, the service falls back to the uploaded payload (`audio_file`/`file`) when present.
 
-**Approved roots**. A `local_path` is only read when it resolves under an approved root, so
-this is what a request may ask the service to open on its behalf. The roots are the temp and
-persistent directories, the working directory, anything listed in `WHISPER_APPROVED_ROOTS`
-(comma-separated), and — by default — every non-system bind mount the container has, which is
-what makes a mounted media library work without further configuration. The auto-approved
-mounts are named in a startup log line. Set `WHISPER_AUTO_APPROVE_MOUNTS=false` to drop that
-last source and confine local-path reads to `WHISPER_APPROVED_ROOTS`; deployments that rely on
-local-path optimisation must then list their media roots explicitly.
+**Approved roots**. A `local_path` or `video_file` is only read when it resolves under an
+approved root, so this is what a request may ask the service to open on its behalf. Client paths
+are limited to media roots. The roots are anything listed in `WHISPER_APPROVED_ROOTS`
+(comma-separated) and, by default, every non-system bind mount the container has, which is what
+makes a mounted media library work without further configuration. The auto-approved mounts are
+named in a startup log line. Set `WHISPER_AUTO_APPROVE_MOUNTS=false` to drop that source and
+confine local-path reads to `WHISPER_APPROVED_ROOTS`. Deployments that rely on local-path
+optimisation must then list their media roots explicitly.
+
+The service's own directories are never readable this way, even when a root contains them or a
+mount covers them. That covers the data, state and log directories, the model cache, the models
+baked into the image (`/app/system_models`) and the legacy `/models/whisper-openvino` mount, the
+temp directories (`WHISPER_TEMP_DIR`, which defaults to `<system temp>/whisper`, and the
+persistent temp), the preprocessing cache, the runtime fallback folders and the working directory.
+The check runs on the resolved path, so a symlink from a media folder into one of them is refused
+too. Uploads the service saves itself are handled separately and aren't affected.
 
 **Parameters**:
 

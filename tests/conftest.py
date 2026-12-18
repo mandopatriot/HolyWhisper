@@ -17,6 +17,7 @@ import tests.conftest_bootstrap
 from modules.api.routes import asr as routes_asr
 from modules.api.routes import detect as routes_detect
 from modules.api.routes import system as routes_system
+from modules.core import config as core_config
 from modules.inference import scheduler
 from modules.inference.pipeline.vad import reset_vad_state
 from modules.inference.runtime import model_manager
@@ -220,6 +221,28 @@ def disable_engine_isolation():
     with mock.patch("modules.core.config.ISOLATE_ENGINES", False):
         with mock.patch("modules.core.config.ISOLATE_PREPROCESSING", False):
             yield
+
+
+@pytest.fixture(autouse=True)
+def approve_pytest_temp_as_media_root(tmp_path_factory):
+    """Treat pytest's base temp folder as a mounted media library.
+
+    Many tests write a file under ``tmp_path`` and send it as ``local_path`` or ``video_file``,
+    standing in for a file on a media mount. A caller's path only reaches the operator's roots,
+    so the base temp folder is added to ``APPROVED_ROOTS`` here. The service's own directories
+    stay refused even when they sit under it. Tests about the roots themselves set
+    ``APPROVED_ROOTS`` explicitly.
+
+    A plain save and restore, not ``monkeypatch``. Requesting ``monkeypatch`` here would set it up
+    before ``reset_module_state`` and tear it down after, so a test's own patches (such as
+    ``HARDWARE_UNITS``) would still be in place when that teardown rebuilds the scheduler.
+    """
+    saved = core_config.APPROVED_ROOTS
+    core_config.APPROVED_ROOTS = [*saved, str(tmp_path_factory.getbasetemp())]
+    try:
+        yield
+    finally:
+        core_config.APPROVED_ROOTS = saved
 
 
 @pytest.fixture(autouse=True)

@@ -77,8 +77,9 @@ class TestRealBazarrWireFormat:
         probed against it. Also asserts the request's encode=false raw-PCM input_flags
         (meant for the now-bypassed upload) are NOT applied to the video_file container
         -- that would make FFmpeg misinterpret a real media container as headerless PCM."""
-        real_video_file = tmp_path / "movies" / "Movie (2024).mkv"
-        real_video_file.parent.mkdir(parents=True)
+        # Under the media root bazarr_wav approves, where a real Bazarr video_file would be.
+        real_video_file = tmp_path / "media" / "movies" / "Real Movie (2024).mkv"
+        real_video_file.parent.mkdir(parents=True, exist_ok=True)
         real_video_file.write_bytes(b"REAL-VIDEO-CONTAINER-BYTES-NOT-THE-UPLOAD")
         resolved_video_path = str(real_video_file.resolve())
         materialized_upload: dict[str, str] = {}
@@ -163,8 +164,8 @@ class TestRealBazarrWireFormat:
 def test_local_path_outside_approved_roots_is_rejected(bazarr_client: FlaskCompatibleClient):
     """local_path is access-controlled (see get_approved_roots/is_path_approved in
     modules/api/support/local_path.py): a path-traversal-style local_path pointing at
-    an unmounted/unapproved location (e.g. outside TEMP_DIR/PERSISTENT_DIR/cwd/
-    APPROVED_ROOTS) must be rejected, not read, even if the file exists on disk."""
+    an unmounted/unapproved location (outside the operator's APPROVED_ROOTS, or inside one of
+    the service's own directories) must be rejected, not read, even if the file exists on disk."""
     resp = bazarr_client.post("/asr?local_path=/etc/passwd&output=json")
     assert resp.status_code == 400
     data = json.loads(resp.data)

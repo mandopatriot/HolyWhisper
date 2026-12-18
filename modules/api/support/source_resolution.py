@@ -198,9 +198,13 @@ def _trust_server_materialized_upload(audio_file, display_name: Optional[str], v
     may be ``PERSISTENT_TEMP_DIR`` after a tmpfs writability/space fallback. Re-gating them
     through ``resolve_local_path`` rejected our own files and then crashed in handle_upload.
     """
-    original_filename = getattr(audio_file, "original_filename", None)
-    if original_filename is None or not os.path.isfile(audio_file):
+    # Recognised by type (MaterializedUploadPath carries the attribute even when the client sent
+    # no filename), not by a non-empty name: a client's plain string path never has it, and an
+    # unnamed upload of our own must not fall through to the caller-path check, which refuses
+    # the service's temp directories.
+    if not hasattr(audio_file, "original_filename") or not os.path.isfile(audio_file):
         return None
+    original_filename = getattr(audio_file, "original_filename", None)
     return _finish_pre_materialized_upload(os.path.realpath(audio_file), display_name, original_filename, video_file)
 
 

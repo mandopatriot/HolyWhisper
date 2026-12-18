@@ -116,6 +116,11 @@ def _persistent_temp_dir(ov_cache_dir: str) -> str:
     return path
 
 
+def _image_temp_dir() -> str:
+    """The image's default ``WHISPER_TEMP_DIR`` (``/tmp/whisper``), built from the system temp root."""
+    return os.path.join(tempfile.gettempdir(), "whisper")
+
+
 def _temp_dir() -> str:
     """Resolve ``WHISPER_TEMP_DIR``, falling back when create/write fails.
 
@@ -128,7 +133,7 @@ def _temp_dir() -> str:
     not bare system temp. Runtime free-space / writability selection still happens later
     in ``resolve_temp_dir`` / ``get_temp_dir``, which may choose ``PERSISTENT_TEMP_DIR``.
     """
-    path = os.environ.get("WHISPER_TEMP_DIR", tempfile.gettempdir())
+    path = os.environ.get("WHISPER_TEMP_DIR", _image_temp_dir())
     fallback = _whisper_owned_temp_fallback()
     try:
         os.makedirs(path, exist_ok=True)
@@ -177,8 +182,15 @@ def resolve_runtime_dirs() -> dict[str, object]:
         os.path.join(runtime_fallback_root, "logs"),
     )
 
-    approved_roots = [p.strip() for p in os.environ.get("WHISPER_APPROVED_ROOTS", "").split(",") if p.strip()]
-    approved_roots.extend(_auto_approved_mount_roots())
+    temp_dir = _temp_dir()
+    persistent_temp_dir = _persistent_temp_dir(ov_cache_dir)
+    own_dirs = [
+        persistent_dir, ov_cache_dir, state_dir, log_dir, persistent_temp_dir, temp_dir,
+        _image_temp_dir(), runtime_fallback_root, os.getcwd(),
+    ]  # fmt: skip
+    explicit_roots = [p.strip() for p in os.environ.get("WHISPER_APPROVED_ROOTS", "").split(",") if p.strip()]
+    warn_broad_roots(explicit_roots, [*own_dirs, tempfile.gettempdir()])
+    approved_roots = [*explicit_roots, *_auto_approved_mount_roots(own_dirs)]
 
     return {
         "RUNTIME_FALLBACK_ROOT": runtime_fallback_root,
@@ -188,13 +200,13 @@ def resolve_runtime_dirs() -> dict[str, object]:
         "STATE_DIR": state_dir,
         "LOG_DIR": log_dir,
         "APPROVED_ROOTS": approved_roots,
-        "TEMP_DIR": _temp_dir(),
+        "TEMP_DIR": temp_dir,
         "TEMP_DIR_MIN_FREE_BYTES": _temp_min_free_mb() * 1024 * 1024,
-        "PERSISTENT_TEMP_DIR": _persistent_temp_dir(ov_cache_dir),
+        "PERSISTENT_TEMP_DIR": persistent_temp_dir,
     }
 
 
-def _auto_approved_mount_roots() -> list[str]:
+def _auto_approved_mount_roots(own_dirs: list[str] | None = None) -> list[str]:
     """Bind mounts to admit as approved roots, and a log line saying which.
 
     APPROVED_ROOTS decides which caller-supplied ``local_path`` values the API will read from
@@ -210,7 +222,7 @@ def _auto_approved_mount_roots() -> list[str]:
     """
     if os.environ.get("WHISPER_AUTO_APPROVE_MOUNTS", "true").strip().lower() in ("0", "false", "no", "off"):
         return []
-    roots = get_custom_mount_points()
+    roots = _without_own_dirs(get_custom_mount_points(), own_dirs or [])
     if roots:
         # Logged rather than assumed: an implicit authorisation nobody can see is one nobody
         # can review, and this is the line that makes it reviewable.
@@ -221,6 +233,48 @@ def _auto_approved_mount_roots() -> list[str]:
             ", ".join(roots),
         )
     return roots
+
+
+def _is_within(path: str, root: str) -> bool:
+    return path == root or path.startswith(os.path.join(root, ""))
+
+
+def warn_broad_roots(roots: list[str], own_dirs: list[str]) -> list[str]:
+    """Warn at startup about each approved root that contains the service's own folders.
+
+    Client paths under those folders are refused anyway (``is_path_approved``), but that's a
+    deny-list, so a narrow root is the safer setting. Returns the roots it warned about.
+    """
+    service = sorted({os.path.realpath(d) for d in filter(None, own_dirs)})
+    warned = []
+    for root in roots:
+        contained = _dirs_within(service, os.path.realpath(root))
+        if contained:
+            logger.warning(
+                "[Config] Approved root %s contains service folders (%s). Client paths under them are refused, "
+                "but consider a narrower root.",
+                root,
+                ", ".join(contained),
+            )
+            warned.append(root)
+    return warned
+
+
+def _dirs_within(dirs: list[str], root: str) -> list[str]:
+    return [d for d in dirs if _is_within(d, root)]
+
+
+def _without_own_dirs(mounts: list[str], own_dirs: list[str]) -> list[str]:
+    """Drop the service's own mounts (data, model cache, temp). They hold its state, not media.
+
+    A caller's path never reaches them, so they're left out of the approved roots and the log line.
+    """
+    own = [os.path.realpath(d) for d in filter(None, own_dirs)]
+    return [m for m in mounts if not _under_any(os.path.realpath(m), own)]
+
+
+def _under_any(path: str, roots: list[str]) -> bool:
+    return any(_is_within(path, root) for root in roots)
 
 
 def preprocessing_cache_dir(base: str) -> str:
