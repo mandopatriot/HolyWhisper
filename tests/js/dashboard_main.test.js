@@ -177,6 +177,7 @@ describe("main.js", () => {
       Event: dom.window.Event,
       setTimeout,
       clearTimeout,
+      AbortController,
       setInterval,
       clearInterval,
       expandedElements: new Set(),
@@ -878,9 +879,10 @@ describe("main.js", () => {
     context.showTab("history");
     await Promise.resolve();
     await Promise.resolve();
-    expect(fetchMock).toHaveBeenCalledWith("/history", {
-      headers: { "X-Requested-With": "XMLHttpRequest" },
-    });
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/history",
+      expect.objectContaining({ headers: { "X-Requested-With": "XMLHttpRequest" } })
+    );
 
     const card = dom.window.document.createElement("div");
     card.className = "task-card";

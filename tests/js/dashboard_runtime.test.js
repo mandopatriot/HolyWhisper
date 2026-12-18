@@ -74,6 +74,8 @@ describe("runtime.js", () => {
       Date,
       Math,
       setTimeout,
+      clearTimeout,
+      AbortController,
       fetch: fetchMock,
       refreshEnabled: true,
       currentTab: "active",
@@ -422,7 +424,7 @@ describe("runtime.js", () => {
         url === "/history" ? { ok: true, json: async () => history } : { ok: true, json: async () => buildStatusData() }
       );
       await context.updateStats();
-      expect(fetchMock).toHaveBeenCalledWith("/history", { headers: expect.any(Object) });
+      expect(fetchMock).toHaveBeenCalledWith("/history", expect.objectContaining({ headers: expect.any(Object) }));
       expect(evalInContext(context, "fullTaskHistory")).toEqual(history);
     });
 
@@ -496,6 +498,46 @@ describe("runtime.js", () => {
       const rendered = context._renderActiveTaskList.mock.calls[0][0].tasks;
       expect(rendered[0]).toMatchObject({ task_id: "open-1", live_text: "words", logs: ["l1"] });
       expect(rendered[1].live_text).toBeUndefined();
+    });
+
+    it("refreshes once while paused when forced (a task section was opened)", async () => {
+      evalInContext(context, "refreshEnabled = false");
+      await context.updateStats({ force: true });
+      expect(fetchMock).toHaveBeenCalledWith("/status", { headers: expect.any(Object) });
+    });
+
+    it("keeps an open task's last detail when the next detail fetch fails", async () => {
+      const status = buildStatusData();
+      status.tasks = [{ task_id: "open-1" }];
+      let detailCalls = 0;
+      fetchMock.mockImplementation(async (url) => {
+        if (url === "/history") return { ok: true, json: async () => [] };
+        if (String(url).startsWith("/system/tasks/")) {
+          detailCalls += 1;
+          if (detailCalls > 1) throw new Error("network down");
+          return { ok: true, json: async () => ({ live_text: "words", logs: ["l1"] }) };
+        }
+        return { ok: true, json: async () => JSON.parse(JSON.stringify(status)) };
+      });
+      evalInContext(context, `expandedElements.add("task-0_live")`);
+      await context.updateStats();
+      await context.updateStats();
+      const second = context._renderActiveTaskList.mock.calls[1][0].tasks[0];
+      expect(second).toMatchObject({ live_text: "words", logs: ["l1"] });
+    });
+
+    it("renders /status when /history stalls, once the admin fetch times out", async () => {
+      context.setTimeout = (fn) => setTimeout(fn, 5);  // the 5 s bound, shortened for the test
+      fetchMock.mockImplementation((url, options) => {
+        if (url === "/history") {
+          return new Promise((resolve, reject) => {
+            options.signal.addEventListener("abort", () => reject(new Error("aborted")));
+          });
+        }
+        return Promise.resolve({ ok: true, json: async () => buildStatusData() });
+      });
+      await context.updateStats();
+      expect(dom.window.document.getElementById("app-version").innerText).toBe("Version 1.3.0");
     });
 
     it("swallows unexpected errors without throwing", async () => {

@@ -211,9 +211,9 @@ MISSING_API_KEY_WARNING = (
     "are reachable without authentication. Set API_KEY before publishing the service beyond localhost."
 )
 MISSING_ADMIN_KEY_WARNING = (
-    "[Security] ADMIN_API_KEY is not set: settings, purge, log-download, task history and task "
-    "detail routes are guarded only by an Origin/Referer check, which is not authentication. Set "
-    "ADMIN_API_KEY before publishing the service beyond localhost."
+    "[Security] ADMIN_API_KEY is not set: settings, purge and log-download routes (and task history "
+    "and detail, unless API_KEY is set) are guarded only by an Origin/Referer check, which is not "
+    "authentication. Set ADMIN_API_KEY before publishing the service beyond localhost."
 )
 
 
@@ -270,6 +270,23 @@ def verify_admin_request(request: Request) -> Optional[tuple[str, int]]:
             return ("Unauthorized: Valid Admin API key required", 401)
         return None
 
+    return _verify_csrf_origin(request)
+
+
+def verify_task_data_request(request: Request) -> Optional[tuple[str, int]]:
+    """Verify a request for task history or detail (transcripts, logs, caller details).
+
+    The admin key when ADMIN_API_KEY is set, otherwise API_KEY when that is set (as these routes
+    had before they moved behind the admin check), otherwise the same-origin check. So the
+    protection is never weaker than with API_KEY alone.
+    """
+    if get_admin_api_key():
+        return verify_admin_request(request)
+    api_key = get_api_key()
+    if api_key:
+        if not verify_auth_token(extract_auth_token(request), api_key):
+            return ("Unauthorized: Valid API key required", 401)
+        return None
     return _verify_csrf_origin(request)
 
 

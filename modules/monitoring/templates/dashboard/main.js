@@ -48,7 +48,7 @@ function handleToggle(id, isOpen, detailsEl) {
         expandedElements.add(id);
         // A task's live text and logs are fetched only while its section is open: refresh now.
         if (id.endsWith('_live') || id.endsWith('_logs')) {
-            void updateStats();
+            void updateStats({ force: true });
         }
         setTimeout(() => {
             const taskCard = detailsEl ? detailsEl.closest('.task-card') : null;

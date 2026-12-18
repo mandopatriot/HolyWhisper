@@ -33,8 +33,8 @@ services:
     # (mkdir -p model_cache data) and set USER_ID and GROUP_ID (id -u, id -g) in .env.
     user: "${USER_ID:?set USER_ID in .env}:${GROUP_ID:?set GROUP_ID in .env}"
     ports:
-      # Reachable from other machines? Set BOTH API_KEY (history, transcription) and
-      # ADMIN_API_KEY (settings, logs, purge). Use "127.0.0.1:9000:9000" to keep it local.
+      # Reachable from other machines? Set BOTH API_KEY (status, transcription) and
+      # ADMIN_API_KEY (history, settings, logs, purge). Use "127.0.0.1:9000:9000" to keep it local.
       - "9000:9000"
     restart: unless-stopped
 

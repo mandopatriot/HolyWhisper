@@ -16,8 +16,9 @@ function _renderStatusData(data) {
     _renderLastUpdate();
 }
 
-async function updateStats() {
-    if (!refreshEnabled) return;
+// force: one refresh even while Refresh is paused (opening a task's live or log section).
+async function updateStats(options = {}) {
+    if (!refreshEnabled && !options.force) return;
     const requestSeq = ++latestStatusRequestSeq;
     try {
         const data = await _loadStatusWithDetails(requestSeq);
@@ -40,9 +41,23 @@ async function _loadStatusWithDetails(requestSeq) {
     return requestSeq === latestStatusRequestSeq ? data : null;
 }
 
+// The admin-only requests are bounded, so a stalled one can't hold up the /status render.
+const ADMIN_FETCH_TIMEOUT_MS = 5000;
+
+async function _fetchAdmin(url) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), ADMIN_FETCH_TIMEOUT_MS);
+    try {
+        return await fetch(url, { headers: getAuthHeaders(null, true), signal: controller.signal });
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+// Never throws: a failed /history must not keep a good /status from rendering.
 async function _fetchHistoryData() {
     try {
-        const response = await fetch('/history', { headers: getAuthHeaders(null, true) });
+        const response = await _fetchAdmin('/history');
         if (!response.ok) {
             console.warn('History fetch failed:', response.status, response.statusText);
             return null;
@@ -66,21 +81,31 @@ function _isTaskSectionOpen(domKey) {
     return expandedElements.has(`${domKey}_live`) || expandedElements.has(`${domKey}_logs`);
 }
 
+// The last detail seen per task: a failed fetch reuses it, so an open panel isn't blanked.
+const lastTaskDetails = new Map();
+const LAST_TASK_DETAILS_LIMIT = 20;
+
 // Never throws: one task's failed detail must not keep the rest of the refresh from rendering.
 async function _attachTaskDetail(task) {
     if (!task.task_id) {
         return;
     }
     try {
-        const response = await fetch(`/system/tasks/${encodeURIComponent(task.task_id)}`, { headers: getAuthHeaders(null, true) });
-        if (!response.ok) {
-            return;
+        const response = await _fetchAdmin(`/system/tasks/${encodeURIComponent(task.task_id)}`);
+        if (response.ok) {
+            _rememberTaskDetail(task.task_id, await response.json());
         }
-        const detail = await response.json();
-        task.live_text = detail.live_text;
-        task.logs = detail.logs;
     } catch (e) {
         console.warn('Task detail fetch failed:', e);
+    }
+    Object.assign(task, lastTaskDetails.get(task.task_id) || {});
+}
+
+function _rememberTaskDetail(taskId, detail) {
+    lastTaskDetails.delete(taskId);
+    lastTaskDetails.set(taskId, { live_text: detail.live_text, logs: detail.logs });
+    if (lastTaskDetails.size > LAST_TASK_DETAILS_LIMIT) {
+        lastTaskDetails.delete(lastTaskDetails.keys().next().value);
     }
 }
 

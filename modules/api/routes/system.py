@@ -152,9 +152,9 @@ def get_history(request: Request):
     Retrieve full task history
     ---
     Get the list of recently completed and active tasks: transcripts, logs and caller details
-    included, so it needs the admin key when ADMIN_API_KEY is set.
+    included, so it needs the admin key when ADMIN_API_KEY is set, otherwise API_KEY when set.
     """
-    auth_err = security.verify_admin_request(request)
+    auth_err = security.verify_task_data_request(request)
     if auth_err:
         return JSONResponse(content={"error": auth_err[0]}, status_code=auth_err[1])
     return history_manager.get_history()
@@ -167,7 +167,7 @@ def get_task_detail(request: Request, task_id: str):
     ---
     The dashboard's live panel reads these here, since /status leaves them out.
     """
-    auth_err = security.verify_admin_request(request)
+    auth_err = security.verify_task_data_request(request)
     if auth_err:
         return JSONResponse(content={"error": auth_err[0]}, status_code=auth_err[1])
     detail = telemetry.get_task_detail(task_id)

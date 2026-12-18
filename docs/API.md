@@ -355,10 +355,10 @@ curl -X POST -H "Content-Type: application/json" -H "X-API-Key: <ADMIN_KEY>" \
 ### `GET /history`
 
 Retrieves the full list of completed and active tasks from persistent storage, with their
-transcripts, logs and caller details. `/system/history` is an alias. It's an admin route: with
-`ADMIN_API_KEY` set it needs that key, and without one it answers only a same-origin request (an
-`Origin` or `Referer` from the dashboard's host). Those headers can be forged by any client that
-isn't a browser, so the history is only really private with `ADMIN_API_KEY` set.
+transcripts, logs and caller details. `/system/history` is an alias. It needs the admin key when
+`ADMIN_API_KEY` is set, otherwise the `API_KEY` when that's set, and with neither it answers only a
+same-origin request (an `Origin` or `Referer` from the dashboard's host). Those headers can be
+forged by any client that isn't a browser, so set `ADMIN_API_KEY` to keep the history private.
 
 ```bash
 curl -H "X-API-Key: <ADMIN_KEY>" http://localhost:9000/history
@@ -366,7 +366,7 @@ curl -H "X-API-Key: <ADMIN_KEY>" http://localhost:9000/history
 
 ### `GET /system/tasks/{task_id}`
 
-One active task's `live_text` and `logs`, for the dashboard's live panel. Same admin check as
+One active task's `live_text` and `logs`, for the dashboard's live panel. Same key check as
 `/history`. An unknown or finished task answers 404.
 
 ### `POST /system/history/clear`
@@ -409,8 +409,8 @@ curl http://localhost:9000/help
 
 When configured via environment variables, the service supports API key authentication:
 
-- **`API_KEY`**: Secures transcription, language detection and status endpoints.
-- **`ADMIN_API_KEY`**: Distinct administrative credential that must be set explicitly. Secures `/history`, `/system/history`, `/system/tasks/{task_id}`, `/system/settings`, `/system/history/clear`, `/system/telemetry/clear`, `/system/cleanup`, and `/logs/download`. It does not fall back to `API_KEY`.
+- **`API_KEY`**: Secures transcription, language detection and status endpoints, and task history and detail when `ADMIN_API_KEY` isn't set.
+- **`ADMIN_API_KEY`**: Distinct administrative credential that must be set explicitly. Secures `/history`, `/system/history`, `/system/tasks/{task_id}` (in place of `API_KEY`), `/system/settings`, `/system/history/clear`, `/system/telemetry/clear`, `/system/cleanup`, and `/logs/download`. It does not fall back to `API_KEY`.
 
 Pass the key using either standard header:
 
