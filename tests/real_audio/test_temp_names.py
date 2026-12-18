@@ -89,8 +89,8 @@ class _Watcher(threading.Thread):
         data, offset = os.read(self.fd, 1 << 16), 0
         while offset < len(data):
             handle, mask, _cookie, size = _EVENT.unpack_from(data, offset)
-            name = data[offset + _EVENT.size : offset + _EVENT.size + size].rstrip(b"\0").decode()
-            offset += _EVENT.size + size
+            start, offset = offset + _EVENT.size, offset + _EVENT.size + size
+            name = data[start:offset].rstrip(b"\0").decode()
             folder, parent = self.watches.get(handle, (None, None))
             if folder is None or not name:
                 continue
