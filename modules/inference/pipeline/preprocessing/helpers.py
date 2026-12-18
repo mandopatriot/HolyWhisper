@@ -258,17 +258,25 @@ def _log_no_space_fallback(out_dir: str, disk_usage_fn=None):
     )
 
 
-def stem_resolution_candidates(effective_sep, source_audio_path, candidate_dirs_fn):
-    """Build ordered candidate directories for resolving generated stem paths."""
+def stem_resolution_candidates(effective_sep, candidate_dirs_fn):
+    """Ordered directories a generated stem may be in: the run's output dir, then the fallback output dirs.
+
+    Never the source file's own folder. The source can be a client's file (a full-band WAV goes to
+    separation unconverted), and a stem resolved there is tracked and deleted at request cleanup.
+    """
     candidates = []
     run_output_dir = getattr(effective_sep, "output_dir", None)
     if run_output_dir:
         candidates.append(run_output_dir)
     candidates.extend(candidate_dirs_fn())
-    source_parent = os.path.dirname(source_audio_path)
-    if source_parent:
-        candidates.append(source_parent)
     return candidates
+
+
+def is_inside_any(path, dirs) -> bool:
+    """True when the resolved path is one of the directories or inside one."""
+    real = os.path.realpath(path)
+    roots = [os.path.realpath(d) for d in dirs if d]
+    return any(real == root or real.startswith(os.path.join(root, "")) for root in roots)
 
 
 def existing_stem_candidates(path_value, base_dirs):

@@ -382,13 +382,13 @@ def test_ensure_openvino_onnxruntime_does_not_reload_when_device_is_cuda():
     mock_reload.assert_not_called()
 
 
-def test_stem_resolution_candidates_include_output_cache_and_source_parent():
-    """Stem lookup candidate ordering should include output dir, cache dirs, and source parent."""
+def test_stem_resolution_candidates_are_the_output_and_cache_dirs_only():
+    """Stem lookup searches the run's output dir first, then the cache dirs, never the source's folder."""
     sep = mock.MagicMock()
     sep.output_dir = "out-dir"
-    candidates = preprocessing._stem_resolution_candidates(sep, "parent/input.wav")
+    candidates = preprocessing._stem_resolution_candidates(sep)
     assert candidates[0] == "out-dir"
-    assert "parent" in candidates
+    assert candidates[1:] == preprocessing._candidate_output_dirs()
 
 
 def test_load_separator_model_non_openvino_exception_sets_separator_none(prep_manager):

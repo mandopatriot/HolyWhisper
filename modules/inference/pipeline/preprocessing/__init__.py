@@ -26,6 +26,7 @@ from . import init_locks, isolation_policy
 from . import provider as preprocessing_provider
 from .helpers import apply_onnx_optimizations as _apply_onnx_optimizations
 from .helpers import existing_stem_candidates as _existing_stem_candidates_impl
+from .helpers import is_inside_any as _is_inside_any
 from .helpers import log_isolation_complete as _log_isolation_complete_impl
 from .helpers import rebind_replaced_onnxruntime as _rebind_replaced_onnxruntime
 from .helpers import run_optional_yield as _run_optional_yield_impl
@@ -44,6 +45,10 @@ _isolation_supported = isolation_policy.isolation_supported
 #: OpenVINO session creation is serialised per accelerator family; see init_locks.
 _openvino_init_lock_for = init_locks.lock_for
 _openvino_init_lock_key = init_locks.lock_key
+
+
+class StemOutsideServiceFoldersError(RuntimeError):
+    """A UVR stem resolved outside the service's own output folders. It's neither used nor deleted."""
 
 
 class UVRAcceleratorUnavailableError(RuntimeError):
@@ -242,9 +247,9 @@ def _try_openvino_candidate_load(separator, device_id: str, candidate: str, firs
     return preprocessing_execution.try_openvino_candidate_load(separator, device_id, candidate, first_error)
 
 
-def _stem_resolution_candidates(effective_sep, source_audio_path):
-    """Compatibility wrapper retained for tests and legacy callers."""
-    return _stem_resolution_candidates_impl(effective_sep, source_audio_path, _candidate_output_dirs)
+def _stem_resolution_candidates(effective_sep):
+    """Ordered candidate output directories for a UVR stem (never the source file's folder)."""
+    return _stem_resolution_candidates_impl(effective_sep, _candidate_output_dirs)
 
 
 def create_manager(assigned_unit=None):
@@ -482,15 +487,19 @@ class PreprocessingManager:
             separate_with_fallback=_separate_with_fallback,
         )
 
-    def _resolve_stem_path(self, path_value, effective_sep, source_audio_path):
-        """Resolve absolute output path for a UVR stem, including fallback output directories."""
-        if os.path.isabs(path_value):
-            return path_value
+    def _resolve_stem_path(self, path_value, effective_sep, _source_audio_path):
+        """Resolve a UVR stem's absolute path, only ever inside the service's own output folders.
 
-        resolved_candidates = _stem_resolution_candidates_impl(effective_sep, source_audio_path, _candidate_output_dirs)
-        for candidate in _existing_stem_candidates_impl(path_value, resolved_candidates):
-            return candidate
-        return str(CACHE_DIR / path_value)
+        The path is tracked and deleted at request cleanup, so one outside those folders (a client's
+        media folder, say) is refused rather than returned. The source path is accepted for the
+        callers' signature but never searched: the source can be a client's own file.
+        """
+        dirs = _stem_resolution_candidates(effective_sep)
+        found = next(_existing_stem_candidates_impl(path_value, dirs), None)
+        resolved = path_value if os.path.isabs(path_value) else found or str(CACHE_DIR / path_value)
+        if not _is_inside_any(resolved, [*dirs, str(CACHE_DIR)]):
+            raise StemOutsideServiceFoldersError("UVR stem resolved outside the service's output folders; not using or deleting it")
+        return resolved
 
     def _run_preprocess_pipeline(self, audio_path, yield_cb=None, stage=_DEFAULT_STAGE):
         """Run the vocal-separation preprocessing pipeline and return resolved output path."""
@@ -522,6 +531,9 @@ class PreprocessingManager:
             return self._handle_preprocess_error(audio_path, yield_cb, e, stage=stage)
 
     def _handle_preprocess_error(self, audio_path, yield_cb, error: Exception, stage=_DEFAULT_STAGE):
+        if isinstance(error, StemOutsideServiceFoldersError):  # not a device problem, so no CPU retry
+            logger.error("[UVR] %s", error)
+            return audio_path
         if isinstance(error, UVRAcceleratorUnavailableError) or self._should_cpu_fallback(error):
             return self._run_cpu_fallback(audio_path, yield_cb, error, stage=stage)
         logger.error("[UVR] Processing failed on %s: %s", self._device_id, error)
