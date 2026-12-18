@@ -139,3 +139,10 @@ def test_finishing_a_task_never_raises_and_still_removes_its_folder(folders, mon
     with mock.patch.object(job_temp, "sample", side_effect=RuntimeError("boom")):
         job_temp.finish(T3, [], folders.tmpfs, folders.persistent)
     assert not job_temp.os.path.exists(folder)
+
+
+def test_sampling_never_fails_the_task(tmp_path):
+    """Sampling runs inside the task's progress updates: an odd path list must not raise."""
+    job_temp.sample(T1, [object()], str(tmp_path))
+    job_temp.sample(T1, None, str(tmp_path))
+    job_temp.log_peak(T1)

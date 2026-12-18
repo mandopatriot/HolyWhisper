@@ -159,8 +159,12 @@ def sample(task_id, paths, temp_dir: str) -> None:
     much of the temp folder is in use (all jobs; on a tmpfs, the RAM it actually takes)."""
     if not task_id:
         return
-    tracked = sum(_size(path) for path in paths if path)
-    used = _used(temp_dir)
+    try:
+        tracked = sum(_size(path) for path in list(paths) if path)
+        used = _used(temp_dir)
+    except _ANY_EXCEPTION as exc:  # sampling runs inside the task: it must never fail the task
+        logger.debug("[Temp] Could not sample temp use: %s", exc)
+        return
     with _LOCK:
         old_tracked, old_used = _PEAKS.get(task_id, (0, 0))
         _PEAKS[task_id] = (max(tracked, old_tracked), max(used, old_used))
