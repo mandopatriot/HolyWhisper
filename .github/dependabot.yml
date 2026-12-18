@@ -27,7 +27,7 @@ updates:
     groups:
       gpu-ml:  # every update type: these wait for a hardware check either way
         patterns: ["openvino*", "torch*", "onnxruntime*", "ctranslate2", "faster-whisper", "transformers",
-                   "nemo*", "numpy", "nvidia-*", "intel-*", "lightning", "pyannote*", "whisperx"]
+                   "nemo*", "numpy", "nvidia-*", "intel-*", "lightning", "pyannote*", "whisperx", "cuda-*", "triton"]
       python:
         update-types: [minor, patch]
         patterns: ["*"]
@@ -49,7 +49,7 @@ updates:
     groups:
       gpu-ml:  # every update type: these wait for a hardware check either way
         patterns: ["openvino*", "torch*", "onnxruntime*", "ctranslate2", "faster-whisper", "transformers",
-                   "nemo*", "numpy", "nvidia-*", "intel-*", "lightning", "pyannote*", "whisperx"]
+                   "nemo*", "numpy", "nvidia-*", "intel-*", "lightning", "pyannote*", "whisperx", "cuda-*", "triton"]
       python:
         update-types: [minor, patch]
         patterns: ["*"]
@@ -68,7 +68,7 @@ updates:
     groups:
       gpu-ml:  # every update type: these wait for a hardware check either way
         patterns: ["openvino*", "torch*", "onnxruntime*", "ctranslate2", "faster-whisper", "transformers",
-                   "nemo*", "numpy", "nvidia-*", "intel-*", "lightning", "pyannote*", "whisperx"]
+                   "nemo*", "numpy", "nvidia-*", "intel-*", "lightning", "pyannote*", "whisperx", "cuda-*", "triton"]
       python:
         update-types: [minor, patch]
         patterns: ["*"]
