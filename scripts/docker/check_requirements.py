@@ -1,0 +1,91 @@
+"""Fail the build when installed packages don't satisfy each other's requirements.
+
+Like ``pip check``, but it can look at one ``--target`` directory alone, and it accepts packages
+the build removes on purpose. The WhisperX stack is installed with ``--no-deps`` into its own
+directory, so pip never checks that its lock is consistent. A single-package bump there (one
+opentelemetry package without the rest of its family) would otherwise ship without an error.
+
+Usage:
+  check_requirements.py [--path DIR] [--allow-missing NAME ...]
+
+--path            check only the distributions in DIR (default: everything on sys.path)
+--allow-missing   a package the build removes deliberately (diffq, onnxruntime*). A requirement
+                  on it isn't an error when it's absent, but a wrong version still is.
+"""
+
+from __future__ import annotations
+
+import argparse
+import fnmatch
+import sys
+from importlib import metadata
+
+try:
+    from packaging.markers import default_environment
+    from packaging.requirements import InvalidRequirement, Requirement
+    from packaging.utils import canonicalize_name
+except ImportError:  # the build stages have pip, which vendors packaging
+    from pip._vendor.packaging.markers import default_environment
+    from pip._vendor.packaging.requirements import InvalidRequirement, Requirement
+    from pip._vendor.packaging.utils import canonicalize_name
+
+
+def installed(path: str | None) -> dict[str, metadata.Distribution]:
+    dists = metadata.distributions(path=[path]) if path else metadata.distributions()
+    found = {}
+    for dist in dists:
+        name = dist.metadata["Name"]
+        if name:
+            found.setdefault(canonicalize_name(name), dist)
+    return found
+
+
+def _applies(requirement: Requirement) -> bool:
+    if requirement.marker is None:
+        return True
+    environment = dict(default_environment(), extra="")
+    return requirement.marker.evaluate(environment)
+
+
+def problems(dists: dict[str, metadata.Distribution], allow_missing: list[str]) -> list[str]:
+    found = []
+    for name, dist in sorted(dists.items()):
+        for text in dist.requires or []:
+            try:
+                requirement = Requirement(text)
+            except InvalidRequirement:
+                continue
+            if _applies(requirement):
+                issue = _check(requirement, dists, allow_missing)
+                if issue:
+                    found.append(f"{name} {dist.version} requires {requirement}, {issue}")
+    return found
+
+
+def _check(requirement: Requirement, dists: dict[str, metadata.Distribution], allow_missing: list[str]) -> str | None:
+    wanted = canonicalize_name(requirement.name)
+    dist = dists.get(wanted)
+    if dist is None:
+        allowed = any(fnmatch.fnmatch(wanted, canonicalize_name(pattern)) for pattern in allow_missing)
+        return None if allowed else "which is not installed"
+    if requirement.specifier and not requirement.specifier.contains(dist.version, prereleases=True):
+        return f"but {dist.version} is installed"
+    return None
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--path")
+    parser.add_argument("--allow-missing", nargs="*", default=[])
+    args = parser.parse_args()
+    dists = installed(args.path)
+    found = problems(dists, args.allow_missing)
+    where = args.path or "sys.path"
+    if found:
+        print(f"check_requirements: {len(found)} unmet requirement(s) in {where}:", *found, sep="\n  ")
+        sys.exit(1)
+    print(f"check_requirements: {len(dists)} packages in {where}, every requirement met")
+
+
+if __name__ == "__main__":
+    main()
