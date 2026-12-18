@@ -132,7 +132,10 @@ def test_the_sweep_leaves_other_folders_and_links_alone(folders, tmp_path):
     assert sorted(job_temp.os.listdir(parent)) == ["job_backup", f"job_{T2}"]
 
 
-def test_finishing_a_task_never_raises(folders):
-    """A failure in the bookkeeping is logged, so the scheduler always finalizes the task."""
+def test_finishing_a_task_never_raises_and_still_removes_its_folder(folders, monkeypatch):
+    """A failure in the bookkeeping is logged, the task is finalized, and its folder still goes."""
+    monkeypatch.setattr(utils.THREAD_CONTEXT, "task_id", T3, raising=False)
+    folder = job_temp.choose(folders.persistent_temp, folders.persistent_temp, folders.persistent)
     with mock.patch.object(job_temp, "sample", side_effect=RuntimeError("boom")):
         job_temp.finish(T3, [], folders.tmpfs, folders.persistent)
+    assert not job_temp.os.path.exists(folder)

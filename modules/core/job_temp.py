@@ -83,9 +83,10 @@ def finish(task_id, tracked, temp_dir: str, persistent_dir: str) -> None:
     try:
         sample(task_id, tracked, temp_dir)
         log_peak(task_id)
-        remove_job_dir(persistent_dir, task_id)
     except _ANY_EXCEPTION as exc:
         logger.warning("[Temp] Temp bookkeeping for task %s failed: %s", task_id, exc)
+    finally:
+        remove_job_dir(persistent_dir, task_id)  # rmtree ignores errors: the folder always goes
 
 
 def _is_job_dir(path: str) -> bool:
