@@ -246,4 +246,6 @@ omit = ["tests/*", "*/tests/*", "*/__pycache__/*", "./_*"]
 # (bulk and serial) run. The 90% gate runs once, via `coverage report --fail-under=90` in
 # tests/run_suite.sh after `coverage combine`.
 show_missing = true
-exclude_lines = ["pragma: no cover", "raise NotImplementedError"]
+# Setting exclude_lines replaces coverage's default exclusion marker, so that marker excludes
+# nothing here. scripts/ci/check-inline-ignores.py bans it in the code anyway.
+exclude_lines = ["raise NotImplementedError"]
