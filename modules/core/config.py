@@ -14,6 +14,7 @@ from modules.core.config_helpers import (
     detect_hardware,
     get_unit_limit,
     resolve_thread_limits,
+    source_link,
 )
 from modules.core.constants import HALLUCINATION_PHRASES
 from modules.core.mount_helpers import get_custom_mount_points, resolve_temp_dir
@@ -43,6 +44,11 @@ VERSION_DISPLAY = f"{VERSION} {IMAGE_EDITION}" if IMAGE_EDITION else VERSION
 #: The commit the image was built from (WHISPER_BUILD build arg), so an HTTP check can tell
 #: two builds of the same version and edition apart. Empty when not set.
 IMAGE_BUILD = os.environ.get("WHISPER_BUILD", "").strip()
+#: Where this service's source is, offered to every user (AGPL-3.0 section 13). A fork points it at its own.
+SOURCE_URL = os.environ.get("HOLYWHISPER_SOURCE_URL", "https://github.com/mandopatriot/HolyWhisper").strip().rstrip("/")
+#: The source of the running version: the build's commit when WHISPER_BUILD is a commit sha, else the repository.
+SOURCE_LINK = source_link(SOURCE_URL, IMAGE_BUILD)
+LICENCE = "AGPL-3.0-only"
 HARDWARE_UNITS: list[dict[str, str]] = []  # Global registry for accelerator orchestration
 DIARIZATION_HF_TOKEN = os.environ.get("DIARIZATION_HF_TOKEN", "").strip()
 

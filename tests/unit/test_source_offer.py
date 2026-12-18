@@ -1,0 +1,47 @@
+"""The service offers its source to every user (AGPL-3.0 section 13): a dashboard link and /status fields."""
+
+import json
+import pytest
+
+from modules.core import config
+from modules.core.config_helpers import source_link
+from modules.monitoring import dashboard_ui, telemetry
+
+
+@pytest.mark.parametrize(
+    ("build", "expected"),
+    [
+        ("0283ff6", "https://example.org/fork/tree/0283ff6"),
+        ("a" * 40, "https://example.org/fork/tree/" + "a" * 40),
+        ("", "https://example.org/fork"),
+        ("none", "https://example.org/fork"),
+        ("0283ff6; rm -rf /", "https://example.org/fork"),
+    ],
+)
+def test_the_link_names_the_running_commit_when_the_build_is_a_sha(build, expected):
+    """A commit sha links to that commit's tree; anything else falls back to the repository."""
+    assert source_link("https://example.org/fork/", build) == expected
+
+
+def test_the_dashboard_links_to_the_source(monkeypatch):
+    """The dashboard's footer links to the source of the running version."""
+    monkeypatch.setattr(config, "SOURCE_LINK", "https://example.org/fork/tree/0283ff6")
+    page = dashboard_ui.get_dashboard_html()
+    assert 'href="https://example.org/fork/tree/0283ff6"' in page
+    assert "{{SOURCE_LINK}}" not in page
+
+
+def test_the_status_data_names_the_source_and_licence(monkeypatch):
+    """/status's data (built by telemetry) carries the source link and the licence for API-only clients."""
+    monkeypatch.setattr(config, "SOURCE_LINK", "https://example.org/fork/tree/0283ff6")
+    stats = telemetry.get_service_stats()
+    assert stats["source"] == "https://example.org/fork/tree/0283ff6"
+    assert stats["licence"] == "AGPL-3.0-only"
+
+
+def test_the_health_json_names_the_source_and_licence(routes_client, monkeypatch):
+    """The root health check's JSON carries them too."""
+    monkeypatch.setattr(config, "SOURCE_LINK", "https://example.org/fork/tree/0283ff6")
+    health = json.loads(routes_client.get("/", headers={"accept": "application/json"}).data)
+    assert health["source"] == "https://example.org/fork/tree/0283ff6"
+    assert health["licence"] == "AGPL-3.0-only"

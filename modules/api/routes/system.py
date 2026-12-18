@@ -62,6 +62,8 @@ def root(request: Request):
         "app": config.APP_NAME,
         "version": config.VERSION,
         "build": config.IMAGE_BUILD,
+        "source": config.SOURCE_LINK,
+        "licence": config.LICENCE,
         "dashboard": f"{request.base_url}dashboard",
     }
 

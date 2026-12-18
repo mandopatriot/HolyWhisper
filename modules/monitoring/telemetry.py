@@ -177,6 +177,8 @@ def get_service_stats() -> dict[str, Any]:
         "edition": config.IMAGE_EDITION,
         "version_display": config.VERSION_DISPLAY,
         "build": config.IMAGE_BUILD,
+        "source": config.SOURCE_LINK,  # AGPL-3.0 section 13: keep this field in any /status trim
+        "licence": config.LICENCE,
         "uptime_sec": time.time() - SERVICE_START_TIME,
         "scheduler": {"active": actual_active, "queued": actual_queued},
         "active_sessions": actual_active,
