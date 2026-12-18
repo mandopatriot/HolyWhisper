@@ -2,23 +2,90 @@
 # patch updates. Majors come one per pull request. The GPU/ML stack is its own group, because it
 # needs an Arc A380 (or NVIDIA) check before it merges. Nothing merges on its own: each update
 # merges by hand once the full CI is green.
+# Cooldown holds back new releases for 5 days (majors 14 where the ecosystem has semver keys).
+# It applies to version updates only, so security updates still come at once.
 # Not covered: the ONNX Runtime pins inside the Dockerfile's ort-builder RUN line, which no
 # Dependabot ecosystem reads. They're GPU stack anyway, updated by hand after an A380 check.
 version: 2
 updates:
-  - package-ecosystem: pip  # poetry.lock and pyproject.toml, and the pinned files the images install from
-    directories:
-      - /  # also covers requirements/whisperx.lock.txt; listing /requirements too opened every bump twice
-      - /.github/security  # the pip-audit tool pins
+  # poetry.lock and pyproject.toml. Version updates are off here (limit 0) and come from the weekly
+  # poetry workflow instead: one poetry resolution of this lock takes 3 to 6 minutes, Dependabot runs one
+  # per package, and its jobs were cancelled at about 55 minutes before any group finished. Security
+  # updates still come, since they're a separate job that updates one package.
+  - package-ecosystem: pip
+    directory: /
     schedule:
       interval: weekly
       day: monday
+    cooldown:  # a release waits 5 days (a major 14) before Dependabot offers it
+      default-days: 5
+      semver-major-days: 14
+      semver-minor-days: 5
+      semver-patch-days: 5
+    open-pull-requests-limit: 0  # security updates only, see above
+    labels: [dependencies, python]
+    groups:
+      # Every update type: these wait for a hardware check either way, mostly on the A380 or the RTX
+      # 5080. tokenizers and huggingface-hub (every model download and integrity check, and
+      # faster-whisper's tokenizer) touch the Intel and CPU images too, so theirs is an A380 and CPU
+      # smoke instead: model provisioning from a clean cache, plus one SRT.
+      gpu-ml:
+        patterns: ["openvino*", "torch*", "onnxruntime*", "ctranslate2", "faster-whisper", "transformers",
+                   "nemo*", "numpy", "nvidia-*", "intel-*", "lightning", "pyannote*", "whisperx", "cuda-*", "triton",
+                   "tokenizers", "huggingface-hub"]
+      python:
+        update-types: [minor, patch]
+        patterns: ["*"]
+  # The WhisperX lock (pip-compile with hashes, used by the nvidia-whisperx and full images). Its own
+  # entry, so it keeps version updates while "/" has them off. With "/" at limit 0 the two don't open
+  # the same bump twice.
+  - package-ecosystem: pip
+    directory: /requirements
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:  # a release waits 5 days (a major 14) before Dependabot offers it
+      default-days: 5
+      semver-major-days: 14
+      semver-minor-days: 5
+      semver-patch-days: 5
     open-pull-requests-limit: 10
     labels: [dependencies, python]
     groups:
-      gpu-ml:  # every update type: these wait for a hardware check either way
+      # Every update type: these wait for a hardware check either way, mostly on the A380 or the RTX
+      # 5080. tokenizers and huggingface-hub (every model download and integrity check, and
+      # faster-whisper's tokenizer) touch the Intel and CPU images too, so theirs is an A380 and CPU
+      # smoke instead: model provisioning from a clean cache, plus one SRT.
+      gpu-ml:
         patterns: ["openvino*", "torch*", "onnxruntime*", "ctranslate2", "faster-whisper", "transformers",
-                   "nemo*", "numpy", "nvidia-*", "intel-*", "lightning", "pyannote*", "whisperx"]
+                   "nemo*", "numpy", "nvidia-*", "intel-*", "lightning", "pyannote*", "whisperx", "cuda-*", "triton",
+                   "tokenizers", "huggingface-hub"]
+      opentelemetry:  # the packages pin each other exactly, so they only move together
+        patterns: ["opentelemetry-*"]
+      python:
+        update-types: [minor, patch]
+        patterns: ["*"]
+  - package-ecosystem: pip  # the pip-audit tool pins
+    directory: /.github/security
+    schedule:
+      interval: weekly
+      day: monday
+    cooldown:  # a release waits 5 days (a major 14) before Dependabot offers it
+      default-days: 5
+      semver-major-days: 14
+      semver-minor-days: 5
+      semver-patch-days: 5
+    open-pull-requests-limit: 10
+    labels: [dependencies, python]
+    groups:
+      # Every update type: these wait for a hardware check either way, mostly on the A380 or the RTX
+      # 5080. tokenizers and huggingface-hub (every model download and integrity check, and
+      # faster-whisper's tokenizer) touch the Intel and CPU images too, so theirs is an A380 and CPU
+      # smoke instead: model provisioning from a clean cache, plus one SRT.
+      gpu-ml:
+        patterns: ["openvino*", "torch*", "onnxruntime*", "ctranslate2", "faster-whisper", "transformers",
+                   "nemo*", "numpy", "nvidia-*", "intel-*", "lightning", "pyannote*", "whisperx", "cuda-*", "triton",
+                   "tokenizers", "huggingface-hub"]
       python:
         update-types: [minor, patch]
         patterns: ["*"]
@@ -27,6 +94,11 @@ updates:
     schedule:
       interval: weekly
       day: monday
+    cooldown:  # a release waits 5 days (a major 14) before Dependabot offers it
+      default-days: 5
+      semver-major-days: 14
+      semver-minor-days: 5
+      semver-patch-days: 5
     open-pull-requests-limit: 5
     labels: [dependencies, javascript]
     groups:
@@ -38,6 +110,8 @@ updates:
     schedule:
       interval: weekly
       day: monday
+    cooldown:  # a release waits 5 days before Dependabot offers it (no semver keys for this ecosystem)
+      default-days: 5
     labels: [dependencies, docker]
     groups:
       docker:
@@ -60,6 +134,8 @@ updates:
     schedule:
       interval: weekly
       day: monday
+    cooldown:  # a release waits 5 days before Dependabot offers it (no semver keys for this ecosystem)
+      default-days: 5
     labels: [dependencies, docker]
     groups:
       base-images:
@@ -73,6 +149,8 @@ updates:
     schedule:
       interval: weekly
       day: monday
+    cooldown:  # a release waits 5 days before Dependabot offers it (no semver keys for this ecosystem)
+      default-days: 5
     labels: [dependencies, ci]
     groups:
       codeql:  # init and analyze must run the same version, so they always move together
