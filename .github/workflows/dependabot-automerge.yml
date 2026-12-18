@@ -34,13 +34,22 @@ jobs:
           GROUP: ${{ steps.meta.outputs.dependency-group }}
           ECOSYSTEM: ${{ steps.meta.outputs.package-ecosystem }}
         run: |
-          # The GPU stack first, so its majors are labelled too.
+          # The GPU stack first, so its majors are labelled too. A group is held if any one of its
+          # dependencies is in the stack, so each name is checked on its own.
+          # tests/unit/test_dependabot_automerge.py runs this script.
           gpu='openvino|genai|tokenizers|level-zero|level_zero|torch|onnxruntime|cuda|triton'
-          if [ "$GROUP" = gpu-ml ] || grep -Eiq "$gpu" <<<"$NAMES"; then
+          held=""
+          IFS=',' read -ra names <<<"$NAMES"
+          for name in "${names[@]}"; do
+            name="$(echo "$name" | xargs)"
+            if grep -Eiq "$gpu" <<<"$name"; then held="$name"; fi
+          done
+          if [ "$GROUP" = gpu-ml ] || [ -n "$held" ]; then
             gh pr edit "$PR" --add-label "needs-a380-check"
-            echo "GPU stack ($NAMES): waits for a hardware check."
+            echo "GPU stack (${held:-group $GROUP}): waits for a hardware check."
             exit 0
           fi
+          # A group goes by its highest bump (fetch-metadata's update-type), under the same rules.
           case "$ECOSYSTEM:$UPDATE" in
             pip:version-update:semver-patch) ;;
             npm_and_yarn:version-update:semver-patch | npm_and_yarn:version-update:semver-minor) ;;

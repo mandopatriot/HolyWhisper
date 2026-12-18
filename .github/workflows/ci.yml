@@ -700,6 +700,9 @@ jobs:
       - e2e-fixture
       - e2e-real
       - release-description-validation
+      # Only on main, release/* and v* tags (their own `if`); skipped everywhere else.
+      - publish-images
+      - publish
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions: {}
@@ -710,13 +713,15 @@ jobs:
           CODE: ${{ needs.changes.outputs.code }}
         run: |
           # Every job must have succeeded. A skip passes only for a documentation-only pull
-          # request, where the changes job skipped the image jobs on purpose.
+          # request, where the changes job skipped the image jobs on purpose, and for the two
+          # publishing jobs, which skip themselves off main, release/* and tags.
           bad=$(jq -r --arg code "$CODE" '
             to_entries[]
+            | select(.value.result != "success")
             | select(
-                (.key == "changes" and .value.result != "success") or
-                (.key != "changes" and .value.result != "success" and
-                  ($code != "false" or .value.result != "skipped")))
+                .key == "changes" or
+                (.value.result != "skipped") or
+                ((.key | IN("publish-images", "publish")) | not) and $code != "false")
             | "\(.key): \(.value.result)"' <<<"$NEEDS")
           if [ -n "$bad" ]; then
             echo "Not passed:"
