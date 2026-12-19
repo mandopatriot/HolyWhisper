@@ -117,7 +117,8 @@ def _unknown(paths, sweep) -> list:
     unknown = []
     for path in sorted(paths):
         name = os.path.basename(path)
-        if path in folders:
+        # An app folder counts even when nothing inside was seen (UVR's preload folder is empty).
+        if path in folders or (os.sep not in path and name in sweep.APP_SUBDIRS):
             known = os.sep in path or name in sweep.APP_SUBDIRS or JOB_DIR.fullmatch(name)
         else:
             known = sweep.is_app_file_name(name)
