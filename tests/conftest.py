@@ -2,6 +2,7 @@
 
 import argparse
 import gc
+import importlib
 import json
 import os
 from typing import Any
@@ -14,7 +15,6 @@ from fastapi.testclient import TestClient
 import modules.inference.pipeline.preprocessing as prep_module
 import tests
 import tests.conftest_bootstrap
-from holywhisper import create_app
 
 # Now safe to import project modules
 from modules.api.routes import asr as routes_asr
@@ -31,6 +31,9 @@ from modules.inference.scheduler import SchedulerState
 
 # Apply global mocks before any first-party project imports to prevent real module loading
 from tests.mock_setup import mock_torch
+
+# The app after the global mocks: the module name sorts before tests.mock_setup, so it isn't an import line.
+create_app = importlib.import_module("holywhisper").create_app
 
 # Keep imported bootstrap alive to avoid unused import warning
 _ = tests.conftest_bootstrap

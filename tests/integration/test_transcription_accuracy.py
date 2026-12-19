@@ -7,7 +7,7 @@ asserts the transcript matches what the fixture actually says.
 
 The fixture is synthesized speech (espeak-ng) of:
 
-    "The quick brown fox jumps over the lazy dog. HolyWhisper is running a
+    "The quick brown fox jumps over the lazy dog. Whisper Pro ASR is running a
      hardware acceleration test on this machine."
 
 It talks to a live container rather than an in-process app because the real engine needs
