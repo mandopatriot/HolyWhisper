@@ -11,7 +11,7 @@ For anything bigger than a typo, open an issue before the pull request, so the c
 Every check runs in Docker, the same way CI runs it:
 
 - `scripts/ci/build-and-test.sh` builds the test image and runs the whole suite (lint, security, unit, integration and end-to-end tests, coverage at 90% per file). `PIPELINE_STAGE` runs one slice of it, as `tests/run_suite.sh` describes.
-- Real speech on real hardware isn't part of it, since every other test mocks the engine. Against a running service: `RUN_REAL_ASR=1 PIPELINE_STAGE=real-audio scripts/ci/build-and-test.sh` (a smoke run, budgeted under 20 minutes once the service is up and its models are downloaded; [REFERENCE.md](/docs/REFERENCE.md#local-hardware-validation) has the full matrix).
+- Real speech on real hardware isn't part of it, since every other test mocks the engine. Against a running service, named by its URL: `WHISPER_BASE_URL=http://<host>:9000 RUN_REAL_ASR=1 PIPELINE_STAGE=real-audio scripts/ci/build-and-test.sh` (a smoke run, budgeted under 20 minutes once the service is up and its models are downloaded; [REFERENCE.md](/docs/REFERENCE.md#local-hardware-validation) has the full matrix).
 
 ## Say what you tested on
 
