@@ -1,5 +1,5 @@
 """
-Global mocks setup for Whisper Pro ASR tests.
+Global mocks setup for HolyWhisper tests.
 This module is imported first in conftest.py to intercept imports of heavy/ML libraries.
 
 The rule for what belongs here: mock a module only when it is genuinely not installed in

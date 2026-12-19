@@ -1,3 +1,3 @@
 """
-Whisper Pro ASR Inference Engine
+HolyWhisper Inference Engine
 """

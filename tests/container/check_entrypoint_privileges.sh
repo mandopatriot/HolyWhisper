@@ -58,7 +58,7 @@ containers+=(ep-default)
 sleep 5
 expect_identity ep-default 65534 65534
 cmdline=$(docker exec ep-default cat /proc/1/cmdline | tr '\0' ' ')
-[[ "$cmdline" == *whisper_pro_asr.py* ]] || fail "ep-default: PID 1 is '$cmdline', not the server"
+[[ "$cmdline" == *holywhisper.py* ]] || fail "ep-default: PID 1 is '$cmdline', not the server"
 
 # (b) PUID/PGID: that identity, and the app folders handed over.
 start ep-puid -e PUID=1000 -e PGID=1000

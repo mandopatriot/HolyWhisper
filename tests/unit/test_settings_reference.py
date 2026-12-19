@@ -213,7 +213,7 @@ class _Scan:
 
 
 def _scan() -> _Scan:
-    files = sorted((ROOT / "modules").rglob("*.py")) + [ROOT / "whisper_pro_asr.py"]
+    files = sorted((ROOT / "modules").rglob("*.py")) + [ROOT / "holywhisper.py"]
     return _Scan([(str(path.relative_to(ROOT)), ast.parse(path.read_text(encoding="utf-8"))) for path in files])
 
 

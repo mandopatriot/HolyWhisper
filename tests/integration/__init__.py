@@ -1,3 +1,3 @@
 """
-Whisper Pro ASR Integration Tests
+HolyWhisper Integration Tests
 """

@@ -66,7 +66,7 @@ COPY static/ ./static/
 COPY --from=swagger-ui-source /usr/share/nginx/html/swagger-ui.css ./static/swagger-ui.css
 COPY --from=swagger-ui-source /usr/share/nginx/html/swagger-ui-bundle.js ./static/swagger-ui-bundle.js
 COPY --from=swagger-ui-source /usr/share/nginx/html/favicon-32x32.png ./static/favicon.png
-COPY whisper_pro_asr.py .
+COPY holywhisper.py .
 
 # Models are NOT baked into the image. They are provisioned at startup into the
 # persistent /app/model_cache volume by modules/core/model_provisioning.py; tasks
@@ -304,7 +304,7 @@ EXPOSE 9000
 # commit rebuilds only this layer.
 ARG WHISPER_BUILD=""
 ENV WHISPER_BUILD=${WHISPER_BUILD}
-CMD ["python3", "whisper_pro_asr.py"]
+CMD ["python3", "holywhisper.py"]
 
 FROM sys-intel AS intel
 ENV WHISPER_IMAGE_EDITION=intel
@@ -321,7 +321,7 @@ EXPOSE 9000
 # commit rebuilds only this layer.
 ARG WHISPER_BUILD=""
 ENV WHISPER_BUILD=${WHISPER_BUILD}
-CMD ["python3", "whisper_pro_asr.py"]
+CMD ["python3", "holywhisper.py"]
 
 FROM sys-cuda AS nvidia
 ENV WHISPER_IMAGE_EDITION=nvidia
@@ -336,7 +336,7 @@ EXPOSE 9000
 # commit rebuilds only this layer.
 ARG WHISPER_BUILD=""
 ENV WHISPER_BUILD=${WHISPER_BUILD}
-CMD ["python3", "whisper_pro_asr.py"]
+CMD ["python3", "holywhisper.py"]
 
 FROM sys-nvidia-intel AS nvidia-intel
 ENV WHISPER_IMAGE_EDITION=nvidia-intel
@@ -352,7 +352,7 @@ EXPOSE 9000
 # commit rebuilds only this layer.
 ARG WHISPER_BUILD=""
 ENV WHISPER_BUILD=${WHISPER_BUILD}
-CMD ["python3", "whisper_pro_asr.py"]
+CMD ["python3", "holywhisper.py"]
 
 # Stage 7: NVIDIA + WhisperX -- CUDA acceleration with speaker diarization. This is the
 # NVIDIA-only WhisperX option; `full` ships WhisperX as well, alongside every other vendor's
@@ -376,7 +376,7 @@ EXPOSE 9000
 # commit rebuilds only this layer.
 ARG WHISPER_BUILD=""
 ENV WHISPER_BUILD=${WHISPER_BUILD}
-CMD ["python3", "whisper_pro_asr.py"]
+CMD ["python3", "holywhisper.py"]
 
 # Stage 9: Intel with XPU PyTorch -- opt-in, because the XPU torch build plus Intel's
 # oneAPI/SYCL runtime adds ~6GB (5.2GB -> ~11.2GB) and only accelerates the torch-based
@@ -394,7 +394,7 @@ EXPOSE 9000
 # commit rebuilds only this layer.
 ARG WHISPER_BUILD=""
 ENV WHISPER_BUILD=${WHISPER_BUILD}
-CMD ["python3", "whisper_pro_asr.py"]
+CMD ["python3", "holywhisper.py"]
 
 # Stage 10: NVIDIA and Intel in one image, plus WhisperX. Supported, but the wrong default for a
 # host whose hardware IS known: every capability it offers is available from a smaller,
@@ -420,4 +420,4 @@ EXPOSE 9000
 # commit rebuilds only this layer.
 ARG WHISPER_BUILD=""
 ENV WHISPER_BUILD=${WHISPER_BUILD}
-CMD ["python3", "whisper_pro_asr.py"]
+CMD ["python3", "holywhisper.py"]

@@ -1,5 +1,5 @@
 """
-Utility Helper Functions for Whisper Pro ASR
+Utility Helper Functions for HolyWhisper
 """
 
 import importlib

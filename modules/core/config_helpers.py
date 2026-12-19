@@ -1,5 +1,5 @@
 """
-Configuration Helper Utilities for Whisper Pro ASR
+Configuration Helper Utilities for HolyWhisper
 """
 
 import importlib

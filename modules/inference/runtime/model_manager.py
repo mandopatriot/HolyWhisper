@@ -1,5 +1,5 @@
 """
-High-Level Model Orchestration and Hardware Lifecycle Management for Whisper Pro ASR.
+High-Level Model Orchestration and Hardware Lifecycle Management for HolyWhisper.
 """
 
 import importlib

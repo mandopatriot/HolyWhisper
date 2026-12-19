@@ -1,5 +1,5 @@
 """
-Language Detection Routes for Whisper Pro ASR
+Language Detection Routes for HolyWhisper
 """
 
 import json

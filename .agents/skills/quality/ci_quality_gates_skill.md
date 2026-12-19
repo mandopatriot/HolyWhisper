@@ -9,9 +9,9 @@ Maintain a zero-regression quality baseline.
 ## Required Gates
 
 1. Pylint score: `10.00/10` for project command scope (executed inside the Docker test image via `tests/run_suite.sh`).
-2. Flake8 gate pass for Python sources (`modules`, `whisper_pro_asr.py`, `tests`, `tests/check_coverage.py`) with zero Flake8 ignore directives (executed inside the Docker test image).
+2. Flake8 gate pass for Python sources (`modules`, `holywhisper.py`, `tests`, `tests/check_coverage.py`) with zero Flake8 ignore directives (executed inside the Docker test image).
 3. Markdown lint pass (`npm run lint:md`) via the repo-configured `markdownlint-cli2` gate (executed inside the Docker test image).
-4. Test coverage: `>= 90%` overall and per file (current baseline higher, verified inside the Docker test image). The measured tree is `modules/`, `whisper_pro_asr.py` **and `scripts/`** -- the last was omitted by `pyproject.toml's [tool.coverage]` until v1.4.1, which is why its files could sit at 37%. Do not reintroduce that omit: the fixture generator, the audio catalog and the model preloader are ordinary source, and three security fixes landed there untested because nothing measured them.
+4. Test coverage: `>= 90%` overall and per file (current baseline higher, verified inside the Docker test image). The measured tree is `modules/`, `holywhisper.py` **and `scripts/`** -- the last was omitted by `pyproject.toml's [tool.coverage]` until v1.4.1, which is why its files could sit at 37%. Do not reintroduce that omit: the fixture generator, the audio catalog and the model preloader are ordinary source, and three security fixes landed there untested because nothing measured them.
 5. Full test suite pass (executed inside the Docker test image).
 6. No lint suppressions added as workaround.
 7. Frontend quality gate pass (`npm run quality:frontend`), including HTML lint, executed exclusively inside the Docker image.

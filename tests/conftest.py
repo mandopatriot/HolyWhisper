@@ -1,7 +1,8 @@
-"""Shared test fixtures and global mocks for the Whisper Pro ASR test suite."""
+"""Shared test fixtures and global mocks for the HolyWhisper test suite."""
 
 import argparse
 import gc
+import importlib
 import json
 import os
 from typing import Any
@@ -30,7 +31,9 @@ from modules.inference.scheduler import SchedulerState
 
 # Apply global mocks before any first-party project imports to prevent real module loading
 from tests.mock_setup import mock_torch
-from whisper_pro_asr import create_app
+
+# The app after the global mocks: the module name sorts before tests.mock_setup, so it isn't an import line.
+create_app = importlib.import_module("holywhisper").create_app
 
 # Keep imported bootstrap alive to avoid unused import warning
 _ = tests.conftest_bootstrap

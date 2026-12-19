@@ -173,7 +173,7 @@ run_radon_complexity_gate() {
 	# Docker test image does not include .git metadata; use filesystem discovery.
 	local source_list
 	source_list="$(mktemp)"
-	find modules scripts whisper_pro_asr.py tests/check_coverage.py -type f -name '*.py' \
+	find modules scripts holywhisper.py tests/check_coverage.py -type f -name '*.py' \
 		-not -path './.venv/*' \
 		-not -path './node_modules/*' \
 		-not -path './coverage-js/*' \
@@ -227,7 +227,7 @@ if stage_active lint; then
 		# find, not `git ls-files`: the Docker test image carries no .git metadata.
 		# -print0/-d '' so a path containing whitespace stays one element.
 		mapfile -d '' -t shell_files < <(
-			find scripts tests .agents whisper_pro_asr.py -name '*.sh' -type f -print0 2>/dev/null | sort -z
+			find scripts tests .agents holywhisper.py -name '*.sh' -type f -print0 2>/dev/null | sort -z
 		)
 		shell_files+=("scripts/ci/build-and-test.sh" ".github/security/report.sh")
 		# Deduplicate: build-and-test.sh is already under scripts/, and shellcheck reports a
@@ -274,8 +274,8 @@ if stage_active lint; then
 		run_bg "Yamllint" yamllint -s -f parsable -c .config/.yamllint .
 		run_bg "shfmt" shfmt -d "${shell_files[@]}"
 		run_bg "taplo" npm run lint:toml
-		run_bg "Black" black --config pyproject.toml --check modules scripts tests whisper_pro_asr.py tests/check_coverage.py
-		run_bg "isort" isort --settings-path pyproject.toml --check-only modules scripts tests whisper_pro_asr.py tests/check_coverage.py
+		run_bg "Black" black --config pyproject.toml --check modules scripts tests holywhisper.py tests/check_coverage.py
+		run_bg "isort" isort --settings-path pyproject.toml --check-only modules scripts tests holywhisper.py tests/check_coverage.py
 		run_bg "Ruff Format" ruff format --config pyproject.toml --check .
 		run_bg "ShellCheck" shellcheck -x "${strict_shell_files[@]}"
 		run_bg "ShellCheck (remote)" shellcheck -x -e SC2016 -e SC2088 "${remote_shell_files[@]}"
@@ -286,15 +286,15 @@ if stage_active lint; then
 		run_bg "HTMLHint & HTML-Validate" npm run lint:html
 		run_bg "Markdownlint" npm run lint:md
 		run_bg "Ruff Check" ruff check --config pyproject.toml .
-		run_bg "Flake8" flake8 --config .config/.flake8 modules whisper_pro_asr.py tests tests/check_coverage.py
+		run_bg "Flake8" flake8 --config .config/.flake8 modules holywhisper.py tests tests/check_coverage.py
 		# Two runs, two configs. Production code gets pyproject.toml's [tool.pylint], which disables nothing.
 		# Tests get tests/config/pylintrc, which relaxes exactly the four checks that make a test
 		# suite unwritable without inline disables -- and inline disables are banned here by
 		# check-inline-ignores. The relaxation is a reviewable decision in one file rather
 		# than a comment scattered across fourteen.
-		run_bg "Pylint" pylint --rcfile=pyproject.toml modules whisper_pro_asr.py
+		run_bg "Pylint" pylint --rcfile=pyproject.toml modules holywhisper.py
 		run_bg "Pylint (tests)" pylint --rcfile=tests/config/pylintrc tests tests/check_coverage.py
-		run_bg "Bandit" bandit -r modules whisper_pro_asr.py -x modules/core/utils.py,modules/core/utils_helpers.py,modules/inference/language_detection.py,modules/inference/vad.py,modules/monitoring/metrics_discovery.py,modules/inference/engines/whisperx_worker.py,modules/inference/engines/worker_runtime.py
+		run_bg "Bandit" bandit -r modules holywhisper.py -x modules/core/utils.py,modules/core/utils_helpers.py,modules/inference/language_detection.py,modules/inference/vad.py,modules/monitoring/metrics_discovery.py,modules/inference/engines/whisperx_worker.py,modules/inference/engines/worker_runtime.py
 		# These two only import pickle to catch PicklingError when serializing RPC replies over
 		# multiprocessing.connection (no untrusted deserialization anywhere -- the pipe's peer
 		# is a process this code spawned). Bandit's B403 blacklist check fires identically on a

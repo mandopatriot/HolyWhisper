@@ -625,7 +625,7 @@ Then run the complete suite in your normal CI/local workflow.
 For local parity with CI complexity gates, run:
 
 ```bash
-python3 -m radon cc -n B modules whisper_pro_asr.py
+python3 -m radon cc -n B modules holywhisper.py
 ```
 
 This command must produce no output. Any reported block means complexity rank `B` or worse and is a build failure condition.

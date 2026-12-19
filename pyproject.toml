@@ -1,5 +1,5 @@
 [tool.poetry]
-name = "whisper-pro-asr"
+name = "holywhisper"
 version = "1.6.2"
 description = "Enterprise-grade Whisper Automatic Speech Recognition web service"
 authors = ["DeepMind Team"]
@@ -248,7 +248,7 @@ filterwarnings = [
 # Was .coveragerc.
 [tool.coverage.run]
 parallel = true
-source = ["modules", "whisper_pro_asr.py"]
+source = ["modules", "holywhisper.py"]
 # ./_* is scratch the real-media runners drop at the repository root (see .gitignore): coverage runs with
 # --cov=., so a probe in flight put its helper in coverage.xml at 0% and failed the per-file threshold.
 # Anchored to the root: a bare `_*` also omitted every `__init__.py`.

@@ -72,7 +72,7 @@ def test_generate_srt_word_only_segment_is_not_a_cue() -> None:
 
 
 _PLACEHOLDER_SRT = "1\n00:00:00,000 --> 00:00:05,000\n[No dialogue detected]\n"
-_RENDERED = "1\n00:00:00,000 --> 00:00:03,000\nMade with Whisper Pro ASR\n"
+_RENDERED = "1\n00:00:00,000 --> 00:00:03,000\nMade with HolyWhisper\n"
 
 
 def test_generate_srt_all_filtered_ignores_rendered_top_level_text() -> None:

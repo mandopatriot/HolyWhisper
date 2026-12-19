@@ -1,5 +1,5 @@
 """
-Concurrency tests for Whisper Pro ASR scheduler preemption logic.
+Concurrency tests for HolyWhisper scheduler preemption logic.
 """
 
 import threading

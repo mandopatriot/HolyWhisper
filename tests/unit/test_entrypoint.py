@@ -44,7 +44,7 @@ def _run(root: Path, uid: int = 0, caps: str = ALL_CAPS, **env) -> subprocess.Co
         "HOLYWHISPER_DRY_RUN_CAPEFF": caps,
         **env,
     }
-    return subprocess.run(["bash", str(SCRIPT), "python3", "whisper_pro_asr.py"], env=full, capture_output=True, text=True, check=False)
+    return subprocess.run(["bash", str(SCRIPT), "python3", "holywhisper.py"], env=full, capture_output=True, text=True, check=False)
 
 
 @pytest.fixture(name="root")
@@ -60,14 +60,14 @@ def test_started_with_user_it_runs_the_command_as_it_is(root):
     """`user:` (not root): no chown, no groups, just the command."""
     result = _run(root, uid=1234, PUID="1000")
     assert result.returncode == 0
-    assert result.stdout == "EXEC python3 whisper_pro_asr.py\n"
+    assert result.stdout == "EXEC python3 holywhisper.py\n"
 
 
 def test_as_root_without_puid_it_runs_as_nobody(root):
     """No PUID or PGID: 65534, the image's identity before the entrypoint; no groups."""
     result = _run(root)
     assert result.returncode == 0, result.stderr
-    assert "SETPRIV --reuid=65534 --regid=65534 --clear-groups -- python3 whisper_pro_asr.py" in result.stdout
+    assert "SETPRIV --reuid=65534 --regid=65534 --clear-groups -- python3 holywhisper.py" in result.stdout
     assert sorted(line for line in result.stdout.splitlines() if line.startswith("CHOWN")) == sorted(f"CHOWN /{d}" for d in APP_DIRS)
 
 

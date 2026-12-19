@@ -1,5 +1,5 @@
 """
-Whisper Pro ASR Test Suite
+HolyWhisper Test Suite
 """
 
 import atexit

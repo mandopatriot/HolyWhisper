@@ -12,7 +12,7 @@ the main process is not enough to get an isolated ``transformers`` import.
 
 This module is therefore run in its own **subprocess**, started with the
 ``spawn`` start method so it gets a brand-new interpreter. The production
-entry module (``whisper_pro_asr.py``) and package ``__init__`` files are
+entry module (``holywhisper.py``) and package ``__init__`` files are
 spawn-safe: when spawn re-imports app ``__main__`` as ``__mp_main__``, it
 skips FastAPI/torch imports, and importing this module does not eagerly load
 engine packages that would pull in the main stack. Before anything else is

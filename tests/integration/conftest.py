@@ -10,13 +10,13 @@ from unittest import mock
 import pytest
 from fastapi import FastAPI
 
+from holywhisper import create_app
 from modules.api.routes import asr as routes_asr
 from modules.api.routes import detect as routes_detect
 from modules.api.routes import system as routes_system
 from modules.api.support import translation_guard
 from modules.core import config, whisper_family
 from tests.conftest import FlaskCompatibleClient
-from whisper_pro_asr import create_app
 
 _BAZARR_TRANSCRIPTION_RESULT = {
     "text": "Hello world from Bazarr",

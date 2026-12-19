@@ -349,7 +349,7 @@ class TestPromo:
     def _srt(self, first_start):
         with (
             mock.patch("modules.core.config.SUBTITLE_PROMO_ENABLED", True),
-            mock.patch("modules.core.config.SUBTITLE_PROMO_TEXT", "Made with Whisper Pro ASR"),
+            mock.patch("modules.core.config.SUBTITLE_PROMO_TEXT", "Made with HolyWhisper"),
             mock.patch("modules.core.config.SUBTITLE_PROMO_DURATION", 3.0),
         ):
             segments = [{"start": first_start, "end": first_start + 2, "text": "Line."}]
@@ -357,7 +357,7 @@ class TestPromo:
 
     def test_promo_ends_where_the_first_line_starts(self):
         """The promo is cut at the first line's start."""
-        assert _blocks(self._srt(1.5))[0] == ["1", "00:00:00,000 --> 00:00:01,500", "Made with Whisper Pro ASR"]
+        assert _blocks(self._srt(1.5))[0] == ["1", "00:00:00,000 --> 00:00:01,500", "Made with HolyWhisper"]
 
     def test_promo_keeps_its_duration_when_there_is_room(self):
         """With room, the promo keeps its 3 s."""

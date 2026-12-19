@@ -1,6 +1,6 @@
 """
-Whisper Pro ASR - Enterprise Transcription Service
-Main entry point for the Whisper Pro ASR FastAPI application.
+HolyWhisper - Enterprise Transcription Service
+Main entry point for the HolyWhisper FastAPI application.
 
 Spawn-safety: ``multiprocessing`` ``spawn`` re-imports this file as
 ``__mp_main__`` before the WhisperX worker target runs. The guarded block below
@@ -231,7 +231,7 @@ if __name__ != "__mp_main__":
             verify_runtime_integrity()
 
         fastapi_app = FastAPI(
-            title="Whisper Pro ASR API",
+            title="HolyWhisper API",
             description="Enterprise-grade Whisper Automatic Speech Recognition web service",
             version=config.VERSION,
             lifespan=lifespan,
