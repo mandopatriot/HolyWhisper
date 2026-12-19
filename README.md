@@ -112,6 +112,8 @@ or Podman, or Kubernetes with `runAsNonRoot`, use `user:` instead.
 | NVIDIA GPU and Intel iGPU | `nvidia-intel` | either GPU | Not yet tested on HolyWhisper |
 | AMD GPU | `cpu` | CPU | AMD GPUs aren't supported for now |
 
+Each tag above is the moving one for its hardware, and `ghcr.io/mandopatriot/holywhisper:2.0.0-intel` and the like pin a release. `:latest` is the `full` image, with every engine in one and the largest download.
+
 ## Settings you'll likely change
 
 | Setting | Default | What it does |
@@ -167,7 +169,7 @@ quiet speech, and a setting that trades time for those lines is described in
 One known limit is non-English speech that's quiet in the mix. On a Spanish film (Apocalypse Z)
 HolyWhisper kept 59% of the spoken lines, and most of the rest were long stretches where the
 speech detector heard silence. With the detector off those stretches came back, so the fix
-belongs there, and one is planned.
+belongs there, and one is planned ([#136](https://github.com/mandopatriot/HolyWhisper/issues/136)).
 
 ## With the Whisper Subtitles plugin
 
