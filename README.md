@@ -46,7 +46,7 @@ container gives its two folders to that user, joins the groups of the GPU's devi
 ```bash
 mkdir -p model_cache data
 export ADMIN_API_KEY="$(openssl rand -hex 32)"   # keep it, the settings page asks for it
-docker run -d --name holywhisper -p 9000:9000 -e PUID="$(id -u)" -e PGID="$(id -g)" -e HOME=/tmp \
+docker run -d --name holywhisper -p 9000:9000 -e PUID="$(id -u)" -e PGID="$(id -g)" \
   -e ADMIN_API_KEY="${ADMIN_API_KEY:?set it first}" \
   --device /dev/dri:/dev/dri \
   -v ./model_cache:/app/model_cache -v ./data:/app/data \
@@ -68,7 +68,6 @@ services:
     environment:
       - PUID=1000 # your user (id -u, id -g): it owns model_cache and data, and the service runs as it
       - PGID=1000
-      - HOME=/tmp
       # In .env: echo "ADMIN_API_KEY=$(openssl rand -hex 32)" >> .env
       - ADMIN_API_KEY=${ADMIN_API_KEY:?set ADMIN_API_KEY in .env}
       - API_KEY=${API_KEY:-}  # see below before setting it
@@ -90,7 +89,9 @@ key yet. So with either of them leave `API_KEY` empty and keep port 9000 on your
 never forwarded from the internet. OpenAI-style clients that send a key work with it set.
 
 The `intel` image already transcribes on the Intel GPU (`INTEL-WHISPER`) with word timings and
-vocal isolation on. For the CPU, use the `cpu` tag and leave out `devices`; vocal
+vocal isolation on. No GPU? Use the `:cpu` tag and remove the GPU device lines (usually `/dev/dri:/dev/dri`),
+which are `--device /dev/dri:/dev/dri` in `docker run` and the `devices:` block with
+`- /dev/dri:/dev/dri` in Compose. Vocal
 isolation is off there, and `ENABLE_VOCAL_SEPARATION=true` turns it on. In Bazarr, add the Whisper provider with the address `http://<host>:9000`. The status page is at
 `http://<host>:9000`.
 
@@ -111,6 +112,8 @@ or Podman, or Kubernetes with `runAsNonRoot`, use `user:` instead.
 | NVIDIA GPU | `nvidia`; `nvidia-whisperx` for speaker labels | GPU (CUDA) | Not yet tested on HolyWhisper |
 | NVIDIA GPU and Intel iGPU | `nvidia-intel` | either GPU | Not yet tested on HolyWhisper |
 | AMD GPU | `cpu` | CPU | AMD GPUs aren't supported for now |
+
+Each tag above is the moving one for its hardware, and `ghcr.io/mandopatriot/holywhisper:2.0.0-intel` and the like pin a release. `:latest` is the `full` image, with every engine in one and the largest download.
 
 ## Settings you'll likely change
 
@@ -167,7 +170,7 @@ quiet speech, and a setting that trades time for those lines is described in
 One known limit is non-English speech that's quiet in the mix. On a Spanish film (Apocalypse Z)
 HolyWhisper kept 59% of the spoken lines, and most of the rest were long stretches where the
 speech detector heard silence. With the detector off those stretches came back, so the fix
-belongs there, and one is planned.
+belongs there, and one is planned ([#136](https://github.com/mandopatriot/HolyWhisper/issues/136)).
 
 ## With the Whisper Subtitles plugin
 

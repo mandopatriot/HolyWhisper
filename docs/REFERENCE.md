@@ -63,7 +63,6 @@ services:
       # and drops root before Python starts. Set USER_ID and GROUP_ID in .env.
       - PUID=${USER_ID:?set USER_ID in .env}
       - PGID=${GROUP_ID:?set GROUP_ID in .env}
-      - HOME=/tmp  # the image has no home directory for your user
       # --- [AUTHENTICATION] --- set both in .env when the port is reachable from other machines
       - API_KEY=${API_KEY:-}
       - WHISPER_API_KEY=${WHISPER_API_KEY:-}  # older name for API_KEY, used when API_KEY is empty
