@@ -50,6 +50,7 @@ docker run -d --name holywhisper -p 9000:9000 -e PUID="$(id -u)" -e PGID="$(id -
   -e ADMIN_API_KEY="${ADMIN_API_KEY:?set it first}" \
   --device /dev/dri:/dev/dri \
   -v ./model_cache:/app/model_cache -v ./data:/app/data \
+  --tmpfs /tmp/whisper:size=2G,mode=1777 \
   ghcr.io/mandopatriot/holywhisper:intel
 ```
 
@@ -74,6 +75,8 @@ services:
     volumes:
       - ./model_cache:/app/model_cache
       - ./data:/app/data
+    tmpfs:
+      - /tmp/whisper:size=2G,mode=1777 # temp files in RAM; sizing in docs/TUNING.md
     restart: unless-stopped
 ```
 

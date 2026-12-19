@@ -799,8 +799,11 @@ remounts tmpfs, so permissions from the image layer are not retained.
 
 ### Sizing Guidance
 
-- **Default (2GB)**: Sufficient for 95% of use cases (including ≤4h movies).
-- **Large (4GB+)**: Recommended if you frequently process 4h+ movies or 4K videos with large upload sizes.
+Measured on 2026-12-19 on HolyWhisper 9397019, with *The Lord of the Rings: The Return of the King*, Extended (4 h 23 m, the longest film in a 2,325-film library). It was sent Bazarr-style (its audio plus the mapped video path) with vocal isolation on. Each size is the measured peak plus a 25% margin: the logged peak is sampled at most every 5 s and can miss a brief spike.
+
+- **RAM-disk (tmpfs): about 150 MB per audio hour for each job that runs at the same time.** The film's peak was 505.5 MB, its 16 kHz standardized audio, which stays there for the whole job. When the upload isn't served from a mapped path (Bazarr without path mapping, for example), it keeps its own copy there too, which doubles the figure to about 300 MB per audio hour. The shipped `size=2G` is a comfortable default: it holds several long films' audio at once.
+- **Docker disk: about 3.2 GB per audio hour for each isolated job that runs at the same time.** About half is in the container's own `/tmp` (UVR's chunks and their stems), and the rest is in the persistent temp folders (`/app/model_cache/temp`, `/app/data/tmp`: the 44.1 kHz input and the merged vocals). The film peaked at 11.1 GB while UVR merged its stems: the 44.1 kHz stereo input, its chunks, their stems and the merged vocals, each about 635 MB per audio hour. Once transcription starts, about 0.65 GB per audio hour stays, the vocals stem. Without isolation, the disk is used only when the RAM-disk is short.
+- A file that doesn't fit the RAM-disk goes to disk on its own (below), so a smaller RAM-disk costs speed, not results. UVR's merged stem goes to disk when the RAM-disk lacks room for it.
 - **Dynamic Fallback**: Each temp file goes to the RAM-disk while it keeps `WHISPER_TEMP_MIN_FREE_MB` (default `256` MB) free, or 1.5× the file's estimated size when that is more (uploads, standardized audio and audio slices give one). Otherwise it goes to persistent storage: the job's own folder (`/app/data/tmp/job_<id>`) once the job is running, logged once per job as "The temp folder is short of space for this job", or `PERSISTENT_TEMP_DIR` for an upload saved before the job starts. If standardization still runs out of space on the RAM-disk, it converts once more on disk and logs "disk fallback".
 
 ## Intel segment timing
