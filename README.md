@@ -112,7 +112,7 @@ or Podman, or Kubernetes with `runAsNonRoot`, use `user:` instead.
 | NVIDIA GPU and Intel iGPU | `nvidia-intel` | either GPU | Not yet tested on HolyWhisper |
 | AMD GPU | `cpu` | CPU | AMD GPUs aren't supported for now |
 
-Each tag above is the moving one for its hardware, and `:2.0.0-intel` and the like pin a release. `:latest` is the `full` image, with every engine in one and the largest download.
+Each tag above is the moving one for its hardware, and `ghcr.io/mandopatriot/holywhisper:2.0.0-intel` and the like pin a release. `:latest` is the `full` image, with every engine in one and the largest download.
 
 ## Settings you'll likely change
 
