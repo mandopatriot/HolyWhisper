@@ -65,13 +65,7 @@ def is_worker_context() -> bool:
 def detect_hardware(max_cuda: int, max_gpu: int, max_npu: int, max_amd: int, hardware_units: list[dict[str, str]]) -> tuple[str, str, str]:
     """Detect acceleration hardware and returns (detected_device, detected_prep_device, detected_compute)."""
     if is_worker_context():
-        # A worker is told which unit to use by the parent, so probing again is pure
-        # cost -- and not free: ctranslate2.get_cuda_device_count() maps the NVIDIA
-        # driver libraries into the process even when CUDA_VISIBLE_DEVICES hides every
-        # device, which is why an Intel-only UVR worker still showed up in nvidia-smi.
-        # Skipping the probe keeps a worker's address space to the one vendor it serves.
-        hardware_units.append({"type": "CPU", "id": "CPU", "name": "Host CPU"})
-        return "CPU", "CPU", "int8"
+        return _worker_stand_in(hardware_units)
 
     state = {"device": "CPU", "prep_device": "CPU", "compute": "int8"}
     is_explicit_dev = _is_explicit_amd_target(os.environ.get("ASR_DEVICE", ""))
@@ -93,6 +87,14 @@ def detect_hardware(max_cuda: int, max_gpu: int, max_npu: int, max_amd: int, har
     _detect_intel_hardware(max_gpu, max_npu, hardware_units, state, is_explicit_prep=is_explicit_prep)
     _ensure_cpu_fallback_unit(hardware_units)
     return state["device"], state["prep_device"], state["compute"]
+
+
+def _worker_stand_in(hardware_units: list[dict[str, str]]) -> tuple[str, str, str]:
+    """A worker's pool, unprobed (a CUDA probe maps NVIDIA's driver into it): the Intel unit in ASR_DEVICE, else a CPU stand-in."""
+    unit = (os.environ.get("ASR_DEVICE") or "").strip().upper()
+    name = {"GPU": "Intel GPU", "NPU": "Intel NPU"}.get(unit)
+    hardware_units.append({"type": unit, "id": unit, "name": name} if name else {"type": "CPU", "id": "CPU", "name": "Host CPU"})
+    return "CPU", "CPU", "int8"
 
 
 def _detect_amd_hardware(max_amd: int, hardware_units: list[dict[str, str]], state: dict[str, str]) -> None:

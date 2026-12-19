@@ -10,7 +10,9 @@ confined to the vendor it serves.
 import os
 from unittest import mock
 
-from modules.core import config_helpers
+import pytest
+
+from modules.core import config_helpers, config_resolution, engine_registry
 
 
 def test_worker_context_is_detected_from_the_environment():
@@ -39,13 +41,52 @@ def test_worker_context_skips_every_vendor_probe():
     assert (device, prep, compute) == ("CPU", "CPU", "int8")
 
 
-def test_worker_context_still_yields_a_usable_unit_list():
-    """config asserts a non-empty pool; the worker gets a CPU placeholder it never uses."""
+@pytest.mark.parametrize(
+    ("asr_device", "unit"),
+    [
+        ("GPU", {"type": "GPU", "id": "GPU", "name": "Intel GPU"}),
+        ("npu", {"type": "NPU", "id": "NPU", "name": "Intel NPU"}),
+        ("CPU", {"type": "CPU", "id": "CPU", "name": "Host CPU"}),
+        ("CUDA", {"type": "CPU", "id": "CPU", "name": "Host CPU"}),
+        ("", {"type": "CPU", "id": "CPU", "name": "Host CPU"}),
+    ],
+)
+def test_worker_context_still_yields_a_usable_unit_list(asr_device, unit):
+    """config asserts a non-empty pool. The stand-in is the Intel unit the parent dispatched to
+    (isolated_engine sets ASR_DEVICE), and a CPU placeholder otherwise, as before."""
     units: list[dict] = []
-    with mock.patch.dict(os.environ, {"WHISPER_WORKER_CONTEXT": "1"}):
+    with mock.patch.dict(os.environ, {"WHISPER_WORKER_CONTEXT": "1", "ASR_DEVICE": asr_device}):
         config_helpers.detect_hardware(1, 1, 1, 1, units)
 
-    assert units == [{"type": "CPU", "id": "CPU", "name": "Host CPU"}]
+    assert units == [unit]
+
+
+@pytest.mark.parametrize(
+    ("engine", "device"),
+    [(engine_registry.ENGINE_INTEL_WHISPER, "GPU"), (engine_registry.ENGINE_INTEL_WHISPER, "NPU"), ("OPENAI-WHISPER", "CPU")],
+)
+def test_a_workers_resolution_keeps_its_parents_engine_quietly(engine, device):
+    """A worker resolving its own config keeps the engine and unit its parent handed it and logs
+    no fallback. Before, an INTEL-WHISPER worker on the A380 logged "no Intel GPU/NPU available",
+    "no unit of that type is in the pool" and "FASTER-WHISPER cannot drive GPU" on every start."""
+    units: list[dict] = []
+    with mock.patch.dict(os.environ, {"WHISPER_WORKER_CONTEXT": "1", "ASR_DEVICE": device}):
+        config_helpers.detect_hardware(1, 1, 1, 1, units)
+    log = mock.MagicMock()
+    with mock.patch.object(engine_registry, "engine_is_installed", return_value=True):
+        resolved = config_resolution.resolve_engine_and_pool(
+            asr_engine_env=engine,
+            asr_device_env=device,
+            device=device,
+            hardware_units=units,
+            isolate_engines=True,
+            hybrid_env="",
+            logger=log,
+        )
+    assert (resolved["ASR_ENGINE"], resolved["DEVICE"]) == (engine, device)
+    assert units == [{"type": device, "id": device, "name": {"GPU": "Intel GPU", "NPU": "Intel NPU", "CPU": "Host CPU"}[device]}]
+    log.warning.assert_not_called()
+    log.error.assert_not_called()
 
 
 def test_the_api_process_still_probes():
