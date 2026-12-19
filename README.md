@@ -89,7 +89,8 @@ key yet. So with either of them leave `API_KEY` empty and keep port 9000 on your
 never forwarded from the internet. OpenAI-style clients that send a key work with it set.
 
 The `intel` image already transcribes on the Intel GPU (`INTEL-WHISPER`) with word timings and
-vocal isolation on. For the CPU, use the `cpu` tag and leave out `devices`; vocal
+vocal isolation on. No GPU? Use the `:cpu` tag and remove the GPU lines, which are
+`--device /dev/dri:/dev/dri` in `docker run` and the `devices:` block in Compose. Vocal
 isolation is off there, and `ENABLE_VOCAL_SEPARATION=true` turns it on. In Bazarr, add the Whisper provider with the address `http://<host>:9000`. The status page is at
 `http://<host>:9000`.
 
