@@ -9,6 +9,7 @@ from pathlib import Path
 from unittest import mock
 
 import pytest
+import yaml
 
 from modules.core import config as config_module
 
@@ -77,3 +78,12 @@ def test_every_image_target_takes_the_build_arg():
     text = (Path(__file__).resolve().parents[2] / "Dockerfile").read_text(encoding="utf-8")
     stamped = 'ARG WHISPER_BUILD=""\nENV WHISPER_BUILD=${WHISPER_BUILD}\nCMD ["python3", "whisper_pro_asr.py"]'
     assert text.count('CMD ["python3", "whisper_pro_asr.py"]') == text.count(stamped) > 0
+
+
+def test_the_published_images_get_the_build_commit():
+    """The push step stamps the commit it built, so /status names the build a server runs."""
+    workflow = yaml.safe_load((Path(__file__).resolve().parents[2] / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))
+    pushes = [step for job in workflow["jobs"].values() for step in job.get("steps", []) if (step.get("with") or {}).get("push") is True]
+    assert pushes
+    for step in pushes:
+        assert "WHISPER_BUILD=${{ github.sha }}" in step["with"]["build-args"].splitlines()

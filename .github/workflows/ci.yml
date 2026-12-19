@@ -639,6 +639,7 @@ jobs:
           push: true
           build-args: |
             OS_BASE=${{ steps.base.outputs.stage }}
+            WHISPER_BUILD=${{ github.sha }}
           tags: ${{ steps.meta.outputs.tags }}
           cache-from: type=gha,scope=whisper-pro-asr-${{ matrix.target }}
           labels: |
