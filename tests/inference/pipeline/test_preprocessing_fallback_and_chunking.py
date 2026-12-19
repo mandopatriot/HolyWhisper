@@ -90,6 +90,7 @@ class TestSeparateWithFallback:
             mock.patch("os.makedirs"),
             mock.patch("modules.inference.pipeline.preprocessing._candidate_output_dirs", return_value=candidates),
             mock.patch("modules.inference.pipeline.preprocessing.shutil.disk_usage", side_effect=OSError("stat failed")),
+            mock.patch("modules.inference.pipeline.preprocessing.helpers._with_room", side_effect=lambda dirs, _path: dirs),
         ):
             stems, used_sep = preprocessing._separate_with_fallback(mock_sep, factory, "audio.wav")
         assert stems == ["/ok/vocal.wav"]

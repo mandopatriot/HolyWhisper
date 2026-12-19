@@ -112,6 +112,7 @@ def _record_skip(path: str) -> str:
     """Mark the task when isolation was skipped, so /history shows it rather than a silent quality drop."""
     reason = stems.take_isolation_skip()
     if reason:
+        logger.warning("[UVR] This job runs on the unseparated audio: isolation was skipped (%s).", reason)
         scheduler.update_task_metadata(isolation="skipped", isolation_skip_reason=reason)
     return path
 

@@ -10,7 +10,7 @@ import os
 
 from modules.core import utils
 
-from .helpers import existing_stem_candidates, is_inside_any
+from .helpers import existing_stem_candidates, is_inside_any, release_frames
 
 logger = logging.getLogger(__name__)
 
@@ -48,3 +48,9 @@ def skip_if_stem_refused(error: BaseException, audio_path) -> bool:
         return False
     note_isolation_skipped(audio_path, "a stem resolved outside the service's folders")
     return True
+
+
+def give_up(audio_path, error) -> None:
+    """A failed separation: the job is told it runs on the unseparated audio, and the failure's frames are released."""
+    note_isolation_skipped(audio_path, f"separation failed ({type(error).__name__})")
+    release_frames(error)

@@ -9,6 +9,7 @@ import shutil
 import sys
 import tempfile
 import time
+import traceback
 import types
 from pathlib import Path
 
@@ -40,7 +41,7 @@ def separate_with_fallback(sep, sep_factory, audio_path, yield_cb=None, hooks=No
     candidate_dirs_fn = hooks.get("candidate_dirs_fn")
     disk_usage_fn = hooks.get("disk_usage_fn")
 
-    candidates = candidate_dirs_fn() if candidate_dirs_fn else candidate_output_dirs()
+    candidates = _with_room(candidate_dirs_fn() if candidate_dirs_fn else candidate_output_dirs(), audio_path)
     current_sep = sep
     last_err = None
     for i, out_dir in enumerate(candidates):
@@ -73,11 +74,25 @@ def _try_separate_candidate(
     try:
         current_sep = _attempt_separation_in_output_dir(current_sep, sep_factory, audio_path, out_dir, idx=idx, yield_cb=yield_cb)
         return current_sep.separate(audio_path), current_sep, None
-    except OSError as exc:
-        if exc.errno != errno.ENOSPC:
+    except (OSError, RuntimeError) as exc:
+        if getattr(exc, "errno", getattr(exc.__cause__, "errno", None)) != errno.ENOSPC:
             raise
         _log_no_space_fallback(out_dir, disk_usage_fn=disk_usage_fn)
+        release_frames(exc)
         return None, current_sep, exc
+
+
+def _with_room(candidates, audio_path):
+    size = os.path.getsize(audio_path) if os.path.isfile(audio_path) else 0
+    room = config.resolve_temp_dir(str(CACHE_DIR), config.PERSISTENT_TEMP_DIR, config.TEMP_DIR_MIN_FREE_BYTES, size)
+    return candidates if room == os.path.abspath(CACHE_DIR) else [d for d in candidates if d != str(CACHE_DIR)]
+
+
+def release_frames(error) -> None:
+    """Clear the frames of a failed separation's exceptions: an output file left open in them keeps its space."""
+    while error is not None:
+        traceback.clear_frames(error.__traceback__)
+        error = error.__cause__ or error.__context__
 
 
 def _attempt_separation_in_output_dir(current_sep, sep_factory, audio_path, out_dir, *, idx: int, yield_cb=None):
@@ -89,7 +104,8 @@ def _attempt_separation_in_output_dir(current_sep, sep_factory, audio_path, out_
 
 
 def _maybe_recreate_separator(current_sep, sep_factory, out_dir, idx: int):
-    if idx > 0:
+    current_dir = getattr(current_sep, "output_dir", None)
+    if idx > 0 or (current_dir == str(CACHE_DIR) and out_dir != current_dir):
         return sep_factory(out_dir)
     return current_sep
 

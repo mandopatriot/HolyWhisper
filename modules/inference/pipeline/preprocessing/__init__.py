@@ -31,7 +31,7 @@ from .helpers import run_optional_yield as _run_optional_yield_impl
 from .helpers import separate_with_fallback as _separate_with_fallback_impl
 from .helpers import stem_resolution_candidates as _stem_resolution_candidates_impl
 from .stems import resolve_stem_path as _resolve_stem_path_impl
-from .stems import skip_if_stem_refused
+from .stems import give_up, skip_if_stem_refused
 
 logger = logging.getLogger(__name__)
 
@@ -522,6 +522,7 @@ class PreprocessingManager:
         if isinstance(error, UVRAcceleratorUnavailableError) or self._should_cpu_fallback(error):
             return self._run_cpu_fallback(audio_path, yield_cb, error, stage=stage)
         logger.error("[UVR] Processing failed on %s: %s", self._device_id, error)
+        give_up(audio_path, error)
         return audio_path
 
     def _should_cpu_fallback(self, error: Exception) -> bool:
@@ -543,6 +544,7 @@ class PreprocessingManager:
         except (AttributeError, ImportError, OSError, RuntimeError, TypeError, ValueError) as cpu_error:
             if not skip_if_stem_refused(cpu_error, audio_path):
                 logger.exception("[UVR] CPU fallback preprocessing failed: %s", cpu_error)
+                give_up(audio_path, cpu_error)
             return audio_path
         finally:
             self._device_id = original_device_id
