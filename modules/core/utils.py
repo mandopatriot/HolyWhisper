@@ -433,12 +433,13 @@ def _convert_base(
         if getattr(THREAD_CONTEXT, "convert_on_disk", False) or not _out_of_space(err):
             return None
     logger.warning("[%s] The temp folder ran out of space; converting again on persistent storage (disk fallback).", tag)
+    prior = getattr(THREAD_CONTEXT, "convert_on_disk", False)
     setattr(THREAD_CONTEXT, "convert_on_disk", True)
     try:
         kwargs = {"yield_cb": yield_cb, "input_flags": input_flags, "stream_index": stream_index, "delay_filter": delay_filter}
         return _convert_base(source_path, flags, rate, channels, tag, **kwargs, normalization_filters=normalization_filters)
     finally:
-        setattr(THREAD_CONTEXT, "convert_on_disk", False)
+        setattr(THREAD_CONTEXT, "convert_on_disk", prior)
 
 
 def _out_of_space(err) -> bool:

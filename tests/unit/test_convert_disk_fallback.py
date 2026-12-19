@@ -94,3 +94,14 @@ def test_the_out_of_space_check():
     assert _out_of_space(OSError(errno.ENOSPC, "No space left on device"))
     assert _out_of_space(_no_space())
     assert not _out_of_space(RuntimeError("FFmpeg failed with return code 1"))
+
+
+def test_the_flag_is_restored_when_the_retry_raises(tmp_path):
+    """The retry restores the flag's earlier value even when it raises, so a nested call can't clear an outer one."""
+    setattr(utils.THREAD_CONTEXT, "convert_on_disk", None)
+    ffmpeg, _, temp_dir, choose = _patched(tmp_path, [_no_space()])
+    probe = mock.patch("modules.core.utils.get_audio_duration", side_effect=[5.0, RuntimeError("probe failed")])
+    with ffmpeg, probe, temp_dir, choose, pytest.raises(RuntimeError, match="probe failed"):
+        _convert_base(_source(tmp_path), utils.STANDARD_AUDIO_FLAGS, 16000, 1)
+    assert getattr(utils.THREAD_CONTEXT, "convert_on_disk", "unset") is None
+    delattr(utils.THREAD_CONTEXT, "convert_on_disk")
