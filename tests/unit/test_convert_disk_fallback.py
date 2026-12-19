@@ -3,27 +3,20 @@
 import errno
 import inspect
 import os
+import shutil
 from unittest import mock
 
 import pytest
 
-from modules.core import utils
+from modules.core import utils, utils_helpers
 
 _convert_base = utils.__dict__["_convert_base"]
 _out_of_space = utils.__dict__["_out_of_space"]
 
 
-class _FFmpegFailed(Exception):
-    """Stands in for process_exec.CommandExecutionError: the failure with FFmpeg's stderr."""
-
-    stderr = "av_interleaved_write_frame(): No space left on device"
-
-
 def _no_space():
-    """The RuntimeError FFmpeg's failure becomes, with ENOSPC in its stderr."""
-    err = RuntimeError("FFmpeg failed with return code 1")
-    err.__cause__ = _FFmpegFailed()
-    return err
+    """The RuntimeError an FFmpeg run that ran out of space becomes (utils_helpers marks it)."""
+    return RuntimeError("FFmpeg failed with return code 228 (No space left)")
 
 
 def _patched(tmp_path, errors, disk=None):
@@ -105,3 +98,23 @@ def test_the_flag_is_restored_when_the_retry_raises(tmp_path):
         _convert_base(_source(tmp_path), utils.STANDARD_AUDIO_FLAGS, 16000, 1)
     assert getattr(utils.THREAD_CONTEXT, "convert_on_disk", "unset") is None
     delattr(utils.THREAD_CONTEXT, "convert_on_disk")
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg") or not os.path.exists("/dev/full"), reason="needs ffmpeg and /dev/full")
+def test_real_ffmpeg_out_of_space_is_recognised():
+    """Real FFmpeg writing to /dev/full (every write is ENOSPC): run_stream's error carries no
+    stderr, so the streamed output must mark it, or the disk fallback would never trigger."""
+    command = ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "anullsrc=r=16000:cl=mono"]
+    command += ["-t", "5", "-f", "wav", "-y", "/dev/full"]
+    with pytest.raises(RuntimeError) as failure:
+        utils_helpers.__dict__["_execute_ffmpeg_with_watchdog"](command, 5.0, 60, utils.format_duration)
+    assert _out_of_space(failure.value)
+
+
+def test_a_plain_ffmpeg_failure_is_not_out_of_space(tmp_path):
+    """A real failure for another reason (no such input) isn't taken for ENOSPC."""
+    command = ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-i", str(tmp_path / "missing.wav"), "-f", "wav", "-y"]
+    command.append(str(tmp_path / "out.wav"))
+    with pytest.raises(RuntimeError) as failure:
+        utils_helpers.__dict__["_execute_ffmpeg_with_watchdog"](command, 5.0, 60, utils.format_duration)
+    assert not _out_of_space(failure.value)

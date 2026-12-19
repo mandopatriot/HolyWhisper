@@ -443,8 +443,8 @@ def _convert_base(
 
 
 def _out_of_space(err) -> bool:
-    """Whether a failed conversion ran out of space: ENOSPC itself, or FFmpeg's stderr saying so."""
-    return getattr(err, "errno", None) == errno.ENOSPC or "No space left" in str(getattr(err.__cause__, "stderr", ""))
+    """Whether a failed conversion ran out of space: ENOSPC itself, or FFmpeg's output saying so (utils_helpers marks it)."""
+    return getattr(err, "errno", None) == errno.ENOSPC or "No space left" in str(err)
 
 
 def _validate_source_path_for_conversion(source_path, tag: str) -> bool:

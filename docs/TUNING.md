@@ -801,7 +801,7 @@ remounts tmpfs, so permissions from the image layer are not retained.
 
 - **Default (2GB)**: Sufficient for 95% of use cases (including ≤4h movies).
 - **Large (4GB+)**: Recommended if you frequently process 4h+ movies or 4K videos with large upload sizes.
-- **Dynamic Fallback**: Each temp file goes to the RAM-disk while it keeps `WHISPER_TEMP_MIN_FREE_MB` (default `256` MB) free, or 1.5× the file's estimated size when that is more. Otherwise it goes to the job's own folder on persistent storage (`/app/data/tmp/job_<id>`), logged once per job as "The temp folder is short of space for this job". If standardization still runs out of space on the RAM-disk, it converts once more on disk and logs "disk fallback".
+- **Dynamic Fallback**: Each temp file goes to the RAM-disk while it keeps `WHISPER_TEMP_MIN_FREE_MB` (default `256` MB) free, or 1.5× the file's estimated size when that is more (uploads, standardized audio and audio slices give one). Otherwise it goes to persistent storage: the job's own folder (`/app/data/tmp/job_<id>`) once the job is running, logged once per job as "The temp folder is short of space for this job", or `PERSISTENT_TEMP_DIR` for an upload saved before the job starts. If standardization still runs out of space on the RAM-disk, it converts once more on disk and logs "disk fallback".
 
 ## Intel segment timing
 
