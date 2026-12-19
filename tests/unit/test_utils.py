@@ -1,8 +1,6 @@
 """Comprehensive coverage for utility functions."""
 
-import errno
 import importlib
-import os
 import sys
 import time
 from unittest import mock
@@ -596,63 +594,3 @@ def test_purge_temporary_assets_no_env_and_files(tmp_path):
             removed_paths = [call.args[0] for call in mock_remove.call_args_list]
             assert any("tmp_123.wav" in p for p in removed_paths)
             assert not any("keep.txt" in p for p in removed_paths)
-
-
-class _FFmpegFailed(Exception):
-    """Stands in for process_exec.CommandExecutionError: the failure with FFmpeg's stderr."""
-
-    stderr = "av_interleaved_write_frame(): No space left on device"
-
-
-def _no_space():
-    """The RuntimeError FFmpeg's failure becomes, with ENOSPC in its stderr."""
-    err = RuntimeError("FFmpeg failed with return code 1")
-    err.__cause__ = _FFmpegFailed()
-    return err
-
-
-def _convert(source):
-    return utils.__dict__["_convert_base"](str(source), utils.STANDARD_AUDIO_FLAGS, 16000, 1)
-
-
-def test_a_conversion_out_of_space_runs_once_more_on_disk(tmp_path, caplog):
-    """ENOSPC on the temp folder: one more conversion in the job's persistent folder, logged as
-    the disk fallback, instead of a 400 that calls the media invalid."""
-    source = tmp_path / "in.mkv"
-    source.write_bytes(b"media")
-    (tmp_path / "ram").mkdir()
-    (tmp_path / "disk").mkdir()
-    with (
-        mock.patch("modules.core.utils._run_ffmpeg_standardization", side_effect=[_no_space(), None]) as ffmpeg,
-        mock.patch("modules.core.utils.get_audio_duration", return_value=5.0),
-        mock.patch("modules.core.utils.config.get_temp_dir", return_value=str(tmp_path / "ram")),
-        mock.patch("modules.core.utils.config.get_persistent_temp_dir", return_value=str(tmp_path / "disk")),
-        caplog.at_level("WARNING", logger="modules.core.utils"),
-    ):
-        result = _convert(source)
-    assert ffmpeg.call_count == 2
-    assert os.path.dirname(result) == str(tmp_path / "disk")
-    assert "disk fallback" in caplog.text
-
-
-@pytest.mark.parametrize("errors", [[RuntimeError("FFmpeg failed with return code 1")], [_no_space(), _no_space()]])
-def test_other_failures_or_a_full_disk_are_not_retried(tmp_path, errors):
-    """Only out of space on the temp folder retries, and only once: a bad file, or a disk that is
-    full too, ends the conversion."""
-    source = tmp_path / "in.mkv"
-    source.write_bytes(b"media")
-    with (
-        mock.patch("modules.core.utils._run_ffmpeg_standardization", side_effect=errors) as ffmpeg,
-        mock.patch("modules.core.utils.get_audio_duration", return_value=5.0),
-        mock.patch("modules.core.utils.config.get_temp_dir", return_value=str(tmp_path)),
-        mock.patch("modules.core.utils.config.get_persistent_temp_dir", return_value=str(tmp_path)),
-    ):
-        assert _convert(source) is None
-    assert ffmpeg.call_count == len(errors)
-
-
-def test_the_out_of_space_check():
-    """ENOSPC as an OSError, or in FFmpeg's stderr; nothing else."""
-    assert utils.__dict__["_out_of_space"](OSError(errno.ENOSPC, "No space left on device"))
-    assert utils.__dict__["_out_of_space"](_no_space())
-    assert not utils.__dict__["_out_of_space"](RuntimeError("FFmpeg failed with return code 1"))

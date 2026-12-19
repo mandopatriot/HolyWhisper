@@ -234,11 +234,6 @@ def get_temp_dir(required_bytes=0):
     return job_temp.choose(chosen, PERSISTENT_TEMP_DIR, PERSISTENT_DIR)
 
 
-def get_persistent_temp_dir():
-    """The running task's own folder on persistent storage (``PERSISTENT_TEMP_DIR`` outside a task)."""
-    return job_temp.choose(PERSISTENT_TEMP_DIR, PERSISTENT_TEMP_DIR, PERSISTENT_DIR)
-
-
 def get_preprocessing_cache_dir():
     """Resolve the preprocessing cache directory dynamically."""
     return config_paths.preprocessing_cache_dir(get_temp_dir())

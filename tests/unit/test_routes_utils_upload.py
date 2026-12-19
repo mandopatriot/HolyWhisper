@@ -473,8 +473,7 @@ def test_the_upload_path_asks_for_room_for_the_upload(size, required):
 async def test_a_materialized_upload_passes_its_size(tmp_path):
     """materialize_upload_file hands the UploadFile's size to the path builder."""
     upload = UploadFile(file=io.BytesIO(b"x" * 1000), filename="clip.wav", size=1000)
-    with mock.patch(
-        "modules.api.support.request_utils._build_upload_tmp_path", return_value=str(tmp_path / "upload_0.wav")
-    ) as build:
+    built = str(tmp_path / "upload_0.wav")
+    with mock.patch("modules.api.support.request_utils._build_upload_tmp_path", return_value=built) as build:
         await routes_utils.materialize_upload_file(upload)
     assert build.call_args.kwargs["size"] == 1000
