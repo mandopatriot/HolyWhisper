@@ -132,3 +132,6 @@ if [ "$failures" -gt 0 ]; then
 	exit 1
 fi
 echo "Entrypoint privilege checks passed: plain, PUID/PGID, user:, groups, no caps, PUID=0, symlinks."
+
+# The same CI step checks UVR's real out-of-space path in the built image: the unit tests mock audio-separator.
+"$(dirname "$0")/check_uvr_export_failure.sh" "$image"
