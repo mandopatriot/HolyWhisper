@@ -1,5 +1,5 @@
 """
-Configuration Manager for Whisper Pro ASR
+Configuration Manager for HolyWhisper
 
 This module handles hardware detection, environment variable parsing, and
 model path resolution for both Whisper and UVR/MDX-NET engines.
@@ -31,7 +31,7 @@ logger = logging.getLogger(__name__)
 HOST = os.environ.get("HOST") or ".".join(["0", "0", "0", "0"])
 
 # --- [CORE SERVICE CONFIG] ---
-APP_NAME = "Whisper Pro ASR"
+APP_NAME = "HolyWhisper"
 VERSION = "1.6.2"
 #: Which image this container was built from (cpu, intel, nvidia, amd, nvidia-intel,
 #: full), stamped per target in the Dockerfile. Two containers can run the same VERSION

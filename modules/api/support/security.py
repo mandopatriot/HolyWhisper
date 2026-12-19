@@ -1,5 +1,5 @@
 """
-Security and Access Control Utilities for Whisper Pro ASR
+Security and Access Control Utilities for HolyWhisper
 """
 
 import logging

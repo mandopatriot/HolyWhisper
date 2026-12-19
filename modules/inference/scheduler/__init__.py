@@ -1,4 +1,4 @@
-"""Hardware Scheduling and Task Registry for Whisper Pro ASR."""
+"""Hardware Scheduling and Task Registry for HolyWhisper."""
 
 import contextlib
 import logging

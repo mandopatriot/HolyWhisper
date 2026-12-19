@@ -1,5 +1,5 @@
 """
-System and Diagnostic Routes for Whisper Pro ASR
+System and Diagnostic Routes for HolyWhisper
 """
 
 import json

@@ -1,3 +1,3 @@
 """
-Whisper Pro ASR Monitoring and Telemetry
+HolyWhisper Monitoring and Telemetry
 """

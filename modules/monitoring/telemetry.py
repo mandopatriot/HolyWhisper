@@ -1,5 +1,5 @@
 """
-Telemetry and Statistics Collection for Whisper Pro ASR
+Telemetry and Statistics Collection for HolyWhisper
 """
 
 import logging

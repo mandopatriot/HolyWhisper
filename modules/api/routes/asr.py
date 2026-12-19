@@ -1,5 +1,5 @@
 """
-ASR Transcription Routes for Whisper Pro ASR
+ASR Transcription Routes for HolyWhisper
 """
 
 import json

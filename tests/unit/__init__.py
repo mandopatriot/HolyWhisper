@@ -1,3 +1,3 @@
 """
-Whisper Pro ASR Unit Tests
+HolyWhisper Unit Tests
 """

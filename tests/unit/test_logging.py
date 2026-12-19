@@ -8,7 +8,7 @@ from unittest import mock
 import pytest
 from starlette.datastructures import QueryParams
 
-import whisper_pro_asr
+import holywhisper
 from modules.core import config, logging_setup
 from modules.core.logging_setup import (
     LOGGERS_TO_FILTER,
@@ -127,7 +127,7 @@ class TestLogBanner:
         with mock.patch("modules.core.logging_setup.logger") as mock_logger:
             log_banner()
 
-            assert "Whisper Pro ASR" in _logged_messages(mock_logger)
+            assert "HolyWhisper" in _logged_messages(mock_logger)
 
     def test_log_banner_model_locally_found(self):
         """Test banner shows 'Locally Found' when model exists."""
@@ -330,7 +330,7 @@ class TestGetDeviceProperties:
         """Test banner shows hardware info section."""
         with mock.patch("modules.core.logging_setup.logger") as mock_logger:
             with mock.patch("modules.core.logging_setup.config") as mock_conf:
-                mock_conf.APP_NAME = "Whisper Pro ASR"
+                mock_conf.APP_NAME = "HolyWhisper"
                 mock_conf.VERSION = "1.0.1"
                 mock_conf.MODEL_ID = "test-model"
                 mock_conf.OV_CACHE_DIR = "/tmp/cache"
@@ -471,4 +471,4 @@ class TestHardwareInfo:
 def test_sanitize_query_params():
     """Verify sanitize_query_params retains only safe fields and URL-encodes keys/values."""
     qp = QueryParams([("hf_token", "secret123"), ("beam_size", "5 & more"), ("special key", "value")])
-    assert whisper_pro_asr.sanitize_query_params(qp) == "beam_size=5%20%26%20more"
+    assert holywhisper.sanitize_query_params(qp) == "beam_size=5%20%26%20more"

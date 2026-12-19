@@ -1,4 +1,4 @@
-"""Shared test fixtures and global mocks for the Whisper Pro ASR test suite."""
+"""Shared test fixtures and global mocks for the HolyWhisper test suite."""
 
 import argparse
 import gc
@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 import modules.inference.pipeline.preprocessing as prep_module
 import tests
 import tests.conftest_bootstrap
+from holywhisper import create_app
 
 # Now safe to import project modules
 from modules.api.routes import asr as routes_asr
@@ -30,7 +31,6 @@ from modules.inference.scheduler import SchedulerState
 
 # Apply global mocks before any first-party project imports to prevent real module loading
 from tests.mock_setup import mock_torch
-from whisper_pro_asr import create_app
 
 # Keep imported bootstrap alive to avoid unused import warning
 _ = tests.conftest_bootstrap

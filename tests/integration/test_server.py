@@ -9,15 +9,15 @@ from unittest import mock
 
 import pytest
 
-import whisper_pro_asr as wpa_module
+import holywhisper as wpa_module
+from holywhisper import _warm_up_torch_stack
 from modules.core import bootstrap
 from tests.conftest import FlaskCompatibleClient
-from whisper_pro_asr import _warm_up_torch_stack
 
 
-@pytest.fixture(name="whisper_pro_asr")
-def whisper_pro_asr_fixture():
-    """Fixture to retrieve whisper_pro_asr."""
+@pytest.fixture(name="holywhisper")
+def holywhisper_fixture():
+    """Fixture to retrieve holywhisper."""
     return wpa_module
 
 
@@ -48,19 +48,19 @@ def test_patch_path_auto_nvidia():
                 assert nvidia_found, f"Expected nvidia path in {fake_path}"
 
 
-def test_on_import_onnx_exceptions(whisper_pro_asr):
+def test_on_import_onnx_exceptions(holywhisper):
     """Test that the server handles onnxruntime import errors gracefully."""
     # The module should have proper exception handling
     # Check that logger is set up and module loads without crash
     logger = logging.getLogger(__name__)
     assert logger is not None
     # Module loaded successfully
-    assert whisper_pro_asr is not None
+    assert holywhisper is not None
 
 
-def test_request_logging_types(whisper_pro_asr):
+def test_request_logging_types(holywhisper):
     """Test request logging formats (Multipart, Form, JSON)."""
-    app = whisper_pro_asr.create_app(testing=True)
+    app = holywhisper.create_app(testing=True)
     client = FlaskCompatibleClient(app)
     # 1. Multipart
     client.post("/asr", data={"file": (BytesIO(b"x"), "test.wav"), "field": "val"}, content_type="multipart/form-data")
@@ -72,18 +72,18 @@ def test_request_logging_types(whisper_pro_asr):
     client.post("/asr", json={"key": "value"})
 
 
-def test_post_wrapper_strips_content_type_without_data(whisper_pro_asr):
+def test_post_wrapper_strips_content_type_without_data(holywhisper):
     """Client wrapper should drop content_type even when no data kwarg is provided."""
-    app = whisper_pro_asr.create_app(testing=True)
+    app = holywhisper.create_app(testing=True)
     client = FlaskCompatibleClient(app)
 
     response = client.post("/asr", content_type="application/json")
     assert response.status_code in {400, 422, 503}
 
 
-def test_request_logging_data_handling(whisper_pro_asr):
+def test_request_logging_data_handling(holywhisper):
     """Test large body and invalid body."""
-    app = whisper_pro_asr.create_app(testing=True)
+    app = holywhisper.create_app(testing=True)
     client = FlaskCompatibleClient(app)
     # 1. Large Body (truncated)
     client.post("/asr", content="A" * 1500, headers={"Content-Type": "text/plain"})
@@ -105,24 +105,24 @@ def test_patch_path_explicit_cpu():
                 assert intel_found, f"Expected intel path in {fake_path}"
 
 
-def test_request_logging_with_args(whisper_pro_asr):
+def test_request_logging_with_args(holywhisper):
     """Test request logging with query arguments."""
-    app = whisper_pro_asr.create_app(testing=True)
+    app = holywhisper.create_app(testing=True)
     client = FlaskCompatibleClient(app)
     client.get("/asr?debug=true&model=large")
 
 
-def test_request_logging_exception(whisper_pro_asr):
+def test_request_logging_exception(holywhisper):
     """Test request logging middleware handles exceptions gracefully."""
-    app = whisper_pro_asr.create_app(testing=True)
+    app = holywhisper.create_app(testing=True)
     # Testing standard flow through TestClient
     client = FlaskCompatibleClient(app)
     client.post("/asr", data={"file": (BytesIO(b"x"), "test.wav")}, content_type="multipart/form-data")
 
 
-def test_error_handlers_and_teardown_exception(whisper_pro_asr):
+def test_error_handlers_and_teardown_exception(holywhisper):
     """Test 404, 500 error handlers and request teardown exception handling."""
-    app = whisper_pro_asr.create_app(testing=True)
+    app = holywhisper.create_app(testing=True)
     client = FlaskCompatibleClient(app)
     # 1. Test 404 not found handler
     resp = client.get("/nonexistent-endpoint-xyz")
@@ -135,34 +135,34 @@ def test_error_handlers_and_teardown_exception(whisper_pro_asr):
         assert resp.status_code == 500
 
 
-def test_verify_runtime_integrity_with_onnx(whisper_pro_asr):
+def test_verify_runtime_integrity_with_onnx(holywhisper):
     """Test verify_runtime_integrity covers the ONNX success case when present."""
     mock_ort = mock.MagicMock()
     mock_ort.__version__ = "1.24.1"
     mock_ort.get_available_providers.return_value = ["CPUExecutionProvider"]
 
     with mock.patch.dict("sys.modules", {"onnxruntime": mock_ort}):
-        whisper_pro_asr.verify_runtime_integrity()
+        holywhisper.verify_runtime_integrity()
         # Ensure it successfully called onnxruntime properties
         mock_ort.get_available_providers.assert_called_once()
 
 
 @pytest.mark.anyio
-async def test_whisper_pro_asr_lifespan_testing_false(whisper_pro_asr):
+async def test_holywhisper_lifespan_testing_false(holywhisper):
     """Verify lifespan actions when testing is disabled (telemetry active)."""
     mock_app = mock.MagicMock()
     mock_app.state.testing = False
 
     with mock.patch("modules.inference.runtime.model_manager.init_pool") as mock_init:
         with mock.patch("modules.monitoring.telemetry.start_telemetry_loop") as mock_telemetry:
-            async with whisper_pro_asr.lifespan(mock_app):
+            async with holywhisper.lifespan(mock_app):
                 pass
             mock_init.assert_called_once()
             mock_telemetry.assert_called_once()
 
 
 @pytest.mark.anyio
-async def test_lifespan_tags_the_image_edition_as_build_target(whisper_pro_asr, monkeypatch):
+async def test_lifespan_tags_the_image_edition_as_build_target(holywhisper, monkeypatch):
     """Published images set WHISPER_IMAGE_EDITION only; startup must still tag the build target."""
     monkeypatch.delenv("BUILD_TARGET", raising=False)
     monkeypatch.setenv("WHISPER_IMAGE_EDITION", "cpu")
@@ -170,14 +170,14 @@ async def test_lifespan_tags_the_image_edition_as_build_target(whisper_pro_asr, 
     mock_app.state.testing = True
     with mock.patch("modules.inference.runtime.model_manager.init_pool"):
         with mock.patch("modules.monitoring.error_reporting.set_runtime_context") as set_context:
-            async with whisper_pro_asr.lifespan(mock_app):
+            async with holywhisper.lifespan(mock_app):
                 pass
     assert set_context.call_args.kwargs["build_target"] == "cpu"
 
 
-def test_custom_swagger_ui_html_uses_local_static_assets(whisper_pro_asr):
+def test_custom_swagger_ui_html_uses_local_static_assets(holywhisper):
     """Swagger UI should use local static assets when they exist."""
-    app = whisper_pro_asr.create_app(testing=True)
+    app = holywhisper.create_app(testing=True)
     client = FlaskCompatibleClient(app)
 
     with mock.patch("os.path.exists", return_value=True):
@@ -188,9 +188,9 @@ def test_custom_swagger_ui_html_uses_local_static_assets(whisper_pro_asr):
         assert "/static/swagger-theme.css" in html
 
 
-def test_custom_swagger_ui_html_falls_back_to_cdn(whisper_pro_asr):
+def test_custom_swagger_ui_html_falls_back_to_cdn(holywhisper):
     """Swagger UI should fall back to CDN references when static assets are missing."""
-    app = whisper_pro_asr.create_app(testing=True)
+    app = holywhisper.create_app(testing=True)
     client = FlaskCompatibleClient(app)
 
     with mock.patch("os.path.exists", return_value=False):
@@ -203,7 +203,7 @@ def test_custom_swagger_ui_html_falls_back_to_cdn(whisper_pro_asr):
 def test_main_entrypoint():
     """Verify uvicorn launch logic inside the entrypoint module."""
     with mock.patch("uvicorn.run") as mock_run:
-        runpy.run_module("whisper_pro_asr", run_name="__main__")
+        runpy.run_module("holywhisper", run_name="__main__")
         mock_run.assert_called_once()
 
 

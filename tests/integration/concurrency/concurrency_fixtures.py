@@ -17,11 +17,11 @@ from urllib.parse import quote
 
 import pytest
 
+from holywhisper import create_app
 from modules.core import utils
 from modules.inference import scheduler
 from modules.inference.runtime import model_manager
 from tests.conftest import FlaskCompatibleClient
-from whisper_pro_asr import create_app
 
 
 @pytest.fixture

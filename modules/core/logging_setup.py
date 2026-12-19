@@ -526,7 +526,7 @@ def log_banner():
 
 
 def _log_banner_logo():
-    logger.info("%sWhisper Pro ASR Startup%s", "\033[96m", "\033[0m", extra={"task_ctx": ""})
+    logger.info("%sHolyWhisper Startup%s", "\033[96m", "\033[0m", extra={"task_ctx": ""})
     for logo_line in _banner_logo().split("\n"):
         if logo_line.strip():
             logger.info("%s%s%s", "\033[96m", logo_line, "\033[0m", extra={"task_ctx": ""})

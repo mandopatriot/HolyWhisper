@@ -7,7 +7,7 @@ const { ADMIN_API_KEY, E2E_REAL_PORT } = require("../tests/e2e/real/helpers");
 // from the config file's folder, so every path here is anchored to the repository root.
 const ROOT = path.resolve(__dirname, "..");
 
-// Real-backend e2e project: runs against the actual FastAPI app (whisper_pro_asr.create_app),
+// Real-backend e2e project: runs against the actual FastAPI app (holywhisper.create_app),
 // with only ASR inference and language-detection voting patched to deterministic fakes (see
 // tests/e2e/real_backend/serve_real_app.py). Routing, history_manager, telemetry_manager,
 // settings persistence, and the auth/admin-key middleware are all genuinely live. Kept as a

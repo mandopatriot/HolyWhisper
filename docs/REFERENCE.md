@@ -125,7 +125,7 @@ scripts/sonar_scan_local.sh                  # findings only
 scripts/sonar_scan_local.sh --with-coverage  # runs the test stages first
 ```
 
-Coverage measures `modules/`, `whisper_pro_asr.py` and `scripts/`. The last was omitted from `pyproject.toml's [tool.coverage]` until v1.4.1 — the fixture generator, audio catalog and model preloader were unmeasured, and three security fixes landed there untested as a result.
+Coverage measures `modules/`, `holywhisper.py` and `scripts/`. The last was omitted from `pyproject.toml's [tool.coverage]` until v1.4.1 — the fixture generator, audio catalog and model preloader were unmeasured, and three security fixes landed there untested as a result.
 
 ## Frontend Quality Gates
 
@@ -211,8 +211,8 @@ Local parity pipeline runs (`scripts/ci/build-and-test.sh` and `scripts/ci/build
 ```bash
 python3 -m ruff format --check .
 python3 -m ruff check .
-python3 -m flake8 modules whisper_pro_asr.py tests tests/check_coverage.py
-python3 -m pylint modules whisper_pro_asr.py
+python3 -m flake8 modules holywhisper.py tests tests/check_coverage.py
+python3 -m pylint modules holywhisper.py
 python3 -m pylint --rcfile=tests/config/pylintrc tests tests/check_coverage.py
 find . -name '*.py' -not -path './.git/*' -not -path '*/__pycache__/*' -print0 | xargs -0 -r python3 -m radon cc -n B
 hadolint Dockerfile docker/Dockerfile.test

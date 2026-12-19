@@ -1,4 +1,4 @@
-"""Boots the REAL Whisper Pro ASR FastAPI app for real-backend e2e tests.
+"""Boots the REAL HolyWhisper FastAPI app for real-backend e2e tests.
 
 Per the test plan's "test the real system, not a stand-in" principle: this launcher
 keeps routing, history_manager, telemetry_manager, settings persistence, and the
@@ -168,9 +168,9 @@ def main() -> None:
 
         import uvicorn
 
-        import whisper_pro_asr
+        import holywhisper
 
-        app = whisper_pro_asr.create_app(testing=False)
+        app = holywhisper.create_app(testing=False)
         uvicorn.run(app, host="127.0.0.1", port=port, log_level="warning")
     finally:
         # Remove only this run's freshly-created state dir, so a failure during

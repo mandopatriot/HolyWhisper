@@ -78,11 +78,11 @@ Once the system is stable and covered by tests:
 
 - **Requirement**: Run `npm run fix:md` when Markdown formatting drift exists, then pass `npm run lint:md`.
 - **Requirement**: Achieve a Pylint score of **10.0/10.0** in *both* runs. The gate lints
-  production and tests separately: `pylint modules whisper_pro_asr.py` with `pyproject.toml's [tool.pylint]`
+  production and tests separately: `pylint modules holywhisper.py` with `pyproject.toml's [tool.pylint]`
   (which disables nothing), and `pylint --rcfile=tests/config/pylintrc tests tests/check_coverage.py`
   with a config that relaxes five test-idiomatic checks. Note that pylint exits non-zero on
   *any* message, so a 10.00/10 score with convention messages still fails the stage.
-- **Requirement**: Pass Flake8 checks on `modules`, `whisper_pro_asr.py`, `tests`, and `tests/check_coverage.py`.
+- **Requirement**: Pass Flake8 checks on `modules`, `holywhisper.py`, `tests`, and `tests/check_coverage.py`.
 - **Constraint**: Inline suppressions are banned outright and `scripts/ci/check-inline-ignores.py`
   enforces it -- no `# pylint: disable`, `# noqa`, `# type: ignore`, `# pragma: no cover` or
   `shellcheck disable`, anywhere. The established ways to satisfy a check honestly:

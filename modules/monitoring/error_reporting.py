@@ -259,7 +259,7 @@ def _init_options(dsn: str, version: str, sentry_logging: Any) -> dict[str, Any]
         # The host name can identify a person's machine (host networking exposes it); report the build target instead.
         "server_name": build_target() or "whisper-pro-asr",
         # Group and highlight frames from this service, not from libraries.
-        "in_app_include": ["modules", "whisper_pro_asr"],
+        "in_app_include": ["modules", "holywhisper"],
         "environment": _env("SENTRY_ENVIRONMENT", "production"),
         # No user/IP info, request bodies or local variables in stack frames.
         "data_collection": {"user_info": False, "http_bodies": [], "stack_frame_variables": False},

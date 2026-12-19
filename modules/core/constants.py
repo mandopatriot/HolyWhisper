@@ -1,5 +1,5 @@
 """
-Static constants for Whisper Pro ASR.
+Static constants for HolyWhisper.
 """
 
 HALLUCINATION_PHRASES = [

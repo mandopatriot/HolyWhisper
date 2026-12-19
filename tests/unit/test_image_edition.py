@@ -76,8 +76,8 @@ def test_no_build_commit_is_an_empty_string():
 def test_every_image_target_takes_the_build_arg():
     """Each final Dockerfile target sets WHISPER_BUILD from its build arg, last, right before its CMD."""
     text = (Path(__file__).resolve().parents[2] / "Dockerfile").read_text(encoding="utf-8")
-    stamped = 'ARG WHISPER_BUILD=""\nENV WHISPER_BUILD=${WHISPER_BUILD}\nCMD ["python3", "whisper_pro_asr.py"]'
-    assert text.count('CMD ["python3", "whisper_pro_asr.py"]') == text.count(stamped) > 0
+    stamped = 'ARG WHISPER_BUILD=""\nENV WHISPER_BUILD=${WHISPER_BUILD}\nCMD ["python3", "holywhisper.py"]'
+    assert text.count('CMD ["python3", "holywhisper.py"]') == text.count(stamped) > 0
 
 
 def test_the_published_images_get_the_build_commit():

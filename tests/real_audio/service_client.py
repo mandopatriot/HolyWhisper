@@ -1,4 +1,4 @@
-"""HTTP client for driving a live Whisper Pro ASR service from the real-audio tests.
+"""HTTP client for driving a live HolyWhisper service from the real-audio tests.
 
 These tests talk to a running container rather than an in-process app for the same reason
 ``tests/integration/test_transcription_accuracy.py`` does: the real engine needs the

@@ -1,4 +1,4 @@
-"""Runtime directory resolution for Whisper Pro ASR.
+"""Runtime directory resolution for HolyWhisper.
 
 Every writable location the service needs -- the model cache, transient audio, persistent
 state and logs -- is resolved here, each with a fallback for the case where the configured
