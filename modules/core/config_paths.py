@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 LOCAL_CACHE = "./model_cache"
 
 #: Free space the temp directory must keep, when the environment does not say otherwise.
-DEFAULT_TEMP_MIN_FREE_MB = 2048
+DEFAULT_TEMP_MIN_FREE_MB = 256
 
 
 def float_env(name: str, default: float, *, minimum: float | None = None, maximum: float | None = None) -> float:

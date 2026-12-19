@@ -2,6 +2,7 @@
 
 import contextlib
 import contextvars
+import errno
 import logging
 import os
 import tempfile
@@ -15,7 +16,7 @@ try:
 except ImportError:
     torch = None
 
-from modules.core import config, process_exec, utils_helpers
+from modules.core import config, job_temp, process_exec, utils_helpers
 from modules.core.nvidia_vram_helpers import get_nvidia_vram_usage_mb
 from modules.core.pcm_helpers import (
     calculate_pcm_fallback_duration,
@@ -401,7 +402,7 @@ def _convert_base(
     delay_filter=None,
     normalization_filters=None,
 ):
-    """Internal base for audio conversion."""
+    """Internal base for audio conversion; out of space on the temp folder, it converts once more on disk."""
     if not _validate_source_path_for_conversion(source_path, tag):
         return None
 
@@ -429,7 +430,21 @@ def _convert_base(
         return track_file(output_path)
     except _ANY_EXCEPTION as err:
         _log_and_cleanup_conversion_failure(tag, err, output_path)
-        return None
+        if getattr(THREAD_CONTEXT, "convert_on_disk", False) or not _out_of_space(err):
+            return None
+    logger.warning("[%s] The temp folder ran out of space; converting again on persistent storage (disk fallback).", tag)
+    prior = getattr(THREAD_CONTEXT, "convert_on_disk", False)
+    setattr(THREAD_CONTEXT, "convert_on_disk", True)
+    try:
+        kwargs = {"yield_cb": yield_cb, "input_flags": input_flags, "stream_index": stream_index, "delay_filter": delay_filter}
+        return _convert_base(source_path, flags, rate, channels, tag, **kwargs, normalization_filters=normalization_filters)
+    finally:
+        setattr(THREAD_CONTEXT, "convert_on_disk", prior)
+
+
+def _out_of_space(err) -> bool:
+    """Whether a failed conversion ran out of space: ENOSPC itself, or FFmpeg's output saying so (utils_helpers marks it)."""
+    return getattr(err, "errno", None) == errno.ENOSPC or "No space left" in str(err)
 
 
 def _validate_source_path_for_conversion(source_path, tag: str) -> bool:
@@ -445,6 +460,8 @@ def _validate_source_path_for_conversion(source_path, tag: str) -> bool:
 def _allocate_temp_output_path(duration: float, rate: int, channels: int) -> str:
     estimated_bytes = int(duration * rate * 2 * channels) if duration > 0 else 0
     temp_dir = config.get_temp_dir(required_bytes=estimated_bytes)
+    if getattr(THREAD_CONTEXT, "convert_on_disk", False):
+        temp_dir = job_temp.choose(config.PERSISTENT_TEMP_DIR, config.PERSISTENT_TEMP_DIR, config.PERSISTENT_DIR)
     with tempfile.NamedTemporaryFile(suffix=".wav", delete=False, dir=temp_dir) as temp_wav:
         return temp_wav.name
 

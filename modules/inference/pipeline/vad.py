@@ -169,7 +169,9 @@ def extract_slice_to_file(audio_path: str, start_offset: float, duration: float)
     # abspath: the caller keeps this path and hands it to an engine that may run in a
     # worker process with a different working directory, where a relative configured temp
     # dir resolves somewhere else entirely.
-    with tempfile.NamedTemporaryFile(suffix=".wav", delete=False, dir=os.path.abspath(config.get_temp_dir())) as tmp:
+    # 16 kHz mono 16-bit; to the end (resume_tail), the standardized WAV it cuts from is that format already.
+    estimate = int(duration * 32000) if duration else os.path.getsize(audio_path)
+    with tempfile.NamedTemporaryFile(suffix=".wav", delete=False, dir=os.path.abspath(config.get_temp_dir(required_bytes=estimate))) as tmp:
         temp_path = tmp.name
     try:
         cmd = _build_ffmpeg_decode_cmd(audio_path, temp_path, start_offset=start_offset, duration=duration)

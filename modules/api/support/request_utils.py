@@ -62,7 +62,7 @@ async def materialize_upload_file(upload_file, local_path=None):
         return None, None
 
     original_filename = _resolve_original_filename(upload_file, local_path)
-    tmp_path = _build_upload_tmp_path(original_filename, local_path)
+    tmp_path = _build_upload_tmp_path(original_filename, local_path, size=getattr(upload_file, "size", 0))
 
     write_result = await _write_upload_to_disk(upload_file, tmp_path)
     if not write_result["success"]:

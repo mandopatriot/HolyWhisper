@@ -126,3 +126,9 @@ def test_config_reads_vad_threshold_through_the_guarded_parser():
     with mock.patch.dict(os.environ, {"VAD_THRESHOLD": ""}):
         importlib.reload(config_module)
         assert config_module.VAD_THRESHOLD == 0.5
+
+
+def test_the_default_minimum_leaves_room_on_a_2g_tmpfs():
+    """256 MB, not 2048: with the shipped size=2G tmpfs, 2048 MB of required headroom sent every
+    file after the first to disk. Large writers pass their own estimate on top."""
+    assert config_paths.DEFAULT_TEMP_MIN_FREE_MB == 256

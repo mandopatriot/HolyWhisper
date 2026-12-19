@@ -289,6 +289,7 @@ def _execute_ffmpeg_with_watchdog(command, duration, ffmpeg_timeout, format_dura
     }
 
     def _on_line(line: str):
+        progress_state["no_space"] = progress_state.get("no_space") or "No space left" in line
         _update_ffmpeg_progress_state(line, duration, format_duration, progress_state, yield_cb=yield_cb)
 
     try:
@@ -299,7 +300,8 @@ def _execute_ffmpeg_with_watchdog(command, duration, ffmpeg_timeout, format_dura
         raise RuntimeError(f"FFmpeg standardization timed out after {ffmpeg_timeout}s") from exc
     except process_exec.CommandExecutionError as exc:
         logger.exception("[Prep] FFmpeg failed execution: %s (stderr: %s)", exc, getattr(exc, "stderr", ""))
-        raise RuntimeError(f"FFmpeg failed with return code {exc.returncode}") from exc
+        space = " (No space left)" if progress_state.get("no_space") else ""
+        raise RuntimeError(f"FFmpeg failed with return code {exc.returncode}{space}") from exc
 
 
 def _update_ffmpeg_progress_state(line, duration, format_duration, state: dict, yield_cb=None):

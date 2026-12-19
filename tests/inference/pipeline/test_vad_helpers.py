@@ -159,7 +159,7 @@ class TestDecodingASliceThroughFfmpeg:
 
     def test_the_decoded_samples_are_returned_and_the_temp_file_removed(self, monkeypatch, tmp_path):
         """The decoded samples are returned and the temp file removed."""
-        monkeypatch.setattr(vad.config, "get_temp_dir", lambda: str(tmp_path))
+        monkeypatch.setattr(vad.config, "get_temp_dir", lambda **_: str(tmp_path))
         monkeypatch.setattr(vad.process_exec, "run_capture", lambda cmd, timeout=None, *, check=False: None)
         seen = {}
 
@@ -175,7 +175,7 @@ class TestDecodingASliceThroughFfmpeg:
 
     def test_a_failed_ffmpeg_run_still_removes_the_temp_file(self, monkeypatch, tmp_path):
         """One leaked wav per failed gap extraction, on every code-switched clip."""
-        monkeypatch.setattr(vad.config, "get_temp_dir", lambda: str(tmp_path))
+        monkeypatch.setattr(vad.config, "get_temp_dir", lambda **_: str(tmp_path))
 
         def explode(cmd, timeout=None, *, check=False):
             """Raise, so the failure path is exercised."""
@@ -196,7 +196,7 @@ class TestDecodingASliceThroughFfmpeg:
         every other test, and pytest's own machinery, share that attribute for the duration.
         Deleting the file exercises the same cleanup branch through a real FileNotFoundError.
         """
-        monkeypatch.setattr(vad.config, "get_temp_dir", lambda: str(tmp_path))
+        monkeypatch.setattr(vad.config, "get_temp_dir", lambda **_: str(tmp_path))
         monkeypatch.setattr(vad.process_exec, "run_capture", _run_then_delete_output)
 
         assert vad._decode_audio_slice_with_ffmpeg(lambda p, sampling_rate: ["ok"], "/in.mkv", 1.0, 2.0) == ["ok"]
@@ -230,7 +230,7 @@ class TestExtractSliceToFile:
 
     def test_the_path_is_returned_and_the_file_still_exists(self, monkeypatch, tmp_path):
         """The path is returned and the file still exists."""
-        monkeypatch.setattr(vad.config, "get_temp_dir", lambda: str(tmp_path))
+        monkeypatch.setattr(vad.config, "get_temp_dir", lambda **_: str(tmp_path))
         monkeypatch.setattr(vad.process_exec, "run_capture", lambda cmd, timeout=None, *, check=False: None)
 
         path = vad.extract_slice_to_file("/in.mkv", 4.0, 1.5)
@@ -240,7 +240,7 @@ class TestExtractSliceToFile:
 
     def test_the_requested_window_reaches_ffmpeg(self, monkeypatch, tmp_path):
         """The requested window reaches ffmpeg."""
-        monkeypatch.setattr(vad.config, "get_temp_dir", lambda: str(tmp_path))
+        monkeypatch.setattr(vad.config, "get_temp_dir", lambda **_: str(tmp_path))
         captured = {}
         monkeypatch.setattr(vad.process_exec, "run_capture", lambda cmd, timeout=None, *, check=False: captured.setdefault("cmd", cmd))
 
@@ -252,7 +252,7 @@ class TestExtractSliceToFile:
 
     def test_a_failed_extraction_removes_the_file_and_re_raises(self, monkeypatch, tmp_path):
         """A failed extraction removes the file and re-raises."""
-        monkeypatch.setattr(vad.config, "get_temp_dir", lambda: str(tmp_path))
+        monkeypatch.setattr(vad.config, "get_temp_dir", lambda **_: str(tmp_path))
 
         def explode(cmd, timeout=None, *, check=False):
             raise RuntimeError("ffmpeg failed")
@@ -271,7 +271,7 @@ class TestExtractSliceToFile:
         long transcription mid-gap-fill, and a KeyboardInterrupt or GeneratorExit here would
         otherwise walk past the cleanup and leak the slice.
         """
-        monkeypatch.setattr(vad.config, "get_temp_dir", lambda: str(tmp_path))
+        monkeypatch.setattr(vad.config, "get_temp_dir", lambda **_: str(tmp_path))
 
         def cancel(cmd, timeout=None, *, check=False):
             raise KeyboardInterrupt()
@@ -290,8 +290,23 @@ class TestExtractSliceToFile:
         to raise -- `vad.os` is the process-wide os module, and patching it there reaches
         every other test running at the same time.
         """
-        monkeypatch.setattr(vad.config, "get_temp_dir", lambda: str(tmp_path))
+        monkeypatch.setattr(vad.config, "get_temp_dir", lambda **_: str(tmp_path))
         monkeypatch.setattr(vad.process_exec, "run_capture", _delete_output_then_fail)
 
         with pytest.raises(RuntimeError, match="ffmpeg failed"):
             vad.extract_slice_to_file("/in.mkv", 4.0, 1.5)
+
+
+@pytest.mark.parametrize(("duration", "required"), [(10.0, 320_000), (None, 4321)])
+def test_a_slice_asks_for_room_for_itself(tmp_path, duration, required):
+    """A slice's estimate is its 16 kHz mono 16-bit size, or the source's size when it runs to
+    the end (a resume tail), so a long slice falls back to disk instead of filling the tmpfs."""
+    source = tmp_path / "source.wav"
+    source.write_bytes(b"\0" * 4321)
+    with (
+        mock.patch.object(vad.config, "get_temp_dir", return_value=str(tmp_path)) as get_temp_dir,
+        mock.patch.object(vad.process_exec, "run_capture"),
+    ):
+        path = vad.extract_slice_to_file(str(source), 5.0, duration)
+    os.remove(path)
+    get_temp_dir.assert_called_once_with(required_bytes=required)
