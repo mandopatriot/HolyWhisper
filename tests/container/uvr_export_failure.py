@@ -7,8 +7,8 @@ version bump that changes that shape fails here instead of losing isolation on l
 
 import importlib
 import os
+import subprocess
 import sys
-import wave
 
 # First: importing the app puts ONNX Runtime (/app/libs) where audio-separator's import finds it.
 from modules.inference.pipeline.preprocessing import helpers
@@ -29,11 +29,8 @@ def _chunks(folder):
     paths = []
     for index in range(3):
         path = os.path.join(folder, f"chunk_{index}_(Vocals).wav")
-        with wave.open(path, "wb") as chunk:
-            chunk.setnchannels(2)
-            chunk.setsampwidth(2)
-            chunk.setframerate(44100)
-            chunk.writeframes(b"\0" * 176400)
+        command = ["ffmpeg", "-nostdin", "-loglevel", "error", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo", "-t", "1"]
+        subprocess.run([*command, "-c:a", "pcm_s16le", "-y", path], check=True)
         paths.append(path)
     return paths
 
@@ -52,11 +49,13 @@ class _MergingSeparator:
         return []
 
     def separate(self, _audio_path):
+        """Merge the chunk stems into /t, the folder too small for the result."""
         chunker = importlib.import_module("audio_separator.separator.audio_chunking").AudioChunker(60, helpers.logger)
         return [chunker.merge_chunks(self._chunks, "/t/tmpabcdefgh_(Vocals).wav")]
 
 
 def main():
+    """0 when the merge's ENOSPC is taken for out of space and its file is released, else 1 with the reason."""
     chunks = _chunks("/w")
     sep = _MergingSeparator(chunks[1:])
     try:

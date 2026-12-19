@@ -127,16 +127,19 @@ def test_releasing_the_frames_closes_a_file_the_failure_left_open(tmp_path):
         gc.enable()
 
 
-def test_a_failed_separation_marks_the_skip_and_releases_its_frames():
-    """The final failure path says the job runs unseparated (task metadata and a WARNING) and releases the frames."""
+def test_a_failed_separation_marks_the_skip_and_releases_its_frames(caplog):
+    """The final failure path logs the error with its traceback, says the job runs unseparated, and releases the frames."""
     manager = mock.MagicMock(_device_id="CPU")
     manager._should_cpu_fallback.return_value = False
     error = _wrapped_no_space()
-    with mock.patch.object(preprocessing, "give_up", wraps=stems.give_up) as give_up:
+    with mock.patch.object(stems, "give_up", wraps=stems.give_up) as give_up, caplog.at_level("ERROR"):
         result = preprocessing.PreprocessingManager._handle_preprocess_error(manager, "/tmp/whisper/in.wav", None, error)
     assert result == "/tmp/whisper/in.wav"
-    give_up.assert_called_once_with("/tmp/whisper/in.wav", error)
+    give_up.assert_called_once_with("/tmp/whisper/in.wav", error, "[UVR] Processing failed on CPU")
     assert stems.take_isolation_skip() == "separation failed (RuntimeError)"
+    (record,) = [r for r in caplog.records if r.levelname == "ERROR"]
+    assert record.getMessage().startswith("[UVR] Processing failed on CPU: Failed to publish audio output")
+    assert record.exc_info and record.exc_info[1] is error
 
 
 def test_the_job_logs_that_it_runs_unseparated(caplog):

@@ -50,7 +50,8 @@ def skip_if_stem_refused(error: BaseException, audio_path) -> bool:
     return True
 
 
-def give_up(audio_path, error) -> None:
-    """A failed separation: the job is told it runs on the unseparated audio, and the failure's frames are released."""
+def give_up(audio_path, error, message: str) -> None:
+    """A failed separation: logged with its traceback first, the job told it runs unseparated, then its frames released."""
+    logger.error("%s: %s", message, error, exc_info=error)
     note_isolation_skipped(audio_path, f"separation failed ({type(error).__name__})")
     release_frames(error)

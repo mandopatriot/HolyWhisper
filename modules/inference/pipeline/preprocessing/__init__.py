@@ -23,6 +23,7 @@ from modules.inference.pipeline import mdx_batching, onnx_session_watch, openvin
 from . import execution as preprocessing_execution
 from . import init_locks, isolation_policy
 from . import provider as preprocessing_provider
+from . import stems as preprocessing_stems
 from .helpers import apply_onnx_optimizations as _apply_onnx_optimizations
 from .helpers import log_isolation_complete as _log_isolation_complete_impl
 from .helpers import progress_target as _progress_target
@@ -30,8 +31,8 @@ from .helpers import rebind_replaced_onnxruntime as _rebind_replaced_onnxruntime
 from .helpers import run_optional_yield as _run_optional_yield_impl
 from .helpers import separate_with_fallback as _separate_with_fallback_impl
 from .helpers import stem_resolution_candidates as _stem_resolution_candidates_impl
-from .stems import give_up, skip_if_stem_refused
 from .stems import resolve_stem_path as _resolve_stem_path_impl
+from .stems import skip_if_stem_refused
 
 logger = logging.getLogger(__name__)
 
@@ -521,8 +522,7 @@ class PreprocessingManager:
             return audio_path
         if isinstance(error, UVRAcceleratorUnavailableError) or self._should_cpu_fallback(error):
             return self._run_cpu_fallback(audio_path, yield_cb, error, stage=stage)
-        logger.error("[UVR] Processing failed on %s: %s", self._device_id, error)
-        give_up(audio_path, error)
+        preprocessing_stems.give_up(audio_path, error, f"[UVR] Processing failed on {self._device_id}")
         return audio_path
 
     def _should_cpu_fallback(self, error: Exception) -> bool:
@@ -543,8 +543,7 @@ class PreprocessingManager:
             return self._run_preprocess_pipeline(audio_path, yield_cb=yield_cb, stage=stage)
         except (AttributeError, ImportError, OSError, RuntimeError, TypeError, ValueError) as cpu_error:
             if not skip_if_stem_refused(cpu_error, audio_path):
-                logger.exception("[UVR] CPU fallback preprocessing failed: %s", cpu_error)
-                give_up(audio_path, cpu_error)
+                preprocessing_stems.give_up(audio_path, cpu_error, "[UVR] CPU fallback preprocessing failed")
             return audio_path
         finally:
             self._device_id = original_device_id
