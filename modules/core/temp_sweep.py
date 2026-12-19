@@ -39,7 +39,7 @@ PATTERNS = (
     re.compile(r"selective-(?:music|spliced)-[0-9a-f]{32}\.wav"),
 )
 #: Folders the app itself makes in the temp folder; never swept, and not reported as foreign.
-APP_SUBDIRS = frozenset({"preprocessing"})
+APP_SUBDIRS = frozenset({"preprocessing", "temp_uvr_preload"})
 
 
 def is_app_file_name(name: str) -> bool:

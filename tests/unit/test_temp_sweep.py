@@ -2,13 +2,14 @@
 
 import asyncio
 import contextvars
+import inspect
 import logging
 import os
 from types import SimpleNamespace
 
 import pytest
 
-from modules.core import temp_sweep, utils
+from modules.core import model_provisioning, temp_sweep, utils
 
 
 def _file(path, size, age_sec, now):
@@ -39,6 +40,24 @@ def test_subdirectories_are_left_alone(tmp_path):
     nested = _file(sub / "tmpzzz.wav", 10, 9 * 3600, now)
     assert temp_sweep.sweep([str(tmp_path)], now=now) == (0, 0)
     assert nested.exists()
+
+
+def test_the_uvr_preload_folder_is_the_app_s_and_never_swept(tmp_path, caplog):
+    """Provisioning's temp_uvr_preload/ (left by a crash mid-download) is neither entered nor reported."""
+    now = 1_800_000_000.0
+    sub = tmp_path / "temp_uvr_preload"
+    sub.mkdir()
+    nested = _file(sub / "tmpzzz12345.wav", 10, 9 * 3600, now)
+    with caplog.at_level(logging.INFO, logger=temp_sweep.__name__):
+        assert temp_sweep.sweep([str(tmp_path)], max_age_sec=0, now=now) == (0, 0)
+    assert nested.exists()
+    assert "other entries" not in caplog.text
+
+
+def test_the_preload_folder_name_matches_provisioning():
+    """The name the sweep knows is the one provisioning makes, so a rename there fails here."""
+    source = inspect.getsource(model_provisioning._uvr_via_separator)
+    assert '"temp_uvr_preload"' in source and "temp_uvr_preload" in temp_sweep.APP_SUBDIRS
 
 
 def test_the_same_directory_twice_or_missing_directories_are_fine(tmp_path):
