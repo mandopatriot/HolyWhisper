@@ -118,9 +118,9 @@ def _extract_ext(original_filename: str, local_path: Optional[str]) -> str:
 extract_ext = _extract_ext
 
 
-def _build_upload_tmp_path(original_filename: str, local_path: Optional[str] = None) -> str:
+def _build_upload_tmp_path(original_filename: str, local_path: Optional[str] = None, size=0) -> str:
     ext = _extract_ext(original_filename, local_path)
-    return os.path.join(config.get_temp_dir(), f"upload_{uuid.uuid4().hex}{ext}")
+    return os.path.join(config.get_temp_dir(required_bytes=size if isinstance(size, int) else 0), f"upload_{uuid.uuid4().hex}{ext}")
 
 
 def handle_upload(audio_file):
@@ -134,7 +134,7 @@ def handle_upload(audio_file):
     logger.debug("[System] Uploaded file name: %s", original_filename)
     tmp_path = None
     try:
-        tmp_path = _build_upload_tmp_path(original_filename)
+        tmp_path = _build_upload_tmp_path(original_filename, size=getattr(audio_file, "size", 0))
         _write_upload_sync(audio_file, tmp_path)
         _validate_upload_sync(tmp_path)
         _track_successful_upload(tmp_path)

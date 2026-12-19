@@ -457,3 +457,24 @@ async def test_write_upload_to_disk_async_removes_file_created_by_a_racing_open(
         await _wait_until_absent(target)
 
     assert not os.path.exists(target), "the racing open left its file behind"
+
+
+@pytest.mark.parametrize(("size", "required"), [(5_000_000, 5_000_000), (None, 0), ("12", 0)])
+def test_the_upload_path_asks_for_room_for_the_upload(size, required):
+    """The upload's size is the temp-folder estimate, so a large upload goes to disk up front
+    instead of failing on a full tmpfs; an unknown size asks for nothing extra."""
+    with mock.patch("modules.api.support.source_resolution.config.get_temp_dir", return_value="/tmpdir") as get_temp_dir:
+        path = routes_utils._build_upload_tmp_path("clip.wav", size=size)
+    get_temp_dir.assert_called_once_with(required_bytes=required)
+    assert path.startswith("/tmpdir/upload_")
+
+
+@pytest.mark.anyio
+async def test_a_materialized_upload_passes_its_size(tmp_path):
+    """materialize_upload_file hands the UploadFile's size to the path builder."""
+    upload = UploadFile(file=io.BytesIO(b"x" * 1000), filename="clip.wav", size=1000)
+    with mock.patch(
+        "modules.api.support.request_utils._build_upload_tmp_path", return_value=str(tmp_path / "upload_0.wav")
+    ) as build:
+        await routes_utils.materialize_upload_file(upload)
+    assert build.call_args.kwargs["size"] == 1000

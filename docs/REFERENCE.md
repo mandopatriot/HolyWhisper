@@ -455,7 +455,7 @@ The service is highly tunable via environment variables in `docker-compose.yml`.
 | `PUID` | `65534` | The user the service runs as. Started as root (the default), the entrypoint gives `/app/data`, `/app/model_cache`, `/app/.cache`, `/tmp/whisper` and `/tmp/numba-cache` to `PUID:PGID` when anything in them isn't already theirs and writable (never following a symlink), adds the groups of `/dev/dri` and `/dev/accel` nodes, then drops to that user with no capabilities and no-new-privs. A container started with `user:` as a non-root user ignores it. |
 | `PGID` | `PUID` | The service's group, with `PUID`. |
 | `HOLYWHISPER_EXTRA_GIDS` | (empty) | More supplementary groups for the service, as numeric GIDs separated by commas. GID 0 is never added from a device node, only from here. |
-| `WHISPER_TEMP_MIN_FREE_MB` | `2048` | Fallback threshold to disk if RAM-disk is full. |
+| `WHISPER_TEMP_MIN_FREE_MB` | `256` | Free space the RAM-disk keeps; a file that needs more (its estimate × 1.5) goes to disk. |
 | **Preprocessing** | | |
 | `ENABLE_VOCAL_SEPARATION` | `true` in the GPU images, `false` in `cpu` | UVR background removal. On clean test speech it gains nothing: measured on an RTX 5090 as 76% slower (RTF 0.063 -> 0.110), with no gain on clean speech and 1.7 points lost on harder audio. On for the GPU images because films carry music and effects under the dialogue. |
 | `UVR_CHUNK_DURATION` | `600` | Chunk duration in seconds for UVR separation (0 to disable). |

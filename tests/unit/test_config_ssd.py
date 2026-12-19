@@ -19,10 +19,10 @@ class TestConfigSSD:
     """Tests for SSD optimization settings."""
 
     def test_temp_min_free_default(self):
-        """Test TEMP_DIR_MIN_FREE_BYTES defaults to 2048MB."""
+        """Test TEMP_DIR_MIN_FREE_BYTES defaults to 256MB."""
         with mock.patch.dict(os.environ, {}, clear=True):
             importlib.reload(config_module)
-            assert config_module.TEMP_DIR_MIN_FREE_BYTES == 2048 * 1024 * 1024
+            assert config_module.TEMP_DIR_MIN_FREE_BYTES == 256 * 1024 * 1024
 
     def test_temp_min_free_from_env(self):
         """Test TEMP_DIR_MIN_FREE_BYTES from env."""
