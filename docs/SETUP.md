@@ -13,15 +13,13 @@
 
 ### Method 1: GitHub Container Registry (Recommended)
 
-Create persistent host directories first, and make them writable by the container's runtime UID/GID up front, so task history, telemetry, and model downloads survive container restarts/updates. The image runs as the `nobody` user (UID/GID `65534:65534`) by default — both the CPU-only and Intel commands below run as `65534:65534` (the Intel one just sets `--user` explicitly to the same identity):
+Create the two persistent folders, so task history, telemetry and model downloads survive restarts and updates. Pass your own user as `PUID` and `PGID` (`id -u`, `id -g`): at start the container gives `data` and `model_cache` to that user, adds the groups of any `/dev/dri` and `/dev/accel` nodes it was given, then runs the service as that user with no capabilities and no-new-privs. No `sudo chown` or `--group-add` is needed:
 
 ```bash
 mkdir -p data model_cache
-sudo chown -R 65534:65534 data model_cache
-sudo chmod -R u+rwX data model_cache
 ```
 
-(`sudo` is required since your own user normally doesn't own files as UID 65534. The explicit `chmod` guarantees write access for that UID even if the directories pre-existed with restrictive permissions -- ownership alone doesn't grant write access if the owner-write bit was already cleared.)
+Without `PUID` the service runs as `nobody` (65534). A container started with `--user` (or compose's `user:`) as a non-root user runs as that user unchanged, as in 1.x, and then needs `--group-add` for the GPU and folders that user can write. The entrypoint needs Docker's default `CHOWN`, `SETUID` and `SETGID` capabilities; use `--user` under rootless Docker or Podman.
 
 The commands below publish port 9000 on every interface, so they pass both keys from your shell, and refuse to start if either is unset. Set them first, for example:
 
@@ -34,38 +32,34 @@ If `openssl` fails, nothing is exported and the `docker run` below stops with "A
 CPU-only (works on any host; the service auto-detects hardware and falls back to CPU when no accelerator device is mapped):
 
 ```bash
-docker run -d --name whisper-pro-asr -p 9000:9000 \
+docker run -d --name whisper-pro-asr -p 9000:9000 -e PUID="$(id -u)" -e PGID="$(id -g)" \
   -e API_KEY="${API_KEY:?set it first}" -e ADMIN_API_KEY="${ADMIN_API_KEY:?set it first}" \
   --tmpfs /tmp/whisper:size=2G --tmpfs /tmp/numba-cache:size=128M \
   -v "$(pwd)/data:/app/data" -v "$(pwd)/model_cache:/app/model_cache" \
   ghcr.io/mandopatriot/holywhisper:cpu
 ```
 
-If the container still reports permission errors writing to `data`/`model_cache` (e.g. you skipped the setup step above), re-run `sudo chown -R 65534:65534 data model_cache && sudo chmod -R u+rwX data model_cache`. `docker compose` (Method 2 below) automates this via its `init-permissions` service.
+If the container logs that it couldn't give a folder to `PUID:PGID` (NFS with root_squash, SMB, a read-only mount), make that folder writable by that user on the host.
 
-Intel iGPU/Arc hosts (GPU-only, no NPU) — only if `/dev/dri` and at least one `/dev/dri/renderD*` render node exist on the host (skip this variant, use the CPU-only command above, on NVIDIA/AMD/CPU-only systems; without a renderD* node the `--group-add` derivation below resolves to an empty string and the command fails):
+Intel iGPU/Arc hosts (GPU-only, no NPU), only if `/dev/dri` exists on the host:
 
 ```bash
-docker run -d --name whisper-pro-asr -p 9000:9000 --device /dev/dri --user 65534:65534 \
+docker run -d --name whisper-pro-asr -p 9000:9000 --device /dev/dri -e PUID="$(id -u)" -e PGID="$(id -g)" \
   -e API_KEY="${API_KEY:?set it first}" -e ADMIN_API_KEY="${ADMIN_API_KEY:?set it first}" \
-  --group-add "$(stat -c '%g' /dev/dri/renderD* 2>/dev/null | head -n 1)" \
   --tmpfs /tmp/whisper:size=2G --tmpfs /tmp/numba-cache:size=128M \
   -v "$(pwd)/data:/app/data" -v "$(pwd)/model_cache:/app/model_cache" \
   ghcr.io/mandopatriot/holywhisper:intel
 ```
 
-Intel NPU hosts — only if `/dev/dri`, `/dev/accel`, and at least one `/dev/dri/renderD*` render node exist on the host:
+Intel NPU hosts, only if `/dev/dri` and `/dev/accel` exist on the host:
 
 ```bash
-docker run -d --name whisper-pro-asr -p 9000:9000 --device /dev/accel --device /dev/dri --user 65534:65534 \
+docker run -d --name whisper-pro-asr -p 9000:9000 --device /dev/accel --device /dev/dri -e PUID="$(id -u)" -e PGID="$(id -g)" \
   -e API_KEY="${API_KEY:?set it first}" -e ADMIN_API_KEY="${ADMIN_API_KEY:?set it first}" \
-  --group-add "$(stat -c '%g' /dev/dri/renderD* 2>/dev/null | head -n 1)" \
   --tmpfs /tmp/whisper:size=2G --tmpfs /tmp/numba-cache:size=128M \
   -v "$(pwd)/data:/app/data" -v "$(pwd)/model_cache:/app/model_cache" \
   ghcr.io/mandopatriot/holywhisper:intel
 ```
-
-The two Intel commands above explicitly set `--user 65534:65534`; the CPU-only command relies on the image's built-in default user (also `65534:65534`, the `nobody` identity). In all cases the `data`/`model_cache` ownership from the setup step above already covers the required write access.
 
 ### Method 2: Local Build
 
@@ -181,7 +175,7 @@ Optional timezone overrides for `docker-compose.yml` can be set via a local `.en
 TZ=America/New_York
 ```
 
-This controls the container timezone (`TZ`) without editing compose YAML. The default compose runtime keeps a non-root identity example in `docker-compose.yml`; Linux Intel hosts should also set `HOST_INTEL_RENDER_GID` in `.env` (derive via `stat -c '%g' /dev/dri/renderD128`, or `stat -c '%g' /dev/dri/renderD* | head -n 1` if multiple render nodes exist) so `group_add: ["${HOST_INTEL_RENDER_GID:?...}"]` matches their host's actual render group when their render/accel nodes require it — there is no silent numeric default.
+This controls the container timezone (`TZ`) without editing compose YAML. `USER_ID` and `GROUP_ID` in `.env` become the service's `PUID` and `PGID`. Intel hosts don't need `HOST_INTEL_RENDER_GID` any more: the entrypoint adds the render nodes' group itself (the compose overrides' `group_add` is then redundant but harmless).
 
 Before starting, ensure local bind-mount directories exist:
 
@@ -189,7 +183,7 @@ Before starting, ensure local bind-mount directories exist:
 mkdir -p data model_cache
 ```
 
-**Automatic permission fix**: The `init-permissions` service in `docker-compose.yml` runs once on every `docker compose up`, fixing bind-mount ownership so the runtime user can write task history and model cache. This ensures history persists across image updates and stack redeployments without any manual intervention.
+**Automatic permission fix**: The `init-permissions` service in `docker-compose.yml` runs once on every `docker compose up`, fixing bind-mount ownership so the runtime user can write task history and model cache (the image's entrypoint does the same for `PUID:PGID`, so it then finds nothing to change). This ensures history persists across image updates and stack redeployments without any manual intervention.
 
 For local quality runs, `docker/Dockerfile.test` uses BuildKit cache mounts for `apt`, `pip`, `poetry`, `npm`, and Playwright browser downloads to speed repeated builds. Keep Docker BuildKit enabled.
 
@@ -205,7 +199,7 @@ Set `NVIDIA_VISIBLE_DEVICES` in `.env` if you need to target specific GPUs (for 
 
 **Intel Docker access note**: Intel GPU/NPU inference requires device nodes inside the container. The shipped `docker-compose.yml` now documents separate Linux and Windows/WSL2 Intel snippets:
 
-- Linux Intel hosts: uncomment `group_add: ["${HOST_INTEL_RENDER_GID:?...}"]` (set `HOST_INTEL_RENDER_GID` in `.env` via `stat -c '%g' /dev/dri/renderD* | head -n 1`; no silent default) plus `/dev/dri:/dev/dri` and `/dev/accel:/dev/accel`.
+- Linux Intel hosts: uncomment `/dev/dri:/dev/dri` and `/dev/accel:/dev/accel`. With `PUID` set no `group_add` is needed; with `user:` add the render group as `group_add` (`stat -c '%g' /dev/dri/renderD* | head -n 1`).
 - Windows 11 / WSL2 Intel hosts: uncomment `/dev/dxg:/dev/dxg`, and also `/dev/dri:/dev/dri` and `/dev/accel:/dev/accel` when WSL exposes them.
 
 **Intel telemetry container-access note (Ubuntu 24.04)**: Hardware telemetry tools need additional low-level visibility beyond device-node passthrough.

@@ -61,7 +61,6 @@ services:
     image: whisper-pro-asr:${BUILD_TARGET:-cpu}
     container_name: whisper-pro-asr
     restart: unless-stopped
-    user: "${USER_ID:-1000}:${GROUP_ID:-1000}"
     # Published on all interfaces. Set BOTH API_KEY (history, transcription) and ADMIN_API_KEY
     # (settings, logs, purge) when it is reachable from other machines; to keep it local, use
     # "127.0.0.1:9000:9000".
@@ -87,6 +86,12 @@ services:
     # compose/docker-compose.wsl.yml.
 
     environment:
+      # The service runs as this user: the entrypoint hands it data and model_cache, adds the GPU
+      # nodes' groups, then drops root before Python starts. Setting user: to a non-root user
+      # instead runs as that user unchanged (then add group_add for the GPU).
+      - PUID=${USER_ID:-1000}
+      - PGID=${GROUP_ID:-1000}
+      - HOLYWHISPER_EXTRA_GIDS=${HOLYWHISPER_EXTRA_GIDS:-}
       - TZ=${TZ:-UTC}
       - USER_ID=${USER_ID:-1000}
       - GROUP_ID=${GROUP_ID:-1000}

@@ -1,0 +1,8 @@
+# hadolint settings (tests/run_suite.sh passes --config .config/.hadolint.yaml).
+ignored:
+  # DL3002 "last USER should not be root": every final stage ends on USER root on purpose. The
+  # entrypoint (scripts/docker/entrypoint.sh) needs root only to hand the app folders to PUID:PGID
+  # and add the GPU groups, then drops to that identity with setpriv (no capabilities, no-new-privs)
+  # before Python starts. CI checks that drop on the cpu image (tests/container/check_entrypoint_privileges.sh),
+  # and tests/unit/test_dockerfile_entrypoint.py that every final stage ends on that entrypoint.
+  - DL3002
