@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from typing import Optional
 
+from modules.api.support.client_errors import ClientError
 from modules.core import config, whisper_family
 from modules.inference.runtime import translation_swap
 
@@ -23,10 +24,10 @@ MESSAGE = (
 
 
 def checked_for_translation(params: dict) -> dict:
-    """``params`` as they are, or ValueError (the route's 400, with this message) for a translate request the weights can't serve."""
+    """``params`` as they are, or ClientError (the route's 400, with this message) for a translate request the weights can't serve."""
     message = refusal(params)
     if message:
-        raise ValueError(message)
+        raise ClientError(message)
     return params
 
 
