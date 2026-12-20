@@ -99,4 +99,3 @@ def test_the_plain_tags_follow_releases_only():
     plain = [tag for tag in tags if tag.startswith("type=raw,")]
     assert plain and all("env.PUBLISH_MOVING_TAG" in tag for tag in plain)
     assert "type=ref,event=branch,suffix=-${{ matrix.target }}" in tags
-
