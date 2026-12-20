@@ -87,3 +87,16 @@ def test_the_published_images_get_the_build_commit():
     assert pushes
     for step in pushes:
         assert "WHISPER_BUILD=${{ github.sha }}" in step["with"]["build-args"].splitlines()
+
+
+def test_the_plain_tags_follow_releases_only():
+    """:intel, :cpu, :latest and the other plain tags advance on a v* tag, never on a main build."""
+    workflow = yaml.safe_load((Path(__file__).resolve().parents[2] / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))
+    rule = workflow["jobs"]["publish-images"]["env"]["PUBLISH_MOVING_TAG"]
+    assert rule == "${{ startsWith(github.ref, 'refs/tags/v') }}"
+    steps = workflow["jobs"]["publish-images"]["steps"]
+    tags = next(step for step in steps if step.get("id") == "meta")["with"]["tags"].splitlines()
+    plain = [tag for tag in tags if tag.startswith("type=raw,")]
+    assert plain and all("env.PUBLISH_MOVING_TAG" in tag for tag in plain)
+    assert "type=ref,event=branch,suffix=-${{ matrix.target }}" in tags
+
