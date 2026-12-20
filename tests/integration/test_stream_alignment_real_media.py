@@ -108,8 +108,10 @@ def test_real_probe_streams_and_packets_reads_actual_language_tags(tmp_path):
     result = getattr(utils_helpers, "_probe_streams_and_packets")(media_path)
 
     streams = getattr(utils_helpers, "_extract_audio_streams")(result)
-    assert {"index": 0, "language": "eng"} in streams
-    assert {"index": 1, "language": "fre"} in streams
+    assert [(s["index"], s["language"], s["comment"], s["visual_impaired"]) for s in streams] == [
+        (0, "eng", False, False),
+        (1, "fre", False, False),
+    ]
 
 
 def test_real_select_audio_stream_index_picks_correct_track_for_target_language(tmp_path):
