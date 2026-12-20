@@ -532,8 +532,9 @@ jobs:
       contents: read
       packages: write
     env:
-      # Moving per-target tags (e.g. ":nvidia") only advance on main or a release tag.
-      PUBLISH_MOVING_TAG: ${{ github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v') }}
+      # The plain per-target tags (":intel", ":nvidia" and so on) and `latest` follow releases: they
+      # advance only on a v* tag. A main build is still published as main-<target> and <target>-<sha>.
+      PUBLISH_MOVING_TAG: ${{ startsWith(github.ref, 'refs/tags/v') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -603,8 +604,8 @@ jobs:
           # won it: `amd-rocm-torch`, an image that transcribes on the CPU and carries no
           # WhisperX, published as the tag the README tells people to pull. `latest` is
           # therefore added by the one `type=raw` rule below: `full` only, and only where the
-          # moving tags advance (main and a release tag, PUBLISH_MOVING_TAG) -- a tag push is
-          # the release, and it must not leave `latest` on whatever main held before the merge.
+          # moving tags advance (a release tag only, PUBLISH_MOVING_TAG), so `latest` is always the
+          # latest release's `full` image.
           flavor: latest=false
           tags: |
             type=ref,event=branch,suffix=-${{ matrix.target }}
