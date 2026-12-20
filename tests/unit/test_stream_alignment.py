@@ -46,9 +46,17 @@ def test_probe_streams_and_packets_returns_empty_dict_on_malformed_json():
 
 def test_extract_audio_streams_maps_index_and_language():
     """Each stream's index/language tag should be flattened into a simple dict."""
-    probe_result = {"streams": [{"index": 2, "tags": {"language": "spa"}}, {"index": 3, "tags": {}}]}
+    probe_result = {
+        "streams": [
+            {"index": 2, "tags": {"language": "spa", "title": "Main"}, "disposition": {"comment": 0, "visual_impaired": 0}},
+            {"index": 3, "tags": {}, "disposition": {"comment": 1}},
+        ]
+    }
     streams = _extract_audio_streams(probe_result)
-    assert streams == [{"index": 2, "language": "spa"}, {"index": 3, "language": None}]
+    assert streams == [
+        {"index": 2, "language": "spa", "title": "Main", "comment": False, "visual_impaired": False},
+        {"index": 3, "language": None, "title": None, "comment": True, "visual_impaired": False},
+    ]
 
 
 def test_extract_audio_streams_handles_missing_streams_key():
@@ -245,3 +253,35 @@ def test_build_ffmpeg_standardization_cmd_input_flags_stay_before_dash_i():
     input_flag_start = i_index - 2
     assert cmd[input_flag_start:i_index] == ["-f", "s16le"]
     assert cmd.index("-map") > i_index
+
+
+def test_select_audio_stream_index_skips_a_commentary_by_disposition():
+    """An English commentary before the main English track isn't what gets transcribed."""
+    streams = [{"index": 1, "language": "eng", "comment": True}, {"index": 2, "language": "eng"}]
+    assert _select_audio_stream_index(streams, "en") == 2
+
+
+def test_select_audio_stream_index_skips_audio_description_by_disposition():
+    """An audio-description track (visual_impaired) isn't the film's dialogue either."""
+    streams = [{"index": 1, "language": "eng", "visual_impaired": True}, {"index": 2, "language": "eng"}]
+    assert _select_audio_stream_index(streams, "en") == 2
+
+
+def test_select_audio_stream_index_skips_commentary_and_description_titles():
+    """The plugin's notDialogue words, in any case, anywhere in the title."""
+    for title in (
+        "Director's Commentary",
+        "Kommentar",
+        "Comentario del director",
+        "Audio Description",
+        "Descriptive Audio",
+        "Audiodeskription",
+    ):
+        streams = [{"index": 1, "language": "eng", "title": title}, {"index": 2, "language": "eng", "title": "English 5.1"}]
+        assert _select_audio_stream_index(streams, "en") == 2, title
+
+
+def test_select_audio_stream_index_keeps_a_commentary_when_it_is_the_only_match():
+    """With no dialogue track in the language, the first match stays, as before."""
+    streams = [{"index": 1, "language": "fra"}, {"index": 2, "language": "eng", "comment": True}]
+    assert _select_audio_stream_index(streams, "en") == 2
