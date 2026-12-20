@@ -167,9 +167,10 @@ right and keeps slightly more lines, most clearly on the CPU. There HolyWhisper 
 quiet speech, and a setting that trades time for those lines is described in
 [docs/TUNING.md](docs/TUNING.md#vad-filter).
 
-One known limit is non-English speech that's quiet in the mix. On a Spanish film (Apocalypse Z)
-HolyWhisper kept 59% of the spoken lines, and most of the rest were long stretches where the
-speech detector heard silence. With the detector off those stretches came back, so the fix
+One known limit is the speech detector dropping real dialogue. On a Spanish film (Apocalypse Z)
+HolyWhisper kept 59% of the spoken lines, and most of the rest were long quiet stretches where the
+speech detector heard silence. Loud scenes can go too. In 10 Cloverfield Lane a shouted argument
+of about 35 lines came out as 7. With the detector off nearly all of them came back, so the fix
 belongs there, and one is planned ([#136](https://github.com/mandopatriot/HolyWhisper/issues/136)).
 
 ## With the Whisper Subtitles plugin
