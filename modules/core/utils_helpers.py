@@ -160,8 +160,8 @@ def _output_channels(flags) -> Optional[int]:
 
 
 def _probe_streams_and_packets(source_path: str) -> dict:
-    """Single ffprobe call returning both audio-stream metadata (index + language tag)
-    and the first ~30s of audio packet PTS data, mirroring real Bazarr's own combined
+    """Single ffprobe call returning both audio-stream metadata (index, language and title
+    tags, and the comment and visual_impaired dispositions) and the first ~30s of audio packet PTS data, mirroring real Bazarr's own combined
     ffprobe invocation. Returns {} on any failure -- callers must treat that as "no
     alignment data available" and fall back to today's unmodified behavior."""
     try:
@@ -174,7 +174,7 @@ def _probe_streams_and_packets(source_path: str) -> dict:
             "-read_intervals",
             "%+30",
             "-show_entries",
-            "stream=index:stream_tags=language:packet=stream_index,pts_time",
+            "stream=index:stream_tags=language,title:stream_disposition=comment,visual_impaired:packet=stream_index,pts_time",
             "-of",
             "json",
             source_path,
@@ -190,13 +190,30 @@ def _stream_language_matches(stream: dict, target_short: str) -> bool:
     return bool(language) and target_short in str(language).lower()
 
 
+#: Words in a track title that mark speech other than the film's dialogue: commentaries and
+#: audio description (the Whisper Subtitles plugin's notDialogue list).
+_NOT_DIALOGUE = ("comment", "comentario", "commento", "kommentar", "description", "descriptive", "described", "audiodeskription")
+
+
+def _is_dialogue(stream: dict) -> bool:
+    """False for a commentary or audio-description track, by its disposition or its title."""
+    if stream.get("comment") or stream.get("visual_impaired"):
+        return False
+    title = str(stream.get("title") or "").lower()
+    return not any(word in title for word in _NOT_DIALOGUE)
+
+
 def _find_matching_stream(streams: list[dict], target_short: str) -> dict | None:
-    return next((stream for stream in streams if _stream_language_matches(stream, target_short)), None)
+    """The first language match that carries the film's dialogue, else the first language match."""
+    matches = [stream for stream in streams if _stream_language_matches(stream, target_short)]
+    preferred = sorted(matches, key=lambda stream: not _is_dialogue(stream))  # stable: file order within each kind
+    return preferred[0] if preferred else None
 
 
 def _select_audio_stream_index(streams: list[dict], target_language: str | None) -> int | None:
     """Pick the audio stream whose language tag matches the target language (substring
-    match on the first 2 characters, mirroring Bazarr's `target_lang_short in stream_lang`).
+    match on the first 2 characters, mirroring Bazarr's `target_lang_short in stream_lang`),
+    skipping a commentary or audio-description track when another track matches.
     Returns None (no -map, ffmpeg's own default stream selection) when there's no target
     language or no match -- deliberately does NOT fall back to streams[0], since that
     changes nothing from ffmpeg's implicit default."""
@@ -208,7 +225,13 @@ def _select_audio_stream_index(streams: list[dict], target_language: str | None)
 
 def _extract_audio_streams(probe_result: dict) -> list[dict]:
     streams = probe_result.get("streams") or []
-    return [{"index": s.get("index"), "language": (s.get("tags") or {}).get("language")} for s in streams]
+    return [_stream_facts(s) for s in streams]
+
+
+def _stream_facts(stream: dict) -> dict:
+    tags, disposition = stream.get("tags") or {}, stream.get("disposition") or {}
+    return {"index": stream.get("index"), "language": tags.get("language"), "title": tags.get("title"),
+            "comment": bool(disposition.get("comment")), "visual_impaired": bool(disposition.get("visual_impaired"))}
 
 
 def _packet_matches_stream(packet: dict, stream_index: int | None) -> bool:
