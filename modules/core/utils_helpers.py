@@ -230,8 +230,13 @@ def _extract_audio_streams(probe_result: dict) -> list[dict]:
 
 def _stream_facts(stream: dict) -> dict:
     tags, disposition = stream.get("tags") or {}, stream.get("disposition") or {}
-    return {"index": stream.get("index"), "language": tags.get("language"), "title": tags.get("title"),
-            "comment": bool(disposition.get("comment")), "visual_impaired": bool(disposition.get("visual_impaired"))}
+    return {
+        "index": stream.get("index"),
+        "language": tags.get("language"),
+        "title": tags.get("title"),
+        "comment": bool(disposition.get("comment")),
+        "visual_impaired": bool(disposition.get("visual_impaired")),
+    }
 
 
 def _packet_matches_stream(packet: dict, stream_index: int | None) -> bool:

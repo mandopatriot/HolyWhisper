@@ -268,7 +268,14 @@ def test_select_audio_stream_index_skips_audio_description_by_disposition():
 
 def test_select_audio_stream_index_skips_commentary_and_description_titles():
     """The plugin's notDialogue words, in any case, anywhere in the title."""
-    for title in ("Director's Commentary", "Kommentar", "Comentario del director", "Audio Description", "Descriptive Audio", "Audiodeskription"):
+    for title in (
+        "Director's Commentary",
+        "Kommentar",
+        "Comentario del director",
+        "Audio Description",
+        "Descriptive Audio",
+        "Audiodeskription",
+    ):
         streams = [{"index": 1, "language": "eng", "title": title}, {"index": 2, "language": "eng", "title": "English 5.1"}]
         assert _select_audio_stream_index(streams, "en") == 2, title
 
@@ -277,4 +284,3 @@ def test_select_audio_stream_index_keeps_a_commentary_when_it_is_the_only_match(
     """With no dialogue track in the language, the first match stays, as before."""
     streams = [{"index": 1, "language": "fra"}, {"index": 2, "language": "eng", "comment": True}]
     assert _select_audio_stream_index(streams, "en") == 2
-
