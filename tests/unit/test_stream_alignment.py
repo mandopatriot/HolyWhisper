@@ -262,6 +262,7 @@ def test_select_audio_stream_index_skips_a_commentary_by_disposition():
 
 
 def test_select_audio_stream_index_skips_audio_description_by_disposition():
+    """An audio-description track (visual_impaired) isn't the film's dialogue either."""
     streams = [{"index": 1, "language": "eng", "visual_impaired": True}, {"index": 2, "language": "eng"}]
     assert _select_audio_stream_index(streams, "en") == 2
 

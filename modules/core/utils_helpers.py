@@ -161,9 +161,10 @@ def _output_channels(flags) -> Optional[int]:
 
 def _probe_streams_and_packets(source_path: str) -> dict:
     """Single ffprobe call returning both audio-stream metadata (index, language and title
-    tags, and the comment and visual_impaired dispositions) and the first ~30s of audio packet PTS data, mirroring real Bazarr's own combined
-    ffprobe invocation. Returns {} on any failure -- callers must treat that as "no
-    alignment data available" and fall back to today's unmodified behavior."""
+    tags, and the comment and visual_impaired dispositions) and the first ~30s of audio
+    packet PTS data, mirroring real Bazarr's own combined ffprobe invocation. Returns {} on
+    any failure -- callers must treat that as "no alignment data available" and fall back
+    to today's unmodified behavior."""
     try:
         cmd = [
             "ffprobe",
