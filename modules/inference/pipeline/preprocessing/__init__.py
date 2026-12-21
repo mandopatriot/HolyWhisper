@@ -31,18 +31,6 @@ from .stems import skip_if_stem_refused
 
 logger = logging.getLogger(__name__)
 
-# onnxruntime only after config: importing config runs bootstrap, which puts this process's vendor
-# build (/app/libs/nvidia in a CUDA preprocessing worker) first on sys.path. A spawned worker
-# inherits the parent's sys.path, where /app/libs/cpu comes first, so importing onnxruntime above
-# config loaded the CPU build's native library. Bootstrap's re-import then gave the GPU build's
-# Python package on top of the CPU library, which reports only the CPU providers, and UVR ran on
-# the CPU on NVIDIA hosts (the RTX 5080 smoke, 2.0.0). importlib, as an import statement here
-# would be reordered above config by isort.
-try:
-    ort = importlib.import_module("onnxruntime")
-except ImportError:
-    ort = None
-
 #: Isolation policy lives in isolation_policy; these names are kept so existing callers and
 #: tests continue to reach it through this package.
 _MIN_ISOLATABLE_INTEL_GPU_ARCH = isolation_policy.MIN_ISOLATABLE_INTEL_GPU_ARCH
@@ -136,6 +124,12 @@ def _get_or_import_ort_module():
         return None
     sys.modules[__name__].ort = imported
     return imported
+
+
+# onnxruntime only after config, whose bootstrap puts this process's build first on sys.path. A spawned CUDA worker
+# inherits /app/libs/cpu first, so an import above config loaded the CPU native library under the GPU package,
+# which then listed only CPU providers, and UVR ran on the CPU on NVIDIA hosts (RTX 5080 smoke, 2.0.0).
+ort = _get_or_import_ort_module()
 
 
 def _ensure_openvino_onnxruntime(device_type: str) -> None:
