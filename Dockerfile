@@ -329,7 +329,8 @@ ENV ENABLE_VOCAL_SEPARATION=true
 COPY --from=ort-builder /out/cpu /app/libs/cpu
 COPY --from=ort-builder /out/nvidia /app/libs/nvidia
 USER root
-RUN /usr/local/build/strip_build_artifacts.sh && /usr/local/build/verify_mdx_without_diffq.sh
+RUN /usr/local/build/strip_build_artifacts.sh && /usr/local/build/verify_mdx_without_diffq.sh \
+  && /usr/local/build/verify_uvr_cuda_provider.sh
 ENTRYPOINT ["/usr/local/bin/holywhisper-entrypoint"]
 EXPOSE 9000
 # The commit this image was built from (shown as "build" in / and /status). Last, so a new
@@ -345,7 +346,8 @@ COPY --from=ort-builder /out/cpu /app/libs/cpu
 COPY --from=ort-builder /out/nvidia /app/libs/nvidia
 COPY --from=ort-builder /out/intel /app/libs/intel
 USER root
-RUN /usr/local/build/strip_build_artifacts.sh && /usr/local/build/verify_mdx_without_diffq.sh
+RUN /usr/local/build/strip_build_artifacts.sh && /usr/local/build/verify_mdx_without_diffq.sh \
+  && /usr/local/build/verify_uvr_cuda_provider.sh
 ENTRYPOINT ["/usr/local/bin/holywhisper-entrypoint"]
 EXPOSE 9000
 # The commit this image was built from (shown as "build" in / and /status). Last, so a new
@@ -366,7 +368,8 @@ COPY --from=ort-builder /out/nvidia /app/libs/nvidia
 COPY --from=whisperx-libs /out/whisperx /app/libs/whisperx
 ENV WHISPERX_LIB_PATH=/app/libs/whisperx
 USER root
-RUN /usr/local/build/strip_build_artifacts.sh && /usr/local/build/verify_mdx_without_diffq.sh
+RUN /usr/local/build/strip_build_artifacts.sh && /usr/local/build/verify_mdx_without_diffq.sh \
+  && /usr/local/build/verify_uvr_cuda_provider.sh
 # Same executable-stack audit the full target runs; WhisperX ships the libraries it covers.
 RUN /usr/local/build/clear_execstack.sh
 USER root
@@ -412,7 +415,8 @@ COPY --from=whisperx-libs /out/whisperx /app/libs/whisperx
 ENV WHISPERX_LIB_PATH=/app/libs/whisperx
 USER root
 RUN /usr/local/build/verify_ort_provider_links.sh
-RUN /usr/local/build/strip_build_artifacts.sh && /usr/local/build/verify_mdx_without_diffq.sh
+RUN /usr/local/build/strip_build_artifacts.sh && /usr/local/build/verify_mdx_without_diffq.sh \
+  && /usr/local/build/verify_uvr_cuda_provider.sh
 RUN /usr/local/build/clear_execstack.sh
 ENTRYPOINT ["/usr/local/bin/holywhisper-entrypoint"]
 EXPOSE 9000
