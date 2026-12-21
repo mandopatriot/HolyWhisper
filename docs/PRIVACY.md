@@ -17,7 +17,7 @@ The server makes outside requests to fetch model weights it doesn't have yet. Th
 
 Downloads from huggingface.co and github.com can be redirected to those sites' own file hosts.
 
-With every model in the cache, the server makes no outside requests at all.
+With every model in the cache, nothing is downloaded. Libraries that load a model by its Hugging Face id (Faster-Whisper's weights, pyannote's diarization pipeline) can still ask huggingface.co whether the cached copy is current, unless `HF_HUB_OFFLINE=1` is set. That request names the model and sends no audio or results.
 
 ## Library usage reports
 
