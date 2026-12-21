@@ -17,15 +17,15 @@ The server makes outside requests to fetch model weights it doesn't have yet. Th
 
 Downloads from huggingface.co and github.com can be redirected to those sites' own file hosts.
 
-With every model in the cache, the server makes no model requests at all.
+With every model in the cache, the server makes no outside requests at all.
 
 ## Library usage reports
 
-The nvidia-whisperx and full images include pyannote.audio, which sends usage reports to otel.pyannote.ai by default. Each report covers a model or pipeline load, or the length of a file diarization ran on, with the number of speakers. It doesn't include audio, text or file names. Setting `PYANNOTE_METRICS_ENABLED=0` turns it off.
+Every image sets `HF_HUB_DISABLE_TELEMETRY=1` and `PYANNOTE_METRICS_ENABLED=0`. The Hugging Face library then sends no usage pings with its downloads. pyannote.audio, in the nvidia-whisperx and full images, would otherwise send usage reports to otel.pyannote.ai for each model and pipeline load and each diarization run. Setting either variable to another value in your own compose file turns that library's reports back on.
 
 ## The dashboard
 
-The dashboard and analytics pages load their fonts from Google Fonts and their charts library from cdn.jsdelivr.net. Those requests come from the viewer's browser, not from the server.
+The dashboard, the analytics page and `/docs` load everything from the server itself. Their fonts, charts library and Swagger UI ship in the image, and `static/vendor/README.md` lists them with their licences.
 
 ## Removed in 2.0.1
 
