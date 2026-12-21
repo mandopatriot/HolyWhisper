@@ -725,7 +725,7 @@ function buildDashboardHtml() {
 
   // Avoid network dependency for chart library in E2E.
   html = html.replace(
-    '<script src="https://cdn.jsdelivr.net/npm/apexcharts"></script>',
+    '<script src="/static/vendor/apexcharts/apexcharts.min.js"></script>',
     '<script src="/__apexcharts_stub.js"></script>'
   );
 
@@ -744,7 +744,7 @@ function buildAnalyticsHtml() {
   html = html.replace("/* {{ANALYTICS_CSS}} */", css);
   html = html.replace("// {{ANALYTICS_JS}}", js);
   html = html.replace(
-    '<script src="https://cdn.jsdelivr.net/npm/apexcharts"></script>',
+    '<script src="/static/vendor/apexcharts/apexcharts.min.js"></script>',
     '<script src="/__apexcharts_stub.js"></script>'
   );
 

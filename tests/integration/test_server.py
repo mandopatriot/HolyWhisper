@@ -174,8 +174,8 @@ def test_custom_swagger_ui_html_uses_local_static_assets(holywhisper):
         assert "/static/swagger-theme.css" in html
 
 
-def test_custom_swagger_ui_html_falls_back_to_cdn(holywhisper):
-    """Swagger UI should fall back to CDN references when static assets are missing."""
+def test_custom_swagger_ui_html_never_uses_a_cdn(holywhisper):
+    """Without the bundled files (a source checkout) the page still points at /static, never a CDN."""
     app = holywhisper.create_app(testing=True)
     client = FlaskCompatibleClient(app)
 
@@ -183,7 +183,9 @@ def test_custom_swagger_ui_html_falls_back_to_cdn(holywhisper):
         resp = client.get("/docs")
         assert resp.status_code == 200
         html = resp.data.decode("utf-8")
-        assert "https://cdn.jsdelivr.net" in html
+        assert "/static/swagger-ui-bundle.js" in html
+        assert "cdn.jsdelivr.net" not in html
+        assert "fastapi.tiangolo.com" not in html
 
 
 def test_main_entrypoint():

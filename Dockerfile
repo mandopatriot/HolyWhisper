@@ -58,6 +58,9 @@ ENV PIP_DEFAULT_TIMEOUT=1800
 ENV POETRY_VIRTUALENVS_CREATE=false
 
 ENV HF_HOME=/app/model_cache/huggingface
+# No usage reports from libraries: huggingface_hub's telemetry pings, and pyannote.audio's usage
+# metrics (on by default, sent to otel.pyannote.ai; the nvidia-whisperx and full images ship it).
+ENV HF_HUB_DISABLE_TELEMETRY=1 PYANNOTE_METRICS_ENABLED=0
 
 # Application code
 COPY modules/ ./modules/
