@@ -252,7 +252,7 @@ services:
       # or more against Speech) although the speech VAD left them out, on requests auto acts on.
       # INTEL-WHISPER and FASTER-WHISPER only, where their VAD masks the audio. 0 = off.
       - SUNG_LINES_RECOVER=${SUNG_LINES_RECOVER:-0.1}
-      - SUNG_LINES_RECOVER_SPEECH=${SUNG_LINES_RECOVER_SPEECH:-0.3}
+      - SUNG_LINES_RECOVER_SPEECH=${SUNG_LINES_RECOVER_SPEECH:-0}
       # auto leaves shorter audio alone: too little dialogue to know the speakers by.
       - SUNG_LINES_MIN_AUDIO_SEC=${SUNG_LINES_MIN_AUDIO_SEC:-600}
       # Tagger step: 1.0 (about 2 min per hour of audio on two cores) or 0.5 (about 4 min; keeps
