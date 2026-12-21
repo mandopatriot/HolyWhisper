@@ -215,6 +215,26 @@ IMAGE='whisper-pro-asr@sha256:<digest of the build under test>'
 ssh <user>@<host> "docker run --rm --device /dev/kfd --device /dev/dri $IMAGE rocm-smi --showhw"
 ```
 
+**Intel GPU (OpenVINO)** — this lists the devices OpenVINO can open in the image and names
+each GPU. A GPU in the list only shows the driver and render node work. A transcription that
+`/status` reports as accelerated on the GPU is still the real check.
+
+```bash
+IMAGE='ghcr.io/mandopatriot/holywhisper@sha256:<digest of the build under test>'
+# The render node is whatever the hardware audit reported. renderD128 is only the most
+# common first one, so glob it and reuse the one path for the --device mapping and the GID.
+RENDER_NODE="$(ssh <user>@<host> 'ls -1 /dev/dri/renderD* | head -n 1')"
+ssh <user>@<host> "docker run --rm -i --device ${RENDER_NODE}:${RENDER_NODE} \
+  --group-add \"\$(stat -c %g ${RENDER_NODE})\" --entrypoint python3 $IMAGE -" <<'EOF'
+import openvino as ov
+core = ov.Core()
+print("OpenVINO devices:", core.available_devices)
+for device in core.available_devices:
+    if device.startswith("GPU"):
+        print(device, core.get_property(device, "FULL_DEVICE_NAME"))
+EOF
+```
+
 **Intel NPU** — presence of `/dev/accel` is not enough; OpenVINO enumeration is
 authoritative (see the NPU section below).
 
