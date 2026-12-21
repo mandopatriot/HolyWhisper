@@ -42,7 +42,10 @@ if __name__ == "__main__":
         result = manager.dict()
         process = context.Process(target=worker, args=(result,))
         process.start()
-        process.join()
+        process.join(300)  # a worker hung in a native import must fail the build, not stall it
+        if process.is_alive():
+            process.kill()
+            sys.exit("the CUDA preprocessing worker did not finish within 300 s")
         found = dict(result)
     print(f"UVR worker: onnxruntime {found.get('version')} from {found.get('file')}, providers {found.get('providers')}, picks {found.get('chosen')}")
     if process.exitcode != 0 or "CUDAExecutionProvider" not in found.get("providers", []):
