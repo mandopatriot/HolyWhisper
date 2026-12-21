@@ -286,7 +286,7 @@ class TestOutOfOrderTimestamps:
     generate_srt / generate_vtt do NOT sort or validate segment ordering --
     they emit blocks strictly in the input segment order, using whatever
     start/end each segment carries. This means an out-of-order or
-    overlapping segments list from an upstream ASR/diarization glitch
+    overlapping segments list from an upstream ASR glitch
     produces a *structurally well-formed* but *non-monotonic* SRT/VTT file
     (block numbering and timestamp syntax are still valid; only the timing
     order is off). These tests pin that exact behavior down so any future

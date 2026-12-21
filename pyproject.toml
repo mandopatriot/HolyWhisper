@@ -72,12 +72,6 @@ audioread = "3.1.0"
 # provisioning downloads into a plain directory of real files (model_provisioning).
 onnx-asr = "0.12.0"
 
-# WhisperX 3.8.6 (latest published release) hard-pins torch~=2.8.0,
-# torchaudio~=2.8.0, torchvision~=0.23.0 and huggingface-hub<1.0.0, which
-# conflicts with the versions above. It is intentionally NOT a poetry
-# dependency: it's installed into an isolated directory in the Dockerfile
-# and run in its own subprocess (see modules/inference/engines/whisperx_worker.py).
-
 [tool.poetry.group.dev.dependencies]
 pytest = "9.2.0"
 pytest-cov = "7.1.0"

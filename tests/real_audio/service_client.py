@@ -153,8 +153,8 @@ def running_engine() -> str | None:
     times, and the engine a running service reports cannot change inside one session. A
     failed lookup is not cached, so a service that answers later is still consulted.
 
-    A defect can belong to an engine rather than to a clip: WHISPERX commits to one language
-    for a whole file, so it returns one leg of a code-switched clip whatever the manifest
+    A defect can belong to an engine rather than to a clip: an engine that commits to one
+    language for a whole file returns one leg of a code-switched clip whatever the manifest
     says, while FASTER-WHISPER decoding by speech region returns both. Recording that in
     prose meant every such entry produced an XPASS on the engine that handles it; asking the
     service which engine is answering lets the manifest name the engine instead.

@@ -86,7 +86,7 @@ def test_the_channel_is_given_a_finite_call_deadline(clean_channels):
     On the Intel NUC an INTEL-WHISPER generate() stopped returning and took the GPU unit,
     the NPU unit and nine queued tasks with it for 2h40m -- because WorkerChannel defaults
     call_timeout_sec to 0.0, which disables the deadline entirely, and this call site
-    passed nothing. whisperx_worker_client had always passed one.
+    passed nothing. The old WhisperX worker client had always passed one.
     """
     with mock.patch.object(isolated_engine.worker_channel, "WorkerChannel", side_effect=lambda *a, **k: mock.MagicMock()) as built:
         isolated_engine.channel_for("INTEL-WHISPER")

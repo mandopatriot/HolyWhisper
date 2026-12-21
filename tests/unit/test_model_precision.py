@@ -114,7 +114,7 @@ def test_ctranslate2_on_cuda_keeps_the_configured_compute_type(compute_type):
 )
 def test_ctranslate2_on_cpu_reports_the_int8_fallback(compute_type, expected):
     """On CPU, half precision falls back to int8 in the engine factory; /status says so."""
-    with mock.patch.multiple("modules.core.config", ASR_ENGINE="WHISPERX", COMPUTE_TYPE=compute_type, ASR_ENGINE_DEVICE="cpu"):
+    with mock.patch.multiple("modules.core.config", ASR_ENGINE="FASTER-WHISPER", COMPUTE_TYPE=compute_type, ASR_ENGINE_DEVICE="cpu"):
         assert model_precision.whisper_compute_type() == expected
 
 

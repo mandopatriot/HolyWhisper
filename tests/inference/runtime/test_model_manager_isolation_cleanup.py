@@ -20,5 +20,5 @@ def test_a_failed_language_detection_still_removes_the_isolated_stem():
         mock.patch.object(model_manager, "_cleanup_isolated_file_safe") as cleanup,
         pytest.raises(_DetectFailed),
     ):
-        model_manager.run_transcription("test.wav", language=None, task="transcribe", batch_size=1)
+        model_manager.run_transcription("test.wav", language=None, task="transcribe")
     cleanup.assert_called_once_with("test.wav", "stem.wav")

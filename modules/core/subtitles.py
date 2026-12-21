@@ -42,13 +42,11 @@ def _truncate_wrapped_lines(lines, max_line_count):
     return lines[:max_line_count]
 
 
-def format_single_srt_block(idx, start_ts, end_ts, text, *, speaker=None, max_line_width=None, max_line_count=None):
+def format_single_srt_block(idx, start_ts, end_ts, text, *, max_line_width=None, max_line_count=None):
     """Format a single subtitle segment into its SRT block representation."""
     start_fmt = format_timestamp(start_ts or 0.0)
     end_fmt = format_timestamp(end_ts or 0.0)
     clean_text = text.strip()
-    if speaker:
-        clean_text = f"[{speaker}]: {clean_text}"
     if max_line_width is not None:
         clean_text = wrap_text(clean_text, max_line_width, max_line_count)
     return f"{idx}\n{start_fmt} --> {end_fmt}\n{clean_text}\n\n"
@@ -64,12 +62,11 @@ def format_srt_highlighted_blocks(segment):
         return []
 
     segment_start_ts, segment_end_ts = _resolve_segment_timestamps(segment, default_end=0.0)
-    speaker = segment.get("speaker")
     sub_blocks = []
     for active_idx, active_word in enumerate(words):
         start_ts, end_ts = _resolve_word_timestamps(active_word, segment_start_ts, segment_end_ts)
         text = _build_highlighted_word_line(words, active_idx)
-        sub_blocks.append((start_ts, end_ts, _apply_speaker_prefix(text, speaker)))
+        sub_blocks.append((start_ts, end_ts, text))
     return sub_blocks
 
 
@@ -253,9 +250,8 @@ def _append_srt_segment_blocks(srt_lines: list, block_idx: int, segment: dict, h
 
 def _append_highlighted_srt_blocks(srt_lines: list, block_idx: int, segment: dict, max_line_width, max_line_count) -> int:
     sub_blocks = format_srt_highlighted_blocks(segment)
-    prefix = _apply_speaker_prefix("", segment.get("speaker"))  # the blocks come with it; _cue_text puts it back
     for start_ts, end_ts, text in sub_blocks:
-        text = _cue_text(segment, text.removeprefix(prefix), (max_line_width, max_line_count))
+        text = _cue_text(segment, text, (max_line_width, max_line_count))
         srt_lines.append(f"{block_idx}\n{format_timestamp(start_ts)} --> {format_timestamp(end_ts)}\n{text}\n")
         block_idx += 1
     return block_idx
@@ -378,34 +374,27 @@ def _is_marked(segment: dict) -> bool:
 
 
 def _written_text(segment: dict) -> str:
-    """The segment's text on one line: sung lines between notes, inside the speaker prefix."""
+    """The segment's text on one line, a sung line between notes."""
     text = segment.get("text", "").strip()
     if _is_marked(segment) and text:
         text = f"{SUNG_MARK} {text} {SUNG_MARK}"
-    return _apply_speaker_prefix(text, segment.get("speaker"))
+    return text
 
 
 def _cue_text(segment: dict, body: str, wrap: tuple) -> str:
-    """A cue's text: ``body`` behind the speaker prefix, wrapped as the request asks, a sung cue between notes.
+    """A cue's text: ``body`` wrapped as the request asks, a sung cue between notes.
 
-    ``wrap`` is the request's ``(max_line_width, max_line_count)``. The opening note follows
-    the speaker prefix. The closing note goes on after wrapping, on the last line that is
-    kept, so a cue cut to ``max_line_count`` still closes; the text is wrapped two characters
-    narrower to leave it room.
+    ``wrap`` is the request's ``(max_line_width, max_line_count)``. The opening note leads
+    the text. The closing note goes on after wrapping, on the last line that is kept, so a
+    cue cut to ``max_line_count`` still closes; the text is wrapped two characters narrower
+    to leave it room.
     """
     max_line_width, max_line_count = wrap
-    prefix = _apply_speaker_prefix("", segment.get("speaker"))
     if not (_is_marked(segment) and body):
-        return _maybe_wrap_text(f"{prefix}{body}", max_line_width, max_line_count)
+        return _maybe_wrap_text(body, max_line_width, max_line_count)
     closing = f" {SUNG_MARK}"
     width = max(max_line_width - len(closing), 1) if max_line_width is not None else None
-    return _maybe_wrap_text(f"{prefix}{SUNG_MARK} {body}", width, max_line_count) + closing
-
-
-def _apply_speaker_prefix(text: str, speaker) -> str:
-    if speaker:
-        return f"[{speaker}]: {text}"
-    return text
+    return _maybe_wrap_text(f"{SUNG_MARK} {body}", width, max_line_count) + closing
 
 
 def _maybe_wrap_text(text: str, max_line_width, max_line_count) -> str:

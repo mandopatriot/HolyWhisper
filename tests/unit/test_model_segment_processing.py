@@ -3,6 +3,8 @@
 from types import SimpleNamespace
 from unittest import mock
 
+from modules.core import utils
+from modules.inference import scheduler
 from modules.inference.runtime import model_segment_processing
 
 
@@ -24,12 +26,6 @@ def test_consume_transcription_segments_updates_metadata_and_progress():
             segments,
             info,
             "translate",
-            diarize=False,
-            min_speakers=None,
-            max_speakers=None,
-            hf_token=None,
-            unit_id="CPU",
-            processed_path="audio.wav",
             preemption_check=lambda: None,
         )
 
@@ -56,12 +52,6 @@ def test_consume_transcription_segments_logs_transcribing_progress():
             [segment],
             info,
             "transcribe",
-            diarize=False,
-            min_speakers=None,
-            max_speakers=None,
-            hf_token=None,
-            unit_id="CPU",
-            processed_path="audio.wav",
             preemption_check=lambda: None,
         )
 
@@ -82,106 +72,12 @@ def test_consume_transcription_segments_skips_progress_when_duration_is_zero():
             segments,
             info,
             "transcribe",
-            diarize=False,
-            min_speakers=None,
-            max_speakers=None,
-            hf_token=None,
-            unit_id="CPU",
-            processed_path="audio.wav",
             preemption_check=lambda: None,
         )
 
     assert results == [{"start": 0.0, "end": 1.0, "text": "test"}]
     mock_metadata.assert_called_once()
     mock_progress.assert_not_called()
-
-
-def test_run_diarization_safe_falls_back_to_raw_segments():
-    """Diarization failures should preserve raw segment content and words."""
-    info = SimpleNamespace(duration=10.0, language="en")
-
-    with mock.patch(
-        "modules.inference.runtime.model_segment_processing.diarization.run_diarization",
-        side_effect=RuntimeError("boom"),
-    ):
-        results = model_segment_processing.consume_transcription_segments(
-            [SimpleNamespace(start=0.0, end=1.0, text=" hello ", words=[SimpleNamespace(start=0.0, end=0.5, word="hello")])],
-            info,
-            "transcribe",
-            diarize=True,
-            min_speakers=None,
-            max_speakers=None,
-            hf_token=None,
-            unit_id="CPU",
-            processed_path="audio.wav",
-            preemption_check=lambda: None,
-        )
-
-    assert results == [
-        {
-            "start": 0.0,
-            "end": 1.0,
-            "text": "hello",
-            "words": [{"start": 0.0, "end": 0.5, "word": "hello", "probability": 1.0}],
-        },
-    ]
-
-
-def test_run_diarization_safe_falls_back_with_words_preserved():
-    """Diarization failures should preserve raw segment content and words."""
-    segment = SimpleNamespace(start=0.0, end=1.0, text=" hello ", words=[SimpleNamespace(start=0.0, end=0.5, word="hello")])
-    info = SimpleNamespace(duration=10.0, language="en")
-
-    with (
-        mock.patch("modules.inference.runtime.model_segment_processing.utils.format_single_srt_block", return_value="block"),
-        mock.patch(
-            "modules.inference.runtime.model_segment_processing.diarization.run_diarization",
-            side_effect=RuntimeError("boom"),
-        ),
-    ):
-        results = model_segment_processing.consume_transcription_segments(
-            [segment],
-            info,
-            "transcribe",
-            diarize=True,
-            min_speakers=None,
-            max_speakers=None,
-            hf_token=None,
-            unit_id="CPU",
-            processed_path="audio.wav",
-            preemption_check=lambda: None,
-        )
-
-    assert results == [
-        {
-            "start": 0.0,
-            "end": 1.0,
-            "text": "hello",
-            "words": [{"start": 0.0, "end": 0.5, "word": "hello", "probability": 1.0}],
-        },
-    ]
-
-
-def test_run_diarization_safe_returns_empty_list_without_segments():
-    """Empty raw segment input should short-circuit before diarization runs."""
-    info = SimpleNamespace(language="en")
-
-    with mock.patch("modules.inference.runtime.model_segment_processing.diarization.run_diarization") as mock_run:
-        results = model_segment_processing.consume_transcription_segments(
-            [],
-            info,
-            "transcribe",
-            diarize=True,
-            min_speakers=None,
-            max_speakers=None,
-            hf_token=None,
-            unit_id="CPU",
-            processed_path="audio.wav",
-            preemption_check=lambda: None,
-        )
-
-    assert results == []
-    mock_run.assert_not_called()
 
 
 def test_a_progress_window_confines_one_call_to_its_share_of_the_bar():
@@ -193,18 +89,15 @@ def test_a_progress_window_confines_one_call_to_its_share_of_the_bar():
         mock.patch("modules.inference.runtime.model_segment_processing.scheduler.update_task_metadata"),
         mock.patch("modules.inference.runtime.model_segment_processing.scheduler.update_task_progress") as mock_progress,
     ):
-        model_segment_processing.consume_segments(
-            segments, info, "transcribe", diarize=False, preemption_check=lambda: None, progress_window=(1, 2)
-        )
+        model_segment_processing.consume_segments(segments, info, "transcribe", preemption_check=lambda: None, progress_window=(1, 2))
 
     assert [call.args[0] for call in mock_progress.call_args_list] == [75, 95]
 
 
 def test_without_a_window_progress_is_the_whole_bar():
     """The single-call path is unchanged: a segment at the end of the file is at the cap."""
-    assert model_segment_processing._segment_progress_pct(10.0, 10.0, 95) == 100
-    assert model_segment_processing._segment_progress_pct(2.5, 10.0, 95) == 25
-    assert model_segment_processing._segment_progress_pct(2.5, 10.0, 80) == 20
+    assert model_segment_processing._segment_progress_pct(10.0, 10.0) == 100
+    assert model_segment_processing._segment_progress_pct(2.5, 10.0) == 25
 
 
 def _quiet(monkeypatch):
@@ -225,7 +118,7 @@ def test_consume_until_pause_keeps_the_segment_in_hand_and_pulls_no_more(monkeyp
 
     answers = iter([False, True])
     results, paused = model_segment_processing.consume_until_pause(
-        segments(), SimpleNamespace(duration=4.0, language="en"), "transcribe", diarize=False, pause_pending=lambda: next(answers, False)
+        segments(), SimpleNamespace(duration=4.0, language="en"), "transcribe", pause_pending=lambda: next(answers, False)
     )
     assert paused is True
     assert [seg["text"] for seg in results] == ["s0", "s1"]
@@ -237,7 +130,7 @@ def test_consume_until_pause_returns_everything_when_nothing_asks(monkeypatch):
     _quiet(monkeypatch)
     segments = [SimpleNamespace(start=0.0, end=1.0, text="a", words=None), SimpleNamespace(start=1.0, end=2.0, text="b", words=None)]
     results, paused = model_segment_processing.consume_until_pause(
-        segments, SimpleNamespace(duration=2.0, language="en"), "transcribe", diarize=False, pause_pending=lambda: False
+        segments, SimpleNamespace(duration=2.0, language="en"), "transcribe", pause_pending=lambda: False
     )
     assert paused is False
     assert [seg["text"] for seg in results] == ["a", "b"]
@@ -254,24 +147,21 @@ def test_a_segment_dict_keeps_its_engines_word_timing_tag_only_with_words():
     assert "word_timing" not in model_segment_processing._build_segment_dict(untagged)
 
 
-def test_a_failed_diarization_keeps_the_word_timing_tag():
-    """The raw-segment fallback carries the tag, so a NeMo model's own words stay "asr"."""
-    segment = SimpleNamespace(start=0.0, end=1.0, text=" hi ", words=[SimpleNamespace(start=0.0, end=0.5, word="hi")], word_timing="asr")
+def test_a_completed_job_reports_100_after_the_decode_stops_at_95():
+    """The decode climbs to 95 and leaves the rest to the steps after it; the finished task is 100.
+
+    The scheduler sets 100 when it archives the task, so the history and the dashboard never
+    show a finished job short of it.
+    """
+    segments = [SimpleNamespace(start=0.0, end=5.0, text="a", words=None), SimpleNamespace(start=5.0, end=10.0, text="b", words=None)]
     info = SimpleNamespace(duration=10.0, language="en")
     with (
-        mock.patch("modules.inference.runtime.model_segment_processing.utils.format_single_srt_block", return_value="block"),
-        mock.patch("modules.inference.runtime.model_segment_processing.diarization.run_diarization", side_effect=RuntimeError("boom")),
+        mock.patch.object(scheduler.history_manager, "log_completed_task") as logged,
+        mock.patch.object(scheduler.job_temp, "finish"),
     ):
-        results = model_segment_processing.consume_transcription_segments(
-            [segment],
-            info,
-            "transcribe",
-            diarize=True,
-            min_speakers=None,
-            max_speakers=None,
-            hf_token=None,
-            unit_id="CPU",
-            processed_path="audio.wav",
-            preemption_check=lambda: None,
-        )
-    assert results[0]["word_timing"] == "asr"
+        with scheduler.early_task_registration(task_type="ASR", filename="clip.wav"):
+            model_segment_processing.consume_segments(segments, info, "transcribe", preemption_check=lambda: None)
+            task_id = utils.THREAD_CONTEXT.task_id
+            assert scheduler.STATE.task_registry[task_id]["progress"] == 95
+    finished = logged.call_args.args[0]
+    assert (finished["status"], finished["progress"]) == ("completed", 100)

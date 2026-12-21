@@ -156,10 +156,10 @@ def test_flag_notes_records_a_measured_bar_with_its_provenance():
 
 def test_xfail_note_names_the_engines_a_defect_is_limited_to():
     """A bare "xfail:" reads as "this clip is broken", which is wrong for the code-switched
-    entries: they are defects on WHISPERX and held strictly on FASTER-WHISPER."""
-    entry = {"xfail_reason": "drops the second leg", "xfail_engines": ["WHISPERX"]}
+    entries: they are defects on one engine and held strictly on FASTER-WHISPER."""
+    entry = {"xfail_reason": "drops the second leg", "xfail_engines": ["INTEL-WHISPER"]}
 
-    assert audio_catalog._flag_notes(entry) == "xfail (WHISPERX): drops the second leg"
+    assert audio_catalog._flag_notes(entry) == "xfail (INTEL-WHISPER): drops the second leg"
 
 
 def test_xfail_note_without_engines_applies_everywhere():

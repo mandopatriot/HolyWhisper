@@ -120,7 +120,7 @@ class TestLoadModel:
         # engine_for_unit is patched here as it is in the neighbouring isolation tests.
         # Without it this test read the ambient config.ASR_ENGINE, so what it asserted
         # depended on how the resolved engine happened to fall out on the machine running
-        # it -- and _should_isolate excludes WHISPERX, which would take the in-process path.
+        # it.
         with mock.patch("modules.core.config.ISOLATE_ENGINES", True):
             with mock.patch("modules.core.config.engine_for_unit", return_value="FASTER-WHISPER"):
                 with mock.patch("modules.inference.engines.isolated_engine.IsolatedEngine", return_value=proxy) as mock_isolated:
@@ -128,17 +128,6 @@ class TestLoadModel:
 
         assert model_manager.MODEL_POOL["amd:0"] is proxy
         mock_isolated.assert_called_once()
-
-    def test_whisperx_is_not_double_isolated(self):
-        """WhisperX already proxies to its own worker; wrapping it again wastes a process."""
-        unit = {"id": "CPU", "type": "CPU", "name": "CPU"}
-
-        with mock.patch("modules.core.config.ISOLATE_ENGINES", True):
-            with mock.patch("modules.core.config.engine_for_unit", return_value="WHISPERX"):
-                with mock.patch("modules.inference.engines.engine_factory.create_engine", return_value=mock.MagicMock()) as mock_local:
-                    model_manager.init_unit(unit)
-
-        mock_local.assert_called_once()
 
     def test_init_unit_failure(self):
         """Test error handling during unit initialization."""
@@ -202,7 +191,7 @@ class TestRunTranscription:
         model_manager.MODEL_POOL["CPU"] = mock_model
 
         with mock.patch("modules.core.config.ENABLE_VOCAL_SEPARATION", False):
-            result = model_manager.run_transcription("test.wav", language="en", task="transcribe", batch_size=1)
+            result = model_manager.run_transcription("test.wav", language="en", task="transcribe")
             assert result["language"] == "en"
             assert "Hello" in result["text"]
             assert result["video_duration_sec"] == 10.0
@@ -224,7 +213,7 @@ class TestRunTranscription:
             with mock.patch("modules.core.config.ENABLE_VOCAL_SEPARATION", True):
                 with mock.patch("os.path.exists", return_value=True):
                     with mock.patch("os.remove") as mock_remove:
-                        model_manager.run_transcription("original.wav", language="en", task="transcribe", batch_size=1)
+                        model_manager.run_transcription("original.wav", language="en", task="transcribe")
                         pm.preprocess_audio.assert_called_with(
                             "original.wav", force=True, yield_cb=model_manager.check_preemption, stage="Vocal Separation"
                         )
@@ -249,7 +238,7 @@ class TestRunTranscription:
             mock.patch("os.remove"),
             mock.patch("modules.inference.runtime.model_manager.check_preemption") as mock_preempt,
         ):
-            model_manager.run_transcription("original.wav", language="en", task="transcribe", batch_size=1)
+            model_manager.run_transcription("original.wav", language="en", task="transcribe")
 
         assert mock_preempt.call_count >= 5
 
@@ -265,7 +254,7 @@ class TestRunTranscription:
             mock.patch("modules.core.config.ENABLE_VOCAL_SEPARATION", False),
             mock.patch("modules.inference.runtime.model_manager.scheduler.update_task_progress") as mock_progress,
         ):
-            model_manager.run_transcription("test.wav", language="en", task="transcribe", batch_size=1)
+            model_manager.run_transcription("test.wav", language="en", task="transcribe")
 
         stages = [call.args[1] for call in mock_progress.call_args_list if len(call.args) >= 2 and isinstance(call.args[1], str)]
         assert "Inference" in stages
@@ -282,7 +271,7 @@ class TestRunTranscription:
             mock.patch("modules.core.config.ENABLE_VOCAL_SEPARATION", False),
             mock.patch("modules.inference.runtime.model_manager.logger.info") as mock_log_info,
         ):
-            model_manager.run_transcription("test.wav", language="en", task="translate", batch_size=1)
+            model_manager.run_transcription("test.wav", language="en", task="translate")
 
         mock_log_info.assert_any_call("[ASR] Starting %s on hardware unit %s", "translation", "CPU")
 
@@ -308,7 +297,7 @@ class TestRunTranscription:
                     "start_time": 100.0,
                     "start_active": 130.0,
                 }
-            result = model_manager.run_transcription("test.wav", language="en", task="transcribe", batch_size=1)
+            result = model_manager.run_transcription("test.wav", language="en", task="transcribe")
 
         assert result["performance"]["queue_sec"] == 30.0
 
@@ -325,7 +314,7 @@ class TestRunTranscription:
                 model_manager.word_timing, "markers", return_value={"word_timing": "dtw", "word_lead_corrected_sec": 0.17}
             ) as marker,
         ):
-            result = model_manager.run_transcription("test.wav", language="en", task="transcribe", batch_size=1)
+            result = model_manager.run_transcription("test.wav", language="en", task="transcribe")
         assert result["word_timing"] == "dtw" and result["word_lead_corrected_sec"] == 0.17
         assert marker.call_args.args[0] == "INTEL-WHISPER"
 
@@ -545,7 +534,7 @@ def test_preprocessor_resolution_paths_cover_shared_and_cpu_fallbacks():
 
 
 def test_model_segment_processing_tracks_progress_and_fallbacks():
-    """Cover segment-processing progress, metadata, and diarization fallback branches."""
+    """Cover segment-processing progress and metadata."""
     segment = SimpleNamespace(
         start=0.0,
         end=1.0,
@@ -563,12 +552,6 @@ def test_model_segment_processing_tracks_progress_and_fallbacks():
             [segment],
             info,
             "transcribe",
-            diarize=False,
-            min_speakers=None,
-            max_speakers=None,
-            hf_token=None,
-            unit_id="CPU",
-            processed_path="audio.wav",
             preemption_check=lambda: None,
         )
 
@@ -582,29 +565,3 @@ def test_model_segment_processing_tracks_progress_and_fallbacks():
     ]
     assert mock_metadata.called
     assert mock_progress.called
-
-    with (
-        mock.patch("modules.inference.runtime.model_segment_processing.utils.format_single_srt_block", return_value="block"),
-        mock.patch("modules.inference.runtime.model_segment_processing.diarization.run_diarization", side_effect=RuntimeError("boom")),
-    ):
-        fallback = model_segment_processing.consume_transcription_segments(
-            [segment],
-            info,
-            "transcribe",
-            diarize=True,
-            min_speakers=None,
-            max_speakers=None,
-            hf_token=None,
-            unit_id="CPU",
-            processed_path="audio.wav",
-            preemption_check=lambda: None,
-        )
-
-    assert fallback == [
-        {
-            "start": 0.0,
-            "end": 1.0,
-            "text": "hello",
-            "words": [{"start": 0.0, "end": 0.5, "word": "hello", "probability": 1.0}],
-        }
-    ]

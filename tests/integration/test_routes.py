@@ -502,10 +502,10 @@ class TestASREndpoint:
     def test_get_all_request_params_edge_cases(self):
         """Test get_request_params default fallbacks."""
         mock_request = mock.MagicMock()
-        mock_request.query_params = {"batch_size": "not_an_int"}
+        mock_request.query_params = {"max_line_width": "not_an_int"}
         mock_request.url.path = "/asr"
         params = get_request_params(mock_request, {})
-        assert params["batch_size"] == config.DEFAULT_BATCH_SIZE
+        assert params["max_line_width"] is None
 
         mock_request2 = mock.MagicMock()
         mock_request2.query_params = {"task": "translate"}

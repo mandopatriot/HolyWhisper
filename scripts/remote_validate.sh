@@ -20,8 +20,8 @@
 #   --device DEV    ASR_DEVICE for the run (AUTO|CPU|GPU|NPU|CUDA). Default: AUTO.
 #                   AUTO ranks CUDA > AMD > GPU > NPU, so pass NPU explicitly to test it.
 #   --full          Sync the tree, build the target, start it, and run the accuracy suite.
-#   --engine NAME   ASR_ENGINE for the run (FASTER-WHISPER|INTEL-WHISPER|WHISPERX|
-#                   PARAKEET). Default: AUTO, which resolves to FASTER-WHISPER.
+#   --engine NAME   ASR_ENGINE for the run (FASTER-WHISPER|INTEL-WHISPER|PARAKEET).
+#                   Default: AUTO, which resolves to FASTER-WHISPER.
 #   --preprocess DEV  ASR_PREPROCESS_DEVICE for the run (AUTO|CPU|GPU|NPU|CUDA). UVR runs
 #                   here, which is independent of the ASR device: on Intel the NPU does
 #                   preprocessing well and cannot do ASR at all.
@@ -167,9 +167,9 @@ while [[ $# -gt 0 ]]; do
 		;;
 	--engine)
 		ENGINE="${2:?--engine needs a value}"
-		case "$ENGINE" in AUTO | FASTER-WHISPER | INTEL-WHISPER | WHISPERX | PARAKEET) ;;
+		case "$ENGINE" in AUTO | FASTER-WHISPER | INTEL-WHISPER | PARAKEET) ;;
 		*)
-			echo "unknown --engine '${ENGINE}' (AUTO|FASTER-WHISPER|INTEL-WHISPER|WHISPERX|PARAKEET)" >&2
+			echo "unknown --engine '${ENGINE}' (AUTO|FASTER-WHISPER|INTEL-WHISPER|PARAKEET)" >&2
 			exit 2
 			;;
 		esac

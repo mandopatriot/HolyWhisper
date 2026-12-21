@@ -244,8 +244,8 @@ def _report_hybrid_outcome(state: dict, *, possible: bool, logger) -> None:
 def _fall_back_to_an_installed_engine(state: dict, *, logger) -> None:
     """Requesting an engine the image does not ship must not serve errors for every request.
 
-    ASR_ENGINE=WHISPERX on the nvidia image, which contains no whisperx, produced a service
-    that started healthy and returned 139 failures in 13 seconds.
+    An ASR_ENGINE the image did not ship produced a service that started healthy and
+    returned 139 failures in 13 seconds.
     """
     if engine_registry.engine_is_installed(state["engine"]):
         return

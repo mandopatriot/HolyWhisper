@@ -175,7 +175,7 @@ class TestFlatteningToPicklablePayloads:
         assert "word_timing" not in inference_worker._segment_to_dict(SimpleNamespace(word_timing=None))
 
     def test_a_word_spelled_text_instead_of_word_is_still_carried(self):
-        """WhisperX and faster-whisper disagree on the attribute name for the same value."""
+        """Engines disagree on the attribute name for the same value."""
         assert inference_worker._word_to_dict(SimpleNamespace(start=1.0, end=1.2, text="hi"))["word"] == "hi"
 
     def test_a_word_with_neither_spelling_becomes_empty_rather_than_none(self):

@@ -9,7 +9,6 @@ Every environment variable the service reads, one row each. A setting already de
 | Variable | Default | Description |
 | --- | --- | --- |
 | `AGGRESSIVE_OFFLOAD` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
-| `ASR_BATCH_SIZE` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `ASR_BEAM_SIZE` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `ASR_COMPUTE_TYPE` | `AUTO` | Compute precision for the engine, passed as given in lower case (for example `float16`, `int8_float16`, `int8`). `AUTO` picks one for the detected device. |
 | `ASR_DEVICE` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
@@ -24,7 +23,6 @@ Every environment variable the service reads, one row each. A setting already de
 | `CPU_CORE_LIMIT` | `4` | CPU cores the thread budget is planned for. ASR and preprocessing threads, and how many CPU tasks run in parallel, are sized so their total stays within this, plus 2 for I/O. |
 | `CENTER_CHANNEL` | `true` | Decode a surround track from its centre channel; `false` always downmixes. Described in [TUNING.md, Centre channel on surround audio](TUNING.md#centre-channel-on-surround-audio-center_channel). |
 | `DEBUG` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
-| `DIARIZATION_HF_TOKEN` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `ENABLE_LD_PREPROCESSING` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `ENABLE_LD_REQUEST_COALESCING` | `true` | Concurrent identical `/detect-language` requests for the same local file share one run instead of each running. |
 | `ENABLE_VOCAL_SEPARATION` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
@@ -58,7 +56,6 @@ Every environment variable the service reads, one row each. A setting already de
 | `VAD_THRESHOLD` | `0.5`; `0.3` for FASTER-WHISPER under the CPU turbo default | Speech probability (0–1) at which the speech VAD marks audio as speech for transcription. Unset, FASTER-WHISPER running the CPU turbo default (see [TUNING.md, large-v3-turbo on the CPU](TUNING.md#large-v3-turbo-on-the-cpu)) uses 0.3 and INTEL-WHISPER uses `INTEL_VAD_THRESHOLD`'s 0.3. A value set here applies to FASTER-WHISPER, and to INTEL-WHISPER only while `INTEL_VAD_THRESHOLD` is unset. Language detection uses its own, looser `LD_VAD_THRESHOLD`. |
 | `VERIFY_RUNTIME` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `VOCAL_SEPARATION_MODEL` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
-| `WHISPERX_LIB_PATH` | — | Described in [ARCHITECTURE.md, Speaker Diarization Pipeline](ARCHITECTURE.md#speaker-diarization-pipeline). |
 | `WHISPER_BUILD` | set by the image | The git commit the image was built from, stamped at build time from the `WHISPER_BUILD` build arg (the fork's image workflow passes it); not a setting to change. Shown as `build` in `/` and `/status`, so an HTTP check can confirm which build a server runs; empty when the image was built without it. |
 | `HOLYWHISPER_SOURCE_URL` | `https://github.com/mandopatriot/HolyWhisper` | Where the service's source is. It must be a plain http or https URL with a host, and no credentials, query, fragment, spaces or control characters. Anything else falls back to the default with a warning, so check the log after changing it. The dashboard footer links to it and `/` and `/status` return it as `source`, with `licence`, as AGPL-3.0 section 13 asks of a network service. When `WHISPER_BUILD` is a commit sha the link points at that commit (`<url>/tree/<sha>`). A fork that changes the code sets this to its own source. |
 | `WHISPER_IMAGE_EDITION` | set by each published image | The image's edition (its build target, such as `intel`). Shown next to the version on the dashboard and in `/status`; empty when running outside a published image. |
@@ -180,14 +177,6 @@ Every environment variable the service reads, one row each. A setting already de
 | `UVR_OPENVINO_OPTIONS` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `UVR_OPENVINO_PRECISION` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `UVR_WORKER_CALL_TIMEOUT_SEC` | `1800` | Deadline for one call into the vocal-separation worker. On expiry the worker restarts, so a wedged separation doesn't hold the device for every later request. `0` turns the deadline off. |
-
-## Diarization
-
-| Variable | Default | Description |
-| --- | --- | --- |
-| `MAX_DIARIZE_DURATION_SEC` | `0` (no limit) | Skip diarization for files longer than this many seconds and return the segments without speakers. At 0, files over 4 hours are diarized with a warning. |
-| `WHISPERX_WORKER_CALL_TIMEOUT_SEC` | — | Described in [TUNING.md, WhisperX Worker Deadline](TUNING.md#whisperx-worker-deadline). |
-| `WHISPERX_WORKER_LOCK_WARN_SEC` | — | Described in [TUNING.md, WhisperX Worker Deadline](TUNING.md#whisperx-worker-deadline). |
 
 ## Worker processes
 

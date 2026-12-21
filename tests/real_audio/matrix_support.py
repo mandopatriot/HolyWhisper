@@ -390,9 +390,9 @@ def _entry_marks(entry: dict, scope: str | None) -> list[pytest.MarkDecorator]:
     returns HTTP 200. ``xfail_scope`` names the concern the defect affects, so the other
     tests stay strict instead of reporting a wall of meaningless XPASS.
 
-    ``xfail_engines`` narrows the same way along the other axis. Every code-switched clip
-    is a defect on WHISPERX and none is on FASTER-WHISPER, so without it the default engine
-    reports six XPASSes -- the wall the paragraph above exists to prevent -- and the entries
+    ``xfail_engines`` narrows the same way along the other axis. A code-switched clip can be
+    a defect on one engine and none on FASTER-WHISPER, so without it the default engine
+    reports XPASSes -- the wall the paragraph above exists to prevent -- and the entries
     have to say "engine-dependent" in prose that nothing enforces. An entry that omits the
     key applies to every engine, which is what all the pre-existing entries mean.
     """

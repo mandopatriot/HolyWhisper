@@ -121,7 +121,7 @@ def create_test_wav_file(file_path: str, duration_sec: float = 1.0) -> str:
 
 def reset_scheduler_state_and_pools() -> None:
     """Cancel any pending idle-unload timer and reset scheduler state plus all
-    runtime pools (model/preprocessor/diarize/align) to a clean slate. Shared by
+    runtime pools (model/preprocessor) to a clean slate. Shared by
     `HarnessContext.reset_pools` and other call sites (e.g.
     tests/integration/concurrency/test_e2e_traffic_volume.py) that need the same
     reset without going through the full HTTP-client harness."""
@@ -129,8 +129,6 @@ def reset_scheduler_state_and_pools() -> None:
     scheduler.STATE = scheduler.SchedulerState()
     model_manager.MODEL_POOL.clear()
     model_manager.PREPROCESSOR_POOL.clear()
-    model_manager.DIARIZE_POOL.clear()
-    model_manager.ALIGN_POOL.clear()
 
 
 class HarnessContext:
@@ -161,8 +159,6 @@ def _populate_initial_model_pools(hw_list: list[dict[str, str]]) -> None:
     """Populate mock model instances into manager pools for configured units."""
     model_manager.MODEL_POOL.clear()
     model_manager.PREPROCESSOR_POOL.clear()
-    model_manager.DIARIZE_POOL.clear()
-    model_manager.ALIGN_POOL.clear()
 
     active_units = hw_list if hw_list else [{"id": "CPU", "type": "CPU", "name": "Host CPU"}]
     for unit in active_units:

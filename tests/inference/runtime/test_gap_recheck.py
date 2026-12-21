@@ -143,7 +143,7 @@ def _pipeline(monkeypatch):
     monkeypatch.setattr(gap_recheck.model_segment_processing, "segment_dicts", lambda segments: [dict(s) for s in segments])
 
 
-CONSUME = {"task": "transcribe", "unit_id": "CPU", "diarize": False}
+CONSUME = {"task": "transcribe"}
 FIRST_PASS = [_seg(0.0, 20.0, "Before."), _seg(22.0, 60.0, "After.")]
 
 
@@ -217,13 +217,6 @@ def test_a_tagger_that_fails_to_run_leaves_silero_to_decide(on, pipeline, monkey
     assert len(model.calls) == 1
 
 
-def test_diarized_requests_are_skipped(on, pipeline):
-    """Speaker numbers come from one pass over the file; the re-check stays out, as the gap filler does."""
-    model = FakeModel()
-    gap_recheck.apply(model, "/a.wav", list(FIRST_PASS), None, options={}, consume=CONSUME | {"diarize": True})
-    assert not model.calls
-
-
 def test_the_dump_gets_features_and_text(on, pipeline, tmp_path, monkeypatch):
     """MEASUREMENT ONLY: one JSON line per decoded gap, with its verdict and text."""
     dump = tmp_path / "dump.jsonl"
@@ -243,7 +236,7 @@ def test_a_file_decoded_per_language_is_not_rechecked(monkeypatch):
     monkeypatch.setattr(run_decoding, "_one_call_per_language", lambda *a, **k: ([_seg(0, 1)], SimpleNamespace(language="en")))
     monkeypatch.setattr(run_decoding, "_grouped", lambda runs, clips: [("en", []), ("fr", [])])
     monkeypatch.setattr(run_decoding.gap_recheck, "apply", lambda *a, **k: pytest.fail("re-check called"))
-    results, _, _ = run_decoding.decode(None, "/a.wav", [], options={}, consume={"diarize": False})
+    results, _, _ = run_decoding.decode(None, "/a.wav", [], options={}, consume={})
     assert len(results) == 1
 
 
@@ -251,7 +244,7 @@ def test_run_decoding_hands_its_result_to_the_recheck(monkeypatch):
     """The hook: run_decoding.decode returns what gap_recheck.apply made of its segments."""
     monkeypatch.setattr(run_decoding.resumable_decode, "decode", lambda *a, **k: ([_seg(0, 1)], SimpleNamespace(language="en")))
     monkeypatch.setattr(run_decoding.gap_recheck, "apply", lambda model, path, segs, info, **kw: segs + [_seg(2, 3, "Added.")])
-    results, _, _ = run_decoding.decode(None, "/a.wav", [], options={}, consume={"diarize": False})
+    results, _, _ = run_decoding.decode(None, "/a.wav", [], options={}, consume={})
     assert [s["text"] for s in results] == ["Some words here.", "Added."]
 
 

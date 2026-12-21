@@ -17,7 +17,7 @@ from modules.api.support import layout_words
 from modules.api.support import request_utils as routes_utils
 from modules.api.support.local_path import normalize_bazarr_request_params
 from modules.api.support.translation_guard import checked_for_translation
-from modules.core import config, languages, utils
+from modules.core import languages, utils
 from modules.inference.pipeline import language_detection, selective_isolation
 from modules.inference.runtime import model_manager
 from modules.inference.runtime.concurrency import _check_preemption
@@ -39,11 +39,6 @@ class RequestParams(TypedDict, total=False):
     task: str
     language: Optional[str]
     output_format: str
-    batch_size: Optional[int]
-    diarize: bool
-    min_speakers: Optional[int]
-    max_speakers: Optional[int]
-    hf_token: Optional[str]
     initial_prompt: Optional[str]
     subtitle_highlight_words: bool
     vad_filter: bool
@@ -143,8 +138,6 @@ def _build_worker_context(
 ) -> dict[str, Any]:
     """Capture request metadata for worker-thread task registration and history."""
     sanitized_params = normalize_bazarr_request_params(dict(params))
-    if "hf_token" in sanitized_params:
-        sanitized_params["hf_token"] = "".join(["[", "MASKED", "]"])
     if resolved_local_path:
         sanitized_params["local_path"] = resolved_local_path
     return {
@@ -279,14 +272,9 @@ def _run_transcription(
         lang,
         params["task"],
         auto_detected=auto_detected,
-        diarize=params.get("diarize", False),
-        min_speakers=params.get("min_speakers"),
-        max_speakers=params.get("max_speakers"),
-        hf_token=params.get("hf_token"),
         initial_prompt=params.get("initial_prompt"),
         vad_filter=params.get("vad_filter", True),
         word_timestamps=params.get("word_timestamps", False),
-        batch_size=params.get("batch_size"),
         force_transcription=params.get("force_transcription"),
     )
 
@@ -295,7 +283,6 @@ def get_request_params(request: Request, form_data: FormData) -> RequestParams:
     """Extract parameters from request."""
     query_params: QueryParams = dict(request.query_params)
     params = _build_base_request_params(request, query_params, form_data)
-    _apply_batch_and_diarization_params(params, query_params, form_data, request)
     _apply_prompt_and_format_flags(params, query_params, form_data)
     _apply_subtitle_layout_params(params, query_params, form_data)
     _request_words_for_layout(params)
@@ -348,19 +335,6 @@ def _normalize_language(language: Optional[str]) -> Optional[str]:
         # The rejected value is not logged: it is request text (log injection, S5145).
         logger.warning("[ASR] Ignoring an unsupported language code; falling back to auto-detection.")
     return code
-
-
-def _apply_batch_and_diarization_params(
-    params: RequestParams,
-    query_params: QueryParams,
-    form_data: FormData,
-    request: Request,
-) -> None:
-    params["batch_size"] = _parse_int_param(query_params, form_data, "batch_size", config.DEFAULT_BATCH_SIZE)
-    params["diarize"] = _parse_bool_param(query_params, form_data, "diarize", False)
-    params["min_speakers"] = _parse_int_param(query_params, form_data, "min_speakers", None)
-    params["max_speakers"] = _parse_int_param(query_params, form_data, "max_speakers", None)
-    params["hf_token"] = form_data.get("hf_token") or request.headers.get("X-HF-Token")
 
 
 def _apply_prompt_and_format_flags(

@@ -70,9 +70,9 @@ class TestWhenRegionsAreChosen:
         vad.get_speech_timestamps_from_path.assert_not_called()
 
     def test_an_engine_that_would_ignore_clips_never_receives_them(self, vad, monkeypatch):
-        """WhisperX accepts arbitrary kwargs and forwards none, so clips there are a silent
-        no-op: the whole file decoded as one span while the pipeline believes otherwise."""
-        monkeypatch.setattr(speech_clips.config, "ASR_ENGINE", "WHISPERX")
+        """INTEL-WHISPER ignores clips, so they would be a silent no-op there: the whole file
+        decoded as one span while the pipeline believes otherwise."""
+        monkeypatch.setattr(speech_clips.config, "ASR_ENGINE", "INTEL-WHISPER")
         assert not speech_clips.regions_for("clip.wav", True)
         vad.get_speech_timestamps_from_path.assert_not_called()
 

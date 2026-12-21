@@ -33,20 +33,6 @@ class TestConfig:
 
             assert config_module.MODEL_ID == "/custom/model/path"
 
-    def test_default_batch_size(self):
-        """Test DEFAULT_BATCH_SIZE defaults to 1."""
-        with mock.patch.dict(os.environ, {}, clear=True):
-            importlib.reload(config_module)
-
-            assert config_module.DEFAULT_BATCH_SIZE == 1
-
-    def test_batch_size_from_env(self):
-        """Test ASR_BATCH_SIZE from environment."""
-        with mock.patch.dict(os.environ, {"ASR_BATCH_SIZE": "4"}):
-            importlib.reload(config_module)
-
-            assert config_module.DEFAULT_BATCH_SIZE == 4
-
     def test_default_beam_size(self):
         """Test DEFAULT_BEAM_SIZE defaults to 5."""
         with mock.patch.dict(os.environ, {}, clear=True):

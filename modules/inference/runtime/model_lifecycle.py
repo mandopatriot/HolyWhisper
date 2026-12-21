@@ -9,7 +9,6 @@ from typing import Any
 
 from modules.core import utils
 from modules.inference import scheduler
-from modules.inference.engines import whisperx_worker_client
 from modules.inference.pipeline import sung_models
 
 logger = logging.getLogger(__name__)
@@ -80,20 +79,6 @@ def _clear_uvr_models(preprocessor_pool: dict[str, Any]) -> int:
     preprocessor_pool.clear()
     sung_models.unload()  # the SUNG_LINES tagger and voice model go with the preprocessing models
     return uvr_count
-
-
-def _clear_whisperx_models(
-    diarize_pool: dict[str, Any],
-    align_pool: dict[str, Any],
-) -> None:
-    # Handles into the isolated WhisperX worker process become invalid the
-    # moment the worker is torn down, so the pools just need clearing —
-    # shutting down the worker outright is what actually reclaims its
-    # RAM/VRAM (see whisperx_worker_client for why it can't be done
-    # in-process).
-    diarize_pool.clear()
-    align_pool.clear()
-    whisperx_worker_client.shutdown()
 
 
 def _run_garbage_collection_and_reclamation(engines: dict[str, Any]) -> None:

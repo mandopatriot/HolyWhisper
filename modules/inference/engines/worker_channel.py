@@ -28,8 +28,7 @@ one thread ever writes each direction, so no additional synchronisation is requi
 beyond the channel lock.
 
 The concurrency invariants here (generation stamping, shutdown races, lock-free
-teardown) are ported deliberately from ``whisperx_worker_client``; see that module for
-the original rationale. Phase 5 of the isolation work retires the duplicate.
+teardown) came from the WhisperX worker client this channel replaced.
 """
 
 import logging

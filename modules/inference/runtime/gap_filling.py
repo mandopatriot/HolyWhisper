@@ -104,7 +104,6 @@ def fill_language_gaps(
             segments=segments,
             segment_languages=segment_languages,
             options=options,
-            unit_id=unit_id,
         )
 
     segment_languages.sort(key=lambda r: r["start"])
@@ -132,7 +131,7 @@ def _gap_language(model, gap: dict, slice_path: str):
     return gap_lang, gap_confidence
 
 
-def _fill_gap_from_slice(model, gap: dict, *, processed_path, segments, segment_languages, options, unit_id) -> None:
+def _fill_gap_from_slice(model, gap: dict, *, processed_path, segments, segment_languages, options) -> None:
     """Extract one gap to a temporary file, re-transcribe it, and clean the file up.
 
     A gap that cannot be extracted is skipped rather than fatal: the remaining gaps are
@@ -146,11 +145,9 @@ def _fill_gap_from_slice(model, gap: dict, *, processed_path, segments, segment_
             model,
             gap,
             slice_path=slice_path,
-            processed_path=processed_path,
             segments=segments,
             segment_languages=segment_languages,
             options=options,
-            unit_id=unit_id,
         )
     finally:
         _remove_quietly(slice_path)
@@ -203,11 +200,9 @@ def _fill_one_gap(
     gap: dict,
     *,
     slice_path: str,
-    processed_path: str,
     segments: list,
     segment_languages: list,
     options: dict,
-    unit_id,
 ) -> None:
     """Detect and transcribe one gap slice, appending its results in place.
 
@@ -246,12 +241,6 @@ def _fill_one_gap(
         trans_res[0],
         trans_res[1],
         options["task"],
-        diarize=False,
-        min_speakers=None,
-        max_speakers=None,
-        hf_token=None,
-        unit_id=unit_id,
-        processed_path=processed_path,
         preemption_check=_never_pauses,
     )
     gap_segments = _sanitize_gap_segments(gap_segments, gap["end"] - gap["start"])

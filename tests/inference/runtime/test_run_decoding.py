@@ -43,15 +43,9 @@ OPTIONS = {
 
 @pytest.fixture(name="consume")
 def consume_fixture():
-    """The consumption kwargs model_manager passes through, diarization off."""
+    """The consumption kwargs model_manager passes through."""
     return {
         "task": "transcribe",
-        "diarize": False,
-        "min_speakers": None,
-        "max_speakers": None,
-        "hf_token": None,
-        "unit_id": "cuda:0",
-        "processed_path": "clip.wav",
         "preemption_check": lambda: None,
     }
 
@@ -59,8 +53,8 @@ def consume_fixture():
 @pytest.fixture(autouse=True)
 def _quiet_scheduler():
     with (
-        mock.patch.object(run_decoding.model_segment_processing.scheduler, "update_task_progress"),
-        mock.patch.object(run_decoding.model_segment_processing.scheduler, "update_task_metadata"),
+        mock.patch.object(run_decoding.resumable_decode.model_segment_processing.scheduler, "update_task_progress"),
+        mock.patch.object(run_decoding.resumable_decode.model_segment_processing.scheduler, "update_task_metadata"),
     ):
         yield
 
@@ -125,18 +119,6 @@ class TestOneLanguage:
         assert kwargs["language"] == "es"
         assert kwargs["initial_prompt"] is None
 
-    def test_diarization_runs_once_over_the_single_call(self, consume):
-        """The one-call path is the path that always existed, diarization included -- run
-        once over the complete result, after the decode, as the per-language path does."""
-        model = _model(([_segment(0.0, 4.0, "hello")], _info("en")))
-        with mock.patch.object(run_decoding.model_segment_processing, "diarize_segments", return_value=["diarized"]) as diarized:
-            results, _, _ = run_decoding.decode(
-                model, "clip.wav", [_run(0.0, 4.0, "en")], options=OPTIONS, consume={**consume, "diarize": True}
-            )
-        assert results == ["diarized"]
-        assert [seg["text"] for seg in diarized.call_args.args[0]] == ["hello"]
-        assert diarized.call_args.kwargs["processed_path"] == "clip.wav"
-
 
 class TestSeveralLanguages:
     """Code-switched audio: a call per language, merged back into one transcript."""
@@ -189,8 +171,8 @@ class TestSeveralLanguages:
         prompts = {call.kwargs["language"]: call.kwargs["initial_prompt"] for call in model.transcribe.call_args_list}
         assert prompts == {"en": "Notes from the meeting.", "es": None}
 
-    def test_progress_is_windowed_per_call_and_diarization_runs_once_at_the_end(self, consume):
-        """Speakers are numbered per fingerprinting, so the file is fingerprinted once, merged."""
+    def test_progress_is_windowed_per_call_and_the_calls_are_merged(self, consume):
+        """Each call climbs through its own share of the bar, and the segments come back merged."""
         model = _model(([_segment(0.0, 4.0, "hello")], _info("en")), ([_segment(5.0, 12.0, "hola")], _info("es")))
         with (
             mock.patch.object(
@@ -201,16 +183,11 @@ class TestSeveralLanguages:
                     ([{"start": 5.0, "end": 12.0, "text": "hola"}], False),
                 ],
             ) as consumed,
-            mock.patch.object(run_decoding.model_segment_processing, "diarize_segments", return_value=["diarized"]) as diarized,
         ):
-            results, _, _ = run_decoding.decode(model, "clip.wav", self.RUNS, options=OPTIONS, consume={**consume, "diarize": True})
+            results, _, _ = run_decoding.decode(model, "clip.wav", self.RUNS, options=OPTIONS, consume=consume)
 
         assert [call.kwargs["progress_window"] for call in consumed.call_args_list] == [(0, 2), (1, 2)]
-        # Diarization is pending, so each call reports against the 80% ceiling, not 95%.
-        assert all(call.kwargs["diarize"] is True for call in consumed.call_args_list)
-        assert diarized.call_count == 1
-        assert [seg["text"] for seg in diarized.call_args.args[0]] == ["hello", "hola"]
-        assert results == ["diarized"]
+        assert [seg["text"] for seg in results] == ["hello", "hola"]
 
 
 class TestWithoutRuns:

@@ -160,19 +160,3 @@ def test_a_transcription_in_a_named_language_is_still_decoded_as_one():
     assert kwargs["language"] == "ro"
     assert "clip_timestamps" not in kwargs
     assert not gaps.called
-
-
-def test_the_callers_batch_size_reaches_the_decoder_call():
-    """The route accepts batch_size and run_transcription used to drop it in kwargs, so
-    every request ran at the engine's default whatever the caller asked."""
-    mock_model = mock.MagicMock()
-    regions, labels = _mixed_film(mock_model)
-    with (
-        mock.patch.object(model_manager.speech_clips, "vad") as vad_module,
-        mock.patch.object(model_manager.segment_languages, "for_clips", return_value=labels),
-        mock.patch.object(model_manager.gap_filling, "fill_language_gaps", side_effect=lambda _m, _p, segs, spans, **_k: (segs, spans)),
-    ):
-        vad_module.get_speech_timestamps_from_path.return_value = regions
-        model_manager.run_transcription("film.wav", language=None, task="transcribe", vad_filter=True, batch_size=8)
-
-    assert all(c.kwargs["batch_size"] == 8 for c in mock_model.transcribe.call_args_list)

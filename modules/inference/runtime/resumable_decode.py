@@ -30,7 +30,7 @@ film its word timings only around that window.
 Clips are only for engines that decode them (engine_registry.CLIP_TIMESTAMP_ENGINES). A
 whole-file decode on any other engine resumes on a slice of the file from the same point,
 with its original call (resume_tail): handed clips, INTEL-WHISPER decoded
-the whole file again from 0 s without VAD, and WHISPERX failed.
+the whole file again from 0 s without VAD.
 """
 
 from __future__ import annotations
@@ -295,7 +295,6 @@ def _consume(segments, info, consume: dict, progress_window) -> tuple:
         segments,
         info,
         consume["task"],
-        diarize=consume["diarize"],
         pause_pending=consume.get("pause_pending") or (lambda: False),
         progress_window=progress_window,
     )

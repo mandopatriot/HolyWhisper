@@ -48,26 +48,17 @@ def test_intel_words_are_dtw_with_the_lead_its_model_got(monkeypatch, model, lea
     assert word_timing.markers("INTEL-WHISPER", WORDS) == {"word_timing": "dtw", "word_lead_corrected_sec": lead}
 
 
-def test_words_diarization_aligned_are_align_and_were_never_corrected():
-    """WhisperX alignment replaced the INTEL words: no lead marker, whatever the engine."""
-    aligned = [{**WORDS[0], "speaker": "SPEAKER_00"}, {"start": 1.0, "end": 2.0, "text": "x", "speaker": None}]
-    assert word_timing.markers("INTEL-WHISPER", aligned) == {"word_timing": "align"}
-    assert word_timing.markers("FASTER-WHISPER", aligned) == {"word_timing": "align"}
-    tagged = [{**_seg(0.0, "asr"), "speaker": "SPEAKER_00"}]
-    assert word_timing.markers("PARAKEET", tagged) == {"word_timing": "align"} and "word_timing" not in tagged[0]
-
-
 @pytest.mark.parametrize(
     "segments", [[], [{"start": 0.0, "end": 1.0, "text": "hi"}], [{"start": 0.0, "end": 1.0, "text": "hi", "words": []}]]
 )
 def test_an_answer_without_words_gets_neither_field(segments):
     assert not word_timing.markers("INTEL-WHISPER", segments)
-    assert not word_timing.markers("PARAKEET", [{**seg, "speaker": "SPEAKER_00"} for seg in segments])
+    assert not word_timing.markers("PARAKEET", segments)
 
 
 def test_an_engine_with_no_known_method_gets_no_field():
-    """WhisperX's own transcribe returns no words; any other engine is not guessed at."""
-    assert not word_timing.markers("WHISPERX", WORDS)
+    """An engine the module has no method for is not guessed at."""
+    assert not word_timing.markers("UNKNOWN-ENGINE", WORDS)
     assert not word_timing.markers("", WORDS)
     tagged = [_seg(0.0, "asr"), _seg(1.0)]
-    assert not word_timing.markers("WHISPERX", tagged) and all("word_timing" not in seg for seg in tagged)
+    assert not word_timing.markers("UNKNOWN-ENGINE", tagged) and all("word_timing" not in seg for seg in tagged)

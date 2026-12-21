@@ -18,8 +18,8 @@ def _flag(name: str, default: str) -> bool:
 
 
 #: Build the OpenVINO GenAI WhisperPipeline with word-level timestamps, so requests that ask
-#: for ``word_timestamps=true`` get a ``words`` list on every segment, as faster-whisper,
-#: WhisperX and PARAKEET already return.
+#: for ``word_timestamps=true`` get a ``words`` list on every segment, as faster-whisper
+#: and PARAKEET already return.
 #:
 #: Off by default because it is not free. OpenVINO GenAI computes word timings from the
 #: decoder's cross-attention (DTW over the model's alignment heads, the method of

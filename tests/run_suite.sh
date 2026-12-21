@@ -294,18 +294,17 @@ if stage_active lint; then
 		# than a comment scattered across fourteen.
 		run_bg "Pylint" pylint --rcfile=pyproject.toml modules holywhisper.py
 		run_bg "Pylint (tests)" pylint --rcfile=tests/config/pylintrc tests tests/check_coverage.py
-		run_bg "Bandit" bandit -r modules holywhisper.py -x modules/core/utils.py,modules/core/utils_helpers.py,modules/inference/language_detection.py,modules/inference/vad.py,modules/monitoring/metrics_discovery.py,modules/inference/engines/whisperx_worker.py,modules/inference/engines/worker_runtime.py
-		# These two only import pickle to catch PicklingError when serializing RPC replies over
+		run_bg "Bandit" bandit -r modules holywhisper.py -x modules/core/utils.py,modules/core/utils_helpers.py,modules/inference/language_detection.py,modules/inference/vad.py,modules/monitoring/metrics_discovery.py,modules/inference/engines/worker_runtime.py
+		# This one only imports pickle to catch PicklingError when serializing RPC replies over
 		# multiprocessing.connection (no untrusted deserialization anywhere -- the pipe's peer
 		# is a process this code spawned). Bandit's B403 blacklist check fires identically on a
 		# static `import pickle` and on `importlib.import_module("pickle")`, so the exception
 		# type cannot be referenced here without suppressing B403; dropping PicklingError from
 		# the except tuple was tried and reverted -- it broke
-		# test_send_response_falls_back_to_error_reply_when_first_send_unpicklable, a real,
-		# intentional behavior guarantee. worker_runtime.py is the generalized copy of that same
-		# reply path, added with process isolation, and needs the identical treatment. Scan both
-		# separately with only B403 skipped so every other Bandit check still runs against them.
-		run_bg "Bandit (worker pickle files, B403 only)" bandit modules/inference/engines/whisperx_worker.py modules/inference/engines/worker_runtime.py --skip B403
+		# test_an_unpicklable_payload_degrades_to_a_serialized_error, a real, intentional
+		# behavior guarantee. Scan it separately with only B403 skipped so every other
+		# Bandit check still runs against it.
+		run_bg "Bandit (worker pickle file, B403 only)" bandit modules/inference/engines/worker_runtime.py --skip B403
 		# GHSA-rr9w-vmjp-9cg9 (CVE-2026-137940): pillow <= 13.0.0, a crash through ImageMath integer division. HolyWhisper never
 		# uses ImageMath (pillow comes only through dependencies), and no fixed pillow exists yet. Remove this ignore, here and in
 		# security-scan.yml, once pillow ships a fix; the weekly scan reports when it does.

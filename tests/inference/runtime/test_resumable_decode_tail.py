@@ -77,20 +77,10 @@ class _ClipBlindModel:
         return self.streams.pop(0), self.info
 
 
-class _ClipRefusingModel(_ClipBlindModel):
-    """Like WHISPERX: clips raise."""
-
-    def transcribe(self, path, **kwargs):
-        if kwargs.get("clip_timestamps"):
-            raise ValueError("WhisperX cannot decode by region")
-        return super().transcribe(path, **kwargs)
-
-
 def _consume(pauses, preemption_check=None):
     pending = iter(pauses)
     return {
         "task": "transcribe",
-        "diarize": False,
         "pause_pending": lambda: next(pending, False),
         "preemption_check": preemption_check or mock.Mock(),
     }
@@ -174,13 +164,6 @@ class TestTheResumeOnAClipBlindEngine:
         model = _ClipBlindModel([_segment(0.0, 2.0, "a")], [])
         resumable_decode.decode(model, "/f.wav", dict(CALL), None, consume=_consume([True]))
         scan.assert_not_called()
-        assert len(slices) == 1
-
-    def test_a_whisperx_style_engine_resumes_instead_of_failing(self, slices, monkeypatch):
-        monkeypatch.setattr(resumable_decode.config, "ASR_ENGINE", engine_registry.ENGINE_WHISPERX)
-        model = _ClipRefusingModel([_segment(0.0, 2.0, "a")], [_segment(0.0, 1.0, "b")])
-        results, _ = resumable_decode.decode(model, "/f.wav", dict(CALL), None, consume=_consume([True]))
-        assert [seg["text"] for seg in results] == ["a", "b"]
         assert len(slices) == 1
 
 

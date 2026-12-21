@@ -57,7 +57,7 @@ def _is_type_checking_guard(node: ast.If) -> bool:
 
 
 def test_engines_package_stays_free_of_eager_imports():
-    """inference_worker relies on this, exactly as whisperx_worker always has."""
+    """inference_worker relies on this: the spawn child imports it before anything else."""
     package = importlib.import_module("modules.inference.engines")
     assert not _import_statements(package), "engines/__init__.py must stay import-free for spawn"
 

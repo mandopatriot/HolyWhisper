@@ -230,12 +230,6 @@ def _exercise_inference_stage_scenario():
                     segments(),
                     info,
                     "transcribe",
-                    diarize=False,
-                    min_speakers=None,
-                    max_speakers=None,
-                    hf_token=None,
-                    unit_id="GPU.0",
-                    processed_path="audio.wav",
                     preemption_check=model_manager._check_preemption,
                 )
                 assert len(results) == 5
@@ -434,10 +428,6 @@ def test_asr_yields_to_detect_language_before_vocal_separation():
     params = {
         "task": "transcribe",
         "language": "en",
-        "diarize": False,
-        "min_speakers": None,
-        "max_speakers": None,
-        "hf_token": None,
         "initial_prompt": None,
         "vad_filter": True,
         "word_timestamps": False,
@@ -459,7 +449,7 @@ def test_asr_yields_to_detect_language_before_vocal_separation():
         mock.patch("modules.api.routes.asr.model_manager.run_transcription", side_effect=fake_run_transcription),
         mock.patch("modules.api.routes.asr.model_manager.update_task_progress"),
         mock.patch("modules.api.routes.asr.model_manager.update_task_metadata"),
-        mock.patch("modules.api.routes.asr.config.ENABLE_VOCAL_SEPARATION", True),
+        mock.patch("modules.core.config.ENABLE_VOCAL_SEPARATION", True),
         mock.patch("modules.api.support.request_utils.get_clean_wav_or_error", return_value=("/tmp/clean.wav", None)),
     ):
         result, source_path, err = routes_asr._perform_transcription_task(
@@ -491,10 +481,6 @@ def test_asr_yields_again_immediately_before_inference():
     params = {
         "task": "transcribe",
         "language": "en",
-        "diarize": False,
-        "min_speakers": None,
-        "max_speakers": None,
-        "hf_token": None,
         "initial_prompt": None,
         "vad_filter": True,
         "word_timestamps": False,
@@ -516,7 +502,7 @@ def test_asr_yields_again_immediately_before_inference():
         mock.patch("modules.api.routes.asr.model_manager.run_transcription", side_effect=fake_run_transcription),
         mock.patch("modules.api.routes.asr.model_manager.update_task_progress"),
         mock.patch("modules.api.routes.asr.model_manager.update_task_metadata"),
-        mock.patch("modules.api.routes.asr.config.ENABLE_VOCAL_SEPARATION", False),
+        mock.patch("modules.core.config.ENABLE_VOCAL_SEPARATION", False),
         mock.patch("modules.api.support.request_utils.get_clean_wav_or_error", return_value=("/tmp/clean.wav", None)),
     ):
         result, source_path, err = routes_asr._perform_transcription_task(

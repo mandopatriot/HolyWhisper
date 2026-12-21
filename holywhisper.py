@@ -3,9 +3,9 @@ HolyWhisper - Enterprise Transcription Service
 Main entry point for the HolyWhisper FastAPI application.
 
 Spawn-safety: ``multiprocessing`` ``spawn`` re-imports this file as
-``__mp_main__`` before the WhisperX worker target runs. The guarded block below
+``__mp_main__`` before an isolated worker target runs. The guarded block below
 must not execute in that path, or the main ``torch`` stack lands in the child
-``sys.modules`` before isolation activates.
+``sys.modules`` before the worker sets itself up.
 """
 
 # Spawn bootstrap re-imports this file as __mp_main__; skip app imports there.

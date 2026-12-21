@@ -128,8 +128,8 @@ def test_short_audio_is_probed_once_for_the_whole_request(tagger):
 
 
 def test_prepare_skips_an_engine_that_cannot_take_the_regions(tagger):
-    """WHISPERX, Parakeet and the rest never receive the regions: nothing is tagged before their decode."""
-    prepared = sung_lines.prepare(MIX, STEM, None, mock.Mock(engine_type="WHISPERX"))
+    """Parakeet and the rest never receive the regions: nothing is tagged before their decode."""
+    prepared = sung_lines.prepare(MIX, STEM, None, mock.Mock(engine_type="PARAKEET"))
     assert prepared.steps is None and not prepared.regions
     tagger.tags.assert_not_called()
     assert sung_lines.prepare(MIX, STEM, None, mock.Mock(engine_type="INTEL-WHISPER")).regions
@@ -155,9 +155,7 @@ def test_a_failure_in_prepare_is_logged_and_recovers_nothing(tagger, caplog):
     assert "[Sung] Sung lines not recovered: RuntimeError: tagger broke" in caplog.text
 
 
-@pytest.mark.parametrize(
-    ("engine", "handed"), [("INTEL-WHISPER", True), ("FASTER-WHISPER", True), ("WHISPERX", False), ("PARAKEET", False)]
-)
+@pytest.mark.parametrize(("engine", "handed"), [("INTEL-WHISPER", True), ("FASTER-WHISPER", True), ("CANARY", False), ("PARAKEET", False)])
 def test_the_regions_go_only_to_an_engine_whose_mask_takes_them(engine, handed):
     """Another engine's transcribe would reject the keyword."""
     prepared = sung_lines.Prepared(steps=_STEPS, regions=[{"start": 1.0, "end": 3.0}])

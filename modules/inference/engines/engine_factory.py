@@ -7,7 +7,6 @@ from modules.core import config, engine_registry
 from modules.core import utils as core_utils
 from modules.inference.engines.base import BaseASREngine
 from modules.inference.engines.faster_whisper_engine import FasterWhisperEngine
-from modules.inference.engines.whisperx_engine import WhisperXEngine
 
 logger = logging.getLogger(__name__)
 
@@ -34,9 +33,6 @@ def create_engine(engine_type: str, model_id: str, unit: dict) -> BaseASREngine:
 
 
 def _create_non_intel_engine(engine_type: str, model_id: str, unit: dict) -> BaseASREngine:
-    if engine_type == engine_registry.ENGINE_WHISPERX:
-        return _create_whisperx_engine(model_id, unit)
-
     if engine_type != engine_registry.ENGINE_FASTER_WHISPER:
         supported = ", ".join(engine_registry.supported_engines())
         raise ValueError(f"Unsupported ASR engine '{engine_type}'. Supported values: {supported}")
@@ -62,7 +58,7 @@ def _resolve_device_str(unit: dict) -> str:
 
 
 def _coerce_cpu_compute_type(target_device: str, compute_type: str) -> str:
-    """Coerce a half-precision compute_type to int8 when running CTranslate2/WhisperX on CPU.
+    """Coerce a half-precision compute_type to int8 when running CTranslate2 on CPU.
 
     Covers the mixed types too (``int8_float16``, ``bfloat16``, ``int8_bfloat16``): they are
     GPU types, and a CPU-placed NeMo companion inherits ASR_COMPUTE_TYPE chosen for the card.
@@ -88,40 +84,6 @@ def _create_faster_whisper_engine(model_id: str, unit: dict) -> FasterWhisperEng
         cpu_threads=config.ASR_THREADS,
         download_root=config.OV_CACHE_DIR,
     )
-
-
-def _resolve_whisperx_device(unit: dict) -> str:
-    """Pick WhisperX's device from what its worker can actually do.
-
-    WhisperX runs in a segregated stack whose torch comes from the image, so the parent
-    cannot infer GPU support: handing a CPU-only torch device="cuda" fails at model load
-    with "Torch not compiled with CUDA enabled", which surfaces only as an empty engine
-    pool. Ask the worker instead, and degrade to CPU rather than failing.
-    """
-    # AMD is deliberately exempt from the CPU short-circuit. _resolve_device_str answers for
-    # CTranslate2, which has no ROCm backend and so reports "cpu" for an AMD unit -- but
-    # WhisperX is torch-based, and a ROCm torch reports itself as CUDA-capable. Gating on
-    # that answer meant an AMD host with the ROCm stack never even asked the worker and
-    # always ran WhisperX on the CPU. Intel GPU/NPU keep the short-circuit: WhisperX has no
-    # XPU path, so probing them is pure latency.
-    if unit.get("type") != "AMD" and _resolve_device_str(unit) == "cpu":
-        return "cpu"
-    try:
-        worker = importlib.import_module("modules.inference.engines.whisperx_worker_client")
-        if worker.call("capabilities").get("cuda"):
-            return "cuda"
-        logger.info("[EngineFactory] WhisperX worker reports no CUDA torch; running on CPU for %s.", unit["name"])
-    except (ImportError, RuntimeError, OSError) as exc:
-        logger.info("[EngineFactory] Could not query WhisperX worker capabilities (%s); running on CPU.", exc)
-    return "cpu"
-
-
-def _create_whisperx_engine(model_id: str, unit: dict) -> WhisperXEngine:
-    """Build the WhisperX engine on whichever device its worker supports."""
-    target_device = _resolve_whisperx_device(unit)
-    logger.info("[EngineFactory] Loading WhisperXEngine on %s (device=%s)", unit["name"], target_device)
-    compute_type = _coerce_cpu_compute_type(target_device, config.COMPUTE_TYPE)
-    return WhisperXEngine(model_id, device=target_device, compute_type=compute_type)
 
 
 #: Where a Whisper companion runs when NEMO_COMPANION_DEVICE=CPU, whatever the unit.
