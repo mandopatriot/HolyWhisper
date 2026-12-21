@@ -4,15 +4,24 @@ HolyWhisper has no crash reporting, analytics or telemetry of its own. Audio, tr
 
 ## Model downloads
 
-The server makes outside requests only to fetch model weights it doesn't have yet. That happens on first start and again only if a cached model is missing or fails its check. Each request is a plain download from a public host, and nothing about your audio or requests goes with it.
+The server makes outside requests to fetch model weights it doesn't have yet. That happens on first start, and again only if a cached model is missing or fails its check. Each request is a plain download from a public host, and nothing about your audio or requests goes with it.
 
-| Host | What it fetches |
-| --- | --- |
-| huggingface.co | The Whisper weights, Parakeet and the speaker models |
-| github.com | The vocal isolation (UVR) models |
-| zenodo.org | The sound tagger's weights |
+| Host | What it fetches | Images |
+| --- | --- | --- |
+| huggingface.co | The Whisper weights (CTranslate2 and OpenVINO), Parakeet and Canary, and the speaker model | all |
+| huggingface.co | WhisperX's alignment models for languages other than the five below, and pyannote's diarization pipeline | nvidia-whisperx |
+| download.pytorch.org | WhisperX's alignment models for English, French, German, Spanish and Italian | nvidia-whisperx |
+| github.com, raw.githubusercontent.com | The vocal isolation (UVR) models, and audio-separator's model list | all |
+| zenodo.org | The sound tagger's weights | all |
+| openaipublic.azureedge.net | The OpenAI Whisper weights, only with `ASR_ENGINE=OPENAI-WHISPER` | all |
 
-With every model in the cache, the server makes no outside requests at all.
+Downloads from huggingface.co and github.com can be redirected to those sites' own file hosts.
+
+With every model in the cache, the server makes no model requests at all.
+
+## Library usage reports
+
+The nvidia-whisperx image includes pyannote.audio, which sends usage reports to otel.pyannote.ai by default. Each report covers a model or pipeline load, or the length of a file diarization ran on, with the number of speakers. It doesn't include audio, text or file names. Setting `PYANNOTE_METRICS_ENABLED=0` turns it off.
 
 ## The dashboard
 
