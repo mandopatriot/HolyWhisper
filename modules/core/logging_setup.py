@@ -89,7 +89,7 @@ class ContextualFilter(logging.Filter):
 
     def filter(self, record):
         """Inject filename and step info into log record."""
-        # Allow pre-existing task_ctx to persist (useful for logo/banner)
+        # Allow pre-existing task_ctx to persist (useful for the banner)
         if not hasattr(record, "task_ctx"):
             record.task_ctx = _resolve_task_context()
         # This filter only annotates; it never drops a record.
@@ -413,26 +413,6 @@ def _get_openvino_target_probe_lines():
     return lines
 
 
-def _banner_logo():
-    """Return the ASCII art banner logo."""
-    return r"""
-   _      _     _
-  | |    | |   (_)
-  | |    | |_  _ ___ _ __   ___ _ __
-  | |/\| | '_ \| / __| '_ \ / _ \ '__|
-  \  /\  / | | | \__ \ |_) |  __/ |
-   \/  \/|_| |_|_|___/ .__/ \___|_|
-                     | |
-                     |_|
-   _____               _____  _____  _____
-  |  __ \             /  _  \/  ___||  __ \
-  | |__) | __ ___    |  /_\  \___ \| |__) |
-  |  ___/ '__/ _ \   |  ___  |___ \|  _  /
-  | |   | | | (_) |  |  | |  /____/| | \ \
-  |_|   |_|  \___/   |_| |_| \____/|_|  \_\
-    """
-
-
 def _model_and_cache_status():
     """Assess local model availability and OpenVINO kernel cache state."""
     model_status = "Locally Found (Fast)" if os.path.exists(config.MODEL_ID) else "Hugging Face (Download/Cache)"
@@ -519,17 +499,9 @@ def _banner_config_lines(cfg):
 
 
 def log_banner():
-    """Generate and log the high-impact startup banner."""
-    _log_banner_logo()
+    """Log the startup banner: the HolyWhisper version header and the configuration block."""
     cfg = _build_banner_config()
     _log_banner_config_lines(cfg)
-
-
-def _log_banner_logo():
-    logger.info("%sHolyWhisper Startup%s", "\033[96m", "\033[0m", extra={"task_ctx": ""})
-    for logo_line in _banner_logo().split("\n"):
-        if logo_line.strip():
-            logger.info("%s%s%s", "\033[96m", logo_line, "\033[0m", extra={"task_ctx": ""})
 
 
 def _build_banner_config() -> dict:
