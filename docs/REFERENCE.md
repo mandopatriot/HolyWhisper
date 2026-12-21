@@ -116,13 +116,9 @@ Keep `./model_cache` on a persistent volume; deleting it forces a fresh download
 
 ## Static Analysis
 
-SonarQube Cloud analyses every pull request and `main`, and both publish jobs depend on its quality gate, so a failed gate stops a release. In a repository without a `SONAR_TOKEN` secret (a fork, or a copy with no SonarCloud project) the analysis is skipped, and so are the publish jobs that depend on it. A release tag is not scanned itself (tag analysis is unavailable on this plan); its run requires `main`'s analysis of the same commit to have passed the gate, so tag only commits already on `main`. `sonar-project.properties` holds the configuration and is shared with the local scanner, so a scan run before pushing applies the same rules to the same files:
+The Lint & Security job in `.github/workflows/ci.yml` runs the `lint` stage of `tests/run_suite.sh` inside the test image. Every test job and both publish jobs need it, so a lint finding stops a merge and a release. That stage runs the checks listed under [Python Quality Gates](#python-quality-gates) and [Frontend Quality Gates](#frontend-quality-gates), along with Bandit, gitleaks, pip-audit and npm audit. The Python Tests job then fails when coverage drops below 90%, overall or for any single file.
 
-```bash
-read -rsp 'SonarQube token: ' SONAR_TOKEN && export SONAR_TOKEN && echo
-scripts/sonar_scan_local.sh                  # findings only
-scripts/sonar_scan_local.sh --with-coverage  # runs the test stages first
-```
+Two more workflows run beside it. `.github/workflows/codeql.yml` analyses the Python and JavaScript code on pull requests into `main`, on pushes to it and once a week. `.github/workflows/security-scan.yml` runs pip-audit, npm audit and Trivy on every push to `main` and once a week.
 
 Coverage measures `modules/`, `holywhisper.py` and `scripts/`. The last was omitted from `pyproject.toml's [tool.coverage]` until v1.4.1 — the fixture generator, audio catalog and model preloader were unmeasured, and three security fixes landed there untested as a result.
 
@@ -146,7 +142,7 @@ By default `tests/run_suite.sh` always runs this real-backend project (`npm run 
 
 ### CI Parallelization & Caching
 
-`tests/run_suite.sh` is stage-selectable via the `PIPELINE_STAGE` environment variable (`all` by default — used by the local wrappers above — or one of `lint`, `python-tests`, `js-unit-tests`, `e2e-fixture`, `e2e-real`, `real-audio`, `real-audio-stress`; the two real-audio stages need a live service and are never part of `all`). `.github/workflows/ci.yml` uses this to run each stage as its own parallel job (all depending on a `build-image` job that populates a shared `type=gha` BuildKit cache), instead of one long sequential job — a `sonarqube` job then analyses the tree with the coverage both test stages produce, and a `publish` job gates release/production-image steps on every stage job succeeding, including that one. The `lint` stage's ~24 independent tools also run concurrently against each other (not just across jobs) via background shell jobs. A named Docker volume (`whisper-pro-asr-tool-cache`) persists ESLint/Stylelint/ruff/pytest run-time caches across separate local runs; local Docker builds use `docker buildx build --cache-from/--cache-to=type=local` (mirroring CI's `type=gha` cache) so repeat local builds are fast too.
+`tests/run_suite.sh` is stage-selectable via the `PIPELINE_STAGE` environment variable (`all` by default — used by the local wrappers above — or one of `lint`, `python-tests`, `js-unit-tests`, `e2e-fixture`, `e2e-real`, `real-audio`, `real-audio-stress`; the two real-audio stages need a live service and are never part of `all`). `.github/workflows/ci.yml` uses this to run each stage as its own parallel job (all depending on a `build-image` job that populates a shared `type=gha` BuildKit cache), instead of one long sequential job. The `publish-images` and `publish` jobs run only when every stage job has succeeded. The `lint` stage's ~24 independent tools also run concurrently against each other (not just across jobs) via background shell jobs. A named Docker volume (`whisper-pro-asr-tool-cache`) persists ESLint/Stylelint/ruff/pytest run-time caches across separate local runs; local Docker builds use `docker buildx build --cache-from/--cache-to=type=local` (mirroring CI's `type=gha` cache) so repeat local builds are fast too.
 
 ## Local Hardware Validation
 
@@ -218,7 +214,7 @@ hadolint Dockerfile docker/Dockerfile.test
 # Every shell script, discovered. The three remote-driving scripts exclude SC2016/SC2088:
 # there the flagged pattern is the correct one, because the command string is expanded on
 # the remote host rather than locally.
-mapfile -d '' -t sh < <(find scripts tests .agents -name '*.sh' -type f -print0 | sort -z)
+mapfile -d '' -t sh < <(find scripts tests -name '*.sh' -type f -print0 | sort -z)
 shfmt -d "${sh[@]}"
 shellcheck -x $(printf '%s\n' "${sh[@]}" | grep -vE 'remote_validate|setup_(linux|macos)_remote')
 shellcheck -x -e SC2016 -e SC2088 scripts/remote_validate.sh scripts/setup_linux_remote.sh scripts/setup_macos_remote.sh

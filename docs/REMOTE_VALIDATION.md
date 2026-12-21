@@ -5,8 +5,10 @@ broken accelerator path passes them all. Proving a path therefore requires the h
 and no single machine has every accelerator. This document describes validating a build
 target on a second machine over SSH.
 
-See [`docs/SETUP.md`](SETUP.md) for the image table and
-`.agents/skills/hardware-verification/SKILL.md` for what "validated" means.
+See [`docs/SETUP.md`](SETUP.md) for the image table. A target counts as validated only
+when its transcript matches the audio and a device-side reading taken while the work was
+in flight shows the accelerator was used. A CPU fallback also produces a correct
+transcript, so the first check alone never proves the accelerator.
 
 ## One command
 

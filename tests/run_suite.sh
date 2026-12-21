@@ -11,7 +11,7 @@ cd "$(dirname "$0")/.."
 git config --global --add safe.directory "$(pwd)" || true
 
 # Every quality gate in this script (lint, audit, test) is a Docker-test-image-only
-# gate (AGENTS.md's "Docker-Only Quality Execution"). Check this up front -- before
+# gate. Check this up front -- before
 # any gate runs -- so a non-Docker invocation fails fast instead of only after
 # minutes of unrelated work. SKIP_REAL_E2E stays scoped to skipping only the
 # real-backend E2E phase further below; it must never bypass this Docker requirement.
@@ -227,7 +227,7 @@ if stage_active lint; then
 		# find, not `git ls-files`: the Docker test image carries no .git metadata.
 		# -print0/-d '' so a path containing whitespace stays one element.
 		mapfile -d '' -t shell_files < <(
-			find scripts tests .agents holywhisper.py -name '*.sh' -type f -print0 2>/dev/null | sort -z
+			find scripts tests holywhisper.py -name '*.sh' -type f -print0 2>/dev/null | sort -z
 		)
 		shell_files+=("scripts/ci/build-and-test.sh" ".github/security/report.sh")
 		# Deduplicate: build-and-test.sh is already under scripts/, and shellcheck reports a
