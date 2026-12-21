@@ -118,3 +118,9 @@ def test_redecoded_runs_the_hole_pass_only_on_masked_audio(monkeypatch):
     assert len(loop.redecoded(object(), _audio(40), _config(), result, masked=True).chunks) == 4
     assert len(loop.redecoded(object(), _audio(40), _config(), result).chunks) == 2
     assert len(calls) == 1
+
+
+def test_a_gap_shorter_than_a_frame_counts_no_kept_audio():
+    """Under half a second there's no whole frame: 0 s kept, and no error."""
+    assert hole.kept_seconds(_audio(1), 0.2, 0.5) == 0.0
+    assert not hole.holes([_chunk(0.0, 0.7, "Hi."), _chunk(1.0, 9.0, "One two three four five six")], _audio(9.2))
