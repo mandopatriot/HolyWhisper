@@ -128,6 +128,12 @@ class TestSegments:
         out = intel_compact.map_segment(seg, TABLE)
         assert (out.start, out.end) == (10.3, 10.5)
 
+    def test_a_decoded_end_short_of_the_moved_start_ends_at_the_last_word(self):
+        """The decoder's end fell before its own words past the join: the segment ends with them, never at zero length."""
+        seg = SegmentWrapper(start=1.0, end=1.5, text=" late", words=[_word(2.6, 3.0)])
+        out = intel_compact.map_segment(seg, TABLE)
+        assert (out.start, out.end) == (10.1, 10.5)
+
     def test_words_in_the_start_region_leave_the_start_alone(self):
         """A first word in the same region as the start: the decoder's start stays."""
         seg = SegmentWrapper(start=0.5, end=3.4, text=" Hi there", words=[_word(1.0, 1.4), _word(2.6, 3.4)])

@@ -237,7 +237,8 @@ def _start_at_first_word(start: float, index: int, raw_words: list, words: list 
 
 def _segment_end(end: float, start: float, words: list | None) -> float:
     if words and float(words[-1].end) > start:
-        end = min(end, float(words[-1].end))
+        # An end at or before the start (a decoded end short of a word moved past a join) is the last word's.
+        end = min(end, float(words[-1].end)) if end > start else float(words[-1].end)
     return max(end, start)
 
 
