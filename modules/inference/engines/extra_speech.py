@@ -114,8 +114,8 @@ def faster_whisper_reachable() -> bool:
     if not _WARNED:
         _WARNED.append(True)
         logger.warning(
-            "[Sung] SUNG_LINES_RECOVER can't reach faster-whisper's VAD (faster_whisper.transcribe.get_speech_timestamps "
-            "is gone); sung lines are not recovered on FASTER-WHISPER."
+            "[Sung] SUNG_LINES_RECOVER and SUNG_LINES_RECOVER_SPEECH can't reach faster-whisper's VAD (faster_whisper.transcribe."
+            "get_speech_timestamps is gone); sung lines and tagged speech are not recovered on FASTER-WHISPER."
         )
     return False
 
