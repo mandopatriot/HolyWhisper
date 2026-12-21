@@ -7,7 +7,7 @@ import pytest
 
 from modules.core import config_model_paths, model_provisioning
 
-FW, INTEL, OPENAI = "FASTER-WHISPER", "INTEL-WHISPER", "OPENAI-WHISPER"
+FW, INTEL = "FASTER-WHISPER", "INTEL-WHISPER"
 DEFAULT = "Systran/faster-whisper-large-v3"
 
 
@@ -34,17 +34,15 @@ def _reset_provisioning_state():
         (False, FW, "CUDA", False),
         (False, INTEL, "CPU", False),  # OpenVINO on the CPU (an NPU fallback) keeps its own weights
         (False, INTEL, "GPU", False),
-        (False, OPENAI, "CPU", False),
     ],
 )
 def test_turbo_only_for_faster_whisper_on_the_cpu_without_an_explicit_model(asr_model_set, engine, device, turbo):
-    """CUDA, INTEL-WHISPER, OPENAI-WHISPER and an explicit ASR_MODEL keep their weights."""
+    """CUDA, INTEL-WHISPER and an explicit ASR_MODEL keep their weights."""
     assert config_model_paths.cpu_turbo(asr_model_set=asr_model_set, asr_engine=engine, device=device) is turbo
 
 
-def _paths(turbo, engine=FW, asr_env=DEFAULT):
+def _paths(turbo, asr_env=DEFAULT):
     return config_model_paths.resolve_model_paths(
-        asr_engine=engine,
         asr_env=asr_env,
         model_id=asr_env,
         default_model=DEFAULT,
@@ -102,7 +100,6 @@ def test_an_empty_asr_model_from_compose_counts_as_unset(environ, is_set):
 def test_intel_gets_turbo_unless_large_v3_was_asked_for(ov_turbo, subdir):
     """ASR_MODEL unset: the turbo export's directory. Set (to the large-v3 id): large-v3's own."""
     paths = config_model_paths.resolve_model_paths(
-        asr_engine="INTEL-WHISPER",
         asr_env=DEFAULT,
         model_id="OpenVINO",
         default_model=DEFAULT,
@@ -119,7 +116,6 @@ def test_a_baked_turbo_directory_is_not_used_for_an_explicit_large_v3(tmp_path):
     baked = tmp_path / "whisper-openvino-turbo"
     baked.mkdir()
     paths = config_model_paths.resolve_model_paths(
-        asr_engine="INTEL-WHISPER",
         asr_env=DEFAULT,
         model_id="OpenVINO",
         default_model=DEFAULT,

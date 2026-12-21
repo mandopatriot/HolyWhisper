@@ -42,9 +42,7 @@ class CancelledByParent(Exception):
 #: a driver-level crash when it happens in one process.
 #:
 #: Keyed by the *unit's* vendor rather than by the engine, because which accelerators a
-#: worker must be blind to follows the hardware it serves. Keying by engine was wrong for
-#: openai-whisper: it is torch-based and runs on any vendor, so forcing SYCL to CPU would
-#: have silently disabled Intel XPU for exactly the engine the intel-xpu image exists for.
+#: worker must be blind to follows the hardware it serves, not the engine it runs.
 ISOLATION_ENV: dict[str, dict[str, str]] = {
     "GPU": {"CUDA_VISIBLE_DEVICES": "", "HIP_VISIBLE_DEVICES": ""},
     "NPU": {"CUDA_VISIBLE_DEVICES": "", "HIP_VISIBLE_DEVICES": ""},

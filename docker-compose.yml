@@ -137,8 +137,8 @@ services:
       # Model Weight Source (Faster-Whisper ID or local path). With PARAKEET or CANARY this
       # is the Whisper *companion* that answers language detection and other languages.
       - ASR_MODEL=${ASR_MODEL:-}
-      # ASR engine backend: AUTO, FASTER-WHISPER, INTEL-WHISPER, OPENAI-WHISPER, WHISPERX,
-      # PARAKEET, CANARY.
+      # ASR engine backend: AUTO, FASTER-WHISPER, INTEL-WHISPER, WHISPERX, PARAKEET,
+      # CANARY.
       # The intel and intel-xpu images default to INTEL-WHISPER; the others to AUTO, which
       # resolves to FASTER-WHISPER on every host, whatever accelerators are present.
       # CTranslate2 has no OpenVINO backend, so FASTER-WHISPER decodes on the CPU on Intel, and

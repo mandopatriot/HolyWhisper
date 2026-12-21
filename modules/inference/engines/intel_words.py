@@ -1,7 +1,7 @@
 """Word-level timings for the INTEL-WHISPER engine.
 
 OpenVINO GenAI's WhisperPipeline computes word timings itself, from the decoder's
-cross-attention over the model's alignment heads (the DTW method openai-whisper uses), but
+cross-attention over the model's alignment heads (the DTW method of OpenAI's reference Whisper), but
 only on a pipeline built with the ``word_timestamps`` property: that property decomposes the
 decoder's fused cross-attention so its scores can be read. A pipeline built without it
 rejects ``word_timestamps`` at generate time, and a model whose ``generation_config.json``
@@ -401,9 +401,9 @@ def _segment_end(segment: Any) -> float:
     return segment.end if segment.end >= segment.start else math.inf
 
 
-# --- the openai-whisper word-timing rules OpenVINO GenAI leaves out --------------------------
+# --- the reference Whisper word-timing rules OpenVINO GenAI leaves out ------------------------
 #
-# openai-whisper and faster-whisper run the same DTW as OpenVINO GenAI, then adjust the result
+# OpenAI's reference Whisper and faster-whisper run the same DTW as OpenVINO GenAI, then adjust the result
 # in add_word_timestamps. OpenVINO GenAI ports only the first of those adjustments (long words
 # truncated at sentence boundaries). The rest exist because DTW lets the first word after a
 # pause absorb the silence before it, and that is exactly what INTEL-WHISPER showed against

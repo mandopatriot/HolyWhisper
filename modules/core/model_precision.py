@@ -60,11 +60,6 @@ def _nemo_precision(_engine: str) -> str:
     return config_nemo.quantization_for(config.DEVICE) or "fp32"
 
 
-def _openai_whisper_precision(_engine: str) -> str:
-    """openai-whisper decodes at fp16 by default and falls back to fp32 on CPU itself."""
-    return "fp32" if str(config.DEVICE).upper() == "CPU" else "fp16"
-
-
 def _ctranslate2_compute_type(_engine: str = "") -> str:
     """``COMPUTE_TYPE`` as CTranslate2 runs it: half precision falls back to int8 on CPU."""
     compute = str(config.COMPUTE_TYPE)
@@ -127,5 +122,4 @@ _PRECISION_RULES = {
     engine_registry.ENGINE_CANARY: _nemo_precision,
     engine_registry.ENGINE_FASTER_WHISPER: _ctranslate2_compute_type,
     engine_registry.ENGINE_WHISPERX: _ctranslate2_compute_type,
-    engine_registry.ENGINE_OPENAI_WHISPER: _openai_whisper_precision,
 }

@@ -17,7 +17,6 @@ from modules.core import engine_registry
     ("module", "cls", "engine"),
     [
         ("faster_whisper_engine", "FasterWhisperEngine", engine_registry.ENGINE_FASTER_WHISPER),
-        ("openai_whisper_engine", "OpenaiWhisperEngine", engine_registry.ENGINE_OPENAI_WHISPER),
         ("whisperx_engine", "WhisperXEngine", engine_registry.ENGINE_WHISPERX),
     ],
 )

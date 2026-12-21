@@ -194,8 +194,8 @@ def _check_explicit_preprocess_library(
     """Resolve from an explicitly named preprocess device, ahead of the ASR device.
 
     ONNX Runtime is used by UVR, VAD and hardware detection -- not by any ASR engine.
-    FASTER-WHISPER is CTranslate2, INTEL-WHISPER is OpenVINO GenAI, OPENAI-WHISPER and
-    WHISPERX are torch, and each brings its own runtime. So when the operator names a
+    FASTER-WHISPER is CTranslate2, INTEL-WHISPER is OpenVINO GenAI, WHISPERX is torch,
+    and each brings its own runtime. So when the operator names a
     preprocess device, that device decides which ONNX variant has to be importable.
 
     Without this, the NVIDIA check ran first and matched on ASR_DEVICE alone (it was the

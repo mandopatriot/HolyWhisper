@@ -83,9 +83,8 @@ def test_isolation_env_is_applied_inside_the_worker(engine):
 def test_isolation_follows_the_unit_vendor_not_the_engine(engine):
     """An Intel unit must not have SYCL forced to CPU, whatever engine runs on it.
 
-    Keying this by engine forced ONEAPI_DEVICE_SELECTOR="*:cpu" for openai-whisper, which
-    is torch-based and vendor-agnostic -- silently disabling Intel XPU for precisely the
-    engine the intel-xpu image exists to accelerate.
+    The overrides follow the hardware a worker serves, so an Intel unit keeps its own
+    accelerator visible to the runtime that drives it.
     """
     assert engine._channel.call("isolation_env_seen", handle=engine.handle, name="ONEAPI_DEVICE_SELECTOR") is None
 

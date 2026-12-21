@@ -63,7 +63,11 @@ def test_worker_context_still_yields_a_usable_unit_list(asr_device, unit):
 
 @pytest.mark.parametrize(
     ("engine", "device"),
-    [(engine_registry.ENGINE_INTEL_WHISPER, "GPU"), (engine_registry.ENGINE_INTEL_WHISPER, "NPU"), ("OPENAI-WHISPER", "CPU")],
+    [
+        (engine_registry.ENGINE_INTEL_WHISPER, "GPU"),
+        (engine_registry.ENGINE_INTEL_WHISPER, "NPU"),
+        (engine_registry.ENGINE_FASTER_WHISPER, "CPU"),
+    ],
 )
 def test_a_workers_resolution_keeps_its_parents_engine_quietly(engine, device):
     """A worker resolving its own config keeps the engine and unit its parent handed it and logs

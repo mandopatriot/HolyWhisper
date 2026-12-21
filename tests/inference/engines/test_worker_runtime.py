@@ -336,6 +336,5 @@ class TestIsolationEnv:
         assert worker_runtime.ISOLATION_ENV["AMD"] == {"ONEAPI_DEVICE_SELECTOR": "*:cpu", "CUDA_VISIBLE_DEVICES": ""}
 
     def test_an_unknown_unit_type_gets_no_overrides(self):
-        """Keyed by the unit's vendor, so a CPU unit is simply absent -- and openai-whisper
-        on an Intel XPU must not be blinded by a lookup keyed on the engine instead."""
+        """Keyed by the unit's vendor, so a CPU unit is simply absent."""
         assert worker_runtime.ISOLATION_ENV.get("CPU") is None

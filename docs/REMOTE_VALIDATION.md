@@ -878,13 +878,13 @@ the option is on its unsupported list and the pipeline never offers it clips
 `mix_en_es` 0.38, `mix_en_fr` 0.50 and `mix_ar_fr` 0.50 return the second leg only;
 `mix_de_en`, `mix_hi_en` and `mix_zh_en` clear 0.60. The reference implementation detects
 the language once on the first window and decodes the whole file in it, and region decoding
-is a faster-whisper option, so the three entries are scoped to both engines. Which three
+is a faster-whisper option, so the three entries were scoped to both engines. Which three
 fall is a property of the clip -- which leg the first-window detector prefers -- not of the
-engine build, and the split is the same on CUDA as the W5 smoke run found it.
+engine build, and the split is the same on CUDA as the W5 smoke run found it. OPENAI-WHISPER
+was removed in 2.1, and the entries now name WHISPERX alone.
 
 ### Choosing
 
 - **Multilingual, or unknown content** -> FASTER-WHISPER (the default).
 - **Monolingual, and speed or clean silence matters** -> WHISPERX. Subtitles benefit twice:
   no invented text in pauses, and diarization is available.
-- **OPENAI-WHISPER** -> only for XPU torch on an Intel GPU.

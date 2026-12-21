@@ -307,11 +307,6 @@ class TestStreamToFile:
 class TestWhisperAssetSelection:
     """Which weights each engine actually needs -- and which it must not be given."""
 
-    def test_openai_whisper_provisions_nothing_here(self):
-        """It downloads its own checkpoint on first load, so provisioning would fetch several
-        gigabytes of CTranslate2 weights it can never read."""
-        assert model_provisioning._whisper_asset_for_engine(_config(), "OPENAI-WHISPER") is None
-
     def test_the_intel_engine_is_pointed_at_the_openvino_ir(self):
         """The intel engine is pointed at the openvino ir."""
         label, _provision = model_provisioning._whisper_asset_for_engine(_config(OV_CACHE_DIR="/app/model_cache"), "INTEL-WHISPER")

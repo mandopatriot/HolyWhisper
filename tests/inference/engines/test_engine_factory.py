@@ -33,78 +33,6 @@ def test_base_asr_engine():
     base.unload()  # should pass as a no-op
 
 
-class _FakeTorch:
-    """Minimal stand-in: which torch build is installed is a per-image property."""
-
-    def __init__(self, *, cuda=False, hip=None, xpu=None):
-        self.version = type("v", (), {"hip": hip})()
-        self.cuda = type("c", (), {"is_available": staticmethod(lambda: cuda)})()
-        # Omitted, not False, by default: `xpu=False` models a torch that HAS the attribute
-        # and reports no device, while a CUDA or CPU torch has no `torch.xpu` at all. With
-        # the old `xpu=False` default the attribute was always present, so the
-        # missing-attribute path -- the one every non-Intel image actually takes -- had no
-        # test and an AttributeError there would have gone unnoticed.
-        if xpu is not None:
-            self.xpu = type("x", (), {"is_available": staticmethod(lambda: xpu)})()
-
-
-def _with_torch(**kwargs):
-    return mock.patch("importlib.import_module", return_value=_FakeTorch(**kwargs))
-
-
-def test_torch_device_uses_cuda_on_an_nvidia_unit():
-    with _with_torch(cuda=True):
-        assert engine_factory._resolve_torch_device({"type": "CUDA"}) == "cuda"
-
-
-def test_torch_device_uses_cuda_for_amd_because_rocm_torch_reports_cuda():
-    """ROCm torch deliberately keeps the 'cuda' device string and sets torch.version.hip."""
-    with _with_torch(cuda=True, hip="7.2"):
-        assert engine_factory._resolve_torch_device({"type": "AMD"}) == "cuda"
-
-
-def test_torch_device_refuses_amd_without_a_rocm_build():
-    """A CPU or CUDA torch on an AMD unit must not claim the GPU."""
-    with _with_torch(cuda=False, hip=None):
-        assert engine_factory._resolve_torch_device({"type": "AMD"}) == "cpu"
-
-
-def test_torch_device_uses_xpu_on_an_intel_gpu_unit():
-    with _with_torch(xpu=True):
-        assert engine_factory._resolve_torch_device({"type": "GPU"}) == "xpu"
-
-
-def test_torch_device_sends_an_npu_unit_to_the_cpu_not_the_igpu():
-    """torch has no NPU backend, so an NPU unit must not be handed the Intel GPU.
-
-    It used to share the XPU probe with GPU units, which put an NPU-assigned task on the very
-    device the GPU unit already serves: both units' ASR then serialised on one iGPU instead
-    of proceeding in parallel. This is the same policy config.py applies when the NPU cannot
-    execute the Whisper IR -- fall back to the CPU and leave the NPU free for the UVR
-    preprocessing it is actually good at (docs/REMOTE_VALIDATION.md).
-    """
-    with _with_torch(xpu=True):
-        assert engine_factory._resolve_torch_device({"type": "NPU"}) == "cpu"
-
-
-def test_torch_device_falls_back_when_xpu_is_present_but_reports_no_device():
-    """An XPU-capable torch on a host whose Intel GPU it cannot drive."""
-    with _with_torch(xpu=False):
-        assert engine_factory._resolve_torch_device({"type": "GPU"}) == "cpu"
-
-
-def test_torch_device_falls_back_when_torch_has_no_xpu_attribute():
-    """The CUDA and CPU torch builds: `torch.xpu` does not exist, and asking must not raise."""
-    with _with_torch():
-        assert engine_factory._resolve_torch_device({"type": "GPU"}) == "cpu"
-        assert engine_factory._resolve_torch_device({"type": "NPU"}) == "cpu"
-
-
-def test_torch_device_is_cpu_without_torch():
-    with mock.patch("importlib.import_module", side_effect=ImportError("no torch")):
-        assert engine_factory._resolve_torch_device({"type": "CUDA"}) == "cpu"
-
-
 def test_ctranslate2_device_stays_narrow():
     """CTranslate2 has no ROCm or OpenVINO backend, so it must not follow torch."""
     assert engine_factory._resolve_device_str({"type": "AMD"}) == "cpu"
@@ -316,59 +244,10 @@ def test_faster_whisper_engine_recovery_failure_raises(tmp_path):
     assert model_bin.stat().st_size == 11 * 1024 * 1024, "the size check the purge decision reads must still see a large model"
 
 
-def test_openai_whisper_engine(monkeypatch):
-    mock_whisper = mock.MagicMock()
-    mock_model = mock_whisper.load_model.return_value
-    mock_model.transcribe.return_value = {
-        "language": "fr",
-        "segments": [{"start": 0.0, "end": 2.0, "text": "bonjour"}],
-    }
-
-    monkeypatch.setattr(engine_factory.utils, "get_audio_duration", mock.MagicMock(return_value=5.0))
-    with mock.patch("importlib.import_module", return_value=mock_whisper):
-        engine = engine_factory.OpenaiWhisperEngine(model_id="test-model", device="cpu")
-        loaded_model = engine.model
-        segs, info = engine.transcribe("dummy.wav", language="fr", beam_size=5, unknown_param="ignored")
-        seg_list = list(segs)
-        engine.unload()
-        assert (
-            loaded_model is mock_model,
-            info.language,
-            info.duration,
-            len(seg_list),
-            seg_list[0].text,
-            hasattr(engine, "model"),
-        ) == (True, "fr", 5.0, 1, "bonjour", False)
-
-
-def test_openai_whisper_detect_language_path_and_probs():
-    """OpenAI detect_language should load path input and sort probabilities."""
-    mock_whisper = mock.MagicMock()
-    mock_model = mock_whisper.load_model.return_value
-    mock_whisper.load_audio.return_value = "audio-array"
-    mock_mel = mock.MagicMock()
-    mock_mel.to.return_value = "mel-on-device"
-    mock_whisper.log_mel_spectrogram.return_value = mock_mel
-    mock_model.device = "cpu"
-    mock_model.detect_language.return_value = (
-        None,
-        {"fr": 0.2, "en": 0.7, "de": 0.1},
-    )
-
-    with mock.patch("importlib.import_module", return_value=mock_whisper):
-        engine = engine_factory.OpenaiWhisperEngine(model_id="test-model", device="cpu")
-        lang, prob, all_probs = engine.detect_language("dummy.wav")
-
-    assert lang == "en"
-    assert prob == 0.7
-    assert all_probs[0] == ("en", 0.7)
-
-
-def _engine_import_side_effect(mock_intel_module, mock_openai_module, mock_faster_module):
+def _engine_import_side_effect(mock_intel_module, mock_faster_module):
     """Return the importlib side effect used by the create_engine tests."""
     module_map = {
         "modules.inference.engines.intel_engine": mock_intel_module,
-        "whisper": mock_openai_module,
         "faster_whisper": mock_faster_module,
     }
     return lambda name: module_map.get(name, mock.MagicMock())
@@ -378,12 +257,11 @@ def test_create_engine_intel_whisper_npu():
     """Intel Whisper on NPU should create the Intel engine."""
     mock_intel_module = mock.MagicMock()
     mock_intel_engine = mock_intel_module.IntelWhisperEngine.return_value
-    mock_openai_module = mock.MagicMock()
     mock_faster_module = mock.MagicMock()
 
     with mock.patch(
         "importlib.import_module",
-        side_effect=_engine_import_side_effect(mock_intel_module, mock_openai_module, mock_faster_module),
+        side_effect=_engine_import_side_effect(mock_intel_module, mock_faster_module),
     ):
         unit_intel = {"id": "npu:0", "type": "NPU", "name": "Intel NPU"}
         engine = engine_factory.create_engine("INTEL-WHISPER", "test-model", unit_intel)
@@ -395,12 +273,11 @@ def test_create_engine_intel_whisper_npu():
 def test_create_engine_intel_whisper_cuda_falls_back():
     """Intel Whisper on CUDA should fall back to Faster Whisper."""
     mock_intel_module = mock.MagicMock()
-    mock_openai_module = mock.MagicMock()
     mock_faster_module = mock.MagicMock()
 
     with mock.patch(
         "importlib.import_module",
-        side_effect=_engine_import_side_effect(mock_intel_module, mock_openai_module, mock_faster_module),
+        side_effect=_engine_import_side_effect(mock_intel_module, mock_faster_module),
     ):
         unit_cuda = {"id": "cuda:0", "type": "CUDA", "name": "NVIDIA GPU"}
         engine = engine_factory.create_engine("INTEL-WHISPER", "test-model", unit_cuda)
@@ -409,32 +286,14 @@ def test_create_engine_intel_whisper_cuda_falls_back():
     assert mock_intel_module.IntelWhisperEngine.call_count == 0
 
 
-def test_create_engine_openai_whisper_cuda():
-    """OpenAI Whisper on CUDA should create an OpenAI engine with CUDA device."""
-    mock_intel_module = mock.MagicMock()
-    mock_openai_module = mock.MagicMock()
-    mock_faster_module = mock.MagicMock()
-
-    with mock.patch(
-        "importlib.import_module",
-        side_effect=_engine_import_side_effect(mock_intel_module, mock_openai_module, mock_faster_module),
-    ):
-        unit_cuda = {"id": "cuda:0", "type": "CUDA", "name": "NVIDIA GPU"}
-        engine = engine_factory.create_engine("OPENAI-WHISPER", "test-model", unit_cuda)
-
-    assert isinstance(engine, engine_factory.OpenaiWhisperEngine)
-    assert engine.device == "cuda"
-
-
 def test_create_engine_faster_whisper_cuda():
     """Faster Whisper on CUDA should create a Faster Whisper engine."""
     mock_intel_module = mock.MagicMock()
-    mock_openai_module = mock.MagicMock()
     mock_faster_module = mock.MagicMock()
 
     with mock.patch(
         "importlib.import_module",
-        side_effect=_engine_import_side_effect(mock_intel_module, mock_openai_module, mock_faster_module),
+        side_effect=_engine_import_side_effect(mock_intel_module, mock_faster_module),
     ):
         unit_cuda = {"id": "cuda:0", "type": "CUDA", "name": "NVIDIA GPU"}
         engine = engine_factory.create_engine("FASTER-WHISPER", "test-model", unit_cuda)
@@ -445,12 +304,11 @@ def test_create_engine_faster_whisper_cuda():
 def test_create_engine_faster_whisper_cpu_fallback():
     """Faster Whisper should still create a Faster Whisper engine for GPU fallback units."""
     mock_intel_module = mock.MagicMock()
-    mock_openai_module = mock.MagicMock()
     mock_faster_module = mock.MagicMock()
 
     with mock.patch(
         "importlib.import_module",
-        side_effect=_engine_import_side_effect(mock_intel_module, mock_openai_module, mock_faster_module),
+        side_effect=_engine_import_side_effect(mock_intel_module, mock_faster_module),
     ):
         unit_gpu = {"id": "gpu:0", "type": "GPU", "name": "Intel GPU"}
         engine = engine_factory.create_engine("FASTER-WHISPER", "test-model", unit_gpu)
@@ -463,6 +321,15 @@ def test_create_engine_rejects_unknown_engine():
     unit_cpu = {"id": "cpu", "type": "CPU", "name": "Host CPU"}
     with pytest.raises(ValueError, match="Invalid ASR_ENGINE"):
         engine_factory.create_engine("UNKNOWN-ENGINE", "test-model", unit_cpu)
+
+
+def test_create_engine_runs_the_removed_openai_whisper_engine_as_faster_whisper():
+    """OPENAI-WHISPER was removed in 2.1 and is served by FASTER-WHISPER for one release."""
+    with mock.patch("importlib.import_module", side_effect=_engine_import_side_effect(mock.MagicMock(), mock.MagicMock())):
+        unit_cpu = {"id": "cpu", "type": "CPU", "name": "Host CPU"}
+        engine = engine_factory.create_engine("openai-whisper", "test-model", unit_cpu)
+
+    assert isinstance(engine, engine_factory.FasterWhisperEngine)
 
 
 def test_create_engine_raises_for_unsupported_post_validation_value():

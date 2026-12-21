@@ -17,7 +17,6 @@
 # Which engine can use which device is a hard constraint, not a preference:
 #   FASTER-WHISPER  CTranslate2  -> CUDA or CPU only; no OpenVINO backend exists
 #   INTEL-WHISPER   OpenVINO     -> Intel GPU (the NPU cannot execute Whisper's dynamic IR)
-#   OPENAI-WHISPER  torch        -> CUDA, or Intel XPU in the intel-xpu image
 #   WHISPERX        torch        -> CUDA
 #   PARAKEET/CANARY ONNX Runtime -> CUDA, or Intel GPU via OpenVINO; NPU/AMD units run them on
 #                                   the CPU. Their Whisper companion follows FASTER-WHISPER.
@@ -111,13 +110,6 @@ note() {
 # vendor should use the narrower override. `nvidia-intel` is that override here, and
 # WhisperX gets `nvidia-whisperx` because nvidia-intel does not ship it.
 #
-# OPENAI-WHISPER is deliberately absent from these local rows. torch loads large-v3
-# unquantized and it does not fit an 8 GB card: measured on an RTX 3080 laptop GPU as
-# "OutOfMemoryError: CUDA out of memory ... GPU 0 has a total capacity of 7.66 GiB", which is
-# a property of the machine, not a defect. FASTER-WHISPER fits because CTranslate2 quantizes.
-# The engine is covered on hosts that can hold it: the RTX 5090 row and the NUC's intel-xpu
-# row both pass.
-#
 # Row 2 is the one worth understanding: an explicit Intel preprocess device on a CUDA ASR
 # host is the combination that used to load the Intel ONNX Runtime and then serve UVR on the
 # CPU while every log line named the iGPU. It must now report CUDAExecutionProvider. Row 3
@@ -167,7 +159,7 @@ PLAN="$(printf '%s\n' "$PLAN" | awk -F'|' 'NF {
 # device is reachable from the image the row builds.
 engine_is_known() {
 	case "$1" in
-	FASTER-WHISPER | INTEL-WHISPER | OPENAI-WHISPER | WHISPERX | PARAKEET | CANARY) return 0 ;;
+	FASTER-WHISPER | INTEL-WHISPER | WHISPERX | PARAKEET | CANARY) return 0 ;;
 	*) ;; # Anything else falls through to the rejection below.
 	esac
 	return 1

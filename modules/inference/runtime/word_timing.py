@@ -3,8 +3,8 @@
 Clients that correct word times themselves need to know which method produced them, since
 each leans differently:
 
-- ``"dtw"``: Whisper's cross-attention alignment (the openai-whisper DTW method), used by
-  INTEL-WHISPER, FASTER-WHISPER and OPENAI-WHISPER, and by the Whisper companion that serves
+- ``"dtw"``: Whisper's cross-attention alignment (the DTW method of OpenAI's reference
+  Whisper), used by INTEL-WHISPER and FASTER-WHISPER, and by the Whisper companion that serves
   PARAKEET and CANARY requests their own model can't take (nemo_routing). Its words run early
   by a steady amount that depends on the model (about 0.17 s for large-v3 and 0.08 s for
   large-v3-turbo against Parakeet). INTEL-WHISPER already moves its words later by its model's
@@ -39,7 +39,6 @@ MIXED = "mixed"
 _BY_ENGINE = {
     engine_registry.ENGINE_INTEL_WHISPER: "dtw",
     engine_registry.ENGINE_FASTER_WHISPER: "dtw",
-    engine_registry.ENGINE_OPENAI_WHISPER: "dtw",
     engine_registry.ENGINE_PARAKEET: "dtw",
     engine_registry.ENGINE_CANARY: "dtw",
 }

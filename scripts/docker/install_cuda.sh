@@ -14,7 +14,7 @@ dpkg -i "${CUDA_KEYRING}"
 # request returned HTTP 500 with "CUDNN_BACKEND_TENSOR_DESCRIPTOR cudnnFinalize failed ...
 # CUDNN_STATUS_SUBLIBRARY_LOADING_FAILED", while the full 2233-test suite stayed green and
 # all nine images built. FASTER-WHISPER was unaffected, because CTranslate2 binds CUDA
-# directly and never touches cuDNN; only WHISPERX and OPENAI-WHISPER failed.
+# directly and never touches cuDNN; only the torch engines failed.
 #
 # No static check can see this: the mismatch was a MINOR version difference and this side is
 # whatever the repository currently serves. Running a torch engine on a real CUDA device is

@@ -5,7 +5,6 @@ import os
 
 ENGINE_FASTER_WHISPER = "FASTER-WHISPER"
 ENGINE_INTEL_WHISPER = "INTEL-WHISPER"
-ENGINE_OPENAI_WHISPER = "OPENAI-WHISPER"
 ENGINE_WHISPERX = "WHISPERX"
 #: NVIDIA NeMo models served through onnx-asr on ONNX Runtime. Opt-in only: they cover 25
 #: European languages and have no language-identification head, so each carries a Whisper
@@ -19,11 +18,17 @@ ENGINE_CANARY = "CANARY"
 SUPPORTED_ASR_ENGINES = (
     ENGINE_FASTER_WHISPER,
     ENGINE_INTEL_WHISPER,
-    ENGINE_OPENAI_WHISPER,
     ENGINE_WHISPERX,
     ENGINE_PARAKEET,
     ENGINE_CANARY,
 )
+
+#: Engines removed from the product, each mapped to the engine that serves its requests for
+#: one release after it went. A deployment that still names one keeps starting, on the
+#: replacement, and config_resolution says so in one warning at startup.
+REMOVED_ENGINES: dict[str, str] = {
+    "OPENAI-WHISPER": ENGINE_FASTER_WHISPER,
+}
 
 #: The engines built on onnx-asr: one composite engine per unit, NeMo model plus Whisper
 #: companion.
@@ -42,13 +47,13 @@ OPENVINO_ASR_ENGINES = frozenset({ENGINE_INTEL_WHISPER, ENGINE_PARAKEET, ENGINE_
 #: The engine ASR_ENGINE=AUTO resolves to, on every host.
 #:
 #: Deliberately hardware-independent. AUTO used to pick a different engine per accelerator
-#: -- OPENAI-WHISPER on AMD, INTEL-WHISPER on Intel GPU/NPU -- which made the decoding
-#: behaviour, and therefore the transcript, a property of whichever machine a request
-#: happened to land on. One engine everywhere means a deployment is reproducible across
-#: the fleet, and it is the engine this project measures against.
+#: -- INTEL-WHISPER on Intel GPU/NPU -- which made the decoding behaviour, and therefore
+#: the transcript, a property of whichever machine a request happened to land on. One
+#: engine everywhere means a deployment is reproducible across the fleet, and it is the
+#: engine this project measures against.
 #:
 #: An accelerator-specific engine is still available; it just has to be asked for, with
-#: ASR_ENGINE=INTEL-WHISPER or ASR_ENGINE=OPENAI-WHISPER.
+#: ASR_ENGINE=INTEL-WHISPER.
 AUTO_DEFAULT_ENGINE = ENGINE_FASTER_WHISPER
 
 #: Hardware preference order for choosing which *unit* AUTO runs on. Unlike the engine,
@@ -61,9 +66,15 @@ def supported_engines() -> list[str]:
     return list(SUPPORTED_ASR_ENGINES)
 
 
+def removed_engine_replacement(engine_name: str) -> str | None:
+    """The engine a removed ``engine_name`` now runs as, or None when it was not removed."""
+    return REMOVED_ENGINES.get((engine_name or "").strip().upper())
+
+
 def normalize_and_validate_engine(engine_name: str) -> str:
-    """Normalize an engine name and raise ValueError if unsupported."""
+    """Normalize an engine name, map a removed one to its replacement, and raise ValueError if unsupported."""
     normalized = (engine_name or "").strip().upper()
+    normalized = REMOVED_ENGINES.get(normalized, normalized)
     if normalized in SUPPORTED_ASR_ENGINES:
         return normalized
     supported = ", ".join(SUPPORTED_ASR_ENGINES)
@@ -140,12 +151,6 @@ def resolve_auto_device(hardware_units: list[dict]) -> str:
 ENGINE_UNIT_SUPPORT: dict[str, tuple[str, ...]] = {
     ENGINE_FASTER_WHISPER: ("CUDA", "CPU"),
     ENGINE_INTEL_WHISPER: ("GPU", "NPU", "CPU"),
-    # "GPU"/"NPU", not "XPU". Detection emits CUDA/AMD/GPU/NPU/CPU as unit types -- "XPU"
-    # is torch's device string, not a unit type, so it matched nothing and Intel units were
-    # filtered out of the pool for this engine entirely. engine_factory._resolve_torch_device
-    # maps GPU/NPU to the xpu device where the intel-xpu image's torch offers one, and to
-    # the CPU otherwise, which is the documented behaviour for the plain intel image.
-    ENGINE_OPENAI_WHISPER: ("CUDA", "AMD", "GPU", "NPU", "CPU"),
     ENGINE_WHISPERX: ("CUDA", "CPU"),
     # The NeMo engines follow ONNX Runtime: CUDA through the CUDA execution provider, an
     # Intel GPU through the OpenVINO one. Not the NPU, whose compiler needs static shapes the
@@ -206,7 +211,6 @@ def engine_supports_unit(engine: str, unit_type: str) -> bool:
 ENGINE_REQUIRED_MODULE: dict[str, str] = {
     ENGINE_FASTER_WHISPER: "faster_whisper",
     ENGINE_INTEL_WHISPER: "openvino_genai",
-    ENGINE_OPENAI_WHISPER: "whisper",
     ENGINE_WHISPERX: "whisperx",
     ENGINE_PARAKEET: "onnx_asr",
     ENGINE_CANARY: "onnx_asr",

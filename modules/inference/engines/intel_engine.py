@@ -21,7 +21,7 @@ _ANY_EXCEPTION: tuple[type[Exception], ...] = (Exception,)
 _VAD_FAILURE_SENTINEL = object()
 
 # One Whisper encoder window. Language ID reads the language token from a single window,
-# which is also what the faster-whisper and openai-whisper engines see.
+# which is also what the faster-whisper engine sees.
 _LANGUAGE_ID_WINDOW_SAMPLES = 30 * 16000
 
 
@@ -539,7 +539,7 @@ class IntelWhisperEngine:
 
         # Only the first 30s window: with max_new_tokens=1, generate() never returns on longer
         # audio (openvino-genai 2026.3.1, CPU and GPU), so the full-file fallback hung the unit.
-        # The first window is what faster-whisper and openai-whisper (pad_or_trim) detect on.
+        # The first window is what faster-whisper detects on.
         audio_data = audio_data[:_LANGUAGE_ID_WINDOW_SAMPLES]
 
         # Detect language using the pipeline
