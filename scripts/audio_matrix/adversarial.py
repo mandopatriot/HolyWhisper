@@ -40,10 +40,8 @@ def _source(params: dict, context: dict) -> Path:
 
 def _inside_root(path: Path, context: dict) -> Path | None:
     """``path`` resolved, when it names a file directly in the matrix root; otherwise None."""
-    # Plain os.path strings and a startswith() prefix check, rather than Path.resolve()
-    # and is_relative_to(): both are correct, but only this form is a validator
-    # SonarQube's taint analysis recognises (pythonsecurity:S2083), and a manifest
-    # ``source`` flows from here into read_bytes() and ffmpeg.
+    # A manifest ``source`` flows from here into read_bytes() and ffmpeg, so it must resolve
+    # to a file directly inside the matrix root.
     root = os.path.realpath(context["root"])
     candidate = os.path.realpath(path)
     if candidate.startswith(root + os.sep) and os.path.dirname(candidate) == root:
@@ -117,9 +115,8 @@ def build_truncated_header(dest: Path, params: dict, context: dict) -> None:
     # dest derives from the manifest entry id, so it is confined like every source is.
     if _inside_root(dest, context) is None:
         raise ValueError(f"fixture destination {dest} resolves outside the audio matrix root")
-    # The prefix checks are repeated next to the open() calls on purpose: SonarQube's taint
-    # analysis only credits a validator in the same flow as the sink (pythonsecurity:S2083),
-    # so the confinement done inside _inside_root/_source is invisible to it here.
+    # The prefix checks are repeated next to the open() calls, so every write is confined right
+    # where it happens and not only in _inside_root.
     root = os.path.realpath(context["root"]) + os.sep
     source = os.path.realpath(_source(params, context))
     target = os.path.realpath(dest)
