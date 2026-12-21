@@ -29,7 +29,7 @@ if __name__ != "__mp_main__":
     from modules.api.routes import asr as routes_asr
     from modules.api.routes import detect as routes_detect
     from modules.api.routes import system as routes_system
-    from modules.api.support import security
+    from modules.api.support import request_utils, security
 
     # CRITICAL: Bootstrap hardware path before ANY other first-party imports
     from modules.core import bootstrap, config, job_temp, logging_setup, model_provisioning, temp_sweep, utils
@@ -184,9 +184,8 @@ if __name__ != "__mp_main__":
                 auth_response = security.api_key_rejection_response(request)
                 response = auth_response if auth_response is not None else await call_next(request)
             finally:
-                utils.cleanup_tracked_files(request)
-                utils.REQUEST_TRACKED_FILES_VAR.reset(token)
-                _log_request_complete(request, response, log_func)
+                # Off the event loop: a remove still hung past the route's 30 s cap must not stall the API here.
+                await request_utils.finish_request_cleanup(request, token, lambda: _log_request_complete(request, response, log_func))
 
             return response
 
