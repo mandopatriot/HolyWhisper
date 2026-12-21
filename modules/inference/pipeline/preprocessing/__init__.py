@@ -5,17 +5,12 @@ import importlib
 import logging
 import os
 import shutil
+import sys
 import tempfile
 import threading
 import time
 from contextlib import suppress
 from pathlib import Path
-
-try:
-    import onnxruntime as ort
-except ImportError:
-    ort = None
-import sys
 
 from modules.core import config, utils
 from modules.inference.pipeline import mdx_batching, onnx_session_watch, openvino_provider_dispatch, openvino_resolver
@@ -129,6 +124,12 @@ def _get_or_import_ort_module():
         return None
     sys.modules[__name__].ort = imported
     return imported
+
+
+# onnxruntime only after config, whose bootstrap puts this process's build first on sys.path. A spawned CUDA worker
+# inherits /app/libs/cpu first, so an import above config loaded the CPU native library under the GPU package,
+# which then listed only CPU providers, and UVR ran on the CPU on NVIDIA hosts (RTX 5080 smoke, 2.0.0).
+ort = _get_or_import_ort_module()
 
 
 def _ensure_openvino_onnxruntime(device_type: str) -> None:
