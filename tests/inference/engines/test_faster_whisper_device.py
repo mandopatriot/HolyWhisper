@@ -109,10 +109,11 @@ def _recording(opened, regions):
 class TestTheVadHookIsCheckedAtLoad:
     """A faster-whisper update that moved the VAD hook is reported when the engine loads, not silently."""
 
-    def _load(self, recover):
+    def _load(self, recover, speech=0.0):
         with (
             mock.patch("modules.inference.engines.faster_whisper_engine._init_whisper_model", return_value=_Model("cpu")),
             mock.patch("modules.core.config_sung.SUNG_LINES_RECOVER", recover),
+            mock.patch("modules.core.config_sung.SUNG_LINES_RECOVER_SPEECH", speech),
             mock.patch.object(extra_speech, "faster_whisper_reachable") as reachable,
         ):
             FasterWhisperEngine("model", device="cpu")
@@ -122,6 +123,10 @@ class TestTheVadHookIsCheckedAtLoad:
         """SUNG_LINES_RECOVER above 0: one check at load."""
         assert self._load(0.1).call_count == 1
 
+    def test_with_only_speech_recovery_on_the_hook_is_checked(self):
+        """SUNG_LINES_RECOVER_SPEECH above 0 with the sung seconds off: the speech stretches need the hook too."""
+        assert self._load(0.0, 0.3).call_count == 1
+
     def test_with_recovery_off_nothing_is_checked(self):
-        """SUNG_LINES_RECOVER=0: faster-whisper's internals are none of this engine's business."""
+        """Both at 0: faster-whisper's internals are none of this engine's business."""
         assert self._load(0.0).call_count == 0

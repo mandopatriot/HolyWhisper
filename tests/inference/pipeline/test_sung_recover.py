@@ -108,8 +108,9 @@ def test_prepare_tags_an_isolated_auto_request_before_the_decode(tagger, caplog)
     [(0.0, "auto", STEM), (0.1, "never", STEM), (0.1, "always", STEM), (0.1, "auto", MIX), (0.1, "auto", None)],
 )
 def test_prepare_does_nothing_unless_auto_acts_and_recovery_is_on(tagger, recover, mode, stem):
-    """Recovery off, another mode, or no vocal stem: nothing tagged, nothing handed on."""
-    with mock.patch.multiple(config_sung, SUNG_LINES_RECOVER=recover, SUNG_LINES=mode):
+    """Both recoveries off, another mode, or no vocal stem: nothing tagged, nothing handed on (with speech recovery on too)."""
+    speech = 0.0 if recover == 0.0 else 0.3
+    with mock.patch.multiple(config_sung, SUNG_LINES_RECOVER=recover, SUNG_LINES_RECOVER_SPEECH=speech, SUNG_LINES=mode):
         prepared = sung_lines.prepare(MIX, stem)
     assert prepared.steps is None and not prepared.regions
     tagger.tags.assert_not_called()
