@@ -123,11 +123,14 @@ class TestLogBanner:
     """Test suite for log_banner function."""
 
     def test_log_banner_logs_version(self):
-        """Test that banner includes version name."""
+        """The banner opens with the "HolyWhisper <version> <target>" header and has no ASCII-art logo."""
         with mock.patch("modules.core.logging_setup.logger") as mock_logger:
             log_banner()
 
-            assert "HolyWhisper" in _logged_messages(mock_logger)
+            messages = _logged_messages(mock_logger)
+            assert f"{config.APP_NAME} {config.VERSION_DISPLAY}" in messages
+            assert "\033[96m" not in messages
+            assert "|_|" not in messages
 
     def test_log_banner_model_locally_found(self):
         """Test banner shows 'Locally Found' when model exists."""
