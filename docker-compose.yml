@@ -82,8 +82,7 @@ services:
     #   docker compose -f docker-compose.yml -f compose/docker-compose.nvidia.yml       up -d
     #   docker compose -f docker-compose.yml -f compose/docker-compose.nvidia-intel.yml up -d
     #
-    # Set BUILD_TARGET in .env to the matching target. WSL2 hosts also merge
-    # compose/docker-compose.wsl.yml.
+    # Set BUILD_TARGET in .env to the matching target.
 
     environment:
       # The service runs as this user: the entrypoint hands it data and model_cache, adds the GPU
