@@ -317,14 +317,14 @@ Coverage policy for monitored dashboard and analytics JavaScript files (`modules
 
 ### 🧩 Hardware Compatibility Matrix
 
-| Pipeline Stage | CPU (Generic) | NVIDIA (CUDA) | Intel iGPU / Arc | Intel NPU |
+| Pipeline Stage | CPU (Generic) | NVIDIA (CUDA) | Intel iGPU / Arc | Intel NPU (not tested) |
 | :--- | :---: | :---: | :---: | :---: |
 | **Media Standardization** | ✅ | ✅ | ✅ | ✅ |
 | **Vocal Isolation (UVR)** | ✅ | ✅ | ✅ (OpenVINO) | ✅ (OpenVINO) |
 | **VAD Verification** | ✅ | ✅ | ✅ | ✅ |
 | **Whisper ASR Inference** | ✅ | ✅ | ✅ *engine-dependent, see below* | ⚠️ (CPU unless the model runs on the NPU, see below) |
 
-✅ measured on real hardware (by upstream; HolyWhisper itself is tested on an Arc A380 and the CPU) &nbsp;·&nbsp; ⚠️ works, but on CPU. AMD GPUs run the `cpu` image.
+✅ measured on real hardware (by upstream; HolyWhisper itself is tested on an Arc A380 and the CPU, and its NPU path isn't tested) &nbsp;·&nbsp; ⚠️ works, but on CPU. AMD GPUs run the `cpu` image.
 
 **Intel ASR depends on the engine, not just the device.** Measured on a Core Ultra 255H
 (Arc 140T iGPU + AI Boost NPU) against a 20-minute clip:
@@ -335,7 +335,7 @@ Coverage policy for monitored dashboard and analytics JavaScript files (`modules
 | `FASTER-WHISPER` | CPU (int8). CTranslate2 has no Intel GPU backend. |
 | `PARAKEET` | NeMo model on the iGPU through ONNX Runtime's OpenVINO provider (fp32; measured 9x real time for Parakeet on UHD Graphics); the Whisper companion on the CPU. The NPU unit runs it on the CPU. |
 
-The **NPU accelerates vocal isolation (UVR)**, not ASR: with `ASR_PREPROCESS_DEVICE=NPU`,
+The **NPU accelerates vocal isolation (UVR)**, not ASR, in upstream's measurement. HolyWhisper doesn't test its NPU path. With `ASR_PREPROCESS_DEVICE=NPU`,
 UVR runs on `Intel(R) AI Boost` while ASR goes to the iGPU or CPU per the table above.
 
 > [!IMPORTANT]
