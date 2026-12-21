@@ -168,8 +168,9 @@ quiet speech, and a setting that trades time for those lines is described in
 One known limit is the speech detector dropping real dialogue. On a Spanish film (Apocalypse Z)
 HolyWhisper kept 59% of the spoken lines, and most of the rest were long quiet stretches where the
 speech detector heard silence. Loud scenes can go too. In 10 Cloverfield Lane a shouted argument
-of about 35 lines came out as 7. With the detector off nearly all of them came back, so the fix
-belongs there, and one is planned ([#136](https://github.com/mandopatriot/HolyWhisper/issues/136)).
+of about 35 lines came out as 7. `SUNG_LINES_RECOVER_SPEECH=0.3` brings most of them back by decoding
+the stretches the sound tagger hears as speech. It's off by default because on an Intel GPU it also
+puts more made-up text over silence and starts some lines over 5 s early. A narrower version is planned ([#136](https://github.com/mandopatriot/HolyWhisper/issues/136)).
 
 ## With the Whisper Subtitles plugin
 
