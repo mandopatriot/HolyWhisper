@@ -194,6 +194,12 @@ class TestPlan:
         plan, audio, _, mask = self._plan("compact", vad_filter=vad_filter, padded=padded)
         assert plan.audio is audio
         mask.assert_not_called()
+        assert plan.masked is False
+
+    @pytest.mark.parametrize("mode", ["mask", "compact"])
+    def test_a_masked_or_compacted_plan_says_so(self, mode):
+        """The skipped-stretch re-decode reads this, not whether segment timing runs (INTEL_SEGMENT_TIMING)."""
+        assert self._plan(mode)[0].masked is True
 
 
 @pytest.fixture(name="engine")
@@ -264,6 +270,13 @@ def test_chunk_word_ends_are_region_ends_inside_the_chunk_then_its_length():
 
 def test_chunk_word_ends_on_a_masked_timeline_are_the_chunk_length():
     assert intel_compact.chunk_word_ends([], 0.0, 30.0) == (30.0,)
+
+
+def test_chunk_words_carry_the_mask_whatever_the_segment_timing():
+    """With INTEL_SEGMENT_TIMING off (timing_corrects False) a masked chunk is still masked."""
+    plan = intel_compact.Plan(np.zeros(16000, dtype=np.float32), [0.0, 1.0], masked=True)
+    assert intel_compact.chunk_words(plan, 0.0, 1.0, False).masked is True
+    assert intel_compact.chunk_words(None, 0.0, 1.0, True).masked is False
 
 
 def test_chunk_words_without_a_plan_end_at_the_chunk():

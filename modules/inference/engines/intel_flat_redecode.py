@@ -159,7 +159,7 @@ def _decode(engine: Any, audio: Any, gen_config: Any, start: float, end: float) 
 
 
 def _replace(state: dict, span: tuple, new_result: Any, start: float, end: float) -> None:
-    first, stop = span
+    first, stop = span[:2]
     state["chunks"][first:stop] = _shifted(getattr(new_result, "chunks", None), start)
     kept = [word for word in state["words"] if not start <= start_of(word) < end]
     state["words"] = sorted(kept + _shifted(getattr(new_result, "words", None), start), key=start_of)
@@ -169,8 +169,8 @@ def _repair_one(context: tuple, state: dict, span: tuple, kind: tuple) -> None:
     """Decode one span again and swap it in if ``kind``'s test accepts the re-decode."""
     engine, audio, gen_config = context
     label, accept = kind
-    first, stop = span
-    start, end = start_of(state["chunks"][first]), end_of(state["chunks"][stop - 1])
+    first, stop = span[:2]
+    start, end = span[2:] or (start_of(state["chunks"][first]), end_of(state["chunks"][stop - 1]))
     new_result = _decode(engine, audio, gen_config, start, end)
     new, old = _shifted(getattr(new_result, "chunks", None), start), state["chunks"][first:stop]
     if not accept(new, old):
@@ -190,6 +190,8 @@ def _repair_safely(context: tuple, state: dict, span: tuple, kind: tuple) -> Non
 
 def repair_spans(context: tuple, result: Any, spans: List[tuple], kind: tuple) -> Any:
     """``result`` with each ``(first, stop)`` span decoded again; ``kind`` is ``(label, accept(new, old))``.
+
+    A span may carry its own ``(start, end)`` seconds after ``stop``; an empty one (a gap) inserts the re-decode.
 
     ``context`` is ``(engine, audio, gen_config)``. Shared by the lowercase-stream and loop re-decodes.
     """

@@ -61,11 +61,12 @@ TAIL_SEC = 0.6
 
 @dataclass
 class Plan:
-    """The audio to decode, where to cut it into chunks, and how to map its times back."""
+    """The audio to decode, where to cut it into chunks, how to map its times back, and whether the speech mask is on."""
 
     audio: np.ndarray
     split_points: List[float]
     table: List[tuple] = field(default_factory=list)
+    masked: bool = False
 
     def speech_ends(self) -> List[float]:
         """Where each joined region ends on the decoded timeline; empty when nothing was joined."""
@@ -92,10 +93,10 @@ def plan(audio: np.ndarray, padded: list, *, vad_filter: bool, chunk_sec: float,
     if not (vad_filter and padded):
         return Plan(audio, split(total, padded, chunk_sec))
     if config_intel.INTEL_VAD_MODE != "compact":
-        return Plan(mask(audio, padded), split(total, padded, chunk_sec))
+        return Plan(mask(audio, padded), split(total, padded, chunk_sec), masked=True)
     table = offset_table(padded)
     joined = np.concatenate(_with_gaps([_samples(audio, original, length) for _, original, length in table], audio.dtype))
-    return Plan(joined, join_split_points(table, len(joined) / SAMPLE_RATE, chunk_sec), table)
+    return Plan(joined, join_split_points(table, len(joined) / SAMPLE_RATE, chunk_sec), table, masked=True)
 
 
 def _samples(audio: np.ndarray, start: float, length: float) -> np.ndarray:
@@ -261,4 +262,4 @@ def chunk_words(decode: Plan | None, chunk_start: float, chunk_length: float, ti
     if decode is None:
         return intel_words.ChunkWords(ends=(chunk_length,), timing_corrects=timing_corrects)
     ends = chunk_word_ends(decode.speech_ends(), chunk_start, chunk_length)
-    return intel_words.ChunkWords(ends=ends, file_time=decode.file_time, timing_corrects=timing_corrects)
+    return intel_words.ChunkWords(ends=ends, file_time=decode.file_time, timing_corrects=timing_corrects, masked=decode.masked)

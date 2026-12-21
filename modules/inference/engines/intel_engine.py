@@ -352,7 +352,8 @@ class IntelWhisperEngine:
 
         try:
             logger.info("[Intel] Detecting: Beam: %d, Timestamps: True", gen_config.num_beams)
-            result = intel_loop_redecode.redecoded(self, chunk_audio, gen_config, intel_beam.generate(self, chunk_audio, gen_config))
+            raw = intel_beam.generate(self, chunk_audio, gen_config)
+            result = intel_loop_redecode.redecoded(self, chunk_audio, gen_config, raw, masked=words_ctx.masked)
             res_segments, res_info = self._parse_response(result, info.language)
 
             if lock_language:
