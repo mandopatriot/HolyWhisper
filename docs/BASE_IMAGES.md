@@ -17,7 +17,7 @@ These are build inputs for HolyWhisper's own images, not images to run. Use `ghc
 | `ubuntu-cuda-<snapshot>` | the line above | CUDA runtime libraries | nvidia, nvidia-whisperx |
 | `openvino-2026.5.1-<snapshot>` | `openvino/ubuntu24_runtime:2026.5.1` | snapshot pin, runtime packages, Intel GPU and NPU runtime | intel, intel-xpu |
 | `openvino-2026.5.1-cuda-<snapshot>` | the line above | CUDA runtime libraries | nvidia-intel, full |
-| `ffmpeg-9.0.2-<snapshot>` | FFmpeg's signed release tarball | `/usr/local` FFmpeg binaries, libraries and headers | all |
+| `ffmpeg-9.0.3-<snapshot>` | FFmpeg's signed release tarball | `/usr/local` FFmpeg binaries, libraries and headers | all |
 
 - `<snapshot>` is the build day, like `20261220T000000Z`. Normally that's also the `snapshot.ubuntu.com` date the packages came from. An image built by the archive fallback (below) carries the same day in its tag, but its packages are the live archive's.
 - Each flavour also has a `<flavour>-latest` tag that moves with each build.

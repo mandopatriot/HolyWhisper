@@ -64,7 +64,7 @@ jobs:
           - flavour: openvino-2026.5.1-cuda
             target: os-intel-cuda
             runtime_base: openvino-runtime
-          - flavour: ffmpeg-9.0.2
+          - flavour: ffmpeg-9.0.3
             target: ffmpeg
             runtime_base: ubuntu-runtime
     steps:
@@ -131,7 +131,7 @@ jobs:
           - flavour: openvino-2026.5.1-cuda
             target: os-intel-cuda
             runtime_base: openvino-runtime
-          - flavour: ffmpeg-9.0.2
+          - flavour: ffmpeg-9.0.3
             target: ffmpeg
             runtime_base: ubuntu-runtime
     env:
