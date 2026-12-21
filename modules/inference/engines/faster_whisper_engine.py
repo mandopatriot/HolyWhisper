@@ -39,8 +39,13 @@ class LoadOptions:
 
 
 def _looks_like_filesystem_path(model_id: str) -> bool:
-    """True for a local weights directory. A Hugging Face repo id ("Systran/faster-whisper-large-v3") also has a "/"."""
-    return os.path.isabs(model_id) or os.path.isdir(model_id) or model_id.startswith((".", "~"))
+    """True for local weights. A Hugging Face repo id ("Systran/faster-whisper-large-v3") also has a "/".
+
+    Anything that exists, and the configured cache dir even when relative and missing, is a path.
+    """
+    if os.path.isabs(model_id) or os.path.exists(model_id) or model_id.startswith((".", "~")):
+        return True
+    return os.path.abspath(model_id) == os.path.abspath(config.CT2_CACHE_DIR)
 
 
 def _existing_ct2_dir(model_id: str) -> str:

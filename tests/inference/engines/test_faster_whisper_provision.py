@@ -73,3 +73,26 @@ def test_a_file_where_the_weights_should_be_is_refused(tmp_path):
     ):
         fwe._ensure_ct2_weights(str(weights))
     ensure.assert_not_called()
+
+
+def test_a_relative_missing_cache_dir_is_provisioned(tmp_path, monkeypatch):
+    """A relative OV_CACHE_DIR gives a relative CT2_CACHE_DIR, which is still the cache, not a repo id."""
+    monkeypatch.chdir(tmp_path)
+
+    def _download(target, _repo):
+        os.makedirs(target)
+
+    with (
+        mock.patch.object(fwe.config, "CT2_CACHE_DIR", "model_cache/whisper"),
+        mock.patch.object(fwe.model_provisioning, "ensure_ct2_whisper", side_effect=_download) as ensure,
+        mock.patch.object(fwe.model_integrity, "verify_ct2_model_dir", return_value=True),
+    ):
+        assert fwe._ensure_ct2_weights("model_cache/whisper") == "model_cache/whisper"
+    ensure.assert_called_once()
+
+
+def test_a_relative_file_is_refused(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "weights.bin").write_text("x", encoding="utf-8")
+    with pytest.raises(RuntimeError, match="directory"):
+        fwe._ensure_ct2_weights("weights.bin")
