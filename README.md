@@ -11,9 +11,7 @@ The name is a nod to HolyArrs, which HolyWhisper was built to pair with. It also
 OpenAI `/v1/audio/transcriptions` API.
 
 HolyWhisper builds on [Whisper Pro ASR](https://github.com/ventura8/Whisper-Pro-ASR) by
-Sergiu Alexandrescu. The work was done in the
-[mandopatriot/Whisper-Pro-ASR](https://github.com/mandopatriot/Whisper-Pro-ASR) fork, and the
-full history of both is kept here.
+Sergiu Alexandrescu, and the full history of both is kept here.
 
 ## Highlights
 
