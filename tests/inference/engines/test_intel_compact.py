@@ -116,6 +116,24 @@ class TestSegments:
         out = intel_compact.map_segment(seg, TABLE)
         assert (out.start, out.end) == (2.0, 2.8)
 
+    def test_a_segment_whose_words_are_past_a_join_starts_at_its_first_word(self):
+        """10 Cloverfield Lane: the segment opened in one region and every word was spoken in the next."""
+        seg = SegmentWrapper(start=1.0, end=3.5, text=" this is it", words=[_word(2.6, 2.9), _word(3.0, 3.4)])
+        out = intel_compact.map_segment(seg, TABLE)
+        assert (out.start, out.end) == (10.1, 10.9)
+
+    def test_a_one_word_segment_past_a_join_starts_at_the_word(self):
+        """One word is enough to know where the speech is; the segment never ends before it starts."""
+        seg = SegmentWrapper(start=0.5, end=3.0, text=" Hey", words=[_word(2.8, 3.0)])
+        out = intel_compact.map_segment(seg, TABLE)
+        assert (out.start, out.end) == (10.3, 10.5)
+
+    def test_words_in_the_start_region_leave_the_start_alone(self):
+        """A first word in the same region as the start: the decoder's start stays."""
+        seg = SegmentWrapper(start=0.5, end=3.4, text=" Hi there", words=[_word(1.0, 1.4), _word(2.6, 3.4)])
+        out = intel_compact.map_segment(seg, TABLE)
+        assert out.start == 1.5
+
     def test_a_segment_spanning_a_join_without_words_covers_the_gap(self):
         """Without words there is nothing better than mapping both ends, as faster-whisper does."""
         out = intel_compact.map_segment(SegmentWrapper(start=1.0, end=3.0, text=" x"), TABLE)
