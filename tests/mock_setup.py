@@ -16,6 +16,7 @@ against the real installed signature never ran. They now use the real modules; t
 need particular values patch them locally, where the substitution is visible.
 """
 
+import os
 import sys
 from unittest import mock
 
@@ -46,6 +47,25 @@ sys.modules["demucs.pretrained"] = mock.MagicMock()
 # 2. Faster Whisper mocks
 mock_fw = mock.MagicMock()
 mock_fw.WhisperModel = mock.MagicMock()
+
+
+def _fake_ct2_download(_model_id, output_dir=None, **_kwargs):
+    """Fill output_dir the way a real download does, so the engine's weights check passes.
+
+    model.bin is sparse: 10 MB by size (the integrity minimum), no disk space used.
+    """
+    if not output_dir:
+        return output_dir
+    os.makedirs(output_dir, exist_ok=True)
+    with open(os.path.join(output_dir, "model.bin"), "wb") as handle:
+        handle.truncate(10 * 1024 * 1024)
+    for name in ("config.json", "preprocessor_config.json", "tokenizer.json"):
+        with open(os.path.join(output_dir, name), "w", encoding="utf-8") as handle:
+            handle.write("{}")
+    return output_dir
+
+
+mock_fw.download_model = mock.MagicMock(side_effect=_fake_ct2_download)
 mock_fw.BatchedInferencePipeline = mock.MagicMock()
 mock_fw_audio = mock.MagicMock()
 mock_fw_vad = mock.MagicMock()

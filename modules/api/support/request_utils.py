@@ -359,6 +359,21 @@ def log_audio_source_mode(worker_context: dict) -> None:
         logger.info("[System] %s", mode)
 
 
+async def finish_request_cleanup(request, token, log_complete) -> None:
+    """The middleware's fallback cleanup on a worker thread, shielded and capped at 30 s like
+    :func:`cleanup_files_shielded`, then always the registry reset and the completion log.
+
+    It ran on the event loop, so after a remove hung past that cap (a stalled disk or network
+    mount) the middleware retried the same remove there and stalled the whole API.
+    """
+    try:
+        with anyio.move_on_after(30, shield=True):
+            await anyio.to_thread.run_sync(utils.cleanup_tracked_files, request, abandon_on_cancel=True)
+    finally:
+        utils.REQUEST_TRACKED_FILES_VAR.reset(token)
+        log_complete()
+
+
 async def cleanup_files_shielded() -> None:
     """:func:`cleanup_files` on a worker thread, shielded so a cancelled request (the client went away)
     still removes its files, and capped at 30 s so a cancel can't hang on it. The middleware's own

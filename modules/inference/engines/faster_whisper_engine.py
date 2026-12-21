@@ -6,7 +6,7 @@ import os
 from dataclasses import dataclass
 from typing import Any, Optional
 
-from modules.core import config, config_fw_vad, config_sung, engine_registry, model_integrity
+from modules.core import config, config_fw_vad, config_sung, engine_registry, model_integrity, model_provisioning
 from modules.inference.engines import extra_speech, fw_flat_redecode
 from modules.inference.engines.base import BaseASREngine
 
@@ -38,10 +38,56 @@ class LoadOptions:
     download_root: Optional[str] = None
 
 
+def _looks_like_filesystem_path(model_id: str) -> bool:
+    """True for local weights. A Hugging Face repo id ("Systran/faster-whisper-large-v3") also has a "/".
+
+    Anything that exists, and the configured cache dir even when relative and missing, is a path.
+    """
+    if os.path.isabs(model_id) or os.path.exists(model_id) or model_id.startswith((".", "~")):
+        return True
+    return os.path.abspath(model_id) == os.path.abspath(config.CT2_CACHE_DIR)
+
+
+def _existing_ct2_dir(model_id: str) -> str:
+    """An existing weights directory, refused when it holds OpenVINO IR (CTranslate2 cannot read it, and the purge would delete it)."""
+    if model_integrity.verify_openvino_model_dir(model_id):
+        raise RuntimeError(f"Faster-Whisper cannot load OpenVINO weights at {model_id}")
+    return model_id
+
+
+def _provision_ct2_dir(model_id: str) -> str:
+    """Download the default weights into a missing CT2_CACHE_DIR. Any other missing directory is the operator's: say so."""
+    if os.path.abspath(model_id) != os.path.abspath(config.CT2_CACHE_DIR):
+        raise RuntimeError(f"CTranslate2 weights are missing at {model_id}")
+    logger.warning("[FasterWhisper] CT2 weights missing at %s; provisioning before load.", model_id)
+    model_provisioning.ensure_ct2_whisper(model_id, config.CT2_REPO_ID)
+    if not model_integrity.verify_ct2_model_dir(model_id):
+        raise RuntimeError(f"CTranslate2 weights are missing at {model_id}")
+    return model_id
+
+
+def _ensure_ct2_weights(model_id: str) -> str:
+    """The model to hand WhisperModel: a repo id as is, a local directory only once it exists.
+
+    A missing directory was passed straight through, and WhisperModel took it for a Hugging Face repo
+    id and failed with HFValidationError, which the purge and cached-snapshot retry cannot recover.
+    That happens when startup provisioning gave up, or after the purge deleted the directory, and
+    every later load then failed until a restart. An existing but corrupt CT2 directory is left to
+    the load and purge path, which already recovers it.
+    """
+    if not _looks_like_filesystem_path(model_id):
+        return model_id
+    if os.path.isdir(model_id):
+        return _existing_ct2_dir(model_id)
+    if os.path.exists(model_id):
+        raise RuntimeError(f"CTranslate2 weights must be a directory, not a file: {model_id}")
+    return _provision_ct2_dir(model_id)
+
+
 def _init_whisper_model(model_id: str, options: LoadOptions):
     faster_whisper = importlib.import_module("faster_whisper")
     return faster_whisper.WhisperModel(
-        model_id,
+        _ensure_ct2_weights(model_id),
         device=options.device,
         device_index=options.device_index,
         compute_type=options.compute_type,
