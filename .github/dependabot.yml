@@ -33,42 +33,8 @@ updates:
       # CPU smoke: model provisioning from a clean cache, plus one SRT.
       gpu-ml:
         patterns: ["openvino*", "torch*", "onnxruntime*", "ctranslate2", "faster-whisper", "transformers",
-                   "nemo*", "numpy", "nvidia-*", "intel-*", "lightning", "pyannote*", "whisperx", "cuda-*", "triton",
+                   "nemo*", "numpy", "nvidia-*", "intel-*", "cuda-*", "triton",
                    "tokenizers", "huggingface-hub"]
-      python:
-        update-types: [minor, patch]
-        patterns: ["*"]
-  # The WhisperX lock (pip-compile with hashes, used by the nvidia-whisperx and full images). Its own
-  # entry, so it keeps version updates while "/" has them off. With "/" at limit 0 the two don't open
-  # the same bump twice.
-  - package-ecosystem: pip
-    directory: /docker/requirements
-    schedule:
-      interval: weekly
-      day: monday
-    cooldown:  # a release waits 5 days (a major 14) before Dependabot offers it
-      default-days: 5
-      semver-major-days: 14
-      semver-minor-days: 5
-      semver-patch-days: 5
-    open-pull-requests-limit: 10
-    labels: [dependencies, python]
-    ignore:
-      # Until sympy allows mpmath 1.4: sympy 1.14.0 (the latest) requires mpmath<1.4, so a 1.4 bump
-      # fails the image build's requirements check (#112). Drop this when a sympy release allows it.
-      - dependency-name: mpmath
-        versions: [">=1.4"]
-    groups:
-      # Every update type: these wait for a test on an NVIDIA GPU, since this lock is only in the
-      # NVIDIA images. tokenizers and huggingface-hub (every model download and integrity check, and
-      # faster-whisper's tokenizer) touch the Intel and CPU images too, so theirs also gets an Intel
-      # GPU and CPU smoke: model provisioning from a clean cache, plus one SRT.
-      gpu-ml:
-        patterns: ["openvino*", "torch*", "onnxruntime*", "ctranslate2", "faster-whisper", "transformers",
-                   "nemo*", "numpy", "nvidia-*", "intel-*", "lightning", "pyannote*", "whisperx", "cuda-*", "triton",
-                   "tokenizers", "huggingface-hub"]
-      opentelemetry:  # the packages pin each other exactly, so they only move together
-        patterns: ["opentelemetry-*"]
       python:
         update-types: [minor, patch]
         patterns: ["*"]
@@ -91,7 +57,7 @@ updates:
       # CPU smoke: model provisioning from a clean cache, plus one SRT.
       gpu-ml:
         patterns: ["openvino*", "torch*", "onnxruntime*", "ctranslate2", "faster-whisper", "transformers",
-                   "nemo*", "numpy", "nvidia-*", "intel-*", "lightning", "pyannote*", "whisperx", "cuda-*", "triton",
+                   "nemo*", "numpy", "nvidia-*", "intel-*", "cuda-*", "triton",
                    "tokenizers", "huggingface-hub"]
       python:
         update-types: [minor, patch]

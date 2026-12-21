@@ -151,8 +151,8 @@ jobs:
         # far); a push to main or release/*, a tag and the weekly run build them all.
         target: >-
           ${{ fromJSON((github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/feature/'))
-          && '["cpu","intel","intel-xpu","nvidia","nvidia-whisperx","nvidia-intel"]'
-          || '["cpu","intel","intel-xpu","nvidia","nvidia-whisperx","full","nvidia-intel"]') }}
+          && '["cpu","intel","intel-xpu","nvidia","nvidia-intel"]'
+          || '["cpu","intel","intel-xpu","nvidia","full","nvidia-intel"]') }}
     permissions:
       contents: read
       actions: write
@@ -202,10 +202,10 @@ jobs:
         run: |
           # The prebuilt base flavour each target starts from (named stages in the Dockerfile).
           case "$TARGET" in
-            cpu)                    echo "stage=os-ubuntu" >> "$GITHUB_OUTPUT" ;;
-            nvidia|nvidia-whisperx) echo "stage=os-ubuntu-cuda" >> "$GITHUB_OUTPUT" ;;
-            intel|intel-xpu)        echo "stage=os-openvino" >> "$GITHUB_OUTPUT" ;;
-            nvidia-intel|full)      echo "stage=os-openvino-cuda" >> "$GITHUB_OUTPUT" ;;
+            cpu)               echo "stage=os-ubuntu" >> "$GITHUB_OUTPUT" ;;
+            nvidia)            echo "stage=os-ubuntu-cuda" >> "$GITHUB_OUTPUT" ;;
+            intel|intel-xpu)   echo "stage=os-openvino" >> "$GITHUB_OUTPUT" ;;
+            nvidia-intel|full) echo "stage=os-openvino-cuda" >> "$GITHUB_OUTPUT" ;;
             *) echo "::error::no base flavour for target $TARGET"; exit 1 ;;
           esac
 
@@ -527,7 +527,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [cpu, intel, intel-xpu, nvidia, nvidia-whisperx, full, nvidia-intel]
+        target: [cpu, intel, intel-xpu, nvidia, full, nvidia-intel]
     permissions:
       contents: read
       packages: write
@@ -583,16 +583,12 @@ jobs:
 
       # `full` claims the unsuffixed tags (latest / {{version}}), so a bare
       # `docker pull ghcr.io/mandopatriot/holywhisper` resolves to an image that runs on whatever
-      # hardware the host turns out to have: NVIDIA's and Intel's ONNX Runtime plus the CPU's,
-      # and WhisperX for diarization.
+      # hardware the host turns out to have: NVIDIA's and Intel's ONNX Runtime plus the CPU's.
       #
-      # This reverses an earlier decision that gave the tag to `nvidia-whisperx`, on the
-      # grounds that a `latest` puller on an NVIDIA box never uses the Intel and ROCm
-      # stacks. That cost is real -- `full` is ~29.8GB against ~18.4GB -- and it is
-      # accepted deliberately: `latest` should work on an unknown host rather than be the
-      # smallest image for the most likely one. Anyone who knows their hardware, or who
-      # cares about the ~11GB, picks a specific target from the README's image table;
-      # `nvidia-whisperx` is still built and published under its own tag.
+      # `full` is the largest image, and that cost is accepted deliberately: `latest` should
+      # work on an unknown host rather than be the smallest image for the most likely one.
+      # Anyone who knows their hardware, or who cares about the size, picks a specific target
+      # from the README's image table.
       - name: Resolve Docker Metadata & Tags
         id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302  # v6.2.0
@@ -625,10 +621,10 @@ jobs:
         run: |
           # The prebuilt base flavour each target starts from (named stages in the Dockerfile).
           case "$TARGET" in
-            cpu)                    echo "stage=os-ubuntu" >> "$GITHUB_OUTPUT" ;;
-            nvidia|nvidia-whisperx) echo "stage=os-ubuntu-cuda" >> "$GITHUB_OUTPUT" ;;
-            intel|intel-xpu)        echo "stage=os-openvino" >> "$GITHUB_OUTPUT" ;;
-            nvidia-intel|full)      echo "stage=os-openvino-cuda" >> "$GITHUB_OUTPUT" ;;
+            cpu)               echo "stage=os-ubuntu" >> "$GITHUB_OUTPUT" ;;
+            nvidia)            echo "stage=os-ubuntu-cuda" >> "$GITHUB_OUTPUT" ;;
+            intel|intel-xpu)   echo "stage=os-openvino" >> "$GITHUB_OUTPUT" ;;
+            nvidia-intel|full) echo "stage=os-openvino-cuda" >> "$GITHUB_OUTPUT" ;;
             *) echo "::error::no base flavour for target $TARGET"; exit 1 ;;
           esac
 

@@ -1,5 +1,5 @@
 ---
-# Full target: NVIDIA + Intel, with WhisperX speaker diarization.
+# Full target: NVIDIA + Intel in one image.
 # Usage: docker compose -f docker-compose.yml -f compose/docker-compose.full.yml up -d
 # Set BUILD_TARGET=full in .env.
 #
@@ -28,4 +28,3 @@ services:
     environment:
       - NVIDIA_VISIBLE_DEVICES=${NVIDIA_VISIBLE_DEVICES:-all}
       - NVIDIA_DRIVER_CAPABILITIES=${NVIDIA_DRIVER_CAPABILITIES:-compute,utility}
-      - DIARIZATION_HF_TOKEN=${DIARIZATION_HF_TOKEN:-}
