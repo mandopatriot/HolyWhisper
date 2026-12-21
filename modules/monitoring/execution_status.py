@@ -25,7 +25,7 @@ from modules.core import config, engine_registry
 
 #: Unit/device types that are not the CPU. Used to decide whether landing on the CPU counts
 #: as a fallback (it only does when the unit was an accelerator in the first place).
-_ACCELERATORS = ("CUDA", "GPU", "NPU", "AMD", "XPU")
+_ACCELERATORS = ("CUDA", "GPU", "NPU", "AMD")
 
 #: Short, unambiguous labels. "GPU" alone is the one that misleads -- OpenVINO calls an
 #: Intel iGPU "GPU", and a dashboard showing that next to an NVIDIA card is unreadable.
@@ -33,17 +33,15 @@ _DEVICE_LABELS = {
     "CUDA": "CUDA",
     "GPU": "Intel GPU",
     "NPU": "Intel NPU",
-    "XPU": "Intel GPU",
     "AMD": "AMD GPU",
     "CPU": "CPU",
 }
 
 #: Device-string prefixes an engine may report, longest-first so "cuda" cannot shadow a
 #: longer match. Engines disagree on spelling: OpenVINO uses "GPU.0"/"NPU.0", torch uses
-#: "cuda"/"xpu"/"cpu", and ROCm torch reports "cuda" with torch.version.hip set.
+#: "cuda"/"cpu", and ROCm torch reports "cuda" with torch.version.hip set.
 _DEVICE_PREFIXES = (
     ("cuda", "CUDA"),
-    ("xpu", "XPU"),
     ("gpu", "GPU"),
     ("npu", "NPU"),
     ("amd", "AMD"),

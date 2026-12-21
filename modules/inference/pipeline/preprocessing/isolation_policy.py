@@ -15,8 +15,7 @@ The variable is the GPU generation, not the software: both machines run the newe
 published onnxruntime-openvino (1.24.1) and openvino (2026.3.1), and there is nothing to
 upgrade to. OpenVINO's own DEVICE_ARCHITECTURE separates them cleanly -- ``arch=v12.0.0``
 on the UHD part that crashes, ``arch=v12.74.0`` on the Arc part that does not. Intel
-numbers Alchemist/Xe-HPG from 12.55, which is the same "Arc (Alchemist) or newer" boundary
-compose/docker-compose.intel-xpu.yml already documents for the XPU torch path.
+numbers Alchemist/Xe-HPG from 12.55, so the boundary is "Arc (Alchemist) or newer".
 """
 
 from __future__ import annotations

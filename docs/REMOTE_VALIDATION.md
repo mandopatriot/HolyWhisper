@@ -215,37 +215,6 @@ IMAGE='whisper-pro-asr@sha256:<digest of the build under test>'
 ssh <user>@<host> "docker run --rm --device /dev/kfd --device /dev/dri $IMAGE rocm-smi --showhw"
 ```
 
-**Intel GPU (XPU)** — `torch.xpu.is_available()` returns True on iGPUs that then fail real
-inference, so a load-and-transcribe is the only meaningful check. Write the probe to a
-file and mount it, rather than fighting nested shell quoting:
-
-Both copies of the probe get unique paths and are removed on exit. A fixed
-`/tmp/xpu_probe.py` is world-writable-directory state under a predictable name: two
-validations of the same host at once overwrite each other's probe, and every run that ends
-early leaves the file behind for the next one to silently reuse.
-
-```bash
-LOCAL_PROBE="$(mktemp -t xpu_probe.XXXXXX.py)"
-REMOTE_PROBE="/tmp/xpu_probe.$$.$RANDOM.py"
-trap 'rm -f "$LOCAL_PROBE"; ssh -i ~/.ssh/whisper_remote_validation -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=10 <user>@<host> "rm -f $REMOTE_PROBE" >/dev/null 2>&1' EXIT
-cat > "$LOCAL_PROBE" <<'EOF'
-import logging, warnings, numpy as np, whisper
-warnings.filterwarnings("ignore")
-logging.basicConfig(level=logging.INFO, format="%(message)s")
-whisper.load_model("tiny", device="xpu").transcribe(np.zeros(32000, dtype="float32"))
-logging.getLogger("xpu_probe").info("XPU INFERENCE OK")
-EOF
-ssh <user>@<host> "cat > $REMOTE_PROBE" < "$LOCAL_PROBE"
-IMAGE='whisper-pro-asr@sha256:<digest of the build under test>'
-# The render node is whatever the hardware audit reported. renderD128 is only the most
-# common first one; numbering starts higher when other DRM devices are present, so glob it
-# and reuse the one path for both the --device mapping and the GID lookup.
-RENDER_NODE="$(ssh <user>@<host> 'ls -1 /dev/dri/renderD* | head -n 1')"
-ssh <user>@<host> "docker run --rm --device ${RENDER_NODE}:${RENDER_NODE} \
-  --group-add \"\$(stat -c %g ${RENDER_NODE})\" -u root \
-  -v $REMOTE_PROBE:/probe.py $IMAGE python3 /probe.py"
-```
-
 **Intel NPU** — presence of `/dev/accel` is not enough; OpenVINO enumeration is
 authoritative (see the NPU section below).
 

@@ -33,13 +33,13 @@ services:
       context: .
       dockerfile: Dockerfile
       # Hardware target. Models are downloaded at startup, not baked in.
-      #   cpu (~4.9GB) | intel (~5.2GB) | intel-xpu (~11.2GB) | nvidia (~17.5GB)
+      #   cpu (~4.9GB) | intel (~5.2GB) | nvidia (~17.5GB)
       #   nvidia-intel (~17.9GB) | full (NVIDIA and Intel in one image)
       #   No AMD image: AMD GPUs aren't supported for now; use cpu.
       #
       # OS_BASE picks the prebuilt base image the target starts from (docs/BASE_IMAGES.md):
-      # os-ubuntu (cpu), os-ubuntu-cuda (nvidia), os-openvino (intel,
-      # intel-xpu), os-openvino-cuda (nvidia-intel, full). This base file defaults to the cpu
+      # os-ubuntu (cpu), os-ubuntu-cuda (nvidia), os-openvino (intel),
+      # os-openvino-cuda (nvidia-intel, full). This base file defaults to the cpu
       # pair; merge the matching compose/docker-compose.<target>.yml, which sets both, for any other.
       target: ${BUILD_TARGET:-cpu}
       args:
@@ -105,11 +105,9 @@ services:
       # --- [INTEL / OPENVINO RUNTIME HINTS] ---
       # Optional overrides. Leave blank for automated detection.
       - LIBVA_DRIVER_NAME=${LIBVA_DRIVER_NAME:-}
-      # Passed through only when the host actually sets it. Assigning an empty value here
-      # is not neutral: Intel's SYCL runtime (used by the XPU torch build in the
-      # intel-xpu image) rejects an empty ONEAPI_DEVICE_SELECTOR with an uncaught C++
-      # exception, which aborts the process -- the service crash-looped on SIGSEGV until
-      # this stopped being set to "".
+      # Passed through only when the host actually sets it, and never as an empty value.
+      # Intel's SYCL runtime rejects an empty ONEAPI_DEVICE_SELECTOR with an uncaught C++
+      # exception that aborts the process.
       - ONEAPI_DEVICE_SELECTOR
       - ZE_AFFINITY_MASK=${ZE_AFFINITY_MASK:-}
       - OCL_ICD_VENDORS=${OCL_ICD_VENDORS:-}
@@ -135,7 +133,7 @@ services:
       # is the Whisper *companion* that answers language detection and other languages.
       - ASR_MODEL=${ASR_MODEL:-}
       # ASR engine backend: AUTO, FASTER-WHISPER, INTEL-WHISPER, PARAKEET.
-      # The intel and intel-xpu images default to INTEL-WHISPER; the others to AUTO, which
+      # The intel image defaults to INTEL-WHISPER; the others to AUTO, which
       # resolves to FASTER-WHISPER on every host, whatever accelerators are present.
       # CTranslate2 has no OpenVINO backend, so FASTER-WHISPER decodes on the CPU on Intel, and
       # the startup banner says so.

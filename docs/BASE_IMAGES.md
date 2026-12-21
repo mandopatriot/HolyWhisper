@@ -15,7 +15,7 @@ These are build inputs for HolyWhisper's own images, not images to run. Use `ghc
 | --- | --- | --- | --- |
 | `ubuntu-<snapshot>` | `ubuntu:24.04` | snapshot pin, runtime packages, `/opt/venv` | cpu |
 | `ubuntu-cuda-<snapshot>` | the line above | CUDA runtime libraries | nvidia |
-| `openvino-2026.5.1-<snapshot>` | `openvino/ubuntu24_runtime:2026.5.1` | snapshot pin, runtime packages, Intel GPU and NPU runtime | intel, intel-xpu |
+| `openvino-2026.5.1-<snapshot>` | `openvino/ubuntu24_runtime:2026.5.1` | snapshot pin, runtime packages, Intel GPU and NPU runtime | intel |
 | `openvino-2026.5.1-cuda-<snapshot>` | the line above | CUDA runtime libraries | nvidia-intel, full |
 | `ffmpeg-9.0.3-<snapshot>` | FFmpeg's signed release tarball | `/usr/local` FFmpeg binaries, libraries and headers | all |
 
