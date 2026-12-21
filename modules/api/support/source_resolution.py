@@ -129,7 +129,7 @@ def handle_upload(audio_file):
         return None, None, None
 
     original_filename = getattr(audio_file, "filename", "uploaded_file") or "uploaded_file"
-    # The caller's file name stays at DEBUG: INFO+ lines become Sentry breadcrumbs when SENTRY_DSN is set.
+    # The caller's file name stays at DEBUG, out of the INFO log.
     logger.info("[System] Ingesting remote data")
     logger.debug("[System] Uploaded file name: %s", original_filename)
     tmp_path = None

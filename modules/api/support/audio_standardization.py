@@ -39,8 +39,7 @@ def _run_convert_to_wav(
             return None, ("FFmpeg conversion failed - invalid media format", 400)
         return clean_wav, None
     except (RuntimeError, ValueError, OSError) as exc:
-        # The path and FFmpeg's message (which quotes the path) stay at DEBUG: INFO+ lines become
-        # Sentry breadcrumbs when SENTRY_DSN is set, and file names must never leave the process.
+        # The path and FFmpeg's message (which quotes the path) stay at DEBUG, out of the INFO log.
         logger.warning("[Prep] FFmpeg conversion failed (%s)", type(exc).__name__)
         logger.debug("[Prep] FFmpeg conversion failed for %s: %s", source_path, exc)
         return None, ("FFmpeg conversion failed - invalid media format", 400)
@@ -119,7 +118,7 @@ def _corrupt_file_error(source_path: str) -> tuple[None, ErrorInfo] | None:
 
 
 def _log_stream_alignment_probe_start(source_path: str, language: Optional[str]) -> None:
-    # The path stays at DEBUG: INFO+ lines become Sentry breadcrumbs when SENTRY_DSN is set.
+    # The path stays at DEBUG, out of the INFO log.
     logger.debug("[Prep] Stream-alignment probe source: %s", source_path)
     logger.info(
         "[Prep] Server-side Bazarr replication: probing the input for audio-track selection "

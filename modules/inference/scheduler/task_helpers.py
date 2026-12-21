@@ -6,7 +6,6 @@ import time
 from typing import Any
 
 from modules.core import config, job_temp, logging_setup, utils
-from modules.monitoring import error_reporting
 
 
 def cleanup_failed_task(state):
@@ -63,9 +62,7 @@ def _apply_metadata_update(state: Any, target_key: str | int, kwargs: dict[str, 
 
 
 def _log_missing_metadata_target(task_id: str | None, thread_id: int, kwargs: dict[str, Any]) -> None:
-    # Field names only: the values can be a file name, a source path or transcript text, and
-    # WARNING lines become Sentry breadcrumbs while crash reporting is on (SENTRY_DSN set, and
-    # neither SENTRY_ENABLED=false nor the dashboard's opt-out).
+    # Field names only: the values can be a file name, a source path or transcript text.
     logger.warning(
         "[Scheduler] Missing task registry entry for task_id=%s, thread_id=%s. Skipping metadata update of: %s",
         task_id,
@@ -85,7 +82,6 @@ def record_task_failure(state: Any, msg: str, code: int = 400, context: str = "T
         response_json=error_payload,
     )
     logger.error("[%s] %s", context, msg)
-    error_reporting.capture_event("task.failed", level="error", status_code=code, context=context)
 
 
 def ensure_failed_task_payload(task: dict[str, Any]) -> None:

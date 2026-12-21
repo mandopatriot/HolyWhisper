@@ -435,7 +435,7 @@ def test_extract_ext_input_flags_and_candidates():
 
 
 def test_handle_upload_keeps_the_file_name_out_of_info_logs(caplog: pytest.LogCaptureFixture) -> None:
-    """INFO+ lines become Sentry breadcrumbs: a name with spaces must appear at DEBUG only."""
+    """A file name with spaces appears at DEBUG only, never in INFO lines."""
     upload = mock.MagicMock()
     upload.filename = "private interview.wav"
     upload.file.read.side_effect = [b"a" * 2048, b""]

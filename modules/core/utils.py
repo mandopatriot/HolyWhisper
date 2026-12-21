@@ -407,7 +407,7 @@ def _convert_base(
         return None
 
     duration = get_audio_duration(source_path)
-    # The file name stays at DEBUG: INFO+ lines become Sentry breadcrumbs when SENTRY_DSN is set.
+    # The file name stays at DEBUG, out of the INFO log.
     logger.debug("[%s] Stream analysis source: %s", tag, os.path.basename(source_path))
     logger.info("[%s] Stream analysis: %s", tag, format_duration(duration))
     output_path = _allocate_temp_output_path(duration, rate, channels)

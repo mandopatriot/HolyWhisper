@@ -12,8 +12,6 @@ FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
 ENV PYTHONUNBUFFERED=1
-# Tests and CI must never report to Sentry, even with a SENTRY_DSN in the environment (this build sends nothing without one).
-ENV SENTRY_ENABLED=false
 
 ARG POETRY_VERSION=2.5.1
 # Keep in sync with PIP_VERSION in scripts/ci/dependencies.env

@@ -9,7 +9,7 @@ from modules.inference.scheduler import task_helpers
 
 
 def test_missing_entry_logs_field_names_only(caplog):
-    """filename, source_path and live_text can name a file or quote a transcript: WARNING goes to Sentry."""
+    """filename, source_path and live_text can name a file or quote a transcript, so the WARNING names fields only."""
     utils.THREAD_CONTEXT.reset()
     state = SimpleNamespace(task_registry={}, task_registry_lock=threading.Lock())
     with caplog.at_level(logging.WARNING, logger=task_helpers.__name__):

@@ -34,7 +34,6 @@ if __name__ != "__mp_main__":
     # CRITICAL: Bootstrap hardware path before ANY other first-party imports
     from modules.core import bootstrap, config, job_temp, logging_setup, model_provisioning, temp_sweep, utils
     from modules.inference.runtime import model_manager
-    from modules.monitoring import error_reporting, task_analytics
 
     # Initialize global logger
     logger = logging.getLogger(__name__)
@@ -95,16 +94,6 @@ if __name__ != "__mp_main__":
         if not getattr(fastapi_app.state, "testing", False):
             telemetry.start_telemetry_loop()
 
-        error_reporting.set_runtime_context(
-            engine=getattr(config, "ASR_ENGINE", ""),
-            device=getattr(config, "DEVICE", ""),
-            build_target=error_reporting.build_target(),
-            cpu_count=os.cpu_count() or 0,
-            **task_analytics.hardware_context(getattr(config, "HARDWARE_UNITS", [])),
-        )
-        error_reporting.capture_event(
-            "app.started", version=config.VERSION, engine=getattr(config, "ASR_ENGINE", ""), device=getattr(config, "DEVICE", "")
-        )
         yield
         # Cleanup on shutdown if needed
 
@@ -224,8 +213,6 @@ if __name__ != "__mp_main__":
         logging_setup.log_banner()
         utils.cleanup_old_files(config.LOG_DIR, days=config.LOG_RETENTION_DAYS)
         logger.debug("Using bootstrap configuration: %s", bootstrap)
-
-        error_reporting.init(config.VERSION, config.STATE_DIR)
 
         if config.VERIFY_RUNTIME:
             verify_runtime_integrity()

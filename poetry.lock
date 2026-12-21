@@ -4599,31 +4599,6 @@ regex = ">=2024.11.6"
 dev = ["black (==24.8.0)", "build (==1.2.2)", "flake8 (==7.2.0)", "mypy (==1.14.0)", "pylint (==3.2.7)", "pytest (==8.3.5)", "pytest-asyncio (==1.1.0)", "tox (==4.26.0)"]
 
 [[package]]
-name = "sentry-sdk"
-version = "3.1.0"
-description = "Python client for Sentry (https://sentry.io)"
-optional = false
-python-versions = ">=3.7"
-groups = ["main"]
-files = [
-    {file = "sentry_sdk-3.1.0-py3-none-any.whl", hash = "sha256:9fb72ef170a4f59c82e7f4ff01232beefc0160c1cd0eca713c4dac4e0d2a0687"},
-    {file = "sentry_sdk-3.1.0.tar.gz", hash = "sha256:f1c58b825e0399a75b79b624011ad68df74569c4da6b7095d938d5b04639668b"},
-]
-
-[package.dependencies]
-certifi = "*"
-urllib3 = ">=1.26.11"
-
-[package.extras]
-asyncio = ["httpcore[asyncio] (==1.*)"]
-flask = ["blinker (>=1.1)", "flask", "markupsafe"]
-grpcio = ["grpcio (>=1.21.1)", "protobuf (>=3.8.0)"]
-http2 = ["httpcore[http2] (==1.*)"]
-opentelemetry-otlp = ["opentelemetry-distro[otlp] (>=0.35b0)"]
-pure-eval = ["asttokens", "executing", "pure_eval"]
-quart = ["blinker (>=1.1)", "quart"]
-
-[[package]]
 name = "setuptools"
 version = "84.2.1"
 description = "Most extensible Python build backend with support for C/C++ extension modules"
@@ -5847,4 +5822,4 @@ dev = ["doc8", "flake8", "flake8-import-order", "rstcheck[sphinx]", "ruff", "sph
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.12,<3.14"
-content-hash = "0b420fd4c9ba6e3d8e23c742fb859e0604935739c2fc89d28245b4b4a84e67b2"
+content-hash = "b0bbf185f3a8016d8ea49734b8a159ce3746ac8e3e231f2a7e4ba92a1c3c9992"
