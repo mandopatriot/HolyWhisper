@@ -16,6 +16,7 @@ def _request(files):
 
 @pytest.mark.anyio
 async def test_fallback_cleanup_runs_on_a_worker_thread_then_resets_and_logs():
+    """The removes run off the event loop's thread, and the registry reset and the log follow."""
     loop_thread = threading.get_ident()
     seen = {}
 
@@ -36,6 +37,7 @@ async def test_fallback_cleanup_runs_on_a_worker_thread_then_resets_and_logs():
 
 @pytest.mark.anyio
 async def test_a_failing_cleanup_still_resets_the_registry_and_logs():
+    """A remove that raises still leaves the registry reset and the request logged."""
     before = utils.REQUEST_TRACKED_FILES_VAR.get()
     token = utils.REQUEST_TRACKED_FILES_VAR.set(["a.wav"])
     logged = mock.Mock()
