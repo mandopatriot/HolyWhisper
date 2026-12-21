@@ -24,7 +24,7 @@ ARG RUNTIME_BASE=ubuntu-runtime
 ARG APT_SOURCE=snapshot
 
 # The CA bundle a base without one reaches snapshot.ubuntu.com with. Bind-mounted, never copied.
-FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS ca-source
+FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS ca-source
 
 # The two runtime bases, as stages so Dependabot sees and updates their digests.
 FROM ubuntu:24.04@sha256:33ceb71981b602c1a7443a53469e4dba065f7503eab3078a2d7a57a2ab987517 AS ubuntu-runtime
