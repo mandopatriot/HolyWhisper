@@ -21,7 +21,13 @@ With every model in the cache, the server makes no outside requests at all.
 
 ## Library usage reports
 
-Every image sets `HF_HUB_DISABLE_TELEMETRY=1` and `PYANNOTE_METRICS_ENABLED=0`. The Hugging Face library then sends no usage pings with its downloads. pyannote.audio, in the nvidia-whisperx and full images, would otherwise send usage reports to otel.pyannote.ai for each model and pipeline load and each diarization run. Setting either variable to another value in your own compose file turns that library's reports back on.
+Three libraries in the images reported usage by default. None of them does now.
+
+- **OpenVINO**, in every image. Each `import openvino` sent a Google Analytics event through the openvino-telemetry package. The images no longer ship that package, and OpenVINO then uses a built-in stub that sends nothing. A build check fails if it comes back.
+- **pyannote.audio**, in the nvidia-whisperx and full images. It sent usage reports to otel.pyannote.ai for model and pipeline loads and diarization runs. The images set `PYANNOTE_METRICS_ENABLED=0`.
+- **huggingface_hub**, in every image. Its downloads added library and environment details to the request, and fetched a list of AI agent tools from huggingface.co/api/agent-harnesses. The images set `HF_HUB_DISABLE_TELEMETRY=1`, and a model download then makes only the download requests. huggingface_hub also checks for AI agent tools outside that setting, when it decides how to format terminal output. HolyWhisper doesn't use its command line or terminal output, and no such request showed up in testing, but that path isn't covered by the setting.
+
+Setting `PYANNOTE_METRICS_ENABLED` or `HF_HUB_DISABLE_TELEMETRY` to another value in your own compose file turns that library's reports back on.
 
 ## The dashboard
 
