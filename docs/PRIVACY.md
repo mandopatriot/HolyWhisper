@@ -9,8 +9,8 @@ The server makes outside requests to fetch model weights it doesn't have yet. Th
 | Host | What it fetches | Images |
 | --- | --- | --- |
 | huggingface.co | The Whisper weights (CTranslate2 and OpenVINO), Parakeet and Canary, and the speaker model | all |
-| huggingface.co | WhisperX's alignment models for languages other than the five below, and pyannote's diarization pipeline | nvidia-whisperx |
-| download.pytorch.org | WhisperX's alignment models for English, French, German, Spanish and Italian | nvidia-whisperx |
+| huggingface.co | WhisperX's alignment models for languages other than the five below, and pyannote's diarization pipeline | nvidia-whisperx, full |
+| download.pytorch.org | WhisperX's alignment models for English, French, German, Spanish and Italian | nvidia-whisperx, full |
 | github.com, raw.githubusercontent.com | The vocal isolation (UVR) models, and audio-separator's model list | all |
 | zenodo.org | The sound tagger's weights | all |
 | openaipublic.azureedge.net | The OpenAI Whisper weights, only with `ASR_ENGINE=OPENAI-WHISPER` | all |
@@ -21,7 +21,7 @@ With every model in the cache, the server makes no model requests at all.
 
 ## Library usage reports
 
-The nvidia-whisperx image includes pyannote.audio, which sends usage reports to otel.pyannote.ai by default. Each report covers a model or pipeline load, or the length of a file diarization ran on, with the number of speakers. It doesn't include audio, text or file names. Setting `PYANNOTE_METRICS_ENABLED=0` turns it off.
+The nvidia-whisperx and full images include pyannote.audio, which sends usage reports to otel.pyannote.ai by default. Each report covers a model or pipeline load, or the length of a file diarization ran on, with the number of speakers. It doesn't include audio, text or file names. Setting `PYANNOTE_METRICS_ENABLED=0` turns it off.
 
 ## The dashboard
 
