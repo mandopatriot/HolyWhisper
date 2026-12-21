@@ -3,13 +3,22 @@ const { test, expect } = require("@playwright/test");
 // Part 4 gap: the custom-themed Swagger UI (/docs) previously had only backend
 // string-assertion tests (test_server.py) and zero browser-level verification.
 test.describe("Real backend: /docs Swagger UI", () => {
-  test("Swagger UI mounts and lists the real app's routes", async ({ page }) => {
+  test("Swagger UI mounts and lists the real app's routes", async ({ page, baseURL }) => {
+    // /docs has no CDN fallback: every script, stylesheet and icon must come from the server itself.
+    const outside = [];
+    page.on("request", (request) => {
+      const url = new URL(request.url());
+      if (["http:", "https:"].includes(url.protocol) && url.origin !== new URL(baseURL).origin) {
+        outside.push(request.url());
+      }
+    });
     await page.goto("/docs");
     await expect(page.locator(".swagger-ui")).toBeVisible({ timeout: 10_000 });
 
     // Real routes must actually appear, not a placeholder/empty spec.
     await expect(page.getByText("/asr", { exact: false }).first()).toBeVisible({ timeout: 10_000 });
     await expect(page.getByText("/v1/audio/transcriptions", { exact: false }).first()).toBeVisible();
+    expect(outside).toEqual([]);
   });
 
   test("theme CSS is actually applied, not just linked", async ({ page }) => {
