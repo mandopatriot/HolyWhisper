@@ -41,7 +41,7 @@ logger = logging.getLogger(__name__)
 _ANY_EXCEPTION: tuple[type[Exception], ...] = (Exception,)
 _RATE = 16000
 _MIN_SPEECH_SEC = 1.0  # shorter Speech stretches from the tagger are not handed on
-_SPEECH_PAD_SEC = 1.0  # each side: whole shouted lines, not 1 s fragments the decoder runs together (#136)
+_SPEECH_PAD_SEC = 0.5  # each side: whole shouted lines, not 1 s fragments the decoder runs together (#136)
 
 #: Engines whose speech mask takes extra regions (extra_speech).
 _RECOVERING_ENGINES = frozenset({engine_registry.ENGINE_INTEL_WHISPER, engine_registry.ENGINE_FASTER_WHISPER})
