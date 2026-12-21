@@ -6,6 +6,8 @@ const HOST = "127.0.0.1";
 const PORT = 9614;
 
 const templateDir = path.resolve(__dirname, "../../modules/monitoring/templates");
+const fontDir = path.resolve(__dirname, "../../static/vendor/fonts");
+const fontTypes = { ".css": "text/css", ".woff2": "font/woff2" };
 const eventState = {
   statusCalls: 0,
   settingsSaves: [],
@@ -725,7 +727,7 @@ function buildDashboardHtml() {
 
   // Avoid network dependency for chart library in E2E.
   html = html.replace(
-    '<script src="https://cdn.jsdelivr.net/npm/apexcharts"></script>',
+    '<script src="/static/vendor/apexcharts/apexcharts.min.js"></script>',
     '<script src="/__apexcharts_stub.js"></script>'
   );
 
@@ -744,7 +746,7 @@ function buildAnalyticsHtml() {
   html = html.replace("/* {{ANALYTICS_CSS}} */", css);
   html = html.replace("// {{ANALYTICS_JS}}", js);
   html = html.replace(
-    '<script src="https://cdn.jsdelivr.net/npm/apexcharts"></script>',
+    '<script src="/static/vendor/apexcharts/apexcharts.min.js"></script>',
     '<script src="/__apexcharts_stub.js"></script>'
   );
 
@@ -988,6 +990,18 @@ const server = http.createServer((req, res) => {
   if (url.pathname === "/__events") {
     respondJson(res, eventState);
     return;
+  }
+
+  // The bundled fonts, as the app serves them. basename() keeps the lookup inside static/vendor/fonts.
+  if (url.pathname.startsWith("/static/vendor/fonts/")) {
+    const name = path.basename(url.pathname);
+    const type = fontTypes[path.extname(name)];
+    const file = path.join(fontDir, name);
+    if (type && fs.existsSync(file)) {
+      res.writeHead(200, { "Content-Type": type });
+      res.end(fs.readFileSync(file));
+      return;
+    }
   }
 
   if (url.pathname === "/__apexcharts_stub.js") {

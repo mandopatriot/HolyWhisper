@@ -178,20 +178,18 @@ if __name__ != "__mp_main__":
 
             return response
 
-    def _static_or_cdn(local_path: str, cdn_url: str) -> str:
-        """The bundled static asset's URL when it ships with the image, else the CDN copy."""
-        return f"/{local_path}" if os.path.exists(local_path) else cdn_url
-
     def _render_swagger_html(fastapi_app: FastAPI) -> str:
-        """Render the Swagger UI page, preferring bundled assets and adding the theme."""
+        """Render the Swagger UI page from the bundled assets and add the theme.
+
+        Every image copies the Swagger UI files into static/ (the Dockerfile's base stage), so the page
+        never falls back to a CDN: the browser makes no outside requests for /docs.
+        """
         res = get_swagger_ui_html(
             openapi_url=fastapi_app.openapi_url or "",
             title=fastapi_app.title + " - Swagger UI",
-            swagger_js_url=_static_or_cdn(
-                "static/swagger-ui-bundle.js", "https://cdn.jsdelivr.net/npm/swagger-ui-dist@5/swagger-ui-bundle.js"
-            ),
-            swagger_css_url=_static_or_cdn("static/swagger-ui.css", "https://cdn.jsdelivr.net/npm/swagger-ui-dist@5/swagger-ui.css"),
-            swagger_favicon_url=_static_or_cdn("static/favicon.png", "https://fastapi.tiangolo.com/img/favicon.png"),
+            swagger_js_url="/static/swagger-ui-bundle.js",
+            swagger_css_url="/static/swagger-ui.css",
+            swagger_favicon_url="/static/favicon.png",
         )
         html = bytes(res.body).decode("utf-8")
         if os.path.exists("static/swagger-theme.css"):

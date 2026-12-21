@@ -7,6 +7,8 @@ FROM zricethezav/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c
 FROM mcr.microsoft.com/powershell:7.5-ubuntu-24.04@sha256:042240d57ec9e47e511033b92625a8d95875ee5860af3015992c248b58a8be81 AS powershell-bin
 FROM node:24-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8 AS node-bin
 
+# The Swagger UI files /docs serves, from the same pinned image as the app's Dockerfile.
+FROM swaggerapi/swagger-ui:v5.36.0@sha256:a6c9dae9b7bf7aa691ad8cf76574d0a9c3c8ce6e0d3946d6bb55acc36f24c4e5 AS swagger-ui-source
 FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7 AS base
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
@@ -135,6 +137,10 @@ RUN --mount=type=cache,id=whisper-pro-asr-npm,target=/root/.npm,sharing=locked \
 
 # Copy the rest of the source code after dependency layers.
 COPY . .
+# /docs has no CDN fallback, so the real-backend e2e needs the bundled Swagger UI like the app image.
+COPY --from=swagger-ui-source /usr/share/nginx/html/swagger-ui.css ./static/swagger-ui.css
+COPY --from=swagger-ui-source /usr/share/nginx/html/swagger-ui-bundle.js ./static/swagger-ui-bundle.js
+COPY --from=swagger-ui-source /usr/share/nginx/html/favicon-32x32.png ./static/favicon.png
 
 # Drop any leaked bytecode caches so inspect/co_filename cannot retain host paths.
 RUN find /app -type d -name '__pycache__' -prune -exec rm -rf {} + \

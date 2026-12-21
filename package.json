@@ -10,7 +10,7 @@
     "lint:html": "htmlhint --config .config/.htmlhintrc \"modules/monitoring/templates/*.html\" && html-validate --config .config/.htmlvalidate.json --max-warnings 0 \"modules/monitoring/templates/*.html\"",
     "lint:js": "eslint --config .config/eslint.config.cjs --cache --cache-location /var/cache/whisper-pro-asr-tools/eslint/lint-js.cache --max-warnings 0 --no-inline-config --report-unused-disable-directives modules/monitoring/templates/**/*.js tests/js/**/*.js",
     "lint:js:complexity": "eslint --config .config/eslint.config.cjs --cache --cache-location /var/cache/whisper-pro-asr-tools/eslint/lint-js-complexity.cache --max-warnings 0 --no-inline-config --report-unused-disable-directives modules/monitoring/templates/dashboard/**/*.js modules/monitoring/templates/analytics/**/*.js",
-    "lint:css": "stylelint --config .config/.stylelintrc.json --cache --cache-location /var/cache/whisper-pro-asr-tools/stylelint/cache --max-warnings 0 --report-needless-disables --report-invalid-scope-disables --report-descriptionless-disables \"static/**/*.css\" \"modules/monitoring/templates/**/*.css\"",
+    "lint:css": "stylelint --config .config/.stylelintrc.json --cache --cache-location /var/cache/whisper-pro-asr-tools/stylelint/cache --max-warnings 0 --report-needless-disables --report-invalid-scope-disables --report-descriptionless-disables --ignore-pattern static/swagger-ui.css \"static/**/*.css\" \"modules/monitoring/templates/**/*.css\"",
     "lint:toml": "taplo fmt --config .config/.taplo.toml --check && taplo lint --config .config/.taplo.toml",
     "test:js": "vitest run --config .config/vitest.config.cjs --coverage",
     "test:e2e": "playwright test --config .config/playwright.config.cjs",

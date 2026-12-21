@@ -11,6 +11,20 @@ FW, INTEL, OPENAI = "FASTER-WHISPER", "INTEL-WHISPER", "OPENAI-WHISPER"
 DEFAULT = "Systran/faster-whisper-large-v3"
 
 
+@pytest.fixture(autouse=True)
+def _reset_provisioning_state():
+    """Provisioning state is module-global; reset it around every test.
+
+    provision_models() returns early once MODEL_READY is set, so a flag left set by an earlier test
+    on the same xdist worker made the provisioning test below see no download at all.
+    """
+    for event in (model_provisioning.MODEL_READY, model_provisioning.PROVISION_COMPLETE, model_provisioning.PROVISION_STARTED):
+        event.clear()
+    yield
+    for event in (model_provisioning.MODEL_READY, model_provisioning.PROVISION_COMPLETE, model_provisioning.PROVISION_STARTED):
+        event.clear()
+
+
 @pytest.mark.parametrize(
     ("asr_model_set", "engine", "device", "turbo"),
     [

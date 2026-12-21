@@ -58,6 +58,9 @@ ENV PIP_DEFAULT_TIMEOUT=1800
 ENV POETRY_VIRTUALENVS_CREATE=false
 
 ENV HF_HOME=/app/model_cache/huggingface
+# No usage reports from libraries: huggingface_hub's telemetry pings, and pyannote.audio's usage
+# metrics (on by default, sent to otel.pyannote.ai; the nvidia-whisperx and full images ship it).
+ENV HF_HUB_DISABLE_TELEMETRY=1 PYANNOTE_METRICS_ENABLED=0
 
 # Application code
 COPY modules/ ./modules/
@@ -134,11 +137,14 @@ RUN --mount=type=cache,target=/root/.cache \
   # still importable.
   python3 -m pip uninstall -y diffq && \
   python3 -c "import importlib.util, sys; sys.exit(importlib.util.find_spec('diffq') is not None)" && \
+  # openvino-telemetry sent a Google Analytics event on every `import openvino`. Without it, ovc uses
+  # its own no-op stub (scripts/docker/verify_no_openvino_telemetry.sh, run in every target).
+  python3 -m pip uninstall -y openvino-telemetry && \
   # Every installed package's requirements are met, apart from the ones removed on purpose above.
   # One known mismatch: torch 2.13's cuda-toolkit extras pin cuBLAS 13.1.1.3 and NVRTC 13.0.88,
   # while cuDNN and cuSOLVER pull the newest 13.x, so poetry.lock holds both and installs the newer
   # (same CUDA 13 major, ABI-compatible). Exact versions only; resolve at the RTX 5080 check.
-  python3 /usr/local/build/check_requirements.py --allow-missing diffq 'onnxruntime*' \
+  python3 /usr/local/build/check_requirements.py --allow-missing diffq 'onnxruntime*' openvino-telemetry \
     --allow-version-mismatch 'nvidia-cublas:==13.1.1.3.*:13.6.1.10' 'nvidia-cuda-nvrtc:==13.0.88.*:13.3.33' && \
   # UVR's torch path loads the Torch CUDA dependency set dynamically, including NCCL,
   # cuSPARSELt, and NVSHMEM. Keep the set intact even for a single-GPU model.
@@ -179,11 +185,14 @@ RUN --mount=type=cache,target=/root/.cache \
   # still importable.
   python3 -m pip uninstall -y diffq && \
   python3 -c "import importlib.util, sys; sys.exit(importlib.util.find_spec('diffq') is not None)" && \
+  # openvino-telemetry sent a Google Analytics event on every `import openvino`. Without it, ovc uses
+  # its own no-op stub (scripts/docker/verify_no_openvino_telemetry.sh, run in every target).
+  python3 -m pip uninstall -y openvino-telemetry && \
   # Every installed package's requirements are met, apart from the ones removed on purpose above.
   # One known mismatch: torch 2.13's cuda-toolkit extras pin cuBLAS 13.1.1.3 and NVRTC 13.0.88,
   # while cuDNN and cuSOLVER pull the newest 13.x, so poetry.lock holds both and installs the newer
   # (same CUDA 13 major, ABI-compatible). Exact versions only; resolve at the RTX 5080 check.
-  python3 /usr/local/build/check_requirements.py --allow-missing diffq 'onnxruntime*' \
+  python3 /usr/local/build/check_requirements.py --allow-missing diffq 'onnxruntime*' openvino-telemetry \
     --allow-version-mismatch 'nvidia-cublas:==13.1.1.3.*:13.6.1.10' 'nvidia-cuda-nvrtc:==13.0.88.*:13.3.33' && \
   # Required by no installed package and never imported unguarded (transformers only sets its
   # log level in logging_setup); Cython was diffq's build-time tool. ~93MB, in this same layer.
@@ -297,7 +306,8 @@ ENV WHISPER_IMAGE_EDITION=cpu
 ENV ENABLE_VOCAL_SEPARATION=false
 COPY --from=ort-builder /out/cpu /app/libs/cpu
 USER root
-RUN /usr/local/build/strip_build_artifacts.sh && /usr/local/build/verify_mdx_without_diffq.sh
+RUN /usr/local/build/strip_build_artifacts.sh && /usr/local/build/verify_mdx_without_diffq.sh \
+  && /usr/local/build/verify_no_openvino_telemetry.sh
 ENTRYPOINT ["/usr/local/bin/holywhisper-entrypoint"]
 EXPOSE 9000
 # The commit this image was built from (shown as "build" in / and /status). Last, so a new
@@ -314,7 +324,8 @@ ENV ASR_ENGINE=INTEL-WHISPER ASR_DEVICE=AUTO INTEL_WORD_TIMESTAMPS=true ENABLE_V
 COPY --from=ort-builder /out/cpu /app/libs/cpu
 COPY --from=ort-builder /out/intel /app/libs/intel
 USER root
-RUN /usr/local/build/strip_build_artifacts.sh && /usr/local/build/verify_mdx_without_diffq.sh
+RUN /usr/local/build/strip_build_artifacts.sh && /usr/local/build/verify_mdx_without_diffq.sh \
+  && /usr/local/build/verify_no_openvino_telemetry.sh
 ENTRYPOINT ["/usr/local/bin/holywhisper-entrypoint"]
 EXPOSE 9000
 # The commit this image was built from (shown as "build" in / and /status). Last, so a new
@@ -330,7 +341,8 @@ COPY --from=ort-builder /out/cpu /app/libs/cpu
 COPY --from=ort-builder /out/nvidia /app/libs/nvidia
 USER root
 RUN /usr/local/build/strip_build_artifacts.sh && /usr/local/build/verify_mdx_without_diffq.sh \
-  && /usr/local/build/verify_uvr_cuda_provider.sh
+  && /usr/local/build/verify_uvr_cuda_provider.sh \
+  && /usr/local/build/verify_no_openvino_telemetry.sh
 ENTRYPOINT ["/usr/local/bin/holywhisper-entrypoint"]
 EXPOSE 9000
 # The commit this image was built from (shown as "build" in / and /status). Last, so a new
@@ -347,7 +359,8 @@ COPY --from=ort-builder /out/nvidia /app/libs/nvidia
 COPY --from=ort-builder /out/intel /app/libs/intel
 USER root
 RUN /usr/local/build/strip_build_artifacts.sh && /usr/local/build/verify_mdx_without_diffq.sh \
-  && /usr/local/build/verify_uvr_cuda_provider.sh
+  && /usr/local/build/verify_uvr_cuda_provider.sh \
+  && /usr/local/build/verify_no_openvino_telemetry.sh
 ENTRYPOINT ["/usr/local/bin/holywhisper-entrypoint"]
 EXPOSE 9000
 # The commit this image was built from (shown as "build" in / and /status). Last, so a new
@@ -369,7 +382,8 @@ COPY --from=whisperx-libs /out/whisperx /app/libs/whisperx
 ENV WHISPERX_LIB_PATH=/app/libs/whisperx
 USER root
 RUN /usr/local/build/strip_build_artifacts.sh && /usr/local/build/verify_mdx_without_diffq.sh \
-  && /usr/local/build/verify_uvr_cuda_provider.sh
+  && /usr/local/build/verify_uvr_cuda_provider.sh \
+  && /usr/local/build/verify_no_openvino_telemetry.sh
 # Same executable-stack audit the full target runs; WhisperX ships the libraries it covers.
 RUN /usr/local/build/clear_execstack.sh
 USER root
@@ -390,7 +404,8 @@ CMD ["python3", "holywhisper.py"]
 FROM intel AS intel-xpu
 ENV WHISPER_IMAGE_EDITION=intel-xpu
 USER root
-RUN --mount=type=cache,target=/root/.cache /usr/local/build/install_xpu_torch.sh
+RUN --mount=type=cache,target=/root/.cache /usr/local/build/install_xpu_torch.sh \
+  && /usr/local/build/verify_no_openvino_telemetry.sh
 ENTRYPOINT ["/usr/local/bin/holywhisper-entrypoint"]
 EXPOSE 9000
 # The commit this image was built from (shown as "build" in / and /status). Last, so a new
@@ -416,7 +431,8 @@ ENV WHISPERX_LIB_PATH=/app/libs/whisperx
 USER root
 RUN /usr/local/build/verify_ort_provider_links.sh
 RUN /usr/local/build/strip_build_artifacts.sh && /usr/local/build/verify_mdx_without_diffq.sh \
-  && /usr/local/build/verify_uvr_cuda_provider.sh
+  && /usr/local/build/verify_uvr_cuda_provider.sh \
+  && /usr/local/build/verify_no_openvino_telemetry.sh
 RUN /usr/local/build/clear_execstack.sh
 ENTRYPOINT ["/usr/local/bin/holywhisper-entrypoint"]
 EXPOSE 9000
