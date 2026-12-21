@@ -172,7 +172,7 @@ def test_a_faster_whisper_without_the_vad_hook_warns_once_and_decodes_as_before(
             with extra_speech.faster_whisper_vad([{"start": 5.0, "end": 6.0}]):
                 assert getattr(extra_speech._LOCAL, "regions", None) is None
         assert extra_speech.faster_whisper_reachable() is False
-    assert caplog.text.count("SUNG_LINES_RECOVER can't reach faster-whisper's VAD") == 1
+    assert caplog.text.count("SUNG_LINES_RECOVER and SUNG_LINES_RECOVER_SPEECH can't reach faster-whisper's VAD") == 1
 
 
 def test_a_missing_faster_whisper_is_simply_unreachable():

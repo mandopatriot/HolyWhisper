@@ -82,7 +82,7 @@ class FasterWhisperEngine(BaseASREngine):
         #: report, so with isolation on -- the default -- the dashboard's ASR chip fell back
         #: to predicting from configuration on the most common engine in the project.
         self.device = self._loaded_device(options.device)
-        if config_sung.SUNG_LINES_RECOVER > 0:
+        if config_sung.SUNG_LINES_RECOVER > 0 or config_sung.SUNG_LINES_RECOVER_SPEECH > 0:
             extra_speech.faster_whisper_reachable()  # warns at load when a faster-whisper update moved the VAD hook
 
     def _loaded_device(self, requested: str) -> str:

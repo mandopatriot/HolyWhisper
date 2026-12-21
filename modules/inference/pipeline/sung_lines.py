@@ -17,6 +17,7 @@ A request may name its own mode with ``sung_lines=auto|always|never``.
 ``SUNG_LINES_RECOVER``: where ``auto`` acts, :func:`prepare` runs the tagger before the decode
 instead of after it, and the seconds it hears as singing are decoded although the speech VAD
 left them out (``extra_speech``); :func:`apply` then reuses the same tags.
+``SUNG_LINES_RECOVER_SPEECH`` adds the stretches where it hears speech the same way.
 
 A failure here never fails the transcription: the segments are returned as decoded.
 """
@@ -39,6 +40,8 @@ logger = logging.getLogger(__name__)
 # Deliberately broad handlers catch through this name: pylint flags a bare `except Exception` and inline disables are banned.
 _ANY_EXCEPTION: tuple[type[Exception], ...] = (Exception,)
 _RATE = 16000
+_MIN_SPEECH_SEC = 1.0  # shorter Speech stretches from the tagger are not handed on
+_SPEECH_PAD_SEC = 0.5  # each side: whole shouted lines, not 1 s fragments the decoder runs together (#136)
 
 #: Engines whose speech mask takes extra regions (extra_speech).
 _RECOVERING_ENGINES = frozenset({engine_registry.ENGINE_INTEL_WHISPER, engine_registry.ENGINE_FASTER_WHISPER})
@@ -71,14 +74,17 @@ def prepare(mix_path: Optional[str], stem_path: Optional[str], pause: Optional[C
     :class:`Prepared`, and :func:`apply` tags after the decode as it always did, so nothing
     delays the start of decoding there.
     """
-    floor = config_sung.SUNG_LINES_RECOVER
-    if floor <= 0 or not _voices_from(mix_path, stem_path) or not _takes_regions(model):
+    if not _recovering() or not _voices_from(mix_path, stem_path) or not _takes_regions(model):
         return Prepared()
     try:
-        return _prepared(mix_path, floor, pause)
+        return _prepared(mix_path, pause)
     except _ANY_EXCEPTION as exc:
         logger.warning("[Sung] Sung lines not recovered: %s: %s", type(exc).__name__, exc)
         return Prepared()
+
+
+def _recovering() -> bool:
+    return config_sung.SUNG_LINES_RECOVER > 0 or config_sung.SUNG_LINES_RECOVER_SPEECH > 0
 
 
 def _takes_regions(model: Any) -> bool:
@@ -86,14 +92,16 @@ def _takes_regions(model: Any) -> bool:
     return model is None or getattr(model, "engine_type", "") in _RECOVERING_ENGINES
 
 
-def _prepared(mix_path: str, floor: float, pause: Optional[Callable[[], Any]]) -> Prepared:
+def _prepared(mix_path: str, pause: Optional[Callable[[], Any]]) -> Prepared:
     started = time.monotonic()
     steps = _steps(mix_path, True, pause)
     if steps is None:
         return Prepared(short=True)
-    regions = sung_seconds(steps, config_sung.SUNG_LINES_RATIO, floor, config_sung.SUNG_LINES_TAGGER_STEP_SEC)
+    step_sec, floor = config_sung.SUNG_LINES_TAGGER_STEP_SEC, config_sung.SUNG_LINES_RECOVER
+    sung = sung_seconds(steps, config_sung.SUNG_LINES_RATIO, floor, step_sec) if floor > 0 else []
+    regions = extra_speech.joined(sung, speech_seconds(steps, config_sung.SUNG_LINES_RECOVER_SPEECH, step_sec))
     logger.info(
-        "[Sung] Sung seconds for the speech mask: %d stretches, %.0f s of singing (%.1f s)",
+        "[Sung] Sung seconds and tagged speech for the speech mask: %d stretches, %.0f s (%.1f s)",
         len(regions),
         sum(r["end"] - r["start"] for r in regions),
         time.monotonic() - started,
@@ -104,9 +112,22 @@ def _prepared(mix_path: str, floor: float, pause: Optional[Callable[[], Any]]) -
 def sung_seconds(steps: Any, ratio: float, floor: float, step_sec: float) -> list:
     """The steps where Singing stands at ``ratio`` or more against Speech and is at least ``floor``, joined into spans."""
     steps = np.asarray(steps, dtype=np.float64).reshape(-1, 2)
-    sung = np.flatnonzero((sung_rule.sung_ratio(steps) >= ratio) & (steps[:, 1] >= floor))
+    return _spans(np.flatnonzero((sung_rule.sung_ratio(steps) >= ratio) & (steps[:, 1] >= floor)), step_sec)
+
+
+def speech_seconds(steps: Any, floor: float, step_sec: float) -> list:
+    """The stretches of at least a second where Speech is at least ``floor``, padded and joined; none when ``floor`` is 0."""
+    if floor <= 0:
+        return []
+    steps = np.asarray(steps, dtype=np.float64).reshape(-1, 2)
+    spans = [span for span in _spans(np.flatnonzero(steps[:, 0] >= floor), step_sec) if span["end"] - span["start"] >= _MIN_SPEECH_SEC]
+    return extra_speech.padded(spans, _SPEECH_PAD_SEC, len(steps) * step_sec)
+
+
+def _spans(picked: Any, step_sec: float) -> list:
+    """The picked step indices as joined ``{"start", "end"}`` spans in seconds."""
     spans: list = []
-    for k in sung:
+    for k in picked:
         start = round(float(k) * step_sec, 3)
         if spans and spans[-1]["end"] >= start:
             spans[-1]["end"] = round(float(k + 1) * step_sec, 3)

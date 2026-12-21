@@ -165,6 +165,7 @@ Every environment variable the service reads, one row each. A setting already de
 | `SUNG_LINES_MIN_RUN_SEC` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `SUNG_LINES_RATIO` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `SUNG_LINES_RECOVER` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `SUNG_LINES_RECOVER_SPEECH` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `SUNG_LINES_TAGGER_STEP_SEC` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 
 ## Vocal separation (UVR)
