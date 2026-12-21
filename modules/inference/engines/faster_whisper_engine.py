@@ -74,6 +74,8 @@ def _ensure_ct2_weights(model_id: str) -> str:
         return model_id
     if os.path.isdir(model_id):
         return _existing_ct2_dir(model_id)
+    if os.path.exists(model_id):
+        raise RuntimeError(f"CTranslate2 weights must be a directory, not a file: {model_id}")
     return _provision_ct2_dir(model_id)
 
 

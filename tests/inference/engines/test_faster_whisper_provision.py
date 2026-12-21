@@ -61,3 +61,15 @@ def test_an_openvino_dir_is_refused(tmp_path):
 def test_an_existing_ct2_dir_is_loaded_as_is(tmp_path):
     with mock.patch.object(fwe.model_integrity, "verify_openvino_model_dir", return_value=False):
         assert fwe._ensure_ct2_weights(str(tmp_path)) == str(tmp_path)
+
+
+def test_a_file_where_the_weights_should_be_is_refused(tmp_path):
+    weights = tmp_path / "whisper"
+    weights.write_text("not a model", encoding="utf-8")
+    with (
+        mock.patch.object(fwe.config, "CT2_CACHE_DIR", str(weights)),
+        mock.patch.object(fwe.model_provisioning, "ensure_ct2_whisper") as ensure,
+        pytest.raises(RuntimeError, match="directory"),
+    ):
+        fwe._ensure_ct2_weights(str(weights))
+    ensure.assert_not_called()
