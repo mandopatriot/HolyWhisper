@@ -352,7 +352,8 @@ class IntelWhisperEngine:
 
         try:
             logger.info("[Intel] Detecting: Beam: %d, Timestamps: True", gen_config.num_beams)
-            result = intel_loop_redecode.redecoded(self, chunk_audio, gen_config, intel_beam.generate(self, chunk_audio, gen_config))
+            raw = intel_beam.generate(self, chunk_audio, gen_config)  # timing_corrects: vad_filter on and the VAD found speech
+            result = intel_loop_redecode.redecoded(self, chunk_audio, gen_config, raw, masked=words_ctx.timing_corrects)
             res_segments, res_info = self._parse_response(result, info.language)
 
             if lock_language:

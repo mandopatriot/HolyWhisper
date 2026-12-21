@@ -216,6 +216,7 @@ services:
       - INTEL_WINDOW_PAD_SEC=${INTEL_WINDOW_PAD_SEC:-1.0}
       # Decode a decoder loop (6+ identical segments of 2 s or less in a row) again as its own clip.
       - INTEL_LOOP_REDECODE=${INTEL_LOOP_REDECODE:-true}
+      - INTEL_HOLE_REDECODE=${INTEL_HOLE_REDECODE:-true}
       # Beam search (ASR_BEAM_SIZE) on an Intel GPU instead of greedy; measure before enabling.
       - INTEL_GPU_BEAM_SEARCH=${INTEL_GPU_BEAM_SEARCH:-false}
       # Beam search's loop guard: no_repeat_ngram_size (0 = unset); greedy uses the penalty.

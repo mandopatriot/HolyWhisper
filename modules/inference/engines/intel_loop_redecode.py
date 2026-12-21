@@ -16,6 +16,7 @@ from typing import Any, List
 
 from modules.core import config_intel
 from modules.inference.engines import intel_flat_redecode as flat
+from modules.inference.engines import intel_hole_redecode
 
 #: Identical segments in a row that make a loop ("Customers." x4 is real shouting).
 LOOP_MIN_SEGMENTS = 6
@@ -78,6 +79,7 @@ def repair(engine: Any, audio: Any, gen_config: Any, result: Any) -> Any:
     return flat.repair_spans((engine, audio, gen_config), result, spans, ("decoder loop", accepted))
 
 
-def redecoded(engine: Any, audio: Any, gen_config: Any, result: Any) -> Any:
-    """A chunk's ``generate()`` result with its loops, then its lowercase streams, decoded again where accepted."""
+def redecoded(engine: Any, audio: Any, gen_config: Any, result: Any, masked: bool = False) -> Any:
+    """A chunk's ``generate()`` result with its skipped stretches (``masked`` audio only), loops, then lowercase streams decoded again."""
+    result = intel_hole_redecode.repair(engine, audio, gen_config, result, masked)
     return flat.repair(engine, audio, gen_config, repair(engine, audio, gen_config, result))
