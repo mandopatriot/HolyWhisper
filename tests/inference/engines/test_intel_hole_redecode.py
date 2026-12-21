@@ -21,7 +21,8 @@ def _audio(seconds, silent=()):
     """``seconds`` of non-zero audio, zeroed over each ``(start, end)`` in ``silent`` (the mask)."""
     audio = np.full(int(seconds * RATE), 0.1, dtype=np.float32)
     for start, end in silent:
-        audio[int(start * RATE) : int(end * RATE)] = 0.0
+        first, last = int(start * RATE), int(end * RATE)
+        audio[first:last] = 0.0
     return audio
 
 
