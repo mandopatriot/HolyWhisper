@@ -130,12 +130,14 @@ class ChunkWords:
     ``file_time``: a decoded-timeline time on the file's timeline, for log lines; on the
     compact timeline that undoes the joining. ``timing_corrects``: whether segment timing
     will run on these segments (vad_filter on and VAD found speech), which is the only thing
-    that can use a drifted run's kept words.
+    that can use a drifted run's kept words. ``masked``: whether the speech mask is on (the
+    skipped-stretch re-decode runs only then).
     """
 
     ends: tuple[float, ...] = (math.inf,)
     file_time: Callable[[float], float] = _same_time
     timing_corrects: bool = True
+    masked: bool = False
 
 
 #: The top-level response field that says how much of the DTW lead the server has already
