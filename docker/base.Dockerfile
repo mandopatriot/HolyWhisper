@@ -39,7 +39,7 @@ COPY --chmod=755 scripts/docker/apt_snapshot.sh /usr/local/bin/apt-snapshot
 RUN --mount=type=bind,from=ca-source,source=/etc/ssl/certs/ca-certificates.crt,target=/run/ca-bootstrap.crt \
   apt-snapshot "${UBUNTU_SNAPSHOT}"
 
-ARG FFMPEG_VERSION=9.0.2
+ARG FFMPEG_VERSION=9.0.3
 ARG FFMPEG_TARBALL=ffmpeg-${FFMPEG_VERSION}.tar.xz
 ARG FFMPEG_URL=https://ffmpeg.org/releases/${FFMPEG_TARBALL}
 ARG FFMPEG_SIG_URL=${FFMPEG_URL}.asc
@@ -75,7 +75,7 @@ RUN ./configure --prefix=/usr/local --disable-debug --disable-doc --disable-stat
 FROM scratch AS ffmpeg
 ARG UBUNTU_SNAPSHOT
 ARG APT_SOURCE
-ARG FFMPEG_VERSION=9.0.2
+ARG FFMPEG_VERSION=9.0.3
 COPY --from=ffmpeg-build /usr/local/bin/ff* /usr/local/bin/
 COPY --from=ffmpeg-build /usr/local/lib/libav* /usr/local/lib/libsw* /usr/local/lib/
 COPY --from=ffmpeg-build /usr/local/include/libav* /usr/local/include/libsw* /usr/local/include/
