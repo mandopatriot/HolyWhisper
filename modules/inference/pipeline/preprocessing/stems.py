@@ -30,7 +30,7 @@ def resolve_stem_path(path_value, candidate_dirs: list[str], cache_dir: str) -> 
 
 def note_isolation_skipped(audio_path, reason: str) -> None:
     """Log why isolation was skipped and keep the reason for the request's task (see take_isolation_skip)."""
-    # Basename only: WARNING lines become Sentry breadcrumbs, and redact() scrubs file names there too.
+    # Basename only, so the WARNING line names no directory.
     logger.warning("[UVR] Isolation skipped for %s: %s. Using the unseparated audio.", os.path.basename(str(audio_path)), reason)
     utils.THREAD_CONTEXT.isolation_skip_reason = reason
 

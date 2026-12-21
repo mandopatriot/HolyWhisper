@@ -161,20 +161,6 @@ async def test_holywhisper_lifespan_testing_false(holywhisper):
             mock_telemetry.assert_called_once()
 
 
-@pytest.mark.anyio
-async def test_lifespan_tags_the_image_edition_as_build_target(holywhisper, monkeypatch):
-    """Published images set WHISPER_IMAGE_EDITION only; startup must still tag the build target."""
-    monkeypatch.delenv("BUILD_TARGET", raising=False)
-    monkeypatch.setenv("WHISPER_IMAGE_EDITION", "cpu")
-    mock_app = mock.MagicMock()
-    mock_app.state.testing = True
-    with mock.patch("modules.inference.runtime.model_manager.init_pool"):
-        with mock.patch("modules.monitoring.error_reporting.set_runtime_context") as set_context:
-            async with holywhisper.lifespan(mock_app):
-                pass
-    assert set_context.call_args.kwargs["build_target"] == "cpu"
-
-
 def test_custom_swagger_ui_html_uses_local_static_assets(holywhisper):
     """Swagger UI should use local static assets when they exist."""
     app = holywhisper.create_app(testing=True)

@@ -123,14 +123,6 @@ services:
       # Older name for API_KEY, used when API_KEY is empty (security.get_api_key).
       - WHISPER_API_KEY=${WHISPER_API_KEY:-}
       - ADMIN_API_KEY=${ADMIN_API_KEY:-}
-      # Sentry crash reporting + analytics events are OFF by default in this build (docs/OBSERVABILITY.md):
-      # nothing is sent unless SENTRY_DSN names your own Sentry project. With a DSN set,
-      # SENTRY_ENABLED=false (or the dashboard Settings switch) turns it off again.
-      - SENTRY_ENABLED=${SENTRY_ENABLED:-}
-      - SENTRY_DSN=${SENTRY_DSN:-}
-      - SENTRY_ENVIRONMENT=${SENTRY_ENVIRONMENT:-production}
-      - SENTRY_TRACES_SAMPLE_RATE=${SENTRY_TRACES_SAMPLE_RATE:-0.0}
-      - SENTRY_PROFILES_SAMPLE_RATE=${SENTRY_PROFILES_SAMPLE_RATE:-0.0}
 
       # --- [ENGINE CONFIGURATION] ---
       # Hardware Target: AUTO (Resolves CUDA -> AMD -> Intel GPU -> Intel NPU -> CPU),

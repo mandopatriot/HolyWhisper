@@ -1,4 +1,3 @@
-dashboard/core/error_reporter.js
 dashboard/core/state.js
 dashboard/core/utils.js
 dashboard/features/charts.js

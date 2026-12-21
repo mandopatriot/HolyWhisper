@@ -241,14 +241,3 @@ Every environment variable the service reads, one row each. A setting already de
 | Variable | Default | Description |
 | --- | --- | --- |
 | `WHISPER_LEGACY_STATE_DIR` | — | Described in [SETUP.md, Method 2: Local Build](SETUP.md#method-2-local-build). |
-
-## Crash reporting (Sentry)
-
-| Variable | Default | Description |
-| --- | --- | --- |
-| `BUILD_TARGET` | *(unset)* | Overrides the build target reported to Sentry as `server_name`; unset, the image's `WHISPER_IMAGE_EDITION` is used. |
-| `SENTRY_DSN` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
-| `SENTRY_ENABLED` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
-| `SENTRY_ENVIRONMENT` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
-| `SENTRY_PROFILES_SAMPLE_RATE` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
-| `SENTRY_TRACES_SAMPLE_RATE` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |

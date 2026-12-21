@@ -29,8 +29,8 @@ full history of both is kept here.
 - **Bazarr-compatible.** The same `/asr` endpoint Bazarr's Whisper provider uses, plus
   language detection.
 - **Private by default.** Your audio and transcripts stay on your server; the only outside
-  traffic is the model download on first start. Error reporting sends nothing unless you set
-  `SENTRY_DSN` to your own Sentry project.
+  traffic is the model download on first start. There is no crash reporting or telemetry, and
+  [docs/PRIVACY.md](docs/PRIVACY.md) lists every outside request.
 
 ## Quick start
 
