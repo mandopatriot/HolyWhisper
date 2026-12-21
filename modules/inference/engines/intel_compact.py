@@ -211,18 +211,34 @@ def map_segment(segment: Any, table: List[tuple]) -> Any:
     A segment spanning a join would otherwise cover the removed gap; with words, its end is
     its last word's end.
     """
-    words = [_map_word(word, table) for word in (getattr(segment, "words", None) or [])] or None
+    raw_words = getattr(segment, "words", None) or []
+    words = [_map_word(word, table) for word in raw_words] or None
     seg_start, seg_end = float(segment.start), float(segment.end)
     start, index, moved = span_start(seg_start, seg_end, table)
     end = to_original(seg_end, table, is_end=True)
     if moved:
         end = _moved_end(end, start, seg_end - seg_start, region_end(index, table))
+    start = _start_at_first_word(start, index, raw_words, words, table)
     return intel_timing.replace_fields(segment, start=start, end=round(_segment_end(end, start, words), 3), words=words)
+
+
+def _start_at_first_word(start: float, index: int, raw_words: list, words: list | None, table: List[tuple]) -> float:
+    """The first word's start when it sits in a later region than the segment's start.
+
+    A segment that begins in one region and whose words are all spoken past a join started up
+    to minutes early on the file's timeline (10 Cloverfield Lane: "this is the common area"
+    13 s before it was said). Its first word knows where the speech is.
+    """
+    if not words:
+        return start
+    _, first_index, _ = span_start(float(raw_words[0].start), float(raw_words[0].end), table)
+    return float(words[0].start) if first_index > index else start
 
 
 def _segment_end(end: float, start: float, words: list | None) -> float:
     if words and float(words[-1].end) > start:
-        end = min(end, float(words[-1].end))
+        # An end at or before the start (a decoded end short of a word moved past a join) is the last word's.
+        end = min(end, float(words[-1].end)) if end > start else float(words[-1].end)
     return max(end, start)
 
 
