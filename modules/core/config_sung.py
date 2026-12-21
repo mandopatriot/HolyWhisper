@@ -83,6 +83,10 @@ SUNG_LINES_MARK_SHORT_RATIO = config_paths.float_env("SUNG_LINES_MARK_SHORT_RATI
 #: only where their speech VAD masks the audio (extra_speech). 0 turns this off. Measured in
 #: docs/TUNING.md.
 SUNG_LINES_RECOVER = config_paths.float_env("SUNG_LINES_RECOVER", 0.1, minimum=0.0, maximum=1.0)
+#: Recover dialogue the speech mask hides, on the same requests: every stretch of at least a second
+#: where the tagger hears Speech at least this on the mix is decoded too. Silero on the vocal stem
+#: drops shouted and quiet talk (#136). 0 turns this off.
+SUNG_LINES_RECOVER_SPEECH = config_paths.float_env("SUNG_LINES_RECOVER_SPEECH", 0.3, minimum=0.0, maximum=1.0)
 #: ``auto`` leaves shorter audio alone: a clip or one piece of a file has too little dialogue
 #: to know the speakers by, and a client that sends a file in pieces gets each piece judged
 #: without the others.

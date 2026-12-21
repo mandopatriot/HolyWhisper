@@ -24,6 +24,7 @@ def _defaults():
         SUNG_LINES="auto",
         SUNG_LINES_RATIO=-0.75,
         SUNG_LINES_RECOVER=0.1,
+        SUNG_LINES_RECOVER_SPEECH=0.0,
         SUNG_LINES_MIN_AUDIO_SEC=600.0,
         SUNG_LINES_TAGGER_STEP_SEC=1.0,
     ):
@@ -56,6 +57,40 @@ def test_sung_seconds_with_gaps_are_separate_stretches():
     assert sung_lines.sung_seconds(steps, -0.75, 0.1, 1.0) == [{"start": 0.0, "end": 1.0}, {"start": 2.0, "end": 3.0}]
 
 
+def test_speech_seconds_are_the_stretches_of_a_second_or_more_over_the_floor_padded():
+    """Steps 0 and 4 are speech over 0.5, each padded 1 s inside the 5 s; at 0.6 only step 0; half-second steps need two in a row."""
+    assert sung_lines.speech_seconds(_STEPS, 0.5, 1.0) == [{"start": 0.0, "end": 2.0}, {"start": 3.0, "end": 5.0}]
+    assert sung_lines.speech_seconds(_STEPS, 0.6, 1.0) == [{"start": 0.0, "end": 2.0}]
+    assert not sung_lines.speech_seconds(_STEPS, 0.5, 0.5)
+    assert sung_lines.speech_seconds(np.array([[0.4, 0.0], [0.4, 0.0], [0.0, 0.0]]), 0.3, 0.5) == [{"start": 0.0, "end": 1.5}]
+
+
+def test_the_pad_joins_stretches_less_than_two_seconds_apart():
+    """A shouted line the tagger hears in two pieces goes to the decoder whole (Cloverfield 1:22)."""
+    steps = np.array([[0.5, 0.0], [0.1, 0.0], [0.5, 0.0], [0.1, 0.0], [0.1, 0.0], [0.1, 0.0], [0.5, 0.0]])
+    assert sung_lines.speech_seconds(steps, 0.3, 1.0) == [{"start": 0.0, "end": 4.0}, {"start": 5.0, "end": 7.0}]
+
+
+def test_speech_seconds_off_at_zero():
+    """A floor of 0 hands on nothing, although every step has Speech at least 0."""
+    assert not sung_lines.speech_seconds(_STEPS, 0.0, 1.0)
+
+
+def test_prepare_hands_on_tagged_speech_joined_with_the_sung_seconds(tagger, caplog):
+    """Speech at steps 0 and 4, padded, joins the sung seconds 1-3 into one region."""
+    with mock.patch.object(config_sung, "SUNG_LINES_RECOVER_SPEECH", 0.5), caplog.at_level(logging.INFO):
+        prepared = sung_lines.prepare(MIX, STEM)
+    assert prepared.regions == [{"start": 0.0, "end": 5.0}]
+    assert "speech mask: 1 stretches, 5 s" in caplog.text
+
+
+def test_prepare_recovers_speech_with_the_sung_seconds_off(tagger):
+    """SUNG_LINES_RECOVER 0 and SUNG_LINES_RECOVER_SPEECH on: only the speech stretches."""
+    with mock.patch.multiple(config_sung, SUNG_LINES_RECOVER=0.0, SUNG_LINES_RECOVER_SPEECH=0.5):
+        prepared = sung_lines.prepare(MIX, STEM)
+    assert prepared.regions == [{"start": 0.0, "end": 2.0}, {"start": 3.0, "end": 5.0}]
+
+
 def test_prepare_tags_an_isolated_auto_request_before_the_decode(tagger, caplog):
     """The steps and the sung seconds come back, and the pause reaches the tagger."""
     pause = mock.Mock()
@@ -65,7 +100,7 @@ def test_prepare_tags_an_isolated_auto_request_before_the_decode(tagger, caplog)
     assert prepared.regions == [{"start": 1.0, "end": 3.0}]
     assert tagger.tags.call_args.args[2] is pause
     tagger.decode.assert_called_once_with(MIX)
-    assert "[Sung] Sung seconds for the speech mask: 1 stretches, 2 s of singing" in caplog.text
+    assert "[Sung] Sung seconds and tagged speech for the speech mask: 1 stretches, 2 s" in caplog.text
 
 
 @pytest.mark.parametrize(
