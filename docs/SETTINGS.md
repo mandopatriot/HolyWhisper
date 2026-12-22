@@ -12,7 +12,7 @@ Write switches as `true` or `false`.
 | --- | --- | --- |
 | `AGGRESSIVE_OFFLOAD` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `ASR_BEAM_SIZE` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
-| `ASR_COMPUTE_TYPE` | `AUTO` | Compute precision for the engine, passed as given in lower case (for example `float16`, `int8_float16`, `int8`). `AUTO` picks one for the detected device. On the CPU, half-precision types run as `int8`. `INTEL-WHISPER` doesn't use it, and with `PARAKEET` only the Whisper companion does. |
+| `ASR_COMPUTE_TYPE` | `AUTO` | Compute precision for the engine, passed as given in lower case (for example `float16`, `int8_float16`, `int8`). `AUTO` picks `int8` on the CPU. On an NVIDIA card it picks `float16`, or the best type CTranslate2 has for an older card without it. The startup banner shows the choice. On the CPU, half-precision types run as `int8`. `INTEL-WHISPER` doesn't use it, and with `PARAKEET` only the Whisper companion does. |
 | `ASR_DEVICE` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `ASR_ENGINE` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `ASR_ISOLATE_ENGINES` | on | Run each ASR engine in its own worker process. `0`, `false` or `no` runs engines inside the API process. |

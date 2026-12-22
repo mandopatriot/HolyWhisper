@@ -465,6 +465,7 @@ def _banner_config_lines(cfg):
         "  [HARDWARE INFO]",
         f"  {'Pipeline target':<{w}}: {cfg['asr_display']}",
         f"  {'ASR Runtime':<{w}}: {asr_runtime_val}",
+        *([f"  {'Compute Type Source':<{w}}: {config.COMPUTE_TYPE_SOURCE}"] if config.ASR_ENGINE_DEVICE == "cuda" else []),
         f"  {'Preprocess Device':<{w}}: {cfg['prep_display']}",
         f"  {'Resource Pool':<{w}}: {cfg['resource_pool']}",
         "",

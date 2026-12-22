@@ -356,7 +356,8 @@ The service utilizes a **Heterogeneous Model Pool** to orchestrate tasks across 
 
 ## Prerequisites
 
-- **Silicon**: Any CPU or Intel GPU/NPU or NVIDIA Pascal+ GPU.
+- **Silicon**: Any CPU or Intel GPU/NPU, or an NVIDIA GPU from Turing on (GTX 16, RTX 20 and newer).
+- **Older NVIDIA cards**: Only Whisper's transcription should run on a GTX 10 card, with `int8_float32` instead of `float16`. Vocal isolation and `PARAKEET` use CUDA 13, which has no support for cards before Turing, so set `ENABLE_VOCAL_SEPARATION=false`. No GTX 10 card was tested.
 - **Environment**: Docker Engine 23 or newer / Docker Desktop.
 - **NPU Requirements**: Latest Intel NPU driver package (NPU Plugin).
 

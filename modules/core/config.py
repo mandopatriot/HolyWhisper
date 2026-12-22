@@ -372,13 +372,15 @@ if os.environ.get("ASR_PREPROCESS_DEVICE", "AUTO").upper() == "AUTO" and PREPROC
         pass
 
 # --- [COMPUTE TYPE RESOLUTION] ---
-if ASR_COMPUTE_ENV == "AUTO":
-    if ASR_DEVICE_ENV == "AUTO":
-        COMPUTE_TYPE = _DETECTED_COMPUTE
-    else:
-        COMPUTE_TYPE = "float16" if DEVICE == "CUDA" else "int8"
+_AUTO_COMPUTE = _DETECTED_COMPUTE if ASR_DEVICE_ENV == "AUTO" else ("float16" if DEVICE == "CUDA" else "int8")
+_CUDA_CARDS = sum(unit["type"] == "CUDA" for unit in HARDWARE_UNITS)
+#: COMPUTE_TYPE_SOURCE says where the type came from, for the startup banner.
+if ASR_COMPUTE_ENV != "AUTO":
+    COMPUTE_TYPE, COMPUTE_TYPE_SOURCE = ASR_COMPUTE_ENV.lower(), "ASR_COMPUTE_TYPE"
+elif _AUTO_COMPUTE == "float16" and _CUDA_CARDS:
+    COMPUTE_TYPE, COMPUTE_TYPE_SOURCE = device_probe.cuda_compute_type(_CUDA_CARDS)
 else:
-    COMPUTE_TYPE = ASR_COMPUTE_ENV.lower()
+    COMPUTE_TYPE, COMPUTE_TYPE_SOURCE = _AUTO_COMPUTE, "AUTO"
 
 # Faster-Whisper requires explicitly setting 'cuda' or 'cpu'
 # Respect explicit ASR_DEVICE override before falling back to auto-detection.

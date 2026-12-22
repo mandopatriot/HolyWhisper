@@ -81,6 +81,7 @@ sys.modules["audio_separator.separator"] = mock.MagicMock()
 # 6. CTranslate2 mock
 mock_ctranslate2 = mock.MagicMock()
 mock_ctranslate2.get_cuda_device_count = mock.MagicMock(return_value=0)
+mock_ctranslate2.get_supported_compute_types = mock.MagicMock(return_value={"float32", "float16", "int8", "int8_float16", "int8_float32"})
 sys.modules["ctranslate2"] = mock_ctranslate2
 
 sys.modules["pydub"] = mock.MagicMock()
