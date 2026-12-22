@@ -14,6 +14,7 @@ from starlette.datastructures import UploadFile as StarletteUploadFile
 
 from modules.api.routes import detect_coalescing
 from modules.api.routes.detect_coalescing import CoalescedDetectResult, DetectResponsePayload
+from modules.api.support import job_threads
 from modules.api.support import request_utils as routes_utils
 from modules.api.support.local_path import normalize_bazarr_request_params
 from modules.core import config, utils
@@ -162,7 +163,8 @@ async def _run_detection_internal(
                 filename,
                 start_time,
                 worker_context=worker_context,
-            )
+            ),
+            limiter=job_threads.DETECTIONS,
         )
         if err:
             msg, code = err
