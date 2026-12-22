@@ -121,10 +121,11 @@ jobs:
             cat "$pins.md" >> /tmp/pip-audit.md 2>/dev/null || true
           done
           echo "$rc" > /tmp/pip-audit.rc
-          # The pillow ignore above lasts until a fixed release exists: say so in the report once one is out.
+          # The pillow ignore above lasts until a fixed release exists. Once one is out, report.sh puts this note in the
+          # report and opens the rolling issue, though pip-audit itself still passes.
           latest=$(curl -fsS --max-time 20 https://pypi.org/pypi/pillow/json | python3 -c 'import json,sys; print(json.load(sys.stdin)["info"]["version"])' || true)
           if [ -n "$latest" ] && [ "$latest" != "13.0.0" ]; then
-            echo "pillow $latest is out: drop the GHSA-rr9w-vmjp-9cg9 ignore in tests/run_suite.sh and security-scan.yml." >> /tmp/pip-audit.md
+            echo "pillow $latest is out: drop the GHSA-rr9w-vmjp-9cg9 ignore in tests/run_suite.sh and security-scan.yml." > /tmp/pip-audit-note.md
           fi
 
       - name: The tools run (pull requests)

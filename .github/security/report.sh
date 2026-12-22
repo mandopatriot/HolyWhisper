@@ -26,6 +26,12 @@ build() {
 			head -c 20000 "${out[$scan]}" 2>/dev/null || echo "(no output)"
 			echo '```'
 		done
+		# A pip-audit ignore whose fix has shipped (security-scan.yml writes the note): report it even when the audit is clean.
+		if [ -s /tmp/pip-audit-note.md ]; then
+			failed=1
+			echo
+			cat /tmp/pip-audit-note.md
+		fi
 	} >/tmp/issue.md
 	echo "$failed" >/tmp/failed
 }
