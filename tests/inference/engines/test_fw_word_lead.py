@@ -58,7 +58,16 @@ def _transcribe(word_timestamps):
 
 
 def test_words_and_the_segment_times_set_from_them_move_later_but_not_past_the_end():
-    assert _transcribe(True) == [(1.15, 2.05, [(1.15, 1.55), (1.55, 2.05)]), (3.0, 4.0, []), (9.85, 10.0, [(9.85, 10.0)])]
+    assert _transcribe(True) == [(1.15, 2.05, [(1.15, 1.55), (1.55, 2.05)]), (3.0, 4.0, []), (9.85, 9.97, [(9.85, 9.97)])]
+
+
+def test_words_in_the_last_moments_keep_a_length_and_their_order():
+    """Audio cut off right after a word begins: that word and its line ended where they started."""
+    spoken = _Segment(9.5, 9.9, " See you", [_Word(9.5, 9.8, " See"), _Word(9.8, 9.9, " you")])
+    cut_off = _Segment(9.9, 10.0, " to", [_Word(9.9, 10.0, " to")])
+    segments, _ = fw_word_lead.corrected(([spoken, cut_off], types.SimpleNamespace(duration=10.0)), 0.15)
+    moved = [(round(s.start, 2), round(s.end, 2), [(round(w.start, 2), round(w.end, 2)) for w in s.words]) for s in segments]
+    assert moved == [(9.65, 9.95, [(9.65, 9.9), (9.9, 9.95)]), (9.95, 10.0, [(9.95, 10.0)])]
 
 
 def test_a_request_without_words_keeps_the_decoders_times():
