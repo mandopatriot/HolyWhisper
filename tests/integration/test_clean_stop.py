@@ -14,6 +14,7 @@ from fastapi import FastAPI, Request
 
 from modules.api.support import audio_standardization, clean_stop
 from modules.inference import scheduler, stopping
+from modules.inference.runtime import model_manager
 from modules.inference.scheduler import abandoned
 from tests.integration.concurrency.concurrency_fixtures import create_test_wav_file
 from tests.polling_helpers import poll_until
@@ -146,3 +147,13 @@ def test_a_language_detection_is_dropped_as_well(client, tmp_path):
     wav = create_test_wav_file(str(tmp_path / "a.wav"), duration_sec=1)
     answer = client.post(f"/detect-language?local_path={wav}")
     assert (answer.status_code, json.loads(answer.data)["error"]) == (503, "Cancelled: the server stopped before the job finished")
+
+
+def test_a_stop_leaves_the_loaded_models_alone(monkeypatch):
+    """The last job's end or the idle timer may unload them just then, and a worker's unload gives up during a stop."""
+    pool = {"CPU": SimpleNamespace(unload=stopping.check)}
+    monkeypatch.setattr(model_manager, "MODEL_POOL", pool)
+    monkeypatch.setattr(stopping, "REQUESTED", threading.Event())
+    stopping.REQUESTED.set()
+    model_manager.unload_models()
+    assert list(pool) == ["CPU"]

@@ -11,7 +11,7 @@ import time
 import typing
 
 from modules.core import config, logging_setup, utils
-from modules.inference import scheduler
+from modules.inference import scheduler, stopping
 from modules.inference.engines import engine_factory
 from modules.inference.pipeline import language_detection, post_processing, preprocessing, speech_check, sung_lines, vad
 from modules.inference.pipeline.language_detection_core import (
@@ -506,6 +506,8 @@ def _shutdown_isolated_workers() -> None:
 
 def unload_models():
     """Purge all models from RAM/VRAM with extreme prejudice, unless a request is active."""
+    if stopping.REQUESTED.is_set():
+        return  # the memory goes with the process, and a worker asked to unload now raises JobAbandoned
     with _POOL_LOCK:
         if (models := _take_models_if_idle(MODEL_POOL)) is None:
             return
