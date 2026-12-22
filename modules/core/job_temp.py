@@ -159,6 +159,12 @@ def remove_job_dir(persistent_dir: str, task_id) -> None:
         os.close(descriptor)
 
 
+def remove_orphan(folder: str | None) -> None:
+    """Remove a job's folder that the UVR worker made again after the job had ended: no lock file in it, as a running job's has."""
+    if folder and not os.path.exists(os.path.join(folder, LOCK_NAME)):
+        shutil.rmtree(folder, ignore_errors=True)
+
+
 def finish(task_id, tracked, temp_dir: str, persistent_dir: str) -> None:
     """At a task's end: a last sample, its peak in the task log, and its overflow folder removed.
     Never raises, so the task is always finalized after it."""

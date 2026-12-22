@@ -3,6 +3,7 @@
 import logging
 import os
 import tempfile
+import threading
 from types import SimpleNamespace
 from unittest import mock
 
@@ -102,3 +103,28 @@ def test_a_folder_that_takes_no_marker_is_still_named(job, caplog):
     with mock.patch.object(job_temp.os, "open", side_effect=OSError(28, "No space left on device")):
         assert config.get_temp_dir() == job
     assert _announced(caplog) == [job]
+
+
+@pytest.mark.parametrize("running", [False, True])
+def test_a_cancelled_separation_leaves_no_folder_behind(job, monkeypatch, running):
+    """The request removes its folder at once, the separation then writes its last file. A folder still in use stays."""
+    started, removed = threading.Event(), threading.Event()
+
+    def separate(*_args, yield_cb, **_kwargs):
+        started.set()
+        assert removed.wait(10)
+        with open(os.path.join(job_temp.task_dir(config.PERSISTENT_DIR), "chunk.wav"), "wb"):
+            pass
+        yield_cb()
+
+    job_temp.task_dir(config.PERSISTENT_DIR)
+    monkeypatch.setattr(preprocessing_worker, "_get", lambda _handle: SimpleNamespace(preprocess_audio=separate))
+    monkeypatch.setattr(preprocessing_worker, "_HEARTBEAT_SEC", 0.01)
+    stream = preprocessing_worker._separate("h", "/tmp/clip.wav", job_dir=job)
+    next(stream)
+    assert started.wait(10)
+    if not running:
+        job_temp.remove_job_dir(config.PERSISTENT_DIR, TASK)
+    removed.set()
+    stream.close()
+    assert os.path.isdir(job) is running

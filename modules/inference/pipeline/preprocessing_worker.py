@@ -199,6 +199,8 @@ def _separate(
             utils.REQUEST_TRACKED_FILES_VAR.reset(token)
             utils.THREAD_CONTEXT.uvr_progress_sink = None
             utils.THREAD_CONTEXT.job_temp_dir = None
+            if abort.is_set():  # the request stopped waiting, so its folder may have gone before this thread's last file
+                importlib.import_module("modules.core.job_temp").remove_orphan(job_dir)
 
     thread = threading.Thread(target=_run, name="uvr-separate", daemon=True)
     thread.start()

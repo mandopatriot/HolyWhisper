@@ -516,6 +516,7 @@ class PreprocessingManager:
             return self._handle_preprocess_error(audio_path, yield_cb, e, stage=stage)
 
     def _handle_preprocess_error(self, audio_path, yield_cb, error: Exception, stage=_DEFAULT_STAGE):
+        _run_optional_yield_impl(yield_cb)  # a cancelled job ends here: its folder may be gone, which is no fault of the device
         if skip_if_stem_refused(error, audio_path):
             return audio_path
         if isinstance(error, UVRAcceleratorUnavailableError) or self._should_cpu_fallback(error):
