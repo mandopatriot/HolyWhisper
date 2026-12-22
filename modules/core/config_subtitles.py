@@ -63,8 +63,9 @@ SUBTITLE_MIN_GAP = config_paths.float_env("SUBTITLE_MIN_GAP", 0.084, minimum=0.0
 SUBTITLE_LAYOUT_WORDS = _layout_words(os.environ.get("SUBTITLE_LAYOUT_WORDS", "auto"))
 
 #: The names ``SUBTITLE_READABILITY`` takes, each one rule of the default layout:
-#: ``pauses`` keeps a cue up over a pause of at most 0.5 s before the next one.
-READABILITY_RULES = ("pauses",)
+#: ``pauses`` keeps a cue up over a pause of at most 0.5 s before the next one;
+#: ``sentences`` puts a sentence cut between two short segments on one line.
+READABILITY_RULES = ("pauses", "sentences")
 #: Which of those rules are on. None by default.
 SUBTITLE_READABILITY = _readability(os.environ.get("SUBTITLE_READABILITY", ""))
 
