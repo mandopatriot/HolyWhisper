@@ -472,12 +472,15 @@ def _run_optional_yield(yield_cb=None):
 
 
 def _log_and_cleanup_conversion_failure(tag: str, err: Exception, output_path: str, retried: bool):
+    """Log the failure and remove the half-made file. A film that couldn't be read to its end is raised on, so the client hears it."""
     logger.log(logging.WARNING if retried else logging.ERROR, "[%s] Media standardization failed: %s", tag, err)
     if os.path.exists(output_path):
         try:
             os.remove(output_path)
         except OSError:
             pass
+    if isinstance(err, utils_helpers.SourceReadError):
+        raise err
 
 
 def _run_ffmpeg_standardization(
