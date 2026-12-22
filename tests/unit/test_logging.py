@@ -397,8 +397,7 @@ class TestGetDeviceProperties:
     def test_loggers_to_filter_list(self):
         """Test that LOGGERS_TO_FILTER contains expected loggers."""
 
-        assert "openvino" in LOGGERS_TO_FILTER
-        assert "werkzeug" in LOGGERS_TO_FILTER
+        assert LOGGERS_TO_FILTER == ["openvino"]
 
 
 class TestHardwareInfo:

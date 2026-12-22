@@ -10,6 +10,7 @@ must not execute in that path, or the main ``torch`` stack lands in the child
 
 # Spawn bootstrap re-imports this file as __mp_main__; skip app imports there.
 if __name__ != "__mp_main__":
+    import functools
     import importlib
     import logging
     import os
@@ -120,16 +121,23 @@ if __name__ != "__mp_main__":
         ct_log = f" | Content-Type: {content_type}" if content_type else ""
         return body_log, params_log, ct_log
 
+    def _client(request: Request) -> str:
+        return request.headers.get("X-Forwarded-For", request.client.host if request.client else "127.0.0.1")
+
     def _log_request_start(request: Request) -> Callable[..., None]:
         """Log the incoming request line and return the log function used
         (debug for noisy health-check paths, info otherwise) so the completion
         log below is logged at the same level."""
-        client_ip = request.headers.get("X-Forwarded-For", request.client.host if request.client else "127.0.0.1")
         body_log, params_log, ct_log = _optional_request_log_suffixes(request)
 
         log_func = logger.debug if request.url.path in ("/status", "/health", "/") else logger.info
-        log_func(">>> %s %s [Source: %s]%s%s%s", request.method, request.url.path, client_ip, body_log, params_log, ct_log)
+        log_func(">>> %s %s [Source: %s]%s%s%s", request.method, request.url.path, _client(request), body_log, params_log, ct_log)
         return log_func
+
+    @functools.lru_cache(maxsize=256)
+    def _log_refused_poll(client: str, path: str, status_code: int) -> None:
+        """Once per client: a dashboard without its key asks every 2 seconds."""
+        logger.info("Refused: %s [%d] [Source: %s]. Only the first is shown, unless DEBUG is on.", path, status_code, client)
 
     def _log_request_complete(request: Request, response: Response | None, log_func: Callable[..., None]) -> None:
         """Log the completion line using the log function chosen at request start."""
@@ -142,6 +150,8 @@ if __name__ != "__mp_main__":
             status_code,
             utils.format_duration(duration),
         )
+        if log_func == logger.debug and status_code in (401, 403):
+            _log_refused_poll(_client(request), request.url.path, status_code)
 
     def _configure_cors(fastapi_app: FastAPI) -> None:
         """Add the CORS middleware only when origins are explicitly configured."""
