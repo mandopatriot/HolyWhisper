@@ -81,28 +81,16 @@ def test_isolation_env_is_applied_inside_the_worker(engine):
 
 
 def test_isolation_follows_the_unit_vendor_not_the_engine(engine):
-    """An Intel unit must not have SYCL forced to CPU, whatever engine runs on it.
-
-    The overrides follow the hardware a worker serves, so an Intel unit keeps its own
-    accelerator visible to the runtime that drives it.
-    """
-    assert engine._channel.call("isolation_env_seen", handle=engine.handle, name="ONEAPI_DEVICE_SELECTOR") is None
+    """The overrides follow the hardware a worker serves: an Intel unit gets the GPU row whatever engine runs on it."""
+    seen = {
+        name: engine._channel.call("isolation_env_seen", handle=engine.handle, name=name) for name in worker_runtime.ISOLATION_ENV["GPU"]
+    }
+    assert seen == worker_runtime.ISOLATION_ENV["GPU"]
 
 
 def test_cuda_units_are_blinded_to_the_other_vendors():
-    assert worker_runtime.ISOLATION_ENV["CUDA"]["ONEAPI_DEVICE_SELECTOR"] == "*:cpu"
     assert worker_runtime.ISOLATION_ENV["CUDA"]["HIP_VISIBLE_DEVICES"] == ""
     assert "CUDA_VISIBLE_DEVICES" not in worker_runtime.ISOLATION_ENV["CUDA"], "a CUDA unit must keep its own GPU"
-
-
-def test_no_isolation_value_is_ever_an_empty_sycl_selector():
-    """Intel's SYCL runtime aborts the process on an empty ONEAPI_DEVICE_SELECTOR.
-
-    That is not a hypothetical: docker-compose set it to "" and the service crash-looped
-    on SIGSEGV as soon as an XPU torch build was present to read it.
-    """
-    for vendor, env in worker_runtime.ISOLATION_ENV.items():
-        assert env.get("ONEAPI_DEVICE_SELECTOR") != "", f"{vendor} would abort a SYCL runtime"
 
 
 def test_detect_language_rejects_decoded_samples(engine):

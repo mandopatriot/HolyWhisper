@@ -23,7 +23,7 @@ def worker(result):
     from modules.inference.pipeline import preprocessing_worker
 
     unit = {"id": "cuda:0", "type": "CUDA", "name": "NVIDIA GPU 0"}
-    env = {"ONEAPI_DEVICE_SELECTOR": "*:cpu", "HIP_VISIBLE_DEVICES": "", "ASR_PREPROCESS_DEVICE": "CUDA", "WHISPER_WORKER_CONTEXT": "1"}
+    env = {"HIP_VISIBLE_DEVICES": "", "ASR_PREPROCESS_DEVICE": "CUDA", "WHISPER_WORKER_CONTEXT": "1"}
     handle = preprocessing_worker._load(unit, env)
     manager = preprocessing_worker._MANAGERS[handle]
     ort = sys.modules["modules.inference.pipeline.preprocessing"].ort

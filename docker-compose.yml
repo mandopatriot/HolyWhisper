@@ -19,8 +19,8 @@ services:
         # Kernel/JIT caches are redirected here (see XDG_CACHE_HOME and friends below).
         # Create them up front: a driver that cannot write its cache directory falls back
         # to recompiling silently, with no error and a 50x slower first request.
-        mkdir -p /app/model_cache/kernel_cache/xdg /app/model_cache/kernel_cache/sycl \
-                 /app/model_cache/kernel_cache/neo /app/model_cache/kernel_cache/cuda \
+        mkdir -p /app/model_cache/kernel_cache/xdg /app/model_cache/kernel_cache/neo \
+                 /app/model_cache/kernel_cache/cuda \
                  /app/model_cache/kernel_cache/triton /app/model_cache/kernel_cache/numba
         find /app/data /app/model_cache \( ! -user "$$U" -o ! -group "$$G" \) -exec chown "$$U:$$G" {} +
     restart: "no"
@@ -104,10 +104,6 @@ services:
       # --- [INTEL / OPENVINO RUNTIME HINTS] ---
       # Optional overrides. Leave blank for automated detection.
       - LIBVA_DRIVER_NAME=${LIBVA_DRIVER_NAME:-}
-      # Passed through only when the host actually sets it, and never as an empty value.
-      # Intel's SYCL runtime rejects an empty ONEAPI_DEVICE_SELECTOR with an uncaught C++
-      # exception that aborts the process.
-      - ONEAPI_DEVICE_SELECTOR
       - ZE_AFFINITY_MASK=${ZE_AFFINITY_MASK:-}
       - OCL_ICD_VENDORS=${OCL_ICD_VENDORS:-}
 
@@ -380,18 +376,12 @@ services:
       # --- [KERNEL / JIT CACHES] ---
       # Every compiled-kernel cache must land inside ./model_cache, which is the one
       # bind-mounted, persistent directory. A kernel cache left on the container
-      # filesystem is silently rebuilt on every recreate, and that is not a small cost:
-      # measured on an Intel Arc iGPU, the first transcription after a cold SYCL cache
-      # took 535s against 11s warm -- a 50x difference, entirely one-time JIT.
+      # filesystem is silently rebuilt on every recreate, and the first request pays for it.
       #
       # XDG_CACHE_HOME relocates ~/.cache wholesale, which is where Intel's
       # neo_compiler_cache (Level Zero / OpenCL) and ze_intel_npu_cache land, along with
       # torch's own caches. The rest do not follow XDG and need naming individually.
       - XDG_CACHE_HOME=/app/model_cache/kernel_cache/xdg
-      # SYCL only writes a persistent on-disk cache when explicitly told to; without this
-      # it recompiles per process no matter where the directory points.
-      - SYCL_CACHE_PERSISTENT=1
-      - SYCL_CACHE_DIR=/app/model_cache/kernel_cache/sycl
       # Intel compute-runtime, for driver versions that read this instead of XDG.
       - NEO_CACHE_DIR=/app/model_cache/kernel_cache/neo
       - cl_cache_dir=/app/model_cache/kernel_cache/neo

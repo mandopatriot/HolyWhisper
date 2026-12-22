@@ -46,8 +46,8 @@ class CancelledByParent(Exception):
 ISOLATION_ENV: dict[str, dict[str, str]] = {
     "GPU": {"CUDA_VISIBLE_DEVICES": "", "HIP_VISIBLE_DEVICES": ""},
     "NPU": {"CUDA_VISIBLE_DEVICES": "", "HIP_VISIBLE_DEVICES": ""},
-    "CUDA": {"ONEAPI_DEVICE_SELECTOR": "*:cpu", "HIP_VISIBLE_DEVICES": ""},
-    "AMD": {"ONEAPI_DEVICE_SELECTOR": "*:cpu", "CUDA_VISIBLE_DEVICES": ""},
+    "CUDA": {"HIP_VISIBLE_DEVICES": ""},
+    "AMD": {"CUDA_VISIBLE_DEVICES": ""},
 }
 
 

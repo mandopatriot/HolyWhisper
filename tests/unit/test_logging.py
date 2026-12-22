@@ -355,7 +355,6 @@ class TestGetDeviceProperties:
                         "INTEL_OPENVINO_DIR": "/opt/intel/openvino",
                         "LD_LIBRARY_PATH": "/opt/intel/openvino/runtime/lib/intel64",
                         "LIBVA_DRIVER_NAME": "iHD",
-                        "ONEAPI_DEVICE_SELECTOR": "level_zero:gpu",
                         "ZE_AFFINITY_MASK": "0",
                         "OCL_ICD_VENDORS": "/etc/OpenCL/vendors",
                     },

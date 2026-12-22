@@ -234,7 +234,7 @@ docker run -d \
 
 - `OpenVINO target probe`: direct `FULL_DEVICE_NAME` probes for `GPU`, `GPU.0`, `NPU`, `NPU.0` with per-target errors.
 - `Intel process security`: `uid/gid/groups`, effective Linux capabilities (`CapEff`), and seccomp mode.
-- `Intel runtime env`: key variables (`INTEL_OPENVINO_DIR`, `LD_LIBRARY_PATH`, `LIBVA_DRIVER_NAME`, `ONEAPI_DEVICE_SELECTOR`, `ZE_AFFINITY_MASK`, `OCL_ICD_VENDORS`).
+- `Intel runtime env`: key variables (`INTEL_OPENVINO_DIR`, `LD_LIBRARY_PATH`, `LIBVA_DRIVER_NAME`, `ZE_AFFINITY_MASK`, `OCL_ICD_VENDORS`).
 - `Intel node details`: mode/uid/gid for `/dev/accel/*` and `/dev/dri/renderD*`.
 - `Intel sysfs`: vendor/device/driver mapping from `/sys/class/drm/renderD*/device` and `/sys/class/accel/accel*/device`.
 
@@ -291,7 +291,7 @@ This emits `[intel-telemetry]` log lines showing discovered sysfs paths, vendor 
 
 **OpenVINO runtime env note**: The container exports `INTEL_OPENVINO_DIR=/opt/intel/openvino` and extends `LD_LIBRARY_PATH` with OpenVINO runtime library paths so `onnxruntime-openvino` can load provider dependencies in non-interactive startup paths. In hybrid images, the system OpenCL ICD loader remains ahead of CUDA's bundled OpenCL library so Intel GPU discovery can use `intel.icd`; CUDA libraries remain available later in the path. `LD_LIBRARY_PATH` is composed per build target inside the image and must **not** be restated in `docker-compose.yml`.
 
-**Intel compose note**: `docker-compose.yml` exposes `LIBVA_DRIVER_NAME`, `ONEAPI_DEVICE_SELECTOR`, `ZE_AFFINITY_MASK`, and `OCL_ICD_VENDORS` as optional pass-through variables so the banner can show the exact container runtime environment when OpenVINO reports `devices=['CPU']`. Intel device passthrough lives in `compose/docker-compose.intel.yml` (or `compose/docker-compose.nvidia-intel.yml`), merged onto the base file.
+**Intel compose note**: `docker-compose.yml` exposes `LIBVA_DRIVER_NAME`, `ZE_AFFINITY_MASK`, and `OCL_ICD_VENDORS` as optional pass-through variables so the banner can show the exact container runtime environment when OpenVINO reports `devices=['CPU']`. Intel device passthrough lives in `compose/docker-compose.intel.yml` (or `compose/docker-compose.nvidia-intel.yml`), merged onto the base file.
 
 **ONNX Runtime policy note**: The container uses deterministic ONNX runtime paths under `/app/libs/*` (`/app/libs/cpu`, `/app/libs/nvidia`, `/app/libs/intel`) instead of relying on ambiguous site-packages resolution. This avoids accidental CPU-only runtime selection on Intel preprocessing targets. Per-vendor images ship only their own runtime plus `/app/libs/cpu`; `modules/core/bootstrap.py` existence-checks every candidate, including explicit `ASR_DEVICE` selections, and degrades to the CPU runtime when the requested vendor library is absent.
 
