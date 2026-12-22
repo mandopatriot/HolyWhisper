@@ -374,7 +374,6 @@ def _register_task_in_state(task_id, display_name, task_type, stage, is_priority
         }
         with STATE.task_order_lock:
             STATE.task_arrival_order[task_id] = arrival_time
-        STATE.cond.notify_all()
 
 
 def _finalize_registered_task(task_id):

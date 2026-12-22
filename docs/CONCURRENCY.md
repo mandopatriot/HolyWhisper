@@ -71,6 +71,20 @@ single lock and finite call deadline as every other engine worker.
 - Hardware acquisition loops remain queued until a unit becomes available.
 - Liveness is protected by cooperative yielding and regression tests, not timeout exceptions.
 
+### What Wakes a Waiting Job
+
+A job in line sleeps on `STATE.cond` and wakes nobody while it waits. The change that may let a job go wakes all of them, under the same lock, and each looks for itself whether it's its turn:
+
+| Wakes the line | Where |
+| :--- | :--- |
+| A unit is free again, or can be borrowed | `concurrency._cleanup_unit_after_task`, `concurrency._set_pause_confirmed` |
+| A job starts, fails, is cancelled or completes | `task_helpers.update_task_metadata`, on every new status except `queued` |
+| A job is gone, or a language detection no longer holds the transcriptions back | `scheduler._finalize_registered_task`, `scheduler.release_priority` |
+
+A job that joins the line wakes nobody. Code that lets a waiting job go in a new way has to wake the line too.
+
+Some things wake nobody: a client that left, a stop, and a busy preprocessor on a unit that could be borrowed. For those the first job in line looks again every 0.5 s and the ones behind it every 5 s. While the models download, each job looks every 2 s. `tests/inference/scheduler/test_queue_wakeups.py` runs the line without these timers.
+
 ### Resource Orchestration Flow
 
 ```mermaid
