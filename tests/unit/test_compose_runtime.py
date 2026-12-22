@@ -38,8 +38,7 @@ def test_no_jit_cache_is_left_on_tmpfs():
     /tmp/numba-cache used to be a tmpfs mount, filed under SSD write protection. That
     trade is backwards for a JIT cache: it is written once and read forever, so putting
     it on a RAM disk pays the compile cost again on every restart to avoid a few MB of
-    writes. Measured on an Intel Arc iGPU, where the equivalent SYCL cache cost 517s cold
-    against 39.7s once it survived a container recreate.
+    writes.
     """
     for mount in _service()["tmpfs"]:
         assert "cache" not in str(mount).lower(), f"{mount} puts a cache on tmpfs"
@@ -54,7 +53,6 @@ def test_every_kernel_cache_lands_in_the_persistent_volume():
     env = _env()
     cache_vars = [
         "XDG_CACHE_HOME",  # Intel neo_compiler_cache, ze_intel_npu_cache, torch
-        "SYCL_CACHE_DIR",
         "NEO_CACHE_DIR",
         "cl_cache_dir",
         "CUDA_CACHE_PATH",
@@ -64,11 +62,6 @@ def test_every_kernel_cache_lands_in_the_persistent_volume():
     for var in cache_vars:
         assert var in env, f"{var} is not set; its cache would land in the container"
         assert env[var].startswith("/app/model_cache/"), f"{var}={env[var]} is not persistent"
-
-
-def test_sycl_persistent_caching_is_enabled():
-    """SYCL_CACHE_DIR alone does nothing: SYCL only writes to disk when told to."""
-    assert _env().get("SYCL_CACHE_PERSISTENT") == "1"
 
 
 def test_build_cache_export_is_not_max():

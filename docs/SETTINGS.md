@@ -196,7 +196,6 @@ Every environment variable the service reads, one row each. A setting already de
 | `LD_LIBRARY_PATH` | set by the images | Library search path; the Intel images extend it with OpenVINO's runtime libraries. See `INTEL_OPENVINO_DIR`. |
 | `LIBVA_DRIVER_NAME` | *(unset)* | Logged at startup with the other Intel runtime variables, for support. The service doesn't otherwise read it. |
 | `OCL_ICD_VENDORS` | *(unset)* | Logged at startup with the other Intel runtime variables, for support. The service doesn't otherwise read it. |
-| `ONEAPI_DEVICE_SELECTOR` | *(unset)* | Logged at startup with the other Intel runtime variables, for support. The service sets it to `*:cpu` in its CUDA and AMD worker processes, so oneAPI there sees no GPU. |
 | `ROCM_PATH` | *(unset)* | Set by ROCm installs. Its presence, or `/opt/rocm`, tells hardware detection that the image can drive an AMD GPU. |
 | `WHISPER_WORKER_CONTEXT` | *(unset)* | Set by the service itself on the processes it starts for engines and separation. `1` makes a process skip hardware probing, because the parent assigns its unit. Not a user setting. |
 | `ZE_AFFINITY_MASK` | *(unset)* | Logged at startup with the other Intel runtime variables, for support. The service doesn't otherwise read it. |

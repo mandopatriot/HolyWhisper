@@ -327,13 +327,13 @@ class TestIsolationEnv:
         a CUDA context in one process."""
         assert worker_runtime.ISOLATION_ENV[unit_type] == {"CUDA_VISIBLE_DEVICES": "", "HIP_VISIBLE_DEVICES": ""}
 
-    def test_a_cuda_unit_pins_sycl_to_the_cpu_rather_than_hiding_intel_outright(self):
-        """A cuda unit pins sycl to the cpu rather than hiding intel outright."""
-        assert worker_runtime.ISOLATION_ENV["CUDA"]["ONEAPI_DEVICE_SELECTOR"] == "*:cpu"
+    def test_a_cuda_unit_hides_amd(self):
+        """A CUDA unit hides the AMD cards and keeps its own."""
+        assert worker_runtime.ISOLATION_ENV["CUDA"] == {"HIP_VISIBLE_DEVICES": ""}
 
-    def test_an_amd_unit_hides_cuda_and_pins_sycl(self):
-        """An amd unit hides cuda and pins sycl."""
-        assert worker_runtime.ISOLATION_ENV["AMD"] == {"ONEAPI_DEVICE_SELECTOR": "*:cpu", "CUDA_VISIBLE_DEVICES": ""}
+    def test_an_amd_unit_hides_cuda(self):
+        """An AMD unit hides the NVIDIA cards and keeps its own."""
+        assert worker_runtime.ISOLATION_ENV["AMD"] == {"CUDA_VISIBLE_DEVICES": ""}
 
     def test_an_unknown_unit_type_gets_no_overrides(self):
         """Keyed by the unit's vendor, so a CPU unit is simply absent."""
