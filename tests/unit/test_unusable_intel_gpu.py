@@ -3,6 +3,7 @@
 import importlib
 import logging
 import os
+import sys
 from unittest import mock
 
 import pytest
@@ -15,16 +16,17 @@ pytestmark = pytest.mark.usefixtures("restore_config_after_reload")
 _NODES = ("/dev/dri", "/dev/accel/accel0")
 
 
-def _load(openvino_devices: list[str], *, cuda: int = 0, nodes: tuple = ("/dev/dri",), **env: str):
-    """Reload config on a made-up host with an Intel render node (or these ``nodes``) and these OpenVINO devices."""
+def _load(openvino_devices: list[str] | None, *, cuda: int = 0, nodes: tuple = ("/dev/dri",), **env: str):
+    """Reload config on a made-up host with an Intel render node (or these ``nodes``) and these OpenVINO devices (None: no OpenVINO)."""
     exists = os.path.exists
     settings = {"ASR_ENGINE": "INTEL-WHISPER", "ASR_DEVICE": "AUTO", "ASR_PREPROCESS_DEVICE": "AUTO", **env}
     core = mock.MagicMock(available_devices=openvino_devices)
+    openvino = None if openvino_devices is None else mock.MagicMock(Core=mock.Mock(return_value=core))
     core.get_property.side_effect = lambda _dev, key: "GPU: vendor=0x8086" if key == "DEVICE_ARCHITECTURE" else "Intel Arc"
     with (
         mock.patch.dict(os.environ, settings),
         mock.patch("ctranslate2.get_cuda_device_count", return_value=cuda),
-        mock.patch("openvino.Core", return_value=core),
+        mock.patch.dict(sys.modules, {"openvino": openvino}),
         mock.patch("modules.core.config_helpers._has_amd_hardware", return_value=False),
         mock.patch("modules.core.config_helpers._is_intel_drm_present", return_value=True),
         mock.patch("os.path.exists", side_effect=lambda path: path in nodes if path in _NODES else exists(path)),
@@ -93,3 +95,9 @@ def test_an_npu_openvino_lists_is_used_as_before(caplog):
         config = _load(["CPU", "NPU"], nodes=("/dev/accel/accel0",))
     assert (_unit_types(config), config.PREPROCESS_DEVICE) == (["NPU"], "NPU")
     assert "OpenVINO lists no NPU" not in caplog.text
+
+
+def test_an_npu_node_counts_for_nothing_in_an_image_without_openvino():
+    """In the nvidia image the unit took vocal isolation from the card and ran it on the CPU."""
+    config = _load(None, cuda=1, nodes=("/dev/accel/accel0",), ASR_ENGINE="AUTO")
+    assert (_unit_types(config), config.DEVICE, config.PREPROCESS_DEVICE) == (["CUDA"], "CUDA", "CUDA")
