@@ -27,6 +27,8 @@ Applied by the writers only when the request leaves the layout to the server (no
 
 - ``pauses``: a pause of up to 0.5 s before the next cue's gap is closed, so the text doesn't
   blink off between two lines. No start moves.
+- ``sentences``: when two short segments are joined and the second goes on with the first one's
+  sentence, they share one line if both fit it, not a line each.
 """
 
 from __future__ import annotations
@@ -112,7 +114,7 @@ def _cue_key(cue: dict) -> tuple:
 
 
 def _merge_short(cues: list[dict], max_line_width: int) -> list[dict]:
-    """Join a one-line cue the next cue leaves no time for with that cue, one line each.
+    """Join a one-line cue the next cue leaves no time for with that cue, a line each or one for both.
 
     A line that starts less than ``SUBTITLE_MIN_DURATION`` (plus the gap) after the one
     before it cannot be held long enough to read; shown together as a two-line cue, both get
@@ -122,7 +124,7 @@ def _merge_short(cues: list[dict], max_line_width: int) -> list[dict]:
     merged: list[dict] = []
     for cue in cues:
         if merged and _can_merge(merged[-1], cue, max_line_width):
-            merged[-1] = _joined(merged[-1], cue)
+            merged[-1] = _joined(merged[-1], cue, max_line_width)
         else:
             merged.append(cue)
     return merged
@@ -147,10 +149,22 @@ def _is_one_line(cue: dict, max_line_width: int) -> bool:
     return "\n" not in text and len(text) <= max_line_width
 
 
-def _joined(first: dict, second: dict) -> dict:
+def _joined(first: dict, second: dict, max_line_width: int) -> dict:
     joined = {key: value for key, value in first.items() if key != "words"}
-    joined.update(text=f"{first.get('text') or ''}\n{second.get('text') or ''}", end=max(_span(first)[1], _span(second)[1]))
+    text = _on_lines(str(first.get("text") or ""), str(second.get("text") or ""), _width_for(first, max_line_width))
+    joined.update(text=text, end=max(_span(first)[1], _span(second)[1]))
     return joined
+
+
+def _on_lines(top: str, bottom: str, max_line_width: int) -> str:
+    """A line each, or one line for both when ``sentences`` is on, they are one sentence and fit it."""
+    one_line = len(top) + 1 + len(bottom) <= max_line_width
+    return f"{top} {bottom}" if one_line and _is_on("sentences") and _goes_on(top, bottom) else f"{top}\n{bottom}"
+
+
+def _goes_on(text: str, following: str) -> bool:
+    """Whether ``following`` goes on with the sentence ``text`` left open."""
+    return not text.endswith(_SENTENCE_END) and bool(following[:1].islower() or re.match(r"I\b", following))
 
 
 def wrap_lines(words: list[str], max_line_width: int) -> list[str]:

@@ -271,6 +271,23 @@ class TestMerge:
         cues = _cues([{"start": 0.0, "end": 0.5, "text": "Hey."}, {"start": 0.6, "end": 2.0, "text": "What up?"}])
         assert cues == [{"start": 0.0, "end": 2.0, "text": "Hey.\nWhat up?"}]
 
+    @pytest.mark.parametrize(
+        ("first", "second", "expected"),
+        [
+            ("beneath this when", "I was a kid.", "beneath this when I was a kid."),
+            ("was that floating like", "a Cadillac or was that", "was that floating like\na Cadillac or was that"),
+            ("Yeah.", "you do", "Yeah.\nyou do"),
+            ("No", "Hey, baby.", "No\nHey, baby."),
+        ],
+        ids=["goes on", "too long for a line", "sentence ended", "new sentence"],
+    )
+    def test_a_sentence_that_goes_on_is_joined_on_one_line(self, rule, first, second, expected):
+        """With ``sentences``, one line holds a sentence cut between two short segments, not two."""
+        segments = [{"start": 0.0, "end": 0.5, "text": first}, {"start": 0.6, "end": 2.0, "text": second}]
+        assert [cue["text"] for cue in _cues(segments)] == [f"{first}\n{second}"]
+        rule("sentences")
+        assert [cue["text"] for cue in _cues(segments)] == [expected]
+
     def test_lines_with_room_are_not_joined(self):
         """Lines far enough apart stay separate cues."""
         cues = _cues([{"start": 0.0, "end": 0.5, "text": "Hey."}, {"start": 1.5, "end": 2.0, "text": "What up?"}])
