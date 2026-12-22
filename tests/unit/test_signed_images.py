@@ -23,32 +23,40 @@ def _signing_step():
     return next(step for step in _jobs("ci.yml")["publish-images"]["steps"] if "cosign sign" in step.get("run", ""))
 
 
-def _sign(tmp_path, docker_exit):
-    """Run the step with stand-ins that record their calls, and return its exit code and the calls."""
+def _sign(tmp_path, fails):
+    """Run the step with stand-ins that record their calls. The call that starts with ``fails`` fails."""
     calls = tmp_path / "calls"
-    for name, code in (("cosign", 0), ("docker", docker_exit)):
+    for name in ("cosign", "docker"):
         tool = tmp_path / name
-        tool.write_text(f'#!/bin/sh\necho "{name} $*" >>"{calls}"\necho "{name} output"\nexit {code}\n', encoding="utf-8")
+        script = f'echo "{name} $*" >>"{calls}"\necho "{name} output"\ncase "{name} $*" in "{fails}"*) exit 1 ;; esac\n'
+        tool.write_text(f"#!/bin/sh\n{script}", encoding="utf-8")
         tool.chmod(0o755)
     env = {**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}", "RUNNER_TEMP": str(tmp_path), "IMAGE": IMAGE, "TRIVY": "trivy"}
-    done = subprocess.run(["bash", "-e", "-c", _signing_step()["run"]], env=env, check=False, capture_output=True)
-    return done.returncode, calls.read_text(encoding="utf-8").splitlines()
+    done = subprocess.run(["bash", "-e", "-c", _signing_step()["run"]], env=env, check=False, capture_output=True, text=True)
+    return done.returncode, [" ".join(call.split()[:2]) for call in calls.read_text(encoding="utf-8").splitlines()], done.stdout
 
 
 def test_the_pushed_digest_is_signed_and_so_is_its_sbom(tmp_path):
     """The signature and the SBOM are for the digest the build pushed, never for a tag that can move."""
-    code, calls = _sign(tmp_path, 0)
-    assert code == 0 and [call.split()[:2] for call in calls] == [["cosign", "sign"], ["docker", "run"], ["cosign", "attest"]]
-    assert all(call.endswith(IMAGE) for call in calls)
+    code, calls, said = _sign(tmp_path, "nothing")
+    assert code == 0 and calls == ["cosign sign", "docker run", "cosign attest"] and "::warning" not in said
+    assert all(line.endswith(IMAGE) for line in (tmp_path / "calls").read_text(encoding="utf-8").splitlines())
     assert (tmp_path / "sbom.json").read_text(encoding="utf-8") == "docker output\n"
     digest = "${{ steps.published.outputs.digest || steps.push.outputs.digest }}"
     assert _signing_step()["env"]["IMAGE"] == IMAGE.replace("sha256:abc", digest)
 
 
-def test_a_failed_sbom_fails_the_job(tmp_path):
-    """A half-written SBOM is never signed."""
-    code, calls = _sign(tmp_path, 1)
-    assert code == 1 and not any("attest" in call for call in calls)
+@pytest.mark.parametrize(("fails", "calls"), [("docker", ["docker run"]), ("cosign attest", ["docker run", "cosign attest"])])
+def test_without_an_sbom_the_image_is_still_signed(tmp_path, fails, calls):
+    """A list that can't be made is never signed, and one the log refuses doesn't stop the release."""
+    code, done, said = _sign(tmp_path, fails)
+    assert code == 0 and done == ["cosign sign", *calls] and "::warning title=No signed SBOM" in said
+
+
+def test_a_failed_signature_fails_the_job(tmp_path):
+    """No release image goes out unsigned."""
+    code, calls, _ = _sign(tmp_path, "cosign sign")
+    assert code == 1 and calls == ["cosign sign"]
 
 
 def test_the_sbom_comes_from_the_pinned_trivy():
