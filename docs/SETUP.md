@@ -154,7 +154,7 @@ docker compose -f docker-compose.yml $OVERLAYS up -d --build
 
 Give every later `docker compose up` the same `-f` files. Without them the container starts again without the GPU.
 
-`docker-compose.yml` passes only the settings it lists into the container. For a line with `${NAME:-...}`, set the value in `.env`. For a line with a fixed value, change it in `docker-compose.yml`. To use any other setting, add a line for it under `environment:`. The subtitle layout (`SUBTITLE_DEFAULT_LAYOUT`, `SUBTITLE_MAX_LINE_WIDTH`, `SUBTITLE_MAX_LINES`, `SUBTITLE_LAYOUT_WORDS`) and the hallucination filters (`HALLUCINATION_REPETITION_THRESHOLD`, `SPEECH_CHECK`) are listed with their defaults.
+`docker-compose.yml` passes only the settings it lists into the container. For a line with `${NAME:-...}`, set the value in `.env`. For a line with a fixed value, change it in `docker-compose.yml`. To use any other setting, add a line for it under `environment:`. The subtitle layout (`SUBTITLE_DEFAULT_LAYOUT`, `SUBTITLE_MAX_LINE_WIDTH`, `SUBTITLE_MAX_LINES`, `SUBTITLE_LAYOUT_WORDS`, `SUBTITLE_READABILITY`), the queue's order (`SHORT_REQUESTS_FIRST`, `SHORT_REQUEST_MAX_SEC`) and the hallucination filters (`HALLUCINATION_REPETITION_THRESHOLD`, `SPEECH_CHECK`) are listed with their defaults.
 
 The audit verifies NVIDIA availability with both `nvidia-smi` and a real Docker GPU
 probe. This is authoritative even when a Docker daemon configuration file does not list

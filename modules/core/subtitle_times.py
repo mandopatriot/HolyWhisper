@@ -1,0 +1,93 @@
+"""How long each cue of ``subtitle_layout`` stays up. No start moves here.
+
+A cue ends with its speech, or later: it's held to ``SUBTITLE_MIN_DURATION`` and to ``SUBTITLE_MAX_CPS``
+characters per second. Two rules of ``SUBTITLE_READABILITY`` hold it longer: ``hold`` to 1.2 times the
+minimum and to 0.3 s after its last word, and ``pauses`` over a short pause before the next cue. What the
+rules add stops ``SUBTITLE_MIN_GAP`` before somebody starts to speak again, where the speech detector's
+times are known (``modules/inference/pipeline/speech_starts.py``). Every cue ends that gap before the next
+one starts and lasts at most ``SUBTITLE_MAX_DURATION``.
+"""
+
+from __future__ import annotations
+
+import math
+from bisect import bisect_right
+from collections.abc import Sequence
+
+from modules.core import config_subtitles
+
+#: Shortest cue a gap or a cap may leave, so a cue never collapses to nothing.
+MIN_CUE_SEC = 0.1
+#: A cue's key for the end of its last word, where that isn't the cue's own end. :func:`settle` removes it.
+LAST_WORD_END = "last_word_end"
+#: ``pauses`` closes a pause of at most this long. In human subtitles 4% of the cues are followed by a
+#: pause of 0.12-0.5 s, and in this layout 27%.
+_CLOSED_PAUSE_SEC = 0.5
+#: ``hold`` holds a cue this many times ``SUBTITLE_MIN_DURATION``. In human subtitles 10% of the cues are
+#: under 1.2 s, and held to the minimum of 1 s it's 27% in this layout.
+_ROOMY_HOLD = 1.2
+#: ``hold`` keeps a cue up this long after its last word, which often ends later than its word time says. On
+#: ten titles it left 74 of 6,215 cues that go off while their speech goes on, not 221. In human files it's 124 of 6,136.
+_TAIL_SEC = 0.3
+
+
+def settle(cues: list[dict], speech_starts: Sequence[float] = ()) -> None:
+    """Set every cue's end. ``speech_starts`` are the seconds, in order, at which speech starts after a silence."""
+    gap = config_subtitles.SUBTITLE_MIN_GAP
+    for index, cue in enumerate(cues):
+        limit = start_of(cues[index + 1]) - gap if index + 1 < len(cues) else math.inf
+        spoken = cue.pop(LAST_WORD_END, span(cue)[1])
+        quiet = _next_start(speech_starts, spoken) - gap
+        cue["end"] = round(_settled_end(cue, spoken, quiet, limit), 3)
+
+
+def _next_start(speech_starts: Sequence[float], after: float) -> float:
+    index = bisect_right(speech_starts, after)
+    return speech_starts[index] if index < len(speech_starts) else math.inf
+
+
+def _settled_end(cue: dict, spoken: float, quiet: float, limit: float) -> float:
+    """The cue's end: held to its readable length, then by the rules until ``quiet`` ends, and never past ``limit``."""
+    start, end = span(cue)
+    if limit <= start:
+        # The gap wins over any minimum length; only a cue whose successor starts with it (or
+        # within the gap) cannot keep both, and gets a token length instead of none.
+        return start + MIN_CUE_SEC
+    longest = start + config_subtitles.SUBTITLE_MAX_DURATION
+    chars = len(str(cue.get("text") or "").replace("\n", " "))
+    readable = min(max(end, start + config_subtitles.SUBTITLE_MIN_DURATION, start + chars / config_subtitles.SUBTITLE_MAX_CPS), longest)
+    held = min(_roomy(readable, start, spoken), longest)
+    if limit <= min(held + _closed_pause(), longest):
+        held = limit
+    return min(max(readable, min(held, quiet)), limit)
+
+
+def _roomy(end: float, start: float, spoken: float) -> float:
+    """``end``, or what ``hold`` makes of it: a fifth over the minimum, and a little after the last word."""
+    if not is_on("hold"):
+        return end
+    return max(end, start + config_subtitles.SUBTITLE_MIN_DURATION * _ROOMY_HOLD, spoken + _TAIL_SEC)
+
+
+def _closed_pause() -> float:
+    """The longest pause before the next cue that is closed: none without ``pauses``."""
+    return _CLOSED_PAUSE_SEC if is_on("pauses") else 0.0
+
+
+# --- shared with subtitle_layout ------------------------------------------------------------
+
+
+def is_on(rule: str) -> bool:
+    """Whether ``SUBTITLE_READABILITY`` has this rule on."""
+    return rule in config_subtitles.SUBTITLE_READABILITY
+
+
+def start_of(item: dict) -> float:
+    """The start of a cue or segment, 0 without one."""
+    return float(item.get("start") or 0.0)
+
+
+def span(segment: dict) -> tuple[float, float]:
+    """The start and end of a cue or segment, the end never before the start."""
+    start = start_of(segment)
+    return start, max(float(segment.get("end") or start), start)

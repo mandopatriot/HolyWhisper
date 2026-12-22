@@ -225,6 +225,9 @@ services:
       # INTEL-WHISPER with INTEL_WORD_TIMESTAMPS=true (about +7% decode time there); true = every engine;
       # false = never (cues timed by character share).
       - SUBTITLE_LAYOUT_WORDS=${SUBTITLE_LAYOUT_WORDS:-auto}
+      # Rules that make short lines easier to read: pauses, hold, fragments. Empty = all three; off = none;
+      # a list, for example pauses,hold = just those.
+      - SUBTITLE_READABILITY=${SUBTITLE_READABILITY:-}
       # --- [SUNG LINES] ---
       # auto: on isolated requests of at least SUNG_LINES_MIN_AUDIO_SEC, flag every sung line (with
       # SUNG_LINES_DROP_BACKGROUND: drop soundtrack songs; some unmatched lines stay unflagged).
@@ -372,6 +375,10 @@ services:
       - MAX_GPU_UNITS=${MAX_GPU_UNITS:-1}
       - MAX_NPU_UNITS=${MAX_NPU_UNITS:-1}
       # - MAX_CPU_UNITS=1
+      # queue = a short transcription goes ahead of the films that wait for a unit, three in a row at most. off = in
+      # the order they came. Short is up to SHORT_REQUEST_MAX_SEC seconds of audio (1 to 600).
+      - SHORT_REQUESTS_FIRST=${SHORT_REQUESTS_FIRST:-off}
+      - SHORT_REQUEST_MAX_SEC=${SHORT_REQUEST_MAX_SEC:-120}
 
       # --- [MEDIA PROCESSING] ---
       # FFmpeg's -hwaccel. It only speeds up video decoding, and the service decodes only the audio.
