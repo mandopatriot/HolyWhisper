@@ -157,6 +157,11 @@ _CONFIGURED_FFMPEG_TIMEOUT_SEC = config_paths.float_env("VAD_FFMPEG_TIMEOUT_SEC"
 FFMPEG_DECODE_TIMEOUT_SEC = _CONFIGURED_FFMPEG_TIMEOUT_SEC or None
 
 
+def _slice_bytes(audio_path: str, duration: float | None) -> int:
+    """The size of a slice as 16 kHz mono 16-bit. To the end of the file, the standardized WAV it is cut from has that format already."""
+    return int(duration * 32000) if duration else os.path.getsize(audio_path)
+
+
 def extract_slice_to_file(audio_path: str, start_offset: float, duration: float) -> str:
     """Extract [start_offset, start_offset+duration) into a new temp WAV file, returning its path.
 
@@ -169,9 +174,8 @@ def extract_slice_to_file(audio_path: str, start_offset: float, duration: float)
     # abspath: the caller keeps this path and hands it to an engine that may run in a
     # worker process with a different working directory, where a relative configured temp
     # dir resolves somewhere else entirely.
-    # 16 kHz mono 16-bit; to the end (resume_tail), the standardized WAV it cuts from is that format already.
-    estimate = int(duration * 32000) if duration else os.path.getsize(audio_path)
-    with tempfile.NamedTemporaryFile(suffix=".wav", delete=False, dir=os.path.abspath(config.get_temp_dir(required_bytes=estimate))) as tmp:
+    folder = os.path.abspath(config.get_temp_dir(required_bytes=_slice_bytes(audio_path, duration)))
+    with tempfile.NamedTemporaryFile(suffix=".wav", delete=False, dir=folder) as tmp:
         temp_path = tmp.name
     try:
         cmd = _build_ffmpeg_decode_cmd(audio_path, temp_path, start_offset=start_offset, duration=duration)
@@ -197,7 +201,9 @@ def _decode_audio_slice_with_ffmpeg(
 ) -> AudioBuffer:
     temp_path = None
     try:
-        with tempfile.NamedTemporaryFile(suffix=".wav", delete=False, dir=config.get_temp_dir()) as tmp:
+        # With its size: the rest of a long film after a pause didn't fit on a nearly full tmpfs, and the scan of it failed.
+        folder = config.get_temp_dir(required_bytes=_slice_bytes(audio_path, duration))
+        with tempfile.NamedTemporaryFile(suffix=".wav", delete=False, dir=folder) as tmp:
             temp_path = tmp.name
         cmd = _build_ffmpeg_decode_cmd(audio_path, temp_path, start_offset=start_offset, duration=duration)
         process_exec.run_capture(cmd, timeout=FFMPEG_DECODE_TIMEOUT_SEC, check=True)

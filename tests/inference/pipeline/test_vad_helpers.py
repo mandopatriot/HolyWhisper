@@ -310,3 +310,17 @@ def test_a_slice_asks_for_room_for_itself(tmp_path, duration, required):
         path = vad.extract_slice_to_file(str(source), 5.0, duration)
     os.remove(path)
     get_temp_dir.assert_called_once_with(required_bytes=required)
+
+
+@pytest.mark.parametrize(("duration", "required"), [(10800.0, 345_600_000), (None, 4321)])
+def test_a_decoded_slice_asks_for_room_for_itself(tmp_path, duration, required):
+    """The same for the slice a resume scans for speech: three hours of film are 346 MB, more than the 256 MB always asked for."""
+    source = tmp_path / "source.wav"
+    source.write_bytes(b"\0" * 4321)
+    with (
+        mock.patch.object(vad.config, "get_temp_dir", return_value=str(tmp_path)) as get_temp_dir,
+        mock.patch.object(vad.process_exec, "run_capture"),
+        mock.patch.object(vad, "lazy_import_vad", return_value=(None, None, mock.Mock(return_value=[0.1]))),
+    ):
+        assert vad.decode_audio(str(source), start_offset=5.0, duration=duration) == [0.1]
+    get_temp_dir.assert_called_once_with(required_bytes=required)
