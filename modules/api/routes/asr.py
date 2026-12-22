@@ -415,7 +415,7 @@ def _parse_bool_param(query_params: QueryParams, form_data: FormData, key: str, 
         val = form_data.get(key)
     if val in (None, ""):
         return default
-    return str(val).lower() in ("true", "1", "yes")
+    return config_paths.switch_word(val) is True
 
 
 def _parse_int_param(
