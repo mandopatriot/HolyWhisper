@@ -143,6 +143,7 @@ describe("charts.js", () => {
     expect(mem.options.yaxis.labels.formatter(1.234)).toBe("1.2");
     expect(hw.options.yaxis.labels.formatter(55)).toBe("55%");
     expect(hw.options.tooltip.y.formatter(12.34)).toBe("12.3%");
+    expect(cpu.options.tooltip.y.formatter(5.6)).toBe("5.6%");
     expect(mem.options.tooltip.y.formatter(3.456)).toBe("3.46 GB");
   });
 
