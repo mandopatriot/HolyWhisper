@@ -47,6 +47,12 @@ def test_is_custom_mount_point_rejects_system_root():
     assert _is_custom_mount_point("/proc", {"/proc", "/sys"}) is False
 
 
+def test_a_mount_under_tmp_is_never_media_when_the_temp_folder_moved(monkeypatch):
+    """With the temp folder in /app/data, a tmpfs at /tmp/numba-cache would be approved as a media root."""
+    monkeypatch.setattr(mount_helpers.tempfile, "tempdir", "/app/data/tmp/job_x")
+    assert _is_custom_mount_point("/tmp/numba-cache", mount_helpers._system_mount_roots()) is False
+
+
 def test_resolve_writable_dir_raises_when_fallback_not_writable():
     """When candidates fail and fallback is non-writable, raise RuntimeError."""
     with (

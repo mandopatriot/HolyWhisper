@@ -17,6 +17,7 @@ import math
 import os
 import tempfile
 
+from modules.core import job_temp
 from modules.core.mount_helpers import get_custom_mount_points, is_path_writable, resolve_writable_dir
 
 logger = logging.getLogger(__name__)
@@ -91,6 +92,21 @@ def _state_dir_candidates(persistent_dir: str) -> list[str]:
     return [persistent_dir, "./test_state"]
 
 
+def _system_temp() -> str:
+    """Python's temp folder, made in the persistent folder when there is none.
+
+    That's a container with a read-only root filesystem and nothing writable at /tmp. This process,
+    its workers and the libraries (audio-separator's chunks, pydub, torch) then all use the new one.
+    """
+    try:
+        return tempfile.gettempdir()
+    except FileNotFoundError:
+        state = os.path.join(os.environ.get("OV_CACHE_DIR", LOCAL_CACHE), ".state")  # as in resolve_runtime_dirs
+        persistent = resolve_writable_dir("System temp", [os.environ.get("WHISPER_PERSISTENT_DIR", "/app/data")], state)
+        tempfile.tempdir = os.environ["TMPDIR"] = os.path.abspath(job_temp.service_folder(persistent))
+        return tempfile.tempdir
+
+
 def _whisper_owned_temp_fallback() -> str:
     """Return a whisper-owned temp directory under the runtime fallback root.
 
@@ -160,7 +176,7 @@ def resolve_runtime_dirs() -> dict[str, object]:
     Returned rather than assigned so ``config`` keeps ownership of its own public names,
     and so a reload recomputes all of them together.
     """
-    runtime_fallback_root = os.path.join(tempfile.gettempdir(), "whisper-runtime")
+    runtime_fallback_root = os.path.join(_system_temp(), "whisper-runtime")
     ov_cache_dir = resolve_writable_dir(
         "OV cache",
         [os.environ.get("OV_CACHE_DIR", LOCAL_CACHE), LOCAL_CACHE],

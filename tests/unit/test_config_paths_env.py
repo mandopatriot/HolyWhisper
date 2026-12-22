@@ -18,7 +18,7 @@ from unittest import mock
 import pytest
 
 import modules.core.config as config_module
-from modules.core import config_paths
+from modules.core import config_paths, job_temp
 
 
 class TestFloatEnv:
@@ -118,6 +118,25 @@ class TestPreprocessingCacheDir:
         with mock.patch("os.makedirs", side_effect=OSError("everything is read-only")):
             result = config_paths.preprocessing_cache_dir(str(tmp_path))
         assert result == os.path.join(tempfile.gettempdir(), "preprocessing")
+
+
+def test_without_a_system_temp_the_service_makes_its_own_in_the_data_folder(tmp_path, monkeypatch):
+    """A read-only root filesystem with no writable /tmp stopped startup with a FileNotFoundError.
+
+    TMPDIR carries the new folder to the workers, and the next startup's sweep removes it.
+    """
+    monkeypatch.setenv("WHISPER_PERSISTENT_DIR", str(tmp_path))
+    monkeypatch.setenv("TMPDIR", "")
+    monkeypatch.setattr(tempfile, "tempdir", None)
+    monkeypatch.setattr(job_temp, "FRESH_SEC", 0)
+    with mock.patch("tempfile._get_default_tempdir", side_effect=FileNotFoundError("No usable temporary directory")):
+        dirs = config_paths.resolve_runtime_dirs()
+        folder = tempfile.gettempdir()
+    assert os.path.dirname(folder) == str(tmp_path / "tmp") and os.environ["TMPDIR"] == folder
+    assert dirs["PERSISTENT_DIR"] == str(tmp_path)
+    assert job_temp.sweep_job_dirs(str(tmp_path)) == 0, "in use"
+    os.close(job_temp._HELD.pop(os.path.basename(folder).removeprefix(job_temp.JOB_DIR_PREFIX)))
+    assert job_temp.sweep_job_dirs(str(tmp_path)) == 1, "left by a service that has stopped"
 
 
 @pytest.mark.usefixtures("restore_config_after_reload")
