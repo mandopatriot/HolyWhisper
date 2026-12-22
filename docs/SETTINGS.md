@@ -39,7 +39,7 @@ Write switches as `true` or `false`.
 | `HYBRID_ENGINES` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `INITIAL_PROMPT` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `INTEL_ASR_CHUNK_DURATION` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
-| `LD_MIN_CONFIDENCE` | `0.5` | A language-detection vote counts only at this confidence or above. The same bar applies when a run of another language is split out. |
+| `LD_MIN_CONFIDENCE` | `0.5` | A language-detection vote counts only at this confidence (0–1) or above. The same bar applies when a run of another language is split out. |
 | `LD_VAD_THRESHOLD` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `LOG_RETENTION_DAYS` | `7` | Days of rotated log files kept. Also shown and changeable on the dashboard (`/system/settings`, 1–90). A change there lasts until the container restarts. |
 | `MAX_AMD_UNITS` | `1` | Max AMD GPUs to use (`ALL` or `AUTO` for every one found), like `MAX_CUDA_UNITS` and `MAX_GPU_UNITS` in [REFERENCE.md](REFERENCE.md#configuration-reference). |
