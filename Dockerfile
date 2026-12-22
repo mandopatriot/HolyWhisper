@@ -197,29 +197,26 @@ RUN --mount=type=cache,target=/root/.cache \
   # (same CUDA 13 major, ABI-compatible). Exact versions only; resolve at the RTX 5080 check.
   python3 /usr/local/build/check_requirements.py --allow-missing diffq 'onnxruntime*' openvino-telemetry \
     --allow-version-mismatch 'nvidia-cublas:==13.1.1.3.*:13.6.1.10' 'nvidia-cuda-nvrtc:==13.0.88.*:13.3.33' && \
-  # Required by no installed package and never imported unguarded (transformers only sets its
-  # log level in logging_setup); kernels and tomlkit come only through transformers, and Cython was
-  # diffq's build-time tool. ~93MB, in this same layer.
-  python3 -m pip uninstall -y transformers kernels tomlkit cuda-bindings cython && \
+  # Required by no installed package on the CPU build of torch; Cython was diffq's build-time tool.
+  python3 -m pip uninstall -y cuda-bindings cython && \
   # pip's openvino wheel (~183MB) is shadowed: the OpenVINO base puts its own copy first on
   # PYTHONPATH. Dropped only there; verify_openvino_versions.py then checks the base's release
   # against the one openvino-tokenizers pins.
   if [ -d /opt/intel/openvino/python/openvino ]; then python3 -m pip uninstall -y openvino; fi && \
   # Swap the CUDA-bundling torch for the CPU build, in this same layer.
   # Versions come from the installed distributions, not from parsing pyproject.toml. That
-  # grep returned the raw declaration, so it only ever worked because these three happen to
+  # grep returned the raw declaration, so it only ever worked because these two happen to
   # be pinned to bare versions -- the day one becomes "^2.13.0" or a table, pip would be
   # handed `torch==^2.13.0`. importlib.metadata reports what poetry.lock actually resolved
   # and poetry just installed, which is precisely what must be replaced.
   torch_v="$(python3 -c 'import importlib.metadata as m; print(m.version("torch"))')" && \
-  audio_v="$(python3 -c 'import importlib.metadata as m; print(m.version("torchaudio"))')" && \
   vision_v="$(python3 -c 'import importlib.metadata as m; print(m.version("torchvision"))')" && \
   # --no-deps alongside --force-reinstall: without it pip reinstalls torch's whole
   # dependency tree from the CPU index too, overriding versions poetry.lock resolved and
-  # pinned. Only the three wheels named here are meant to be swapped.
+  # pinned. Only the two wheels named here are meant to be swapped.
   PYTHONDONTWRITEBYTECODE=1 python3 -m pip install --no-cache-dir --force-reinstall --no-deps \
     --index-url https://download.pytorch.org/whl/cpu \
-    "torch==${torch_v}" "torchaudio==${audio_v}" "torchvision==${vision_v}" && \
+    "torch==${torch_v}" "torchvision==${vision_v}" && \
   rm -rf /opt/venv/lib/python3*/site-packages/nvidia \
     /opt/venv/lib/python3*/site-packages/triton && \
   /usr/local/build/strip_build_artifacts.sh

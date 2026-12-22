@@ -71,17 +71,6 @@ def _apply_standard_filters(handler):
         handler.addFilter(WerkzeugStatusFilter())
 
 
-# Suppress noisy library-level logging for transformers and optimum
-try:
-    import optimum.utils.logging
-    import transformers
-
-    transformers.utils.logging.set_verbosity_error()
-    optimum.utils.logging.set_verbosity_error()
-except ImportError:
-    pass
-
-
 class ContextualFilter(logging.Filter):
     """
     Injects thread-local context (e.g. filename) into every log record.
@@ -242,7 +231,7 @@ _INIT_HANDLER = get_file_handler()
 if _INIT_HANDLER:
     logging.root.addHandler(_INIT_HANDLER)
 
-LOGGERS_TO_FILTER = ["transformers", "optimum", "optimum.intel", "openvino", "werkzeug", "uvicorn.access"]
+LOGGERS_TO_FILTER = ["openvino", "werkzeug", "uvicorn.access"]
 
 for logger_name in LOGGERS_TO_FILTER:
     _logger = logging.getLogger(logger_name)

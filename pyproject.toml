@@ -43,7 +43,6 @@ ctranslate2 = "4.9.0"
 # request; FASTER-WHISPER passed, because CTranslate2 binds CUDA directly and never touches
 # cuDNN. Moving to torch 2.14 requires moving the image to CUDA 13, which CTranslate2 blocks.
 torch = "2.13.0"
-torchaudio = "2.11.0"
 torchvision = "0.28.0"
 # Moved to 1.0.x together with audio-separator 0.47+/0.48, which is what unblocked it.
 # The hold-back existed because audio-separator 0.44.5 called
@@ -57,7 +56,6 @@ librosa = "1.0.1"
 openvino = "2026.5.1"
 openvino-genai = "2026.5.1.0"
 openvino-tokenizers = "2026.5.1.0"
-transformers = "5.25.0"
 huggingface-hub = "2.4.0"
 audio-separator = "0.48.0"
 # audio-separator's uvr_lib_v5.spec_utils imports audioread directly but does
@@ -108,10 +106,11 @@ piper-tts = { version = "1.8.0", extras = ["ja", "zh"] }
 # ta, th, tl, yo). Like Piper it is a VITS model, so this widens coverage without
 # dropping fidelity.
 #
-# transformers and torch are deliberately NOT re-declared here: they are already pinned
-# in the `ml` group, and a second declaration could only either duplicate those pins or
-# drift from them. Generating MMS fixtures therefore needs both groups:
+# transformers is only for these fixtures, so it lives here. torch is deliberately NOT
+# re-declared: it is already pinned in the `ml` group, and a second declaration could only
+# duplicate that pin or drift from it. Generating MMS fixtures therefore needs both groups:
 #     poetry install --with tools --with ml
+transformers = "5.25.0"
 # uroman romanizes scripts whose MMS model was trained on romanized text (Amharic among
 # the nine); without it those models emit an empty waveform rather than failing loudly.
 uroman = "1.3.1.1"
