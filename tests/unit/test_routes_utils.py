@@ -434,6 +434,14 @@ def test_extract_ext_input_flags_and_candidates():
     assert extract_ext("file.toolongextension", "file.wav") == ".wav"
 
 
+def test_extract_ext_drops_a_playlist_extension():
+    """An upload is one media file, so it never gets a playlist's name."""
+    extract_ext = routes_utils.extract_ext
+    assert extract_ext("list.m3u8", None) == ".tmp"
+    assert extract_ext("list.M3U", "file.wav") == ".wav"
+    assert extract_ext("audio", "/mnt/media/list.m3u8") == ".tmp"
+
+
 def test_handle_upload_keeps_the_file_name_out_of_info_logs(caplog: pytest.LogCaptureFixture) -> None:
     """A file name with spaces appears at DEBUG only, never in INFO lines."""
     upload = mock.MagicMock()

@@ -102,11 +102,15 @@ def _cleanup_temp_upload_on_error(tmp_path: Optional[str]):
         pass
 
 
+#: FFmpeg reads a file with one of these names as a list of other files. An upload is one media file, so it isn't given one.
+_PLAYLIST_EXTENSIONS = (".m3u8", ".m3u")
+
+
 def _valid_candidate_ext(candidate: Optional[str]) -> Optional[str]:
     if not candidate:
         return None
     ext = os.path.splitext(candidate.strip().strip('"').strip("'"))[1]
-    return ext if ext and len(ext) <= 6 else None
+    return ext if ext and len(ext) <= 6 and ext.lower() not in _PLAYLIST_EXTENSIONS else None
 
 
 def _extract_ext(original_filename: str, local_path: Optional[str]) -> str:
