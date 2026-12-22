@@ -349,7 +349,8 @@ def test_a_client_that_leaves_ends_the_cut(media, monkeypatch):
 
     monkeypatch.setattr(process_exec, "run_stream", _long)
     scope = {"type": "http", "method": "POST", "path": "/asr", "query_string": query.encode(), "headers": [(b"host", b"testserver")]}
-    asyncio.run(create_app(testing=True)(scope | {"client": ("127.0.0.1", 1), "server": ("testserver", 80), "scheme": "http"}, _receive, _send))
+    scope |= {"client": ("127.0.0.1", 1), "server": ("testserver", 80), "scheme": "http"}
+    asyncio.run(create_app(testing=True)(scope, _receive, _send))
     assert answer[0]["status"] == 499
     time.sleep(0.3)
     assert len(steps) < 5

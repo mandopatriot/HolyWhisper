@@ -44,8 +44,6 @@ _AT_ONCE = anyio.CapacityLimiter(4)
 #: Each approved folder has threads of its own, so cuts stuck in one that hangs take none from the others.
 _THREADS: dict[str, ThreadPoolExecutor] = collections.defaultdict(lambda: ThreadPoolExecutor(4, "film-window"))
 
-_FACTS = "stream=index,codec_type,channel_layout:format=duration"
-
 #: The decode starts this much earlier: near the place ffmpeg jumps to, sound can be missing, and some codecs need a run-up.
 _RUN_UP_MS = 5000
 
@@ -129,7 +127,7 @@ async def _cut_or_give_up(request, wanted: PathWindow) -> WindowCut:
         job = _THREADS[read.folder].submit(contextvars.copy_context().run, read.run, cut, film, wanted)
         try:
             while not job.done():
-                if _hangs(read):
+                if time.monotonic() - read.last > _PATIENCE_SEC:
                     raise _not_answering(read)
                 if gone.is_set():
                     raise ClientError(*abandoned.error())
@@ -165,14 +163,10 @@ def _resolve(path: str, read: _Read) -> Optional[str]:
     return None if "\0" in path else source_resolution.resolve_local_path(path)
 
 
-def _hangs(read: _Read) -> bool:
-    return time.monotonic() - read.last > _PATIENCE_SEC
-
-
 def _refuse_if_hanging(folder: str) -> None:
     """Refuse a window at once while another read still hangs in its folder."""
     for read in tuple(_READS):
-        if read.folder == folder and _hangs(read):
+        if read.folder == folder and time.monotonic() - read.last > _PATIENCE_SEC:
             raise _not_answering(read)
 
 
@@ -189,10 +183,9 @@ def _unreadable(reason: str = "not_readable") -> ClientError:
 
 def cut(film: str, wanted: PathWindow, read: Optional[_Read] = None) -> WindowCut:
     """The wanted window of the film as a WAV of exactly that length, with an end past the film's moved back to it."""
-    read = read or _Read("", film)
-    before = _look(film)
+    read, before = read or _Read("", film), _look(film)
     probe = functools.partial(_probe, film, read)
-    facts = _facts(probe)
+    facts = json.loads(probe("-show_entries", "stream=index,codec_type,channel_layout:format=duration", "-of", "json") or "{}")
     track = _track(facts, wanted.audio_stream)
     window = wanted.cut_to(_film_end_ms(probe, facts, wanted))
     seek_ms = _seek_ms(probe, window.start_ms)
@@ -243,14 +236,6 @@ def _to_wav(arguments: list[str], seconds: float, read: _Read) -> str:
         raise ClientError("FFmpeg conversion failed - invalid media format") from exc
 
 
-def _facts(probe: Callable[..., str]) -> dict:
-    """What ffprobe says about the film."""
-    found = probe("-show_entries", _FACTS, "-of", "json")
-    if not found:
-        raise _unreadable()
-    return json.loads(found)
-
-
 def _probe(film: str, read: _Read, *arguments: str) -> str:
     """ffprobe's answer, empty when it can't read the film."""
     try:
@@ -263,6 +248,8 @@ def _probe(film: str, read: _Read, *arguments: str) -> str:
 
 def _track(facts: dict, audio_stream: int) -> dict:
     """What ffprobe says about the wanted track. ``audio_stream`` counts audio tracks only."""
+    if not facts:
+        raise _unreadable()
     tracks = [stream for stream in facts["streams"] if stream.get("codec_type") == "audio"]
     if audio_stream >= len(tracks):
         raise ClientError(f"The film has no audio track {audio_stream}.", 422)
