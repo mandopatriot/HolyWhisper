@@ -48,14 +48,14 @@ def test_extract_audio_streams_maps_index_and_language():
     """Each stream's index/language tag should be flattened into a simple dict."""
     probe_result = {
         "streams": [
-            {"index": 2, "tags": {"language": "spa", "title": "Main"}, "disposition": {"comment": 0, "visual_impaired": 0}},
+            {"index": 2, "tags": {"language": "spa", "title": "Main"}, "disposition": {"default": 1}},
             {"index": 3, "tags": {}, "disposition": {"comment": 1}},
         ]
     }
     streams = _extract_audio_streams(probe_result)
     assert streams == [
-        {"index": 2, "language": "spa", "title": "Main", "comment": False, "visual_impaired": False},
-        {"index": 3, "language": None, "title": None, "comment": True, "visual_impaired": False},
+        {"index": 2, "language": "spa", "title": "Main", "default": True, "comment": False, "visual_impaired": False},
+        {"index": 3, "language": None, "title": None, "default": False, "comment": True, "visual_impaired": False},
     ]
 
 
@@ -276,6 +276,12 @@ def test_select_audio_stream_index_skips_commentary_and_description_titles():
         "Audio Description",
         "Descriptive Audio",
         "Audiodeskription",
+        "Audiodescripción",
+        "Audiokomentář",
+        "Тифлокомментарий",
+        "オーディオコメンタリー",
+        "English AD",
+        "Commentary_2",
     ):
         streams = [{"index": 1, "language": "eng", "title": title}, {"index": 2, "language": "eng", "title": "English 5.1"}]
         assert _select_audio_stream_index(streams, "en") == 2, title
@@ -291,3 +297,18 @@ def test_select_audio_stream_index_finds_a_language_by_its_code():
     """German is tagged "ger", which has no "de" in it, and Bengali ("ben") isn't English."""
     streams = [{"index": i, "language": tag} for i, tag in enumerate(("ben", "eng", "ger", "spa", "jpn", "tur"))]
     assert [_select_audio_stream_index(streams, lang) for lang in ("bn", "en", "de", "es-MX", "jpn", "tr")] == [0, 1, 2, 3, 4, 5]
+
+
+def test_select_audio_stream_index_matches_whole_title_words():
+    """A title that only contains one of the words is still the dialogue."""
+    for title in ("The Commenters Cut", "Adagio", "Nondescript"):
+        streams = [{"index": 1, "language": "eng", "title": title}, {"index": 2, "language": "eng"}]
+        assert _select_audio_stream_index(streams, "en") == 1, title
+
+
+def test_select_audio_stream_index_default_flag_counts_before_the_title():
+    """The language's one default track is its dialogue whatever its title says; a flag on every track says nothing."""
+    titled = {"index": 1, "language": "eng", "title": "Commentary", "default": True}
+    assert _select_audio_stream_index([titled, {"index": 2, "language": "eng"}], "en") == 1
+    assert _select_audio_stream_index([titled, {"index": 2, "language": "eng", "default": True}], "en") == 2
+    assert _select_audio_stream_index([{"index": 2, "language": "eng"}, {**titled, "title": None}], "en") == 1
