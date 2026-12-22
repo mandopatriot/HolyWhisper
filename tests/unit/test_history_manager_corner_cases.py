@@ -82,3 +82,45 @@ def test_analytics_lock_prevents_load_update_race(tmp_path, monkeypatch):
         with open(analytics_file, "r", encoding="utf-8") as f:
             persisted = json.load(f)
         assert persisted.get("2026-07-07", {}).get("count", 0) >= 1
+
+
+def test_jobs_that_end_together_leave_a_whole_history(tmp_path, monkeypatch):
+    """A stop ends several jobs at once. The second one emptied the file the first was still writing, and the next start lost it all."""
+    history_file = tmp_path / "task_history.json"
+    old = [{"task_id": f"old{number}", "text": "x" * 500} for number in range(3)]
+    history_file.write_text(json.dumps(old), encoding="utf-8")
+    monkeypatch.setattr(history_manager, "HISTORY_FILE", str(history_file))
+    monkeypatch.setattr(history_manager, "HISTORY_CACHE", list(old))
+    monkeypatch.setattr(history_manager, "MAX_HISTORY_DISK", 3)
+    monkeypatch.setattr(history_manager, "update_analytics", lambda task: None)
+    halfway, second_is_done = threading.Event(), threading.Event()
+    dump = json.dump
+
+    def slow_first_dump(data, file, **options):
+        """The first writer stops halfway until the second is done, or for as long as a second that waits for it needs."""
+        if halfway.is_set():
+            dump(data, file, **options)
+            return
+        text = json.dumps(data, **options)
+        file.write(text[:800])
+        file.flush()
+        halfway.set()
+        second_is_done.wait(1)
+        file.write(text[800:])
+
+    def job(name):
+        """One job that ends."""
+        history_manager.log_completed_task({"task_id": name, "status": "cancelled", "result": {}})
+
+    monkeypatch.setattr(history_manager.json, "dump", slow_first_dump)
+    first = threading.Thread(target=job, args=("first",))
+    first.start()
+    assert halfway.wait(5)
+    second = threading.Thread(target=job, args=("second",))
+    second.start()
+    second.join(0.5)
+    second_is_done.set()
+    first.join(5)
+    second.join(5)
+
+    assert [task["task_id"] for task in json.loads(history_file.read_text(encoding="utf-8"))] == ["second", "first", "old0"]
