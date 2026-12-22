@@ -228,6 +228,14 @@ class TestTimes:
         cues = _cues([{"start": 0.0, "end": 0.3, "text": "Hi."}, {"start": 5.0, "end": 6.0, "text": "Later."}])
         assert cues[0]["end"] == 1.0
 
+    @pytest.mark.parametrize(("following", "expected"), [(5.0, 1.2), (1.2, 1.116)], ids=["room", "next cue close"])
+    def test_short_cue_is_held_past_the_minimum(self, rule, following, expected):
+        """With ``hold``, a short cue gets a fifth more than the minimum, as far as the next cue allows."""
+        segments = [{"start": 0.0, "end": 0.3, "text": "Hi."}, {"start": following, "end": 6.0, "text": "Later."}]
+        assert _cues(segments)[0]["end"] == 1.0
+        rule("hold")
+        assert _cues(segments)[0]["end"] == pytest.approx(expected)
+
     def test_cue_ends_a_gap_before_the_next(self):
         """A cue ends 84 ms before the next one starts."""
         cues = _cues([{"start": 0.0, "end": 3.0, "text": "First line."}, {"start": 3.0, "end": 5.0, "text": "Second line."}])
