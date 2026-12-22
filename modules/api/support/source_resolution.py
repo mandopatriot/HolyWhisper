@@ -238,8 +238,9 @@ def _derive_display_name_from_path(local_path: Optional[str]) -> Optional[str]:
     return _basename_from_path(local_path)
 
 
-def _resolve_local_source(local_path: Optional[str], display_name: Optional[str]) -> Optional[tuple]:
-    if not local_path:
+def _resolve_local_source(local_path: Optional[str], display_name: Optional[str], audio_file=None) -> Optional[tuple]:
+    # A saved upload (MaterializedUploadPath) means the path was tried in vain already, and trying again could hang.
+    if not local_path or hasattr(audio_file, "original_filename"):
         return None
     resolved = resolve_local_path(local_path)
     if not resolved:
@@ -267,7 +268,7 @@ def prepare_source_path(
     upload, tagged with the original filename), matching this module's existing
     convention for the same parameter on _prepare_audio_file_path/handle_upload."""
     display_name = _derive_display_name_from_path(local_path)
-    local_resolution = _resolve_local_source(local_path, display_name)
+    local_resolution = _resolve_local_source(local_path, display_name, audio_file)
     if local_resolution:
         return local_resolution
 

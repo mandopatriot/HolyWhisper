@@ -1,11 +1,15 @@
 """Helpers for validating and logging approved local media paths."""
 
+import asyncio
+import collections
+import contextvars
 import logging
 import os
 import tempfile
-from typing import Optional
+from concurrent.futures import ThreadPoolExecutor
+from typing import Callable, Optional
 
-from modules.core import config, utils
+from modules.core import config, utils, utils_helpers
 
 _MEDIA_PATH_EXTENSIONS = (
     ".mkv",
@@ -22,6 +26,32 @@ _MEDIA_PATH_EXTENSIONS = (
     ".mpg",
     ".mpeg",
 )
+
+#: A folder gets this long to answer. A disk that slept needs a part of it.
+_PATIENCE_SEC = 30.0
+
+#: One thread for each approved folder, and one for the paths in none. So a folder that hangs holds one, however many ask for it.
+_THREADS: dict[str, ThreadPoolExecutor] = collections.defaultdict(lambda: ThreadPoolExecutor(1, "folder-check"))
+
+
+class FolderNotAnsweringError(utils_helpers.SourceReadError):
+    """The film's folder hangs: reading it gives neither an answer nor an error."""
+
+    ANSWER = ("The film's folder doesn't answer", 503)
+
+
+async def ask_folder(resolve: Callable[[str], Optional[str]], path: str, upload) -> Optional[str]:
+    """``resolve(path)`` in the folder's own thread. Without an answer after ``_PATIENCE_SEC`` the ``upload`` has to do, if there is one."""
+    plain = os.path.normpath(path.strip().strip('"').strip("'"))
+    folder = max((root for root in config.APPROVED_ROOTS if f"{plain}/".startswith(os.path.join(root, ""))), key=len, default="")
+    check = _THREADS[folder].submit(contextvars.copy_context().run, resolve, path)
+    try:
+        return await asyncio.wait_for(asyncio.wrap_future(check), _PATIENCE_SEC)
+    except TimeoutError as exc:
+        if not upload:
+            raise FolderNotAnsweringError("The film's folder doesn't answer") from exc
+        logging.getLogger(__name__).warning("[System] The film's folder doesn't answer, so the upload is used.")
+        return None
 
 
 def _app_owned_dirs() -> list[str]:

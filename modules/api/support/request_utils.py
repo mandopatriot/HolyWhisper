@@ -15,7 +15,7 @@ from fastapi import Request
 
 from modules.api.support.audio_standardization import get_clean_wav_or_error
 from modules.api.support.client_errors import ClientError
-from modules.api.support.local_path import extract_path_from_mapping_keys
+from modules.api.support.local_path import ask_folder, extract_path_from_mapping_keys
 from modules.api.support.source_resolution import (
     _build_upload_tmp_path,
     extract_ext,
@@ -238,7 +238,7 @@ def _track_materialized_upload(tmp_path: str):
     )
 
 
-def _resolve_video_file_as_path(form_data, request) -> str | None:
+async def _resolve_video_file_as_path(form_data, request, upload) -> str | None:
     """Resolve Bazarr's `video_file` caller-metadata field the same approved-roots-gated
     way as local_path (see resolve_local_path). Now that we replicate Bazarr's own
     audio-track selection and delay correction server-side (see
@@ -248,7 +248,7 @@ def _resolve_video_file_as_path(form_data, request) -> str | None:
     source instead of Bazarr's lossy resampled copy, and skips the upload/materialization
     entirely. Takes priority over any uploaded audio_file whenever it resolves."""
     video_file = extract_video_file(form_data, request)
-    return resolve_local_path(video_file) if video_file else None
+    return await ask_folder(resolve_local_path, video_file, upload) if video_file else None
 
 
 def _record_audio_source_mode(mode_message: str) -> None:
@@ -271,7 +271,7 @@ async def resolve_and_materialize_upload(local_path, audio_file, file, form_data
 
     # If the mapped local path is readable inside the container, prefer it and
     # skip upload materialization entirely (zero-copy Bazarr flow).
-    optimized_local_path = resolve_local_path(resolved_local_path) if resolved_local_path else None
+    optimized_local_path = await ask_folder(resolve_local_path, resolved_local_path, uploaded_file) if resolved_local_path else None
     if optimized_local_path:
         # local_path resolves to the original media container, not the (now-bypassed)
         # upload -- Bazarr's encode=false/raw_pcm hints describe the upload's raw PCM
@@ -281,7 +281,7 @@ async def resolve_and_materialize_upload(local_path, audio_file, file, form_data
         _record_audio_source_mode(f"Audio source: MAPPED PATH (local_path) -> {optimized_local_path}")
         return optimized_local_path, None
 
-    optimized_video_path = _resolve_video_file_as_path(form_data, request)
+    optimized_video_path = await _resolve_video_file_as_path(form_data, request, uploaded_file)
     if optimized_video_path:
         # video_file resolves to the original media container, not the (now-bypassed)
         # upload -- Bazarr's encode=false/raw_pcm hints describe the upload's raw PCM

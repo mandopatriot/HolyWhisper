@@ -212,6 +212,7 @@ All subtitle responses are returned with a structured filename of the form `<sou
 - `400`: Something in the request to fix, such as no audio, an empty upload, a path the server can't read, or a file FFmpeg can't read.
 - `503`: The engine isn't initialised. `/asr` says so in JSON, `/detect-language` in plain text. During the first model download, requests wait in the queue instead.
   Also when the server opened the film by its path and the film's folder gave a read error on the way. The film is fine, so try again later.
+  The same goes for a folder that hasn't answered for 30 seconds, when the request has no upload to use instead.
 
 ```bash
 # Local file (fast)
