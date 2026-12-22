@@ -1,5 +1,5 @@
 """
-HTML template for the Whisper Pro Analytics Dashboard.
+HTML template for the HolyWhisper Analytics Dashboard.
 """
 
 import os

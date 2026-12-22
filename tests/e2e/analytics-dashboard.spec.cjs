@@ -5,7 +5,7 @@ test.describe("Analytics dashboard", () => {
   test("renders cumulative metrics and detect-lang fallback data", async ({ page }) => {
     await page.goto("/analytics");
 
-    await expect(page.getByRole("heading", { name: "Whisper Pro Analytics" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "HolyWhisper Analytics" })).toBeVisible();
     await expect(page.locator("#val-total-tasks")).toHaveText("15");
     await expect(page.locator("#val-today-tasks")).toHaveText("4");
 
@@ -38,7 +38,7 @@ test.describe("Analytics dashboard", () => {
       page.click("#btn-export"),
     ]);
 
-    expect(download.suggestedFilename()).toBe("whisper_pro_analytics.json");
+    expect(download.suggestedFilename()).toBe("holywhisper_analytics.json");
 
     const downloadPath = await download.path();
     expect(downloadPath).toBeTruthy();

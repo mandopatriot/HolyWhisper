@@ -156,7 +156,7 @@ def _assert_dashboard_html(client: Any) -> None:
     """Assert dashboard HTML route responds with expected markup."""
     dashboard_html_resp = client.get("/dashboard")
     assert dashboard_html_resp.status_code == 200
-    assert b"Whisper Pro Dashboard" in dashboard_html_resp.data
+    assert b"HolyWhisper Dashboard" in dashboard_html_resp.data
     assert b"stats-grid" in dashboard_html_resp.data
 
 

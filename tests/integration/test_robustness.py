@@ -358,4 +358,4 @@ def test_dashboard_ui_coverage():
     """Simple test for dashboard_ui to hit the long template string."""
     html = dashboard_ui.get_dashboard_html()
     assert "<!DOCTYPE html>" in html
-    assert "Whisper Pro Dashboard" in html
+    assert "HolyWhisper Dashboard" in html
