@@ -1,16 +1,18 @@
 """A folder that fails while the server looks at a film before the conversion: that isn't "nothing special about this film".
 
-What ffprobe writes here is ffprobe 9.0.3's own, for films whose reads fail and for broken ones.
+What ffprobe and ffmpeg write here is 9.0.3's own, for films whose reads fail and for broken ones.
 """
 
 import errno
 import json
 import os
+import shutil
 from unittest import mock
 
 import pytest
 
-from modules.core import process_exec, source_read, utils
+from modules.api.support import request_utils as routes_utils
+from modules.core import center_channel, process_exec, source_read, utils
 
 _ENGLISH_AND_GERMAN = json.dumps({"streams": [{"index": 1, "tags": {"language": "eng"}}, {"index": 2, "tags": {"language": "ger"}}]})
 _GOOD = process_exec.CommandResult(0, _ENGLISH_AND_GERMAN, "")
@@ -26,15 +28,27 @@ def _film(tmp_path):
     return path
 
 
-def _ffprobe(*answers):
-    """ffprobe giving ``answers`` one after the other; a text is what it writes when it fails. The film's length works."""
-    results = [process_exec.CommandResult(1, "{\n\n}", answer) if isinstance(answer, str) else answer for answer in answers]
+def _kind(command):
+    """Which look at the film this is."""
+    if "-read_intervals" in command:
+        return "tracks"
+    if command[0] == "ffmpeg":
+        return "window"
+    return "length" if "format=duration" in command else "layout"
+
+
+def _looks(**answers):
+    """The looks at the film. Each kind gets its answers in turn, the last one again and again. A text is what a failed one writes."""
+    answers = {"length": [process_exec.CommandResult(0, "660.0", "")], **answers}
+    real = process_exec.run_capture
 
     def run(command, timeout=None, *, check=False):
-        assert command[0] == "ffprobe" and timeout
-        if "format=duration" in command:
-            return process_exec.CommandResult(0, "180.0", "")
-        result = results.pop(0)
+        if "-layouts" in command:
+            return real(command, timeout=timeout, check=check)
+        waiting = answers[_kind(command)]
+        result = waiting.pop(0) if len(waiting) > 1 else waiting[0]
+        if isinstance(result, str):
+            result = process_exec.CommandResult(1, "{\n\n}", result)
         if check and result.returncode:
             raise process_exec.CommandExecutionError(command, result.returncode, result.stderr)
         return result
@@ -56,7 +70,7 @@ def test_a_folder_that_fails_during_the_track_probe_fails_the_job(client, film, 
         mock.patch("modules.api.routes.asr.model_manager.is_engine_initialized", return_value=True),
         mock.patch("modules.api.routes.asr.model_manager.run_transcription") as model,
         mock.patch("modules.core.utils.convert_to_wav") as conversion,
-        _ffprobe(words or f"{film}: {os.strerror(code)}"),
+        _looks(tracks=[words or f"{film}: {os.strerror(code)}"]),
         _opening(code),
     ):
         response = client.post(f"/asr?language=de&local_path={film}")
@@ -69,14 +83,14 @@ def test_a_folder_that_fails_during_the_track_probe_fails_the_job(client, film, 
 
 def test_a_read_that_works_again_gives_the_right_track(film):
     """One failed read, and the folder is back: the second look finds the German track."""
-    with _ffprobe(_INDEX, _GOOD):
+    with _looks(tracks=[_INDEX, _GOOD]):
         assert utils.get_stream_alignment_directives(str(film), "de") == (2, None)
 
 
 @pytest.mark.parametrize("words", [_INDEX, "film.mkv: Input/output error"])
 def test_a_broken_film_goes_on_as_before(film, words):
     """Its folder answers. An mkv cut off in its first bytes gives "Input/output error" too."""
-    with _ffprobe(words, words):
+    with _looks(tracks=[words]):
         assert utils.get_stream_alignment_directives(str(film), "de") == (None, None)
 
 
@@ -84,5 +98,57 @@ def test_a_broken_film_goes_on_as_before(film, words):
 def test_a_film_nobody_may_read_or_that_is_gone_goes_on_as_before(film, code):
     """That isn't a folder that fails."""
     words = f"{film}: {os.strerror(code)}"
-    with _ffprobe(words, words), _opening(code):
+    with _looks(tracks=[words]), _opening(code):
         assert utils.get_stream_alignment_directives(str(film), "de") == (None, None)
+
+
+_STALE = os.strerror(errno.ESTALE)
+_SURROUND = process_exec.CommandResult(0, "1,6,5.1(side),1", "")
+_FFMPEG_CANT_OPEN = f"[in#0 @ 0x55d1a2c3e600] Error opening input: {_STALE}\nError opening input file film.mkv."
+_needs_ffmpeg = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg for its list of layouts")
+
+
+def _window(centre, *lines):
+    """ffmpeg's levels for a window with loud fronts and the ``centre`` at this many dB, after ``lines``."""
+    levels = [f"[Parsed_astats_0 @ 0x6130e8a3b2c0] RMS level dB: {level}" for level in (-20, -20, centre, -90, -30, -30)]
+    return process_exec.CommandResult(0, "", "\n".join([*lines, *levels]))
+
+
+#: ffmpeg exits with 0 and gives the levels up to the failed read.
+_BROKEN_OFF = _window(-22, f"[in#0/matroska,webm @ 0x6019b47bac80] Error during demuxing: {_STALE}")
+
+
+@_needs_ffmpeg
+@pytest.mark.parametrize(
+    "looks",
+    [
+        {"layout": [f"film.mkv: {_STALE}"]},
+        {"layout": [_SURROUND], "length": [f"film.mkv: {_STALE}"]},
+        {"layout": [_SURROUND], "window": [_FFMPEG_CANT_OPEN]},
+        {"layout": [_SURROUND], "window": [_BROKEN_OFF]},
+    ],
+)
+def test_a_folder_that_fails_during_the_look_for_the_centre_fails_the_job(film, looks):
+    """At the layout, the length or a window: the conversion's 503, and no conversion with the wrong mix."""
+    with _looks(**looks), _opening(errno.ESTALE), mock.patch.object(process_exec, "run_stream") as conversion:
+        assert routes_utils.get_clean_wav_or_error(str(film)) == (None, source_read.SourceReadError.ANSWER)
+    conversion.assert_not_called()
+
+
+@_needs_ffmpeg
+def test_a_read_that_works_again_gives_the_right_mix(film):
+    """One failed read at the layout and in a window, or at the length of a film with an empty centre."""
+    with _looks(layout=[_INDEX, _SURROUND], window=[_BROKEN_OFF, _window(-22)]):
+        assert center_channel.plan(str(film)) == (center_channel.PAN_FILTER, 1)
+    works = process_exec.CommandResult(0, "660.0", "")
+    with _looks(layout=[_SURROUND], length=[_INDEX, works], window=[_window(-90)]):
+        assert center_channel.plan(str(film)) == (None, None)
+
+
+@_needs_ffmpeg
+def test_a_broken_film_keeps_its_mix(film):
+    """Its folder answers: no layout means the downmix, and a window that can't be read counts as live, as before."""
+    with _looks(layout=["film.mkv: Input/output error"]):
+        assert center_channel.plan(str(film)) == (None, None)
+    with _looks(layout=[_SURROUND], window=["Invalid data found when processing input"]):
+        assert center_channel.plan(str(film)) == (center_channel.PAN_FILTER, 1)

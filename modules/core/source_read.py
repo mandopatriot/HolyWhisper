@@ -35,7 +35,7 @@ def look(run: Callable[[], _Result], source_path: str) -> _Result:
     """
     try:
         return run()
-    except process_exec.CommandExecutionError:
+    except (process_exec.CommandExecutionError, SourceReadError):
         _ask_folder(source_path)
         return run()
 
