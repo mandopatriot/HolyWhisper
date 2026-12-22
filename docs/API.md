@@ -22,7 +22,7 @@ Health check and dashboard entry point. Returns JSON with service identity when 
 
 ### `GET /health`
 
-For health checks, such as Docker's. Answers `200` with `{"status": "ok"}` while the server takes jobs, also while it still downloads models at startup. Answers `503` with `{"status": "models_unavailable"}` when that download failed, until a transcription works. Needs no key, starts no model work and isn't logged. The images and `docker-compose.yml` use it.
+For health checks, such as Docker's. Answers `200` with `{"status": "ok"}` while the server takes jobs, also while it still downloads models at startup. Answers `503` with `{"status": "models_unavailable"}` when a speech model couldn't be downloaded, until a transcription works. A missing model for vocal isolation or the sound tagger is only in the log, because jobs go on without it. Needs no key, starts no model work and isn't logged. The images and `docker-compose.yml` use it.
 
 ### `GET /status`
 

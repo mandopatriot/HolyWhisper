@@ -75,7 +75,7 @@ async def health() -> JSONResponse:
     """
     Health Check
     ---
-    200 while the server takes jobs, 503 when the models couldn't be downloaded. Needs no key, so it says nothing else.
+    200 while the server takes jobs, 503 when a speech model couldn't be downloaded. Needs no key, so it says nothing else.
     """
     # async: a plain def waits for one of the 40 threads that waiting transcriptions hold.
     if model_provisioning.gave_up():
