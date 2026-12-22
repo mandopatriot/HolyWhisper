@@ -233,6 +233,7 @@ def clear_telemetry(request: Request):
     try:
         security.audit_log_admin_action(request, "clear_telemetry")
         telemetry_manager.clear_telemetry_history()
+        telemetry.clear_telemetry()
         return {"status": "success", "message": "Telemetry cleared"}
     except OSError as e:
         logger.exception("[System] Failed to clear telemetry history: %s", e)
