@@ -2,7 +2,7 @@
 
 Every environment variable the service reads, one row each. A setting already described elsewhere links to that description instead of repeating it. The settings described nowhere else are described here, so this is their only copy. The entrypoint's own settings (`PUID`, `PGID`, `HOLYWHISPER_EXTRA_GIDS`) are in [REFERENCE.md](REFERENCE.md#configuration-reference).
 
-Write switches as `true` or `false`.
+Write switches as `true` or `false`. An empty value turns most of them off, even one that is on by default, so leave out a switch you don't want to change. A number setting that is empty, isn't a number, or is outside the range given for it falls back to its default, usually with a warning in the log unless it's empty.
 
 `tests/unit/test_settings_reference.py` keeps the list complete for the service code (`modules/` and `holywhisper.py`; tooling under `scripts/` isn't a service setting). It reads the code with `ast`. It counts direct reads (`os.environ`, `os.getenv`), and reads through helper functions that pass a parameter on to a read, to any depth, including names built with f-strings. It also counts names taken from a literal list or dict, including one imported from another module. It fails when a variable read has no row here, when a row names a variable the code no longer reads, when a variable has two rows, or when a read's name can't be worked out at all. Variables the service only sets for its own processes are writes, not reads, and aren't listed.
 
@@ -80,8 +80,8 @@ Write switches as `true` or `false`.
 | `INTEL_SEGMENT_TIMING` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `INTEL_VAD_THRESHOLD` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `INTEL_TOKEN_GUARD` | `off` | `off`, `speed` or `bounded`: the in-request GPU memory guard for English word-timestamp requests. See [TUNING.md, In-request memory guard](TUNING.md#in-request-memory-guard-intel_token_guard). |
-| `INTEL_TOKEN_GUARD_LOOP_MB` | `1600` | MiB a looping window at 448 tokens adds; in `bounded` mode, 448 only while the card has this free. See [TUNING.md](TUNING.md#in-request-memory-guard-intel_token_guard). |
-| `INTEL_TOKEN_GUARD_SAFE_CAP` | `224` | The tokens per window `bounded` mode falls back to when the card lacks that room. See [TUNING.md](TUNING.md#in-request-memory-guard-intel_token_guard). |
+| `INTEL_TOKEN_GUARD_LOOP_MB` | `1600` | MiB a looping window at 448 tokens adds (0–65536); in `bounded` mode, 448 only while the card has this free. See [TUNING.md](TUNING.md#in-request-memory-guard-intel_token_guard). |
+| `INTEL_TOKEN_GUARD_SAFE_CAP` | `224` | The tokens per window (1–448) `bounded` mode falls back to when the card lacks that room. See [TUNING.md](TUNING.md#in-request-memory-guard-intel_token_guard). |
 | `INTEL_VAD_MODE` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `INTEL_WINDOW_PAD_SEC` | — | Described in [TUNING.md, Intel window padding (`INTEL_WINDOW_PAD_SEC`)](TUNING.md#intel-window-padding-intel_window_pad_sec). |
 | `INTEL_WORD_LEAD_SEC` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
@@ -127,11 +127,11 @@ Write switches as `true` or `false`.
 | --- | --- | --- |
 | `GAP_RECHECK` | `false` | Decode speech again where the first pass wrote nothing, with its own guards against invented text. Off while it is measured. See [TUNING.md, Gap re-check](TUNING.md#gap-re-check-gap_recheck). |
 | `GAP_RECHECK_DUMP` | empty | Measurement only: a local JSON-lines file that gets each decoded gap's features, verdict and text, for the offline threshold sweep. Empty writes nothing. |
-| `GAP_RECHECK_MIN_SEC` | `0.5` | The shortest gap (s) that is checked: between segments, before the first or after the last. See [TUNING.md](TUNING.md#gap-re-check-gap_recheck). |
-| `GAP_RECHECK_MIN_SPEECH_SEC` | `0.3` | Seconds of Silero speech a gap needs before it is decoded. See [TUNING.md](TUNING.md#gap-re-check-gap_recheck). |
-| `GAP_RECHECK_MIN_SPEECH_TAG` | `0.1` | The sound tagger's mean Speech probability a gap needs; `0` skips the tagger and its sung check. If the tagger can't load or run, Silero alone decides (logged). See [TUNING.md](TUNING.md#gap-re-check-gap_recheck). |
-| `GAP_RECHECK_PAD_SEC` | `0.25` | Seconds of context decoded on each side of a gap. See [TUNING.md](TUNING.md#gap-re-check-gap_recheck). |
-| `GAP_RECHECK_VAD_THRESHOLD` | `0.25` | Silero's speech threshold for the gap pre-screen. See [TUNING.md](TUNING.md#gap-re-check-gap_recheck). |
+| `GAP_RECHECK_MIN_SEC` | `0.5` | The shortest gap (0.1–30 s) that is checked: between segments, before the first or after the last. See [TUNING.md](TUNING.md#gap-re-check-gap_recheck). |
+| `GAP_RECHECK_MIN_SPEECH_SEC` | `0.3` | Seconds of Silero speech (0–30) a gap needs before it is decoded. See [TUNING.md](TUNING.md#gap-re-check-gap_recheck). |
+| `GAP_RECHECK_MIN_SPEECH_TAG` | `0.1` | The sound tagger's mean Speech probability (0–1) a gap needs; `0` skips the tagger and its sung check. If the tagger can't load or run, Silero alone decides (logged). See [TUNING.md](TUNING.md#gap-re-check-gap_recheck). |
+| `GAP_RECHECK_PAD_SEC` | `0.25` | Seconds of context (0–2) decoded on each side of a gap. See [TUNING.md](TUNING.md#gap-re-check-gap_recheck). |
+| `GAP_RECHECK_VAD_THRESHOLD` | `0.25` | Silero's speech threshold (0.05–0.95) for the gap pre-screen. See [TUNING.md](TUNING.md#gap-re-check-gap_recheck). |
 | `HALLUCINATION_COMPRESSION_RATIO` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `SPEECH_CHECK` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `SPEECH_CHECK_PAD_SEC` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
@@ -196,7 +196,7 @@ Write switches as `true` or `false`.
 | `DEVICE` | `auto` | Older name for `ASR_DEVICE`, read only at startup to choose library paths, and only when `ASR_DEVICE` is unset. |
 | `HIP_VISIBLE_DEVICES` | *(unset)* | ROCm's counterpart of `CUDA_VISIBLE_DEVICES`. The service sets it to empty in its GPU, NPU and CUDA worker processes (engine and separation), and reads it the same way. |
 | `INTEL_DEEP_OV_PROBE` | `false` | At startup, also ask OpenVINO for each GPU/NPU's full device name and log it. Off by default because the probe opens each device. |
-| `INTEL_OPENVINO_DIR` | `/opt/intel/openvino` (set by the Intel images) | Where the OpenVINO runtime lives. The images set it, together with `LD_LIBRARY_PATH`; see the OpenVINO runtime env note in [SETUP.md](SETUP.md#runtime-notes). |
+| `INTEL_OPENVINO_DIR` | `/opt/intel/openvino` (set by the images) | Where the OpenVINO runtime lives. The images set it, together with `LD_LIBRARY_PATH`; see the OpenVINO runtime env note in [SETUP.md](SETUP.md#runtime-notes). |
 | `LD_LIBRARY_PATH` | set by the images | Library search path; the Intel images extend it with OpenVINO's runtime libraries. See `INTEL_OPENVINO_DIR`. |
 | `LIBVA_DRIVER_NAME` | *(unset)* | Logged at startup with the other Intel runtime variables, for support. The service doesn't otherwise read it. |
 | `OCL_ICD_VENDORS` | *(unset)* | Logged at startup with the other Intel runtime variables, for support. The service doesn't otherwise read it. |
@@ -224,7 +224,7 @@ Write switches as `true` or `false`.
 | `WHISPER_AUTO_APPROVE_MOUNTS` | — | Described in [API.md, `POST /asr`](API.md#post-asr). |
 | `WHISPER_LOG_DIR` | the state directory | Where log files are written. Falls back to the state directory, then a runtime directory, if it isn't writable. |
 | `WHISPER_PERSISTENT_DIR` | `/app/data` | Directory for state that must survive container recreation (history, telemetry). Falls back to `.state` under the OpenVINO cache directory if it isn't writable. |
-| `WHISPER_STATE_DIR` | under the persistent directory | Directory for runtime state, such as the task history and telemetry. The first writable candidate wins. |
+| `WHISPER_STATE_DIR` | the persistent directory | Directory for runtime state, such as the task history and telemetry. The first writable candidate wins. |
 | `WHISPER_TEMP_DIR` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `WHISPER_TEMP_MIN_FREE_MB` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 
