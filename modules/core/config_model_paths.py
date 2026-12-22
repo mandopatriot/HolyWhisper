@@ -1,9 +1,8 @@
 """Where each engine's weights live, and which engine drives which unit.
 
-Whisper weights exist in three incompatible shapes -- a CTranslate2 directory, an OpenVINO
-IR directory, and a bare model name openai-whisper resolves itself. A hybrid host runs two
-engines at once and therefore needs two of them resolved simultaneously, which is why this
-is a table rather than a single path.
+Whisper weights exist in two incompatible shapes -- a CTranslate2 directory and an OpenVINO
+IR directory. A hybrid host runs two engines at once and therefore needs both resolved
+simultaneously, which is why this is a table rather than a single path.
 
 Split out of ``config.py`` to keep that module inside the project's module-length limit.
 """
@@ -29,10 +28,6 @@ CPU_DEFAULT_CACHE_SUBDIR = "whisper-turbo"
 #: The default (non-CPU) weights' repository, downloaded into the default cache directory.
 DEFAULT_REPO = "Systran/faster-whisper-large-v3"
 
-#: openai-whisper takes a model *name* (or a .pt path), never a CTranslate2 directory.
-#: Its weights are fetched by the library itself into the cache directory below.
-OPENAI_WHISPER_DEFAULT_MODEL = "large-v3"
-
 
 def model_is_set(environ) -> bool:
     """Whether ASR_MODEL names a model: compose forwards an empty value when it isn't set, and that counts as unset."""
@@ -46,7 +41,6 @@ def cpu_turbo(*, asr_model_set: bool, asr_engine: str, device: str) -> bool:
 
 def resolve_model_paths(
     *,
-    asr_engine: str,
     asr_env: str,
     model_id: str,
     default_model: str,
@@ -55,7 +49,7 @@ def resolve_model_paths(
     turbo: bool = False,
     ov_turbo: bool = True,
 ) -> dict:
-    """Resolve the concrete weights path for ``asr_engine``, plus the per-engine table.
+    """Resolve the concrete weights path for ASR_ENGINE, plus the per-engine table.
 
     Weights are provisioned at runtime into the persistent cache volume rather than baked
     into the image, so the sentinels the engine-selection stage leaves behind ("OpenVINO",
@@ -63,12 +57,9 @@ def resolve_model_paths(
     """
     ct2_cache_dir = os.path.join(ov_cache_dir, CPU_DEFAULT_CACHE_SUBDIR if turbo else "whisper")
     ov_cache_model_dir, resolved_ov_model_path = _openvino_dirs(ov_cache_dir, ov_model_path, ov_turbo)
-    openai_cache_dir = os.path.join(ov_cache_dir, "openai-whisper")
 
     model_id = _resolve_model_id(
         model_id,
-        asr_engine=asr_engine,
-        asr_env=asr_env,
         default_model=default_model,
         ct2_cache_dir=ct2_cache_dir,
         ov_cache_model_dir=ov_cache_model_dir,
@@ -81,7 +72,6 @@ def resolve_model_paths(
         "CT2_REPO_ID": CPU_DEFAULT_REPO if turbo else DEFAULT_REPO,
         "OV_CACHE_MODEL_DIR": ov_cache_model_dir,
         "OV_MODEL_PATH": resolved_ov_model_path,
-        "OPENAI_WHISPER_CACHE_DIR": openai_cache_dir,
         #: Weights per engine, so a hybrid host can hand each unit the format its engine
         #: reads. Populated **only for default weights**: the comment used to say a custom
         #: ASR_MODEL keeps MODEL_ID, but the table was built unconditionally and
@@ -92,7 +82,6 @@ def resolve_model_paths(
             {
                 engine_registry.ENGINE_FASTER_WHISPER: ct2_cache_dir,
                 engine_registry.ENGINE_INTEL_WHISPER: resolved_ov_model_path,
-                engine_registry.ENGINE_OPENAI_WHISPER: OPENAI_WHISPER_DEFAULT_MODEL,
             }
             if asr_env == default_model
             else {}
@@ -113,9 +102,7 @@ def _openvino_dirs(ov_cache_dir: str, ov_model_path: str, ov_turbo: bool) -> tup
     return cache_dir, cache_dir
 
 
-def _resolve_model_id(
-    model_id: str, *, asr_engine: str, asr_env: str, default_model: str, ct2_cache_dir: str, ov_cache_model_dir: str
-) -> str:
+def _resolve_model_id(model_id: str, *, default_model: str, ct2_cache_dir: str, ov_cache_model_dir: str) -> str:
     """Turn the engine-selection stage's sentinels into a concrete weights location.
 
     Three shapes arrive here: the literal "OpenVINO" (handed straight to
@@ -123,9 +110,6 @@ def _resolve_model_id(
     custom ASR_MODEL. Only the first two are rewritten; a custom model is passed through
     untouched, which is what makes an operator's own weights survive this stage.
     """
-    if asr_engine == engine_registry.ENGINE_OPENAI_WHISPER and asr_env == default_model:
-        # openai-whisper takes a model *name*, never a CTranslate2 directory.
-        return OPENAI_WHISPER_DEFAULT_MODEL
     if model_id == "OpenVINO":
         return ov_cache_model_dir
     if model_id == default_model:

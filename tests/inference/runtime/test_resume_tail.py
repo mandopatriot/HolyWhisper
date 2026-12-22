@@ -13,7 +13,6 @@ from modules.inference.runtime import resume_tail
     ("engine", "clips", "expected"),
     [
         (engine_registry.ENGINE_INTEL_WHISPER, None, True),
-        (engine_registry.ENGINE_OPENAI_WHISPER, None, True),
         (engine_registry.ENGINE_WHISPERX, None, True),
         (engine_registry.ENGINE_FASTER_WHISPER, None, False),
         (engine_registry.ENGINE_PARAKEET, None, False),

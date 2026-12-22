@@ -39,7 +39,7 @@ ctranslate2 = "4.9.0"
 # then every torch-engine request returned HTTP 500 with
 #   CUDNN_BACKEND_TENSOR_DESCRIPTOR cudnnFinalize failed
 #   cudnn_status: CUDNN_STATUS_SUBLIBRARY_LOADING_FAILED
-# Measured on an RTX 5090 (WSL2) 2026-09-07: WHISPERX and OPENAI-WHISPER both failed every
+# Measured on an RTX 5090 (WSL2) 2026-09-07: both torch engines of the time failed every
 # request; FASTER-WHISPER passed, because CTranslate2 binds CUDA directly and never touches
 # cuDNN. Moving to torch 2.14 requires moving the image to CUDA 13, which CTranslate2 blocks.
 torch = "2.13.0"
@@ -64,11 +64,6 @@ audio-separator = "0.48.0"
 # not declare it as a dependency; it previously came in transitively via
 # librosa, which dropped audioread as of librosa 1.0.0 above.
 audioread = "3.1.0"
-# Backs ASR_ENGINE=OPENAI-WHISPER. The engine was already accepted by
-# engine_registry and documented in the README, but the package was never installed,
-# so selecting it failed at load in every image. Unlike WhisperX it pins nothing, so it
-# resolves against the torch above rather than needing a segregated stack.
-openai-whisper = "20250625"
 # Backs ASR_ENGINE=PARAKEET and CANARY (NVIDIA NeMo models as ONNX exports). Its only hard
 # dependency is numpy; it is deliberately installed WITHOUT its [cpu]/[gpu]/[hub] extras.
 # ONNX Runtime comes from the per-vendor build each image already ships under

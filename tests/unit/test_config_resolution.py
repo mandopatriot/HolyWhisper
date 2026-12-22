@@ -231,7 +231,7 @@ class TestAnExplicitEngineIsNotDiscardedByHybridMode:
 
     Hybrid mode assigns each unit the engine native to its silicon. With an explicit
     ASR_ENGINE also set, the named engine was silently discarded on every unit --
-    ``ASR_ENGINE=OPENAI-WHISPER`` plus ``HYBRID_ENGINES=true`` ran Faster-Whisper on the
+    ``ASR_ENGINE=PARAKEET`` plus ``HYBRID_ENGINES=true`` ran Faster-Whisper on the
     CUDA unit and Intel-Whisper on the Intel one and the requested engine nowhere, while
     the banner still reported the request as honoured. The named engine is the narrower
     instruction, so it wins.
@@ -293,3 +293,32 @@ class TestWhichUnitsEarnAPoolSlot:
         assert [u["type"] for u in units] == ["CPU"]
         assert result["DEVICE"] == "CPU"
         assert "pool -> CPU" in result["ASR_ENGINE_RESOLUTION"]
+
+
+class TestARemovedEngineRunsAsItsReplacement:
+    """A removed engine keeps starting for one release, on its replacement, and says so once.
+
+    OPENAI-WHISPER was removed in 2.1. A deployment that still names it must not fail
+    startup over a setting it has always had, but it must not be silent either.
+    """
+
+    @pytest.mark.parametrize("name", ["OPENAI-WHISPER", "openai-whisper", " Openai-Whisper "])
+    def test_openai_whisper_maps_to_faster_whisper_in_any_case(self, name):
+        """The registry maps the old name, whatever its case or padding."""
+        assert engine_registry.normalize_and_validate_engine(name) == engine_registry.ENGINE_FASTER_WHISPER
+
+    def test_the_mapping_logs_one_warning_at_startup(self):
+        """One warning names the removed engine and the one that runs instead."""
+        log = mock.MagicMock()
+        with mock.patch.object(engine_registry, "engine_is_installed", return_value=True):
+            _units_list, result = _resolve(asr_engine_env="OPENAI-WHISPER", logger=log)
+
+        assert result["ASR_ENGINE"] == engine_registry.ENGINE_FASTER_WHISPER
+        messages = [call.args[0] % call.args[1:] for call in log.warning.call_args_list]
+        removed = [message for message in messages if "was removed" in message]
+        assert removed == ["[Config] ASR_ENGINE=OPENAI-WHISPER was removed in 2.1. Using FASTER-WHISPER."]
+
+    def test_an_engine_that_was_never_supported_still_fails_startup(self):
+        """Only the names in REMOVED_ENGINES are mapped. Anything else is still an error."""
+        with pytest.raises(ValueError, match="Invalid ASR_ENGINE 'NOT-AN-ENGINE'"):
+            _resolve(asr_engine_env="NOT-AN-ENGINE")

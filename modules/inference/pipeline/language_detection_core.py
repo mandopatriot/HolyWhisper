@@ -22,7 +22,7 @@ _MODEL_MANAGER_MODULE = "modules.inference.runtime.model_manager"
 _ANY_EXCEPTION: tuple[type[Exception], ...] = (Exception,)
 
 #: One Whisper encoder window, which is all language ID reads on every engine: faster-whisper
-#: and openai-whisper (pad_or_trim) take the first 30 s, and IntelWhisperEngine cuts to it
+#: takes the first 30 s, and IntelWhisperEngine cuts to it
 #: because OpenVINO GenAI hangs on more (upstream issue 30).
 LANGUAGE_WINDOW_SEC = 30.0
 _SAMPLE_RATE = 16000

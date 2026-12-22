@@ -178,7 +178,7 @@ Whisper Pro implements a **Zero-Wait Detection** system that allows high-priorit
 >   and the language the first call already settled on -- with every segment and word time
 >   moved back onto the file's timeline before it is consumed. The slice is removed once its
 >   stream is consumed or abandoned, before any wait. Before this, the resume sent those
->   engines clips with `vad_filter=False`: INTEL-WHISPER and OPENAI-WHISPER ignored the clips
+>   engines clips with `vad_filter=False`: INTEL-WHISPER ignored the clips
 >   and decoded the whole file again from 0 s without VAD (on an Arc A380, 2026-12-03, a pause
 >   at 604.5 s of a 37-minute episode returned 571 segments for 438, the first ten minutes
 >   twice), and WHISPERX, which refuses clips, failed the request.

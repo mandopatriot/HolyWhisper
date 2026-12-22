@@ -1,8 +1,8 @@
 """Which ONNX Runtime variant gets loaded, and who decides.
 
 ONNX Runtime is used by UVR, VAD and hardware detection -- not by any ASR engine.
-FASTER-WHISPER is CTranslate2, INTEL-WHISPER is OpenVINO GenAI, OPENAI-WHISPER and
-WHISPERX are torch. So an explicitly named preprocess device is the one that decides
+FASTER-WHISPER is CTranslate2, INTEL-WHISPER is OpenVINO GenAI, WHISPERX is torch.
+So an explicitly named preprocess device is the one that decides
 which variant must be importable, and it has to outrank an ASR device left on AUTO.
 
 The bug these pin: the NVIDIA check ran first and was the only vendor check that never

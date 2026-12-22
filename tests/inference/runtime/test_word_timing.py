@@ -18,7 +18,7 @@ def _seg(start, kind=None):
     return {**seg, "word_timing": kind} if kind else seg
 
 
-@pytest.mark.parametrize("engine", ["FASTER-WHISPER", "OPENAI-WHISPER", "PARAKEET", "CANARY"])
+@pytest.mark.parametrize("engine", ["FASTER-WHISPER", "PARAKEET", "CANARY"])
 def test_untagged_words_are_dtw(engine):
     """Only INTEL-WHISPER corrects its DTW lead, so only it carries word_lead_corrected_sec.
 

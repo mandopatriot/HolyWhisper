@@ -65,7 +65,7 @@ class _Stream:
 
 
 class _ClipBlindModel:
-    """Like INTEL-WHISPER and OPENAI-WHISPER: clips are accepted and ignored. Records calls."""
+    """Like INTEL-WHISPER: clips are accepted and ignored. Records calls."""
 
     def __init__(self, *streams, duration=60.0, language="en"):
         self.streams = [_Stream(s) for s in streams]

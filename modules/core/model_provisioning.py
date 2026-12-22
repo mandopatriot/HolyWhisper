@@ -372,13 +372,7 @@ def _engines_to_provision(config) -> list:
 
 
 def _whisper_asset_for_engine(config, engine: str):
-    """Return the (label, provision-callable) pair for one engine's weights, or None.
-
-    openai-whisper downloads its own checkpoint on first load, so provisioning it here
-    would fetch several gigabytes of CTranslate2 weights it can never read.
-    """
-    if engine == "OPENAI-WHISPER":
-        return None
+    """Return the (label, provision-callable) pair for one engine's weights, or None."""
     if engine == "INTEL-WHISPER":
         # Only a built-in export is provisioned: a custom ASR_MODEL is the operator's, already in place.
         if ov_export_for(config.OV_MODEL_PATH, config) is None or not _intel_uses_default_dir(config):

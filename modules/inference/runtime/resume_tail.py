@@ -3,7 +3,7 @@
 resumable_decode resumes a paused decode by asking for what is left as clips
 (``clip_timestamps``) with the decoder's own VAD off, since the clips are the VAD's output.
 Only the engines in ``engine_registry.CLIP_TIMESTAMP_ENGINES`` decode clips. INTEL-WHISPER
-and OPENAI-WHISPER ignore them, so their resume was a whole-file decode from 0 s with no VAD:
+ignores them, so its resume was a whole-file decode from 0 s with no VAD:
 on an Arc A380 (2026-12-03) a pause at 604.5 s of a 37-minute episode returned 571 segments
 instead of 438, the first ten minutes twice with different text, the output running back to
 00:00 halfway through, and 48% more time. WHISPERX refuses clips, so a paused WhisperX job

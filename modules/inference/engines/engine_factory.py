@@ -7,7 +7,6 @@ from modules.core import config, engine_registry
 from modules.core import utils as core_utils
 from modules.inference.engines.base import BaseASREngine
 from modules.inference.engines.faster_whisper_engine import FasterWhisperEngine
-from modules.inference.engines.openai_whisper_engine import OpenaiWhisperEngine
 from modules.inference.engines.whisperx_engine import WhisperXEngine
 
 logger = logging.getLogger(__name__)
@@ -35,11 +34,6 @@ def create_engine(engine_type: str, model_id: str, unit: dict) -> BaseASREngine:
 
 
 def _create_non_intel_engine(engine_type: str, model_id: str, unit: dict) -> BaseASREngine:
-    if engine_type == engine_registry.ENGINE_OPENAI_WHISPER:
-        device = _resolve_torch_device(unit)
-        logger.info("[EngineFactory] Loading OpenaiWhisperEngine on %s (device=%s)", unit["name"], device)
-        return OpenaiWhisperEngine(model_id, device=device)
-
     if engine_type == engine_registry.ENGINE_WHISPERX:
         return _create_whisperx_engine(model_id, unit)
 
@@ -65,71 +59,6 @@ def _resolve_device_str(unit: dict) -> str:
     if unit["type"] == "CUDA":
         return "cuda"
     return "cpu"
-
-
-def _resolve_torch_device(unit: dict) -> str:
-    """Device string for torch-based engines, probed from the torch build present.
-
-    Wider than :func:`_resolve_device_str` because torch reaches hardware CTranslate2
-    cannot. Which build is installed is per-image, so this asks torch rather than
-    assuming: the intel-xpu target ships an XPU build, a host-built image may carry a ROCm one,
-    and everything else CUDA or CPU.
-
-    ROCm torch deliberately reports ``cuda`` as its device string (and sets
-    ``torch.version.hip``), so an AMD unit maps to "cuda" rather than anything ROCm-named.
-    """
-    try:
-        torch = importlib.import_module("torch")
-    except (ImportError, OSError, RuntimeError):
-        # Not just ImportError: importing torch loads its native libraries, which raise
-        # OSError when a CUDA/ROCm .so is missing or ABI-mismatched and RuntimeError when
-        # the runtime initialises but is unusable. Either way there is no torch to ask, and
-        # the answer is the same CPU string -- unguarded they aborted engine construction.
-        return "cpu"
-
-    probe = _TORCH_DEVICE_PROBES.get(unit.get("type"))
-    if probe is None:
-        return "cpu"
-    return probe(torch)
-
-
-def _torch_cuda_device(torch) -> str:
-    """CUDA when this torch was built with it, CPU otherwise."""
-    return "cuda" if torch.cuda.is_available() else "cpu"
-
-
-def _torch_rocm_device(torch) -> str:
-    """ROCm torch reports itself as CUDA; a CUDA or CPU torch must not claim an AMD GPU."""
-    if getattr(torch.version, "hip", None) and torch.cuda.is_available():
-        return "cuda"
-    return "cpu"
-
-
-def _torch_xpu_device(torch) -> str:
-    """XPU only when this build has torch.xpu at all and it reports a device.
-
-    `getattr(torch, "xpu", None)` rather than hasattr-and-call: the CUDA and CPU builds have
-    no ``torch.xpu`` attribute whatsoever, which is the common case in every non-Intel image.
-    """
-    xpu = getattr(torch, "xpu", None)
-    if xpu is not None and xpu.is_available():
-        return "xpu"
-    return "cpu"
-
-
-#: Unit type -> how to ask torch for its device string. A table rather than an if-chain so
-#: adding a vendor does not add a branch to the dispatcher (Radon rank A is enforced).
-#: NPU is deliberately absent, so _resolve_torch_device returns "cpu" for it. torch has no
-#: NPU backend at all, and mapping it to the XPU probe put an NPU-assigned unit on the Intel
-#: iGPU -- which is the unit the GPU-typed entry already serves, so both units' ASR
-#: serialised on one device instead of proceeding in parallel. The same reasoning config.py
-#: applies when the NPU cannot execute the Whisper IR: fall back to the CPU, and leave the
-#: NPU free for the vocal-isolation preprocessing it is actually good at.
-_TORCH_DEVICE_PROBES = {
-    "CUDA": _torch_cuda_device,
-    "AMD": _torch_rocm_device,
-    "GPU": _torch_xpu_device,
-}
 
 
 def _coerce_cpu_compute_type(target_device: str, compute_type: str) -> str:

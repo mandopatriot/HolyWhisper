@@ -69,12 +69,12 @@ AGGRESSIVE_OFFLOAD = os.environ.get("AGGRESSIVE_OFFLOAD", "false").lower() == "t
 MODEL_IDLE_TIMEOUT = int(os.environ.get("MODEL_IDLE_TIMEOUT", 300))
 
 # --- [HARDWARE DETECTION & DEVICE MAPPING] ---
-# ASR_ENGINE can be: AUTO (default), FASTER-WHISPER, INTEL-WHISPER, OPENAI-WHISPER, WHISPERX.
+# ASR_ENGINE can be: AUTO (default), FASTER-WHISPER, INTEL-WHISPER, WHISPERX.
 # AUTO resolves to engine_registry.AUTO_DEFAULT_ENGINE -- Faster-Whisper -- on every host,
 # regardless of the accelerators present. The hardware still decides which *unit* the task
 # runs on (engine_registry.AUTO_DEVICE_PRIORITY), just not which engine decodes it.
 # An accelerator-specific engine is still available; it has to be asked for, with
-# ASR_ENGINE=INTEL-WHISPER or ASR_ENGINE=OPENAI-WHISPER.
+# ASR_ENGINE=INTEL-WHISPER.
 # An empty value is treated as unset so `ASR_ENGINE=` in an env file cannot fail validation.
 ASR_ENGINE_ENV = (os.environ.get("ASR_ENGINE") or "AUTO").strip().upper()
 ASR_DEVICE_ENV = os.environ.get("ASR_DEVICE", "AUTO").upper()
@@ -248,10 +248,8 @@ PREPROCESSING_CACHE_DIR = get_preprocessing_cache_dir()
 _SYSTEM_MODELS_DIR = "/app/system_models"
 DEFAULT_WHISPER = "Systran/faster-whisper-large-v3"
 DEFAULT_UVR = "UVR-MDX-NET-Inst_HQ_3.onnx"
-OPENAI_WHISPER_DEFAULT_MODEL = config_model_paths.OPENAI_WHISPER_DEFAULT_MODEL
 
 _MODEL_PATHS = config_model_paths.resolve_model_paths(
-    asr_engine=ASR_ENGINE,
     asr_env=ASR_ENV,
     model_id=MODEL_ID,
     default_model=DEFAULT_MODEL,
@@ -263,7 +261,6 @@ _MODEL_PATHS = config_model_paths.resolve_model_paths(
 MODEL_ID = _MODEL_PATHS["MODEL_ID"]
 CT2_CACHE_DIR, CT2_REPO_ID = _MODEL_PATHS["CT2_CACHE_DIR"], _MODEL_PATHS["CT2_REPO_ID"]
 OV_CACHE_MODEL_DIR, OV_MODEL_PATH = _MODEL_PATHS["OV_CACHE_MODEL_DIR"], _MODEL_PATHS["OV_MODEL_PATH"]
-OPENAI_WHISPER_CACHE_DIR = _MODEL_PATHS["OPENAI_WHISPER_CACHE_DIR"]
 MODEL_ID_BY_ENGINE = _MODEL_PATHS["MODEL_ID_BY_ENGINE"]
 
 

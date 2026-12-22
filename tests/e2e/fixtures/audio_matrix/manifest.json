@@ -3797,7 +3797,7 @@
       ],
       "min_word_overlap": 0.6,
       "committed": false,
-      "xfail_reason": "WHISPERX drops the English leg and returns only the Spanish one -- overlap 0.38 against the 0.60 bar, measured 2026-09-10 on the RTX 3080 laptop and reproduced 2026-09-11 on an RTX 5090 (W4). It commits to one language for a whole file, so no decode option reaches this: clip_timestamps is on its unsupported list because it accepts arbitrary kwargs and forwards none. OPENAI-WHISPER detects the language once, on the first window, and decodes the whole file in it, and decoding by speech region is a FASTER-WHISPER option (clip_timestamps), so it does the same: drops the English leg and returns only the Spanish one, overlap 0.38, measured 2026-09-11 on the RTX 5090 (CS-OPENAI). FASTER-WHISPER decoding by speech region returns both legs at 0.75.",
+      "xfail_reason": "WHISPERX drops the English leg and returns only the Spanish one -- overlap 0.38 against the 0.60 bar, measured 2026-09-10 on the RTX 3080 laptop and reproduced 2026-09-11 on an RTX 5090 (W4). It commits to one language for a whole file, so no decode option reaches this: clip_timestamps is on its unsupported list because it accepts arbitrary kwargs and forwards none. FASTER-WHISPER decoding by speech region returns both legs at 0.75.",
       "tokenizer": "words",
       "xfail_scope": [
         "content",
@@ -3805,8 +3805,7 @@
       ],
       "smoke": false,
       "xfail_engines": [
-        "WHISPERX",
-        "OPENAI-WHISPER"
+        "WHISPERX"
       ],
       "min_translation_overlap": 0.5
     },
@@ -3846,7 +3845,7 @@
       ],
       "min_word_overlap": 0.6,
       "committed": false,
-      "xfail_reason": "WHISPERX drops the English leg and returns only the French one -- overlap 0.50 against the 0.60 bar, measured 2026-09-10 on the RTX 3080 laptop and reproduced 2026-09-11 on an RTX 5090 (W4). It commits to one language for a whole file, so no decode option reaches this: clip_timestamps is on its unsupported list because it accepts arbitrary kwargs and forwards none. OPENAI-WHISPER detects the language once, on the first window, and decodes the whole file in it, and decoding by speech region is a FASTER-WHISPER option (clip_timestamps), so it does the same: drops the English leg and returns only the French one, overlap 0.50, measured 2026-09-11 on the RTX 5090 (CS-OPENAI). FASTER-WHISPER decoding by speech region returns both legs at 1.00.",
+      "xfail_reason": "WHISPERX drops the English leg and returns only the French one -- overlap 0.50 against the 0.60 bar, measured 2026-09-10 on the RTX 3080 laptop and reproduced 2026-09-11 on an RTX 5090 (W4). It commits to one language for a whole file, so no decode option reaches this: clip_timestamps is on its unsupported list because it accepts arbitrary kwargs and forwards none. FASTER-WHISPER decoding by speech region returns both legs at 1.00.",
       "tokenizer": "words",
       "smoke": true,
       "xfail_scope": [
@@ -3854,8 +3853,7 @@
         "translation"
       ],
       "xfail_engines": [
-        "WHISPERX",
-        "OPENAI-WHISPER"
+        "WHISPERX"
       ],
       "min_translation_overlap": 0.5
     },
@@ -3892,7 +3890,7 @@
       ],
       "min_word_overlap": 0.6,
       "committed": false,
-      "xfail_reason": "WHISPERX drops the English leg and returns only the German one -- overlap 0.43 against the 0.60 bar, measured 2026-09-10 on the RTX 3080 laptop and reproduced 2026-09-11 on an RTX 5090 (W4). It commits to one language for a whole file, so no decode option reaches this: clip_timestamps is on its unsupported list because it accepts arbitrary kwargs and forwards none. OPENAI-WHISPER detects the language once, on the first window, and decodes the whole file in it, and decoding by speech region is a FASTER-WHISPER option (clip_timestamps), so it does the same in principle, yet clears the 0.60 bar on this clip -- measured 2026-09-11 on the RTX 5090 (CS-OPENAI), not xfailed. FASTER-WHISPER decoding by speech region returns both legs at 1.00.",
+      "xfail_reason": "WHISPERX drops the English leg and returns only the German one -- overlap 0.43 against the 0.60 bar, measured 2026-09-10 on the RTX 3080 laptop and reproduced 2026-09-11 on an RTX 5090 (W4). It commits to one language for a whole file, so no decode option reaches this: clip_timestamps is on its unsupported list because it accepts arbitrary kwargs and forwards none. FASTER-WHISPER decoding by speech region returns both legs at 1.00.",
       "tokenizer": "words",
       "smoke": false,
       "xfail_scope": [
@@ -3935,7 +3933,7 @@
       "min_word_overlap": 0.6,
       "committed": false,
       "tokenizer": "chars",
-      "xfail_reason": "WHISPERX drops the English leg and returns only the Hindi one -- overlap 0.31 against the 0.60 bar, measured 2026-09-10 on the RTX 3080 laptop and reproduced 2026-09-11 on an RTX 5090 (W4). It commits to one language for a whole file, so no decode option reaches this: clip_timestamps is on its unsupported list because it accepts arbitrary kwargs and forwards none. OPENAI-WHISPER detects the language once, on the first window, and decodes the whole file in it, and decoding by speech region is a FASTER-WHISPER option (clip_timestamps), so it does the same in principle, yet clears the 0.60 bar on this clip -- measured 2026-09-11 on the RTX 5090 (CS-OPENAI), not xfailed. FASTER-WHISPER decoding by speech region returns both legs at 0.96.",
+      "xfail_reason": "WHISPERX drops the English leg and returns only the Hindi one -- overlap 0.31 against the 0.60 bar, measured 2026-09-10 on the RTX 3080 laptop and reproduced 2026-09-11 on an RTX 5090 (W4). It commits to one language for a whole file, so no decode option reaches this: clip_timestamps is on its unsupported list because it accepts arbitrary kwargs and forwards none. FASTER-WHISPER decoding by speech region returns both legs at 0.96.",
       "smoke": false,
       "xfail_scope": [
         "content",
@@ -3978,7 +3976,7 @@
       ],
       "min_word_overlap": 0.6,
       "committed": false,
-      "xfail_reason": "WHISPERX drops the English leg and returns only the Chinese one -- overlap 0.21 against the 0.60 bar, measured 2026-09-10 on the RTX 3080 laptop and reproduced 2026-09-11 on an RTX 5090 (W4). It commits to one language for a whole file, so no decode option reaches this: clip_timestamps is on its unsupported list because it accepts arbitrary kwargs and forwards none. OPENAI-WHISPER detects the language once, on the first window, and decodes the whole file in it, and decoding by speech region is a FASTER-WHISPER option (clip_timestamps), so it does the same in principle, yet clears the 0.60 bar on this clip -- measured 2026-09-11 on the RTX 5090 (CS-OPENAI), not xfailed. FASTER-WHISPER decoding by speech region returns both legs at 0.88.",
+      "xfail_reason": "WHISPERX drops the English leg and returns only the Chinese one -- overlap 0.21 against the 0.60 bar, measured 2026-09-10 on the RTX 3080 laptop and reproduced 2026-09-11 on an RTX 5090 (W4). It commits to one language for a whole file, so no decode option reaches this: clip_timestamps is on its unsupported list because it accepts arbitrary kwargs and forwards none. FASTER-WHISPER decoding by speech region returns both legs at 0.88.",
       "tokenizer": "chars",
       "xfail_scope": [
         "content",
@@ -4023,7 +4021,7 @@
       ],
       "min_word_overlap": 0.6,
       "committed": false,
-      "xfail_reason": "WHISPERX drops the Arabic leg and returns only the French one -- overlap 0.50 against the 0.60 bar, measured 2026-09-10 on the RTX 3080 laptop and reproduced 2026-09-11 on an RTX 5090 (W4). It commits to one language for a whole file, so no decode option reaches this: clip_timestamps is on its unsupported list because it accepts arbitrary kwargs and forwards none. OPENAI-WHISPER detects the language once, on the first window, and decodes the whole file in it, and decoding by speech region is a FASTER-WHISPER option (clip_timestamps), so it does the same: drops the Arabic leg and returns only the French one, overlap 0.50, measured 2026-09-11 on the RTX 5090 (CS-OPENAI). FASTER-WHISPER decoding by speech region returns both legs at 1.00.",
+      "xfail_reason": "WHISPERX drops the Arabic leg and returns only the French one -- overlap 0.50 against the 0.60 bar, measured 2026-09-10 on the RTX 3080 laptop and reproduced 2026-09-11 on an RTX 5090 (W4). It commits to one language for a whole file, so no decode option reaches this: clip_timestamps is on its unsupported list because it accepts arbitrary kwargs and forwards none. FASTER-WHISPER decoding by speech region returns both legs at 1.00.",
       "tokenizer": "words",
       "smoke": false,
       "xfail_scope": [
@@ -4031,8 +4029,7 @@
         "translation"
       ],
       "xfail_engines": [
-        "WHISPERX",
-        "OPENAI-WHISPER"
+        "WHISPERX"
       ],
       "min_translation_overlap": 0.5
     }

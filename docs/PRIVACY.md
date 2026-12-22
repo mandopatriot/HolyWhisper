@@ -13,7 +13,6 @@ The server makes outside requests to fetch model weights it doesn't have yet. Th
 | download.pytorch.org | WhisperX's alignment models for English, French, German, Spanish and Italian | nvidia-whisperx, full |
 | github.com, raw.githubusercontent.com | The vocal isolation (UVR) models, and audio-separator's model list | all |
 | zenodo.org | The sound tagger's weights | all |
-| openaipublic.azureedge.net | The OpenAI Whisper weights, only with `ASR_ENGINE=OPENAI-WHISPER` | all |
 
 Downloads from huggingface.co and github.com can be redirected to those sites' own file hosts.
 

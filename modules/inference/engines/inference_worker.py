@@ -54,10 +54,8 @@ def _engine_device(handle: str) -> Optional[str]:
     """The device the loaded engine settled on, as the engine itself reports it.
 
     The parent cannot infer this. An engine may move itself after construction --
-    IntelWhisperEngine rewrites its device to CPU when the NPU warmup fails -- and the
-    torch engines resolve their device from whichever build the image ships, so
-    OPENAI-WHISPER on an Intel unit is the XPU on the intel-xpu image and the CPU
-    everywhere else. Only the object in this process knows which happened.
+    IntelWhisperEngine rewrites its device to CPU when the NPU warmup fails. Only the
+    object in this process knows which happened.
     """
     engine = _ENGINES.get(handle)
     return None if engine is None else getattr(engine, "device", None)

@@ -79,10 +79,18 @@ def _select_engine(state: dict, *, hardware_units: list, logger) -> None:
         )
         return
     state["engine_source"] = "explicit"
+    _warn_if_removed(state["asr_engine_env"], logger=logger)
     state["engine"] = engine_registry.normalize_and_validate_engine(state["asr_engine_env"])
     state["parts"].append(f"explicit -> {state['engine']}")
     if state["asr_device_env"] == "AUTO" and state["engine"] == engine_registry.ENGINE_INTEL_WHISPER:
         state["device"] = engine_registry.resolve_auto_device(hardware_units)
+
+
+def _warn_if_removed(asr_engine_env: str, *, logger) -> None:
+    """Say at startup that the named engine is gone and which engine runs instead."""
+    replacement = engine_registry.removed_engine_replacement(asr_engine_env)
+    if replacement:
+        logger.warning("[Config] ASR_ENGINE=%s was removed in 2.1. Using %s.", asr_engine_env.strip().upper(), replacement)
 
 
 def _require_intel_hardware(state: dict, *, hardware_units: list, logger) -> None:
@@ -185,7 +193,7 @@ def _refuse_hybrid_for_explicit_engine(state: dict, *, possible: bool, logger) -
 
     An explicit ASR_ENGINE is the narrower instruction and wins. Hybrid mode assigns each
     unit the engine native to its silicon, so with both set the named engine was silently
-    discarded on every unit -- ASR_ENGINE=OPENAI-WHISPER plus HYBRID_ENGINES=true ran
+    discarded on every unit -- ASR_ENGINE=PARAKEET plus HYBRID_ENGINES=true ran
     Faster-Whisper and Intel-Whisper and nothing the operator asked for, while the banner
     still reported the request as honoured.
     """
