@@ -279,23 +279,6 @@ class TestMerge:
         cues = _cues([{"start": 0.0, "end": 0.5, "text": "Hey."}, {"start": 0.6, "end": 2.0, "text": "What up?"}])
         assert cues == [{"start": 0.0, "end": 2.0, "text": "Hey.\nWhat up?"}]
 
-    @pytest.mark.parametrize(
-        ("first", "second", "expected"),
-        [
-            ("beneath this when", "I was a kid.", "beneath this when I was a kid."),
-            ("was that floating like", "a Cadillac or was that", "was that floating like\na Cadillac or was that"),
-            ("Yeah.", "you do", "Yeah.\nyou do"),
-            ("No", "Hey, baby.", "No\nHey, baby."),
-        ],
-        ids=["goes on", "too long for a line", "sentence ended", "new sentence"],
-    )
-    def test_a_sentence_that_goes_on_is_joined_on_one_line(self, rule, first, second, expected):
-        """With ``sentences``, one line holds a sentence cut between two short segments, not two."""
-        segments = [{"start": 0.0, "end": 0.5, "text": first}, {"start": 0.6, "end": 2.0, "text": second}]
-        assert [cue["text"] for cue in _cues(segments)] == [f"{first}\n{second}"]
-        rule("sentences")
-        assert [cue["text"] for cue in _cues(segments)] == [expected]
-
     def test_lines_with_room_are_not_joined(self):
         """Lines far enough apart stay separate cues."""
         cues = _cues([{"start": 0.0, "end": 0.5, "text": "Hey."}, {"start": 1.5, "end": 2.0, "text": "What up?"}])
@@ -444,8 +427,8 @@ class TestPromo:
 
 @pytest.mark.parametrize(
     ("value", "expected"),
-    [(None, set()), ("", set()), (" Pauses ,", {"pauses"}), ("pauses,pause", {"pauses"})],
-    ids=["unset", "empty", "spaces and capitals", "an unknown name"],
+    [(None, set()), ("", set()), (" Pauses ,", {"pauses"}), ("pauses,pause", {"pauses"}), ("sentences", set())],
+    ids=["unset", "empty", "spaces and capitals", "an unknown name", "a rule that is gone"],
 )
 def test_the_readability_rules_are_named_in_a_list(monkeypatch, caplog, value, expected):
     """None is on by default, and a name that isn't a rule is left out and named in the log."""
@@ -457,7 +440,8 @@ def test_the_readability_rules_are_named_in_a_list(monkeypatch, caplog, value, e
     finally:
         monkeypatch.undo()
         importlib.reload(config_subtitles)
-    assert ("no rule pause." in caplog.text) == (value == "pauses,pause")
+    unknown = {"pauses,pause": "pause", "sentences": "sentences"}.get(value)
+    assert [f"no rule {unknown}." in record.message for record in caplog.records] == ([True] if unknown else [])
 
 
 def test_minimum_duration_is_kept_within_the_maximum(monkeypatch):

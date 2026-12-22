@@ -27,8 +27,6 @@ Applied by the writers only when the request leaves the layout to the server (no
 
 - ``pauses``: a pause of up to 0.5 s before the next cue's gap is closed, so the text doesn't
   blink off between two lines. No start moves.
-- ``sentences``: when two short segments are joined and the second goes on with the first one's
-  sentence, they share one line if both fit it, not a line each.
 - ``hold``: a cue is held to 1.2 times ``SUBTITLE_MIN_DURATION`` where the next cue allows. Which
   cues are joined doesn't change.
 - ``fragments``: a cue the next one leaves under 0.4 s is joined with it also when that one has two
@@ -123,7 +121,7 @@ def _cue_key(cue: dict) -> tuple:
 
 
 def _merge_short(cues: list[dict], max_line_width: int) -> list[dict]:
-    """Join a one-line cue the next cue leaves no time for with that cue, a line each or one for both.
+    """Join a one-line cue the next cue leaves no time for with that cue, a line each.
 
     A line that starts less than ``SUBTITLE_MIN_DURATION`` (plus the gap) after the one
     before it cannot be held long enough to read; shown together as a two-line cue, both get
@@ -185,19 +183,10 @@ def _joined(first: dict, second: dict, max_line_width: int) -> dict:
 
 
 def _on_lines(top: str, bottom: str, max_line_width: int) -> str:
-    """A line each, or one line for both when ``sentences`` is on, they are one sentence and fit it.
-
-    When one of them has two lines already, the two are broken again as one text.
-    """
+    """A line each. When one of them has two lines already, the two are broken again as one text."""
     if "\n" in top + bottom:
         return _format_lines(f"{top} {bottom}".split(), max_line_width, 2)
-    one_line = len(top) + 1 + len(bottom) <= max_line_width
-    return f"{top} {bottom}" if one_line and _is_on("sentences") and _goes_on(top, bottom) else f"{top}\n{bottom}"
-
-
-def _goes_on(text: str, following: str) -> bool:
-    """Whether ``following`` goes on with the sentence ``text`` left open."""
-    return not text.endswith(_SENTENCE_END) and bool(following[:1].islower() or re.match(r"I\b", following))
+    return f"{top}\n{bottom}"
 
 
 def wrap_lines(words: list[str], max_line_width: int) -> list[str]:
