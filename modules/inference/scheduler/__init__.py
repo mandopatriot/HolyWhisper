@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from typing import Optional
 
 from modules.core import config, job_temp, logging_setup, utils
+from modules.inference.scheduler import abandoned
 from modules.inference.scheduler import state_helpers as scheduler_state_helpers
 from modules.inference.scheduler import task_helpers as scheduler_task_helpers
 from modules.monitoring import history_manager
@@ -324,6 +325,9 @@ def early_task_registration(task_type="ASR/LD", stage="Initializing", filename=N
         _handle_queued_session_state(is_priority)
         try:
             yield
+        except abandoned.JobAbandoned:
+            update_task_metadata(status="cancelled", stage="Cancelled", result=dict(zip(("error", "status_code"), abandoned.ERROR)))
+            raise
         except Exception as exc:
             if not scheduler_task_helpers.task_has_failure_metadata(STATE, task_id):
                 record_task_failure(str(exc), 500, context=task_type)
@@ -403,7 +407,7 @@ def _archive_registry_task(task_id: str) -> Optional[dict]:
     task = STATE.task_registry[task_id]
     with logging_setup.TASK_LOGS_LOCK:
         task["logs"] = logging_setup.TASK_LOGS.get(task_id, [])
-    task["status"] = "failed" if task.get("status") == "failed" else "completed"
+    task["status"] = task["status"] if task.get("status") in ("failed", "cancelled") else "completed"
     task["progress"] = 100
     _normalize_history_hardware_fields(task)
     scheduler_task_helpers.ensure_failed_task_payload(task)

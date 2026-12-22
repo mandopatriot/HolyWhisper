@@ -1,5 +1,9 @@
 """Regression coverage for caller-owned preprocessing stage labels."""
 
+from unittest import mock
+
+import pytest
+
 from modules.inference.pipeline import preprocessing
 
 
@@ -60,3 +64,11 @@ class TestCpuFallbackKeepsTheCallerStage:
         result = manager._run_cpu_fallback("/tmp/clip.wav", None, RuntimeError("provider gone"), stage="Vocal Isolation")
         assert result == "/tmp/clip.wav"
         assert manager.separator is None
+
+    def test_a_cancelled_job_does_not_fall_back(self):
+        """Its folder went with the request, so the write that failed says nothing about the device."""
+        manager = self._manager()
+        manager._run_preprocess_pipeline = mock.Mock(side_effect=FileNotFoundError("job folder"))
+        with pytest.raises(InterruptedError, match="cancelled"):
+            manager.preprocess_audio("/tmp/clip.wav", force=True, yield_cb=mock.Mock(side_effect=InterruptedError("cancelled")))
+        manager._run_preprocess_pipeline.assert_called_once()

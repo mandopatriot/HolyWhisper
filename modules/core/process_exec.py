@@ -99,7 +99,7 @@ async def _run_stream_async(command: list[str], on_line: Callable[[str], None]) 
 
     try:
         await _consume_lines()
-    except asyncio.CancelledError:
+    except BaseException:  # on_line may raise too
         await _terminate_process(proc)
         raise
 

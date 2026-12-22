@@ -108,7 +108,7 @@ def clean_telemetry():
 
 def test_unknown_status_is_normalized_before_payload(clean_scheduler, clean_telemetry):
     """Verify unknown/invalid status is normalized before dashboard payload exposure."""
-    status_values = ["initializing", "queued", "active", "post-processing", "completed", "failed", "unknown"]
+    status_values = ["initializing", "queued", "active", "post-processing", "completed", "failed", "cancelled", "unknown"]
 
     with scheduler.STATE.task_registry_lock:
         scheduler.STATE.task_registry.clear()
@@ -132,7 +132,8 @@ def test_unknown_status_is_normalized_before_payload(clean_scheduler, clean_tele
 
     # Display-facing payload must never leak unknown placeholder status.
     assert "unknown" not in payload_statuses
-    assert payload_statuses.issubset({"initializing", "queued", "active", "post-processing", "completed", "failed"})
+    assert payload_statuses.issubset({"initializing", "queued", "active", "post-processing", "completed", "failed", "cancelled"})
+    assert "cancelled" in payload_statuses, "a job whose client left isn't starting again"
 
 
 def test_queued_paused_vs_waiting_distinction_by_stage(clean_scheduler, clean_telemetry):

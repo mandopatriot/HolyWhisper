@@ -31,6 +31,7 @@ _DISPLAYABLE_STATUSES: set[str] = {
     "post-processing",
     "completed",
     "failed",
+    "cancelled",
 }
 
 # Track which task IDs have already emitted a stale-task warning so repeated
@@ -87,6 +88,7 @@ def _default_stage_for_status(status: Any) -> str:
         "post-processing": "Post-Processing",
         "completed": "Completed",
         "failed": "Failed",
+        "cancelled": "Cancelled",
     }
     return mapping.get(status_key, "Initializing")
 

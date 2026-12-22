@@ -9,7 +9,6 @@ import time
 import urllib.parse
 from typing import Any, Optional, TypedDict
 
-import anyio
 from fastapi import APIRouter, File, Query, Request, Response, UploadFile
 from fastapi.responses import JSONResponse
 
@@ -21,6 +20,7 @@ from modules.core import languages, utils
 from modules.inference.pipeline import language_detection, selective_isolation
 from modules.inference.runtime import model_manager
 from modules.inference.runtime.concurrency import _check_preemption
+from modules.inference.scheduler import abandoned
 
 router = APIRouter(tags=["Transcription"])
 logger = logging.getLogger(__name__)
@@ -107,7 +107,8 @@ async def transcribe(
         _log_task_start(task_type, params)
         worker_context = _build_worker_context(request, params, resolved_local_path)
 
-        result, source_path, err = await anyio.to_thread.run_sync(
+        result, source_path, err = await abandoned.run(
+            request,
             lambda: _perform_transcription_task(
                 params,
                 task_type,

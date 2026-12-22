@@ -461,7 +461,7 @@ def _allocate_temp_output_path(duration: float, rate: int, channels: int) -> str
     if getattr(THREAD_CONTEXT, "convert_on_disk", False):
         temp_dir = job_temp.choose(config.PERSISTENT_TEMP_DIR, config.PERSISTENT_TEMP_DIR, config.PERSISTENT_DIR)
     with tempfile.NamedTemporaryFile(suffix=".wav", delete=False, dir=temp_dir) as temp_wav:
-        return temp_wav.name
+        return track_file(temp_wav.name)  # tracked now, so a job stopped in FFmpeg leaves nothing behind
 
 
 def _run_optional_yield(yield_cb=None):

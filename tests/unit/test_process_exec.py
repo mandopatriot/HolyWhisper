@@ -180,7 +180,7 @@ def test_run_capture_timeout_terminates_and_raises_command_timeout():
 
 def test_run_stream_async_raises_when_stdout_unavailable():
     """_run_stream_async should fail fast when subprocess stdout stream is unavailable."""
-    proc = SimpleNamespace(stdout=None)
+    proc = SimpleNamespace(stdout=None, returncode=0)
 
     async def _wait():
         return 0
