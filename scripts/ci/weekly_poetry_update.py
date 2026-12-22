@@ -36,7 +36,7 @@ GPU_ML = (
     "tokenizers", "huggingface-hub",
 )  # fmt: skip
 # Packages on the audio path (decoding, resampling, vocal isolation, the NeMo engine). A change to
-# any of them is called out in the pull request, to decide whether it needs an A380 smoke first.
+# any of them is called out in the summary, to decide whether it needs an A380 smoke first.
 AUDIO_PATH = (
     "audio-separator", "librosa", "soundfile", "soxr", "audioread", "pydub", "ffmpeg-python", "av",
     "scipy", "resampy", "numba", "llvmlite", "onnx-asr", "silero*", "samplerate",
@@ -192,9 +192,8 @@ def bump(args: argparse.Namespace) -> None:
 def _summary(raised: list, majors: list, cooldown_days: int) -> str:
     lines = [
         "Weekly update of poetry.lock for everything outside the GPU/ML stack, in one poetry resolution.",
-        "It's never merged automatically. A pull request opened by the workflow starts no CI, so a maintainer",
-        "closes and reopens it to run CI and CodeQL. It then merges like any other pull request, on a full CI",
-        "pass with review threads clean and a maintainer's OK.",
+        "It's never merged automatically. It merges like any other pull request, on a full CI pass with",
+        "review threads clean and a maintainer's OK.",
         f"Releases newer than {cooldown_days} days are left for next week. The GPU/ML stack waits for a hardware check.",
         "",
         "## Raised pins (minor and patch)",
@@ -252,7 +251,7 @@ def main() -> None:
     c = sub.add_parser("check")
     c.add_argument("--before", required=True)
     c.add_argument("--after", required=True)
-    c.add_argument("--summary", help="append the audio path changes to this pull request body")
+    c.add_argument("--summary", help="append the audio path changes to this summary")
     c.set_defaults(func=check)
     args = parser.parse_args()
     args.func(args)

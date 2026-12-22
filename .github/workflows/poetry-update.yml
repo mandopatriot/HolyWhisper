@@ -4,10 +4,12 @@ name: Weekly poetry update
 # open-pull-requests-limit 0, so it opens security updates only). One poetry resolution of this
 # lock takes 3 to 6 minutes and Dependabot runs one per package, so its jobs were cancelled before
 # any group finished. This raises the minor and patch pins outside the GPU/ML stack and updates the
-# lock in a single resolution, then opens or refreshes one pull request. That pull request is never
-# merged automatically: a maintainer closes and reopens it to run CI (a pull request from
-# GITHUB_TOKEN starts none), and it merges like any other, on a full CI pass with review threads
-# clean and a maintainer's OK.
+# lock in a single resolution, then pushes it to one branch. A maintainer opens the pull request with
+# the command in the run's summary (GitHub Actions may not open any here), and it merges like any
+# other, on a full CI pass with review threads clean and a maintainer's OK.
+# Two jobs, because resolving can build and run a package released the same day (the cooldown covers
+# the direct pins only): the first runs poetry and can only read, the second can write and runs none
+# of it.
 on:
   schedule:
     - cron: "23 6 * * 1"
@@ -28,12 +30,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
-      contents: write  # push the update branch
-      pull-requests: write  # open or edit its pull request
-    env:
-      BRANCH: deps/weekly-poetry-update
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install poetry (the version the images use)
         run: |
@@ -57,14 +58,56 @@ jobs:
           "$RUNNER_TEMP/poetry/bin/python" scripts/ci/weekly_poetry_update.py check \
             --before "$RUNNER_TEMP/poetry.lock.before" --after poetry.lock --summary "$RUNNER_TEMP/summary.md"
 
-      - name: Open or update the pull request
+      - name: Collect the files for the push
+        run: |
+          mkdir "$RUNNER_TEMP/update"
+          cp pyproject.toml poetry.lock "$RUNNER_TEMP/summary.md" "$RUNNER_TEMP/update/"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: poetry-update
+          path: ${{ runner.temp }}/update/
+          if-no-files-found: error
+          retention-days: 7
+
+  push:
+    name: Push the branch
+    needs: update
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write  # push the update branch
+    env:
+      BRANCH: deps/weekly-poetry-update
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false  # the push step gets the token itself
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: poetry-update
+          path: ${{ runner.temp }}/update
+
+      - name: Take the three files
+        # Exactly these, as plain files. A link, a folder or any other name ends the run.
+        run: |
+          found=$(cd "$RUNNER_TEMP/update" && find . -mindepth 1 -printf '%y %p\n' | LC_ALL=C sort)
+          if [ "$found" != "$(printf 'f ./%s\n' poetry.lock pyproject.toml summary.md)" ]; then
+            echo "::error::The first job handed over something other than its three files."
+            exit 1
+          fi
+          cp "$RUNNER_TEMP/update/pyproject.toml" "$RUNNER_TEMP/update/poetry.lock" .
+
+      - name: Push the branch and write the summary
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           if git diff --quiet -- pyproject.toml poetry.lock; then
-            echo "Nothing to update this week."
+            echo "Nothing to update this week." | tee -a "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
+          gh auth setup-git  # git asks gh for the token, nothing is stored
           # A maintainer's commit on the weekly branch (a fix asked for in review) must not be wiped
           # by the force push below: leave the branch alone while any commit on it wasn't both authored
           # and committed by this workflow (an amended bot commit keeps the bot as author).
@@ -88,22 +131,22 @@ jobs:
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          # The labels the pull request gets. They exist for Dependabot, but don't rely on it.
-          gh label create dependencies --description "Dependency updates" --color 0366d6 2> /dev/null || true
-          gh label create python --description "Python dependencies" --color 2b67c6 2> /dev/null || true
           git switch --create "$BRANCH"
           git commit --quiet --message "Weekly poetry update (minor and patch, outside the GPU/ML stack)" -- pyproject.toml poetry.lock
           git push --force origin "$BRANCH"
-          # Only this repository's own open pull request into main is edited: a closed or merged one
-          # gets a new pull request, and a fork's pull request from a same-named branch is ignored.
-          number=$(gh pr list --head "$BRANCH" --base main --state open --json number,headRepositoryOwner \
-            --jq "[.[] | select(.headRepositoryOwner.login == \"$GITHUB_REPOSITORY_OWNER\")][0].number // empty")
-          if [ -n "$number" ]; then
-            gh pr edit "$number" --body-file "$RUNNER_TEMP/summary.md"
-          else
-            gh pr create --base main --head "$BRANCH" --label dependencies --label python \
-              --title "Weekly poetry update" --body-file "$RUNNER_TEMP/summary.md"
-          fi
-          # A pull request opened or pushed with GITHUB_TOKEN starts no pull_request workflows, and
-          # workflow_dispatch runs don't count as its checks (tested on #101). So a maintainer closes
-          # and reopens the pull request, which runs CI and CodeQL as usual; its body says so.
+          run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          {
+            echo "## Open the pull request"
+            echo
+            echo '```'
+            echo "gh pr create --repo $GITHUB_REPOSITORY --base main --head $BRANCH --title 'Weekly poetry update' --body 'Changes: $run'"
+            echo '```'
+            echo
+            echo "If one is already open for this branch, it has the new commit now. Its text may be older, and"
+            echo "this push started no CI on it. Close it first, then open a new one."
+            echo
+            echo "## What changed"
+            echo
+            # The first job's text, shown as it is: indented printable lines are never read as Markdown.
+            tr -cd '\n\40-\176' < "$RUNNER_TEMP/update/summary.md" | head -c 100000 | sed 's/^/    /'
+          } >> "$GITHUB_STEP_SUMMARY"
