@@ -236,12 +236,14 @@ describe("main.js", () => {
 
     // saveSettings with API key kept in the live session inputs
     dom.window.document.getElementById("api-key-input").value = "test_key_123";
-    const read = { ok: false, status: 503 }; // the settings are read before they are saved
+    dom.window.document.getElementById("retention-range").dataset.userEdited = "1";
+    const read = { ok: true, json: async () => ({}) }; // the settings are read before they are saved
     fetchMock.mockResolvedValueOnce(read).mockResolvedValueOnce({ ok: true });
     await context.saveSettings();
     expect(alerts.some((msg) => msg.includes("Configuration saved!"))).toBe(true);
     expect(fetchMock.mock.calls[fetchMock.mock.calls.length - 1][1].headers["X-API-Key"]).toBe("test_key_123");
 
+    dom.window.document.getElementById("retention-range").dataset.userEdited = "1";
     fetchMock.mockResolvedValueOnce(read).mockResolvedValueOnce({ ok: false, status: 401 });
     await context.saveSettings();
     expect(alerts.some((msg) => msg.includes("Failed to save settings (401)"))).toBe(true);
