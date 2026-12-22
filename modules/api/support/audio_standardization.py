@@ -40,8 +40,8 @@ def _run_convert_to_wav(
         if not clean_wav:
             return None, ("FFmpeg conversion failed - invalid media format", 400)
         return clean_wav, None
-    except utils_helpers.SourceReadError:
-        return None, ("The film couldn't be read to its end: its folder gave a read error", 503)
+    except utils_helpers.SourceReadError as exc:
+        return None, exc.ANSWER
     except (RuntimeError, ValueError, OSError) as exc:
         # The path and FFmpeg's message (which quotes the path) stay at DEBUG, out of the INFO log.
         logger.warning("[Prep] FFmpeg conversion failed (%s)", type(exc).__name__)

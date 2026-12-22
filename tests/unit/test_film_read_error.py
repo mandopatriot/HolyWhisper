@@ -91,3 +91,22 @@ def test_the_reason_is_in_the_log(film, caplog):
     with _ffmpeg(_FOLDER_FAILED[1]), pytest.raises(RuntimeError, match=r"couldn't be read to its end \(Stale file handle\)"):
         utils.convert_to_wav(str(film))
     assert "Stale file handle" in caplog.text
+
+
+@pytest.mark.parametrize("returncode", [0, 183])
+def test_language_detection_says_so_too(client, film, returncode):
+    """A folder that fails while the samples are cut: 503, not a language from the samples that were left or from a second reading.
+
+    ffmpeg exits with 0 or 183, depending on how far it got.
+    """
+    answer = mock.Mock(returncode=returncode, stdout="", stderr="\n".join(_FOLDER_FAILED[2]))
+    with (
+        mock.patch("modules.api.support.source_resolution.get_approved_roots", return_value=[str(film.parent)]),
+        mock.patch("modules.api.routes.detect.model_manager.is_engine_initialized", return_value=True),
+        mock.patch("modules.core.process_exec.run_capture", return_value=answer),
+        mock.patch("modules.inference.runtime.model_manager.run_language_detection") as second_reading,
+    ):
+        response = client.post(f"/detect-language?local_path={film}")
+    assert response.status_code == 503
+    assert b"couldn't be read to its end" in response.data
+    second_reading.assert_not_called()

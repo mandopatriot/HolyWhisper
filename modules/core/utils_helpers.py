@@ -30,6 +30,9 @@ _FOLDER_ERRORS = "EIO ESTALE ETIMEDOUT ENOTCONN EHOSTDOWN EHOSTUNREACH ENETUNREA
 class SourceReadError(RuntimeError):
     """The film's folder gave a read error on the way, so the converted sound stops too early."""
 
+    #: What the client is told, and the status.
+    ANSWER = ("The film couldn't be read to its end: its folder gave a read error", 503)
+
 
 def run_ffmpeg_standardization(
     source_path,
@@ -361,7 +364,7 @@ def _execute_ffmpeg_with_watchdog(command, duration, ffmpeg_timeout, format_dura
 
     def _on_line(line: str):
         progress_state["no_space"] = progress_state.get("no_space") or "No space left" in line
-        _stop_on_read_error(line)
+        stop_on_read_error(line)
         _update_ffmpeg_progress_state(line, duration, format_duration, progress_state, yield_cb=yield_cb)
 
     try:
@@ -379,7 +382,7 @@ def _execute_ffmpeg_with_watchdog(command, duration, ffmpeg_timeout, format_dura
         raise RuntimeError(f"FFmpeg failed with return code {exc.returncode}{space}") from exc
 
 
-def _stop_on_read_error(line: str):
+def stop_on_read_error(line: str):
     """End the conversion when ffmpeg can't read on: it would take that for the end of the film and exit with 0."""
     reason = line.partition("Error during demuxing: ")[2].strip()
     if reason and reason in [os.strerror(getattr(errno, name)) for name in _FOLDER_ERRORS.split()]:

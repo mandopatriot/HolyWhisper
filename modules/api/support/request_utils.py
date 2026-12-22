@@ -29,7 +29,7 @@ from modules.api.support.upload_extraction import (
     _is_valid_upload_file,
     extract_uploaded_file,
 )
-from modules.core import utils
+from modules.core import utils, utils_helpers
 from modules.inference.runtime import model_manager
 
 # Re-exported for existing callers/tests that import these from request_utils
@@ -411,6 +411,9 @@ def handle_error(err, context="ASR"):
     if isinstance(err, ClientError):
         logger.warning("[%s] Invalid parameter: %s", context, err)
         return str(err), 400
+    if isinstance(err, utils_helpers.SourceReadError):
+        logger.warning("[%s] %s", context, err)
+        return err.ANSWER
     return generic_error(err, context, 404 if isinstance(err, FileNotFoundError) else 500)
 
 
