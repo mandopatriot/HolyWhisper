@@ -19,8 +19,8 @@ SERVICE_START_TIME: float = time.time()
 _STOP_EVENT: threading.Event = threading.Event()
 # deque, not list: at the high end of the exposed retention range (720h/30 days,
 # sampled every 2s = up to 1,296,000 entries), list.pop(0) is O(n) per trim --
-# deque.popleft() is O(1). maxlen isn't fixed here because retention_hours (and
-# so max_points) is read fresh from config each time _telemetry_worker() starts.
+# deque.popleft() is O(1). maxlen isn't fixed here because the retention can be
+# changed while the server runs, so _telemetry_worker() trims in every cycle.
 TELEMETRY_HISTORY: deque[dict[str, Any]] = deque()
 _TELEMETRY_LOCK: threading.Lock = threading.Lock()
 
@@ -130,9 +130,6 @@ def start_telemetry_loop() -> threading.Event:
 
 def _telemetry_worker() -> None:
     """Background worker for system metrics."""
-    retention_hours = int(config.TELEMETRY_RETENTION_HOURS)
-    max_points = (retention_hours * 3600) // 2
-
     while not _STOP_EVENT.is_set():
         try:
             metrics = utils.get_system_telemetry()
@@ -149,7 +146,8 @@ def _telemetry_worker() -> None:
                         },
                     }
                 )
-                if len(TELEMETRY_HISTORY) > max_points:
+                max_points = (int(config.TELEMETRY_RETENTION_HOURS) * 3600) // 2
+                while len(TELEMETRY_HISTORY) > max(max_points, 1):
                     TELEMETRY_HISTORY.popleft()
         except (OSError, ValueError, AttributeError, KeyError, TypeError, RuntimeError) as e:
             logger.debug("[Telemetry] Worker cycle failed: %s", e)

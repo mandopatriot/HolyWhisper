@@ -432,6 +432,7 @@ def _update_telemetry_retention_setting(data: dict):
     if "telemetry_retention_hours" in data:
         val = int(data["telemetry_retention_hours"])
         config.update_env("TELEMETRY_RETENTION_HOURS", val)
+        config.TELEMETRY_RETENTION_HOURS = val
         logger.info("[Settings] Telemetry retention updated to %sh", val)
 
 
