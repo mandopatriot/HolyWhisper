@@ -516,7 +516,7 @@ At 0.25 Reacher already keeps most of its soundtrack while Descendants keeps a t
 - These are cue-level figures on six titles with songs; the server judges its own transcribed segments.
 - **First A380 pass** (2026-12-13, three episodes with `clean_audio=true`, before the short-run guard). Secret Invasion S01E05, with no songs: nothing marked, nothing dropped. Derry Girls: one soundtrack lyric dropped, rightly. Bubble Guppies: 6 of 376 segments dropped, among them four short spoken lines and one line the characters sing; those five are the wrong drops the short-run guard is for. Music notes: 40 of the 54 cues marked were on a line the human subtitle also marks as sung (74%), 42 counting two lyrics it does not caption there; 51 of the 54 were in Bubble Guppies.
 
-**Cost.** Both models run on the CPU after decoding, so this adds to every request `auto` acts on (and, for the tagger, every request under `always`). Measured with the server's modules on two cores of dev01 while its other six were busy, on a 54-minute episode (Reacher, 671–752 transcribed segments):
+**Cost.** These are the first version's numbers; the tagger is faster since 2.1 (below). Both models run on the CPU after decoding, so this adds to every request `auto` acts on (and, for the tagger, every request under `always`). Measured with the server's modules on two cores of dev01 while its other six were busy, on a 54-minute episode (Reacher, 671–752 transcribed segments):
 
 | step | time | per hour of audio |
 | --- | --- | --- |
@@ -534,6 +534,7 @@ At 0.25 Reacher already keeps most of its soundtrack while Descendants keeps a t
 
   Both rows were measured without the short-run guard (`SUNG_LINES_MIN_RUN_SEC=0`). The two tell sung from spoken cues equally well (AUC within 0.004 on every title); the difference is single runs whose verdict flips, the largest a seven-line run in Bubble Guppies.
 - Both steps yield to priority requests: the tagger calls the request's preemption check after every batch of 64 windows (64 s of audio at the default step, 32 s at `0.5`), and the voice model every 50 segments.
+- **Faster since 2.1.** The tagger reads 4 windows per pass, so its arrays stay in the CPU's cache, lays width and channels out as one axis for the 3x3 convolutions, and holds numpy's BLAS to one thread. On dev01, with other work on the same four cores, a 23-minute episode went from 81 s to 12 s at the server's four threads (31 s for the old code on one thread), and a 117-minute film from 127 s to 59 s against the old code on one thread. Peak memory on the episode fell by about 320 MB. On five titles (17,392 windows) no probability moved by more than 0.0000013, and every sung or tagged-speech stretch, every window's side of the sung thresholds and of a 0.5 Music level stayed the same.
 - A long isolated file with nothing sung costs the tagger only: the stem is not decoded and the voice model is not loaded.
 - **On the A380 host** (2026-12-13, three isolated episodes of 23–37 minutes, from the server's `[Sung]` log lines): the tagger took 35–58 s, 92–97 s per hour of audio; the voice model 21 s and 30 s on the two episodes with sung segments, 55–78 s per hour, and nothing on the one without. Under `auto` the whole step took 56–65 s, 15–21% of those requests.
 
