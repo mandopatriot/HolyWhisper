@@ -109,9 +109,13 @@ function getAuthHeaders(contentType, admin) {
 // The keys the server last refused. The first one is asked for: the admin calls send the API key when no admin key is typed.
 const refusedKeys = { 'API Key': false, 'Admin API Key': false };
 
+function refusedKey() {
+    return Object.keys(refusedKeys).find((name) => refusedKeys[name]);
+}
+
 function noteKeyAnswer(key, response) {
     refusedKeys[key] = response.status === 401;
-    const refused = Object.keys(refusedKeys).find((name) => refusedKeys[name]);
+    const refused = refusedKey();
     const notice = document.getElementById('key-notice');
     if (notice) {
         notice.style.display = refused ? 'flex' : 'none';

@@ -2305,4 +2305,21 @@ describe("main.js", () => {
     expect(estimate.calculatedSpeed).toBeCloseTo(1.0, 5);
     expect(estimate.remainingSeconds).toBeCloseTo(110, 5);
   });
+
+  it("names the missing key in the live section instead of looking like a job without text", () => {
+    const live = (text) => {
+      const view = dom.window.document.createElement("div");
+      view.innerHTML = context._activeTaskLiveSection(true, "task-0", "id", text);
+      return view.querySelector(".live-text-box");
+    };
+    context.noteKeyAnswer("Admin API Key", { status: 401 });
+    expect(live().textContent).toContain("Type it in Settings, under Admin API Key");
+    expect(live().querySelector("button").textContent).toBe("Open Settings");
+    expect(live().textContent).not.toContain("Waiting for first");
+    // What was fetched before the key was refused stays.
+    expect(live("<b>words").textContent).toBe("<b>words");
+
+    context.noteKeyAnswer("Admin API Key", { status: 200 });
+    expect(live().textContent).toBe("Waiting for first transcription segment...");
+  });
 });

@@ -162,20 +162,29 @@ function _queueHint(status, stageText) {
     return pausedForPriority ? 'Paused for priority detect-language tasks...' : 'Waiting for available hardware unit...';
 }
 
+// Without the key the server doesn't send a job's text. That mustn't look like a job that has no text yet.
+function _liveTextHtml(text) {
+    const key = refusedKey();
+    if (text || !key) {
+        return escapeHtml(text || 'Waiting for first transcription segment...');
+    }
+    return `The server shows this only with the key. Type it in Settings, under ${key}.
+        <button type="button" onclick="showTab('settings')" class="btn-swagger">Open Settings</button>`;
+}
+
 function _activeTaskLiveSection(isAsr, domKey, id, liveText) {
     if (!isAsr) {
         return '';
     }
     const openAttr = expandedElements.has(`${domKey}_live`) ? 'open' : '';
     const safeTaskId = escapeHtml(id);
-    const text = liveText || 'Waiting for first transcription segment...';
     return `
                             <div style="margin-top:8px;">
                                 <details class="js-toggle" data-toggle-id="${domKey}_live" ${openAttr}>
                                     <summary style="font-size:11px; font-weight:700; color:var(--md-sys-color-primary); display:flex; align-items:center; gap:4px;">
                                         <span class="material-icons-sharp pulse" style="font-size:14px; color:var(--md-sys-color-error)">radio_button_checked</span> LIVE SRT STREAM
                                     </summary>
-                                    <div class="result-box live-text-box" data-task-id="${safeTaskId}" style="margin-top:4px; border: 1px dashed var(--md-sys-color-primary);">${escapeHtml(text)}</div>
+                                    <div class="result-box live-text-box" data-task-id="${safeTaskId}" style="margin-top:4px; border: 1px dashed var(--md-sys-color-primary);">${_liveTextHtml(liveText)}</div>
                                 </details>
                             </div>`;
 }
