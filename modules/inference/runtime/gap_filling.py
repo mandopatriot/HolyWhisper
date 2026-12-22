@@ -229,16 +229,18 @@ def _fill_one_gap(
                 {"min_silence_duration_ms": config.VAD_MIN_SILENCE_DURATION_MS, "threshold": vad_threshold.current()}
             ),
         )
+        # A gap slice is a second or two and is consumed whole. The preemption check runs
+        # between gaps (fill_language_gaps), never inside this stream: a pause taken here would
+        # hold the worker channel the priority task needs -- the deadlock resumable_decode
+        # describes -- for a gain of at most one short slice. No live text or progress either:
+        # the slice's times start at 0, and reporting them put its text and position in place of the film's.
+        # Inside the try: the engines decode while their segments are read, so this is where a decode fails.
+        decoded = segment_dicts(trans_res[0])
     except (RuntimeError, ValueError, ImportError, OSError, EOFError) as e:
         logger.warning("[ASR] Gap re-transcription failed for %.1f-%.1fs: %s", gap["start"], gap["end"], e)
         return
 
-    # A gap slice is a second or two and is consumed whole. The preemption check runs
-    # between gaps (fill_language_gaps), never inside this stream: a pause taken here would
-    # hold the worker channel the priority task needs -- the deadlock resumable_decode
-    # describes -- for a gain of at most one short slice. No live text or progress either:
-    # the slice's times start at 0, and reporting them put its text and position in place of the film's.
-    gap_segments = _sanitize_gap_segments(segment_dicts(trans_res[0]), gap["end"] - gap["start"])
+    gap_segments = _sanitize_gap_segments(decoded, gap["end"] - gap["start"])
     if not gap_segments:
         return
     _offset_segment_times(gap_segments, gap["start"])
