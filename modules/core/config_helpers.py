@@ -21,6 +21,8 @@ def get_unit_limit(env_var: str, default: int = 1, min_value: int = 0) -> int:
     try:
         return max(min_value, int(val))
     except (ValueError, TypeError):
+        if val.strip():
+            logger.warning("[Config] %s=%r is not a whole number, ALL or AUTO; using the default %s.", env_var, val, default)
         return max(min_value, int(default))
 
 
