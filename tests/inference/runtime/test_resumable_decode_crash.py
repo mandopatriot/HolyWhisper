@@ -106,7 +106,6 @@ def _consume(pauses=(), preemption_check=None):
     pending = iter(pauses)
     return {
         "task": "transcribe",
-        "diarize": False,
         "pause_pending": lambda: next(pending, False),
         "preemption_check": preemption_check or mock.Mock(),
     }

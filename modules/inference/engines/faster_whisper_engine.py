@@ -239,8 +239,7 @@ class FasterWhisperEngine(BaseASREngine):
             # faster-whisper defaults to condition_on_previous_text=True, which is exactly
             # the mechanism that sustains a loop: once a chunk degenerates, its own
             # repeated output becomes the prompt for the next chunk, so the model keeps
-            # regenerating it. False breaks that feedback path -- WhisperX's own internal
-            # defaults do the same, which is consistent with it not showing this defect.
+            # regenerating it. False breaks that feedback path.
             # no_repeat_ngram_size is CTranslate2-native n-gram blocking: it stops the
             # exact same run of tokens (a full sentence, here) from being reproduced
             # verbatim inside one chunk, which condition_on_previous_text=False alone does
@@ -268,9 +267,6 @@ class FasterWhisperEngine(BaseASREngine):
         }
         extra = extra_speech.take(kwargs)
         params.update(kwargs)
-        # A request's batch size is for the engine that batches (WhisperX); WhisperModel's
-        # transcribe has no such argument and would reject the whole call over it.
-        params.pop("batch_size", None)
         # SUNG_LINES_RECOVER's sung seconds join faster-whisper's own VAD regions. Only where that
         # VAD runs: a call decoding clips (vad_filter off) already says exactly what to decode.
         uses_vad = bool(params["vad_filter"]) and "clip_timestamps" not in params

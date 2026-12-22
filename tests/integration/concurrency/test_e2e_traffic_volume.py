@@ -349,19 +349,17 @@ def _drive_starvation_scenario(
 
 
 def _snapshot_scheduler_and_pools() -> dict[str, Any]:
-    """Capture the current scheduler state and model/preprocessor/diarize/align pool
+    """Capture the current scheduler state and model/preprocessor pool
     contents so they can be restored after this test perturbs them, regardless of outcome."""
     return {
         "state": scheduler.STATE,
         "model_pool": dict(model_manager.MODEL_POOL),
         "preprocessor_pool": dict(model_manager.PREPROCESSOR_POOL),
-        "diarize_pool": dict(model_manager.DIARIZE_POOL),
-        "align_pool": dict(model_manager.ALIGN_POOL),
     }
 
 
 def _restore_scheduler_and_pools(snapshot: dict[str, Any]) -> None:
-    """Restore scheduler state and model/preprocessor/diarize/align pool contents
+    """Restore scheduler state and model/preprocessor pool contents
     from a snapshot taken by `_snapshot_scheduler_and_pools`."""
     # Cancel any pending idle-unload timer before swapping state/pools out from under
     # it, so a stale timer can't fire later against replaced state and leak into a
@@ -372,10 +370,6 @@ def _restore_scheduler_and_pools(snapshot: dict[str, Any]) -> None:
     model_manager.MODEL_POOL.update(snapshot["model_pool"])
     model_manager.PREPROCESSOR_POOL.clear()
     model_manager.PREPROCESSOR_POOL.update(snapshot["preprocessor_pool"])
-    model_manager.DIARIZE_POOL.clear()
-    model_manager.DIARIZE_POOL.update(snapshot["diarize_pool"])
-    model_manager.ALIGN_POOL.clear()
-    model_manager.ALIGN_POOL.update(snapshot["align_pool"])
 
 
 def _reset_scheduler_and_pools_for_starvation_test(hw_list: list[dict[str, str]]) -> None:

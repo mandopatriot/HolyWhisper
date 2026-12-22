@@ -45,8 +45,8 @@ class TestCues:
 
     def test_short_segment_is_one_cue_with_its_fields(self):
         """A segment that fits keeps its fields, words included."""
-        cues = _cues([{"start": 1.0, "end": 3.0, "text": "Hello there.", "speaker": "A", "words": [{"word": "Hello"}]}])
-        assert cues == [{"start": 1.0, "end": 3.0, "text": "Hello there.", "speaker": "A", "words": [{"word": "Hello"}]}]
+        cues = _cues([{"start": 1.0, "end": 3.0, "text": "Hello there.", "sung": False, "words": [{"word": "Hello"}]}])
+        assert cues == [{"start": 1.0, "end": 3.0, "text": "Hello there.", "sung": False, "words": [{"word": "Hello"}]}]
 
     def test_long_segment_splits_into_cues_that_fit_and_keeps_every_word(self):
         """Every cue fits 2 x 42, and no word is lost or reordered."""
@@ -153,20 +153,6 @@ class TestReview:
         line = "x" * 20 + " " + "y" * 21
         context = subtitle_layout._ChunkContext((line + " " + line).split(), None, 42, 2, 85)
         assert not context.too_long(0, 3)
-
-    def test_speaker_prefix_is_counted_in_the_width(self):
-        """With a speaker label, the label plus the first line stays within 42 characters."""
-        text = "Was that floating like a Cadillac or was that stinging like a beamer"
-        cue = _cues([{"start": 0.0, "end": 4.0, "text": text, "speaker": "SPEAKER_00"}])[0]
-        assert len("[SPEAKER_00]: " + _lines(cue)[0]) <= 42
-
-    def test_different_speakers_are_not_joined(self):
-        """A squeezed line is not joined with the next speaker's line."""
-        segments = [
-            {"start": 0.0, "end": 0.5, "text": "Hey.", "speaker": "A"},
-            {"start": 0.6, "end": 2.0, "text": "What up?", "speaker": "B"},
-        ]
-        assert len(_cues(segments)) == 2
 
     def test_the_gap_wins_over_the_minimum_length(self):
         """A cue squeezed by the next keeps the gap, even if that leaves it under 0.1 s."""

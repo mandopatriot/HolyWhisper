@@ -59,15 +59,6 @@ def test_an_explicit_false_is_kept():
         assert _params({"output": "srt", "word_timestamps": "false"})["word_timestamps"] is False
 
 
-def test_whisperx_is_never_asked_for_words():
-    """WhisperX returns no words and warns about the option, so the layout does not ask."""
-    with (
-        mock.patch.multiple("modules.core.config_subtitles", SUBTITLE_DEFAULT_LAYOUT=True, SUBTITLE_LAYOUT_WORDS=True),
-        mock.patch("modules.core.config.ASR_ENGINE", "WHISPERX"),
-    ):
-        assert _params({"output": "srt"})["word_timestamps"] is False
-
-
 @pytest.mark.parametrize(
     ("engine", "intel_words", "device", "expected"),
     [

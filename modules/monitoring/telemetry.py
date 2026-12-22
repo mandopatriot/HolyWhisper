@@ -101,22 +101,15 @@ def _normalize_stage_value(stage: Any, status: Any) -> str:
 
 
 #: Substrings of the stage strings that mean the ASR engine is still holding its hardware
-#: unit. "detect" and the diarization stages belong here as much as transcription does:
-#: language detection runs the Whisper model, and diarization runs inside the same claimed
-#: unit before the task releases it. Omitting them made /status report the engine as
-#: "loaded" (idle) for the whole of a diarizing request, so the dashboard showed an idle
-#: engine while the model lock was held and later requests queued behind it.
-#: Matched as substrings, so "Detection" and "Language Detection" both hit "detect", and
-#: "Diarizing Speakers" / "Loading Diarization Model" both hit "diariz".
+#: unit. "detect" belongs here as much as transcription does: language detection runs the
+#: Whisper model inside the same claimed unit. Omitting it made /status report the engine
+#: as "loaded" (idle) while the model lock was held and later requests queued behind it.
+#: Matched as substrings, so "Detection" and "Language Detection" both hit "detect".
 _WHISPER_ACTIVE_STAGE_TOKENS = (
     "transcrib",
     "inference",
     "translat",
     "detect",
-    "diariz",
-    "assigning speakers",
-    "aligning",
-    "alignment",
 )
 
 

@@ -10,10 +10,10 @@ import threading
 import time
 import typing
 
-from modules.core import config, engine_registry, logging_setup, utils
+from modules.core import config, logging_setup, utils
 from modules.inference import scheduler
 from modules.inference.engines import engine_factory
-from modules.inference.pipeline import diarization, language_detection, post_processing, preprocessing, speech_check, sung_lines, vad
+from modules.inference.pipeline import language_detection, post_processing, preprocessing, speech_check, sung_lines, vad
 from modules.inference.pipeline.language_detection_core import (
     run_batch_language_detection,
     run_batch_language_detection_direct,
@@ -38,7 +38,6 @@ from modules.inference.runtime.concurrency import _check_preemption, _get_curren
 from modules.inference.runtime.model_lifecycle import (
     _clear_uvr_models,
     _clear_whisper_models,
-    _clear_whisperx_models,
     _format_reclamation_delta,
     _format_reclamation_memory,
     _read_reclamation_memory_snapshot,
@@ -135,8 +134,6 @@ LAST_INIT_ERROR = init_failures.LAST_INIT_ERROR
 
 MODEL_POOL = {}
 PREPROCESSOR_POOL = {}
-ALIGN_POOL = diarization.ALIGN_POOL
-DIARIZE_POOL = diarization.DIARIZE_POOL
 
 _LIFECYCLE_STATE = {"last_activity": time.time(), "monitor_started": False}
 _MONITOR_LOCK = threading.Lock()
@@ -173,20 +170,9 @@ def load_model():
 init_pool = load_model
 
 
-def _should_isolate(engine_type: str) -> bool:
-    """Whether this unit's engine should run in its own process.
-
-    WhisperX is excluded because it already proxies to its own dedicated worker;
-    wrapping it again would spawn a second process for no benefit.
-    """
-    if not getattr(config, "ISOLATE_ENGINES", False):
-        return False
-    return engine_type != engine_registry.ENGINE_WHISPERX
-
-
 def _build_engine(engine_type: str, model_id: str, unit: dict):
     """Create the engine for ``unit``, in-process or behind a worker."""
-    if not _should_isolate(engine_type):
+    if not getattr(config, "ISOLATE_ENGINES", False):
         return engine_factory.create_engine(engine_type, model_id, unit)
     # Imported lazily so a deployment with isolation disabled never pays for the
     # multiprocessing machinery.
@@ -223,10 +209,6 @@ def run_transcription(
     language,
     task,
     *,
-    diarize=False,
-    min_speakers=None,
-    max_speakers=None,
-    hf_token=None,
     initial_prompt=None,
     vad_filter=True,
     word_timestamps=False,
@@ -234,8 +216,8 @@ def run_transcription(
 ):
     """Executes ASR inference with hardware locking.
 
-    ``auto_detected`` rides in kwargs, as ``batch_size`` already does, rather than widening a
-    signature that is at its argument limit.
+    ``auto_detected`` rides in kwargs rather than widening a signature that is at its
+    argument limit.
     """
     forced = decode_options.force_transcription(kwargs.get("force_transcription"))
     # The engines match the task exactly -- faster-whisper looks up the `<|task|>` token and
@@ -269,10 +251,7 @@ def run_transcription(
             params = {
                 "language": language,
                 "task": task,
-                "diarize": diarize,
-                "min_speakers": min_speakers,
-                "max_speakers": max_speakers,
-                "hf_token": hf_token,
+                "mix_path": audio_path,  # the audio before isolation, for sung_lines
                 "initial_prompt": initial_prompt,
                 "vad_filter": vad_filter,
                 "word_timestamps": word_timestamps,
@@ -281,10 +260,6 @@ def run_transcription(
                 "was_auto_detect": was_auto_detect,
                 "follows_switches": follows_switches,
                 "force_transcription": forced,
-                # The caller's batch size, for the engine that batches (WhisperX); the
-                # others drop it. Used to stop here, so every request ran at the default.
-                "batch_size": kwargs.get("batch_size"),
-                "mix_path": audio_path,  # the audio before isolation, for sung_lines
             }
             return _execute_transcription_pipeline(
                 model,
@@ -349,7 +324,6 @@ def _isolate_vocals_if_needed(audio_path, unit_id, perf):
 def _execute_transcription_pipeline(model, processed_path, *, params, unit_id, perf) -> dict:
     language = params.get("language")
     task = params.get("task")
-    diarize = params.get("diarize")
     was_auto_detect = params.get("was_auto_detect", not language)
     follows_switches = params.get("follows_switches", was_auto_detect)
     op_name = "translation" if decode_options.translates(task) else "transcription"
@@ -374,12 +348,6 @@ def _execute_transcription_pipeline(model, processed_path, *, params, unit_id, p
         options=call_options,
         consume={
             "task": task,
-            "diarize": diarize,
-            "min_speakers": params.get("min_speakers"),
-            "max_speakers": params.get("max_speakers"),
-            "hf_token": params.get("hf_token"),
-            "unit_id": unit_id,
-            "processed_path": processed_path,
             "preemption_check": check_preemption,
             # Non-blocking; a decode that pauses closes its stream first (resumable_decode).
             "pause_pending": resumable_decode.preemption_pending,
@@ -392,10 +360,7 @@ def _execute_transcription_pipeline(model, processed_path, *, params, unit_id, p
     # measured reads a genuinely code-switching film as monolingual, because the montage
     # samples a few windows across two hours and the foreign passages fall between them.
     language_spans = segment_languages.spans_for(runs, results, info)
-    # Diarization is excluded: it speaker-fingerprints processed_path as one whole file,
-    # and a gap re-transcribed on its own slice would get its own local speaker numbering
-    # with no correspondence to the rest -- reconciling that is real work of its own.
-    if follows_switches and not diarize and config.ASR_MULTILINGUAL_SEGMENTATION:
+    if follows_switches and config.ASR_MULTILINGUAL_SEGMENTATION:
         results, language_spans = gap_filling.fill_language_gaps(
             model,
             processed_path,
@@ -547,7 +512,6 @@ def unload_models():
         )
         whisper_count = _clear_whisper_models(MODEL_POOL)
         uvr_count = _clear_uvr_models(PREPROCESSOR_POOL)
-        _clear_whisperx_models(DIARIZE_POOL, ALIGN_POOL)
         _run_garbage_collection_and_reclamation(_ENGINES)
         _shutdown_isolated_workers()
         scheduler.STATE.whisper_loaded = False

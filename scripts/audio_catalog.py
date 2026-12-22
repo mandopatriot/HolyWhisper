@@ -157,7 +157,7 @@ def _flag_notes(entry: dict) -> str:
     """Render an entry's flags for the catalog, naming the engines a defect is limited to.
 
     A bare "xfail:" reads as "this clip is broken", which is wrong for the code-switched
-    entries: they are defects on WHISPERX and held strictly on FASTER-WHISPER. The engine
+    entries: they are defects on one engine and held strictly on FASTER-WHISPER. The engine
     list is what the suite actually acts on, so the catalog has to show it.
     """
     notes = [note for note in (_smoke_note(entry), _bar_note(entry), _xfail_note(entry)) if note]

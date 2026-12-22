@@ -1,11 +1,9 @@
 """Central registry and resolution helpers for ASR engine selection."""
 
 import importlib.util
-import os
 
 ENGINE_FASTER_WHISPER = "FASTER-WHISPER"
 ENGINE_INTEL_WHISPER = "INTEL-WHISPER"
-ENGINE_WHISPERX = "WHISPERX"
 #: An NVIDIA NeMo model served through onnx-asr on ONNX Runtime. Opt-in only: it covers 25
 #: European languages and has no language-identification head, so it carries a Whisper
 #: companion for detection and for everything outside that set (see nemo_onnx_engine).
@@ -17,7 +15,6 @@ ENGINE_PARAKEET = "PARAKEET"
 SUPPORTED_ASR_ENGINES = (
     ENGINE_FASTER_WHISPER,
     ENGINE_INTEL_WHISPER,
-    ENGINE_WHISPERX,
     ENGINE_PARAKEET,
 )
 
@@ -27,6 +24,7 @@ SUPPORTED_ASR_ENGINES = (
 REMOVED_ENGINES: dict[str, str] = {
     "OPENAI-WHISPER": ENGINE_FASTER_WHISPER,
     "CANARY": ENGINE_PARAKEET,
+    "WHISPERX": ENGINE_FASTER_WHISPER,
 }
 
 #: The engines built on onnx-asr: one composite engine per unit, NeMo model plus Whisper
@@ -150,7 +148,6 @@ def resolve_auto_device(hardware_units: list[dict]) -> str:
 ENGINE_UNIT_SUPPORT: dict[str, tuple[str, ...]] = {
     ENGINE_FASTER_WHISPER: ("CUDA", "CPU"),
     ENGINE_INTEL_WHISPER: ("GPU", "NPU", "CPU"),
-    ENGINE_WHISPERX: ("CUDA", "CPU"),
     # The NeMo engines follow ONNX Runtime: CUDA through the CUDA execution provider, an
     # Intel GPU through the OpenVINO one. Not the NPU, whose compiler needs static shapes the
     # NeMo encoders do not have, and not AMD, whose ROCm/MIGraphX providers onnx-asr has
@@ -209,27 +206,7 @@ def engine_supports_unit(engine: str, unit_type: str) -> bool:
 ENGINE_REQUIRED_MODULE: dict[str, str] = {
     ENGINE_FASTER_WHISPER: "faster_whisper",
     ENGINE_INTEL_WHISPER: "openvino_genai",
-    ENGINE_WHISPERX: "whisperx",
     ENGINE_PARAKEET: "onnx_asr",
-}
-
-
-#: Engines whose runtime is shipped outside the interpreter's default path, with the
-#: location in an environment variable. WhisperX is kept off sys.path on purpose: it pulls
-#: its own torch stack and runs in an isolated worker that injects the path itself. Probing
-#: only with find_spec therefore reports a correctly installed engine as missing.
-ENGINE_LIB_PATH_ENV: dict[str, str] = {
-    ENGINE_WHISPERX: "WHISPERX_LIB_PATH",
-}
-
-
-#: Where each segregated runtime lives when its environment variable is unset. The worker
-#: itself already defaults to this path (see whisperx_worker._activate_isolated_lib_path), so
-#: without the same default here the two disagreed: an image that ships WhisperX at the
-#: standard location but does not export WHISPERX_LIB_PATH reported the engine as missing and
-#: fell back to another one, while the worker would have loaded it perfectly well.
-ENGINE_LIB_PATH_DEFAULT: dict[str, str] = {
-    ENGINE_WHISPERX: "/app/libs/whisperx",
 }
 
 
@@ -239,14 +216,6 @@ def engine_is_installed(engine: str) -> bool:
     if not module:
         return True
     try:
-        if importlib.util.find_spec(module) is not None:
-            return True
+        return importlib.util.find_spec(module) is not None
     except (ImportError, ValueError):
-        pass
-    return _module_is_in_segregated_lib(engine, module)
-
-
-def _module_is_in_segregated_lib(engine: str, module: str) -> bool:
-    """Whether ``module`` is present in the engine's own out-of-path install directory."""
-    lib_path = os.environ.get(ENGINE_LIB_PATH_ENV.get(engine, ""), "") or ENGINE_LIB_PATH_DEFAULT.get(engine, "")
-    return bool(lib_path) and os.path.isdir(os.path.join(lib_path, module))
+        return False

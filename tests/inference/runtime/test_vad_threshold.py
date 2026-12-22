@@ -21,7 +21,7 @@ def _fresh_context(monkeypatch):
 
 @pytest.mark.parametrize(
     ("engine", "expected"),
-    [("INTEL-WHISPER", 0.3), ("FASTER-WHISPER", 0.5), ("PARAKEET", 0.5), ("WHISPERX", 0.5), ("", 0.5)],
+    [("INTEL-WHISPER", 0.3), ("FASTER-WHISPER", 0.5), ("PARAKEET", 0.5), ("", 0.5)],
 )
 def test_each_engine_gets_its_threshold(engine, expected):
     assert vad_threshold.for_engine(engine) == expected

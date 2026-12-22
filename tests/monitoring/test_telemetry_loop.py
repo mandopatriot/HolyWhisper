@@ -168,19 +168,13 @@ def test_resolve_whisper_status_distinguishes_work_from_uvr(
         "Translation",
         "Language Detection",
         "Detection",
-        "Loading Alignment Model",
-        "Aligning Transcription",
-        "Loading Diarization Model",
-        "Diarizing Speakers",
-        "Assigning Speakers",
     ],
 )
 def test_every_stage_that_holds_the_model_lock_reports_busy(stage: str) -> None:
     """Whisper is busy for the whole time its task holds a hardware unit.
 
-    Language detection runs the Whisper model, and the diarization and alignment stages run
-    inside the same claimed unit before the task releases it. Reporting "loaded" (idle)
-    through those stages showed an idle engine on the dashboard while the model lock was
+    Language detection runs the Whisper model inside the same claimed unit. Reporting
+    "loaded" (idle) through it showed an idle engine on the dashboard while the model lock was
     held and later requests queued behind it -- the display contradicted the queue.
     """
     tasks = [{"status": "active", "stage": stage}]

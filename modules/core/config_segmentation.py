@@ -20,8 +20,7 @@ def _flag(name: str, default: str) -> bool:
 # 1203s, RTF 0.044 -> 0.086.
 #
 # `quiet` improving is not incidental: clips exclude the silence between them, so the decoder
-# is never handed a silent window to invent speech into -- the mechanism the manifest records
-# for WHISPERX scoring 0/25, without WhisperX's single-language commitment.
+# is never handed a silent window to invent speech into.
 #
 # Those numbers were measured with the decoder re-detecting the language of every clip
 # itself (clips with that off measured 82/118, worse than shipping). That detection is the

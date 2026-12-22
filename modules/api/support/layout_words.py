@@ -10,8 +10,7 @@ from modules.core import config, config_intel, config_subtitles, engine_registry
 
 def wanted(params: dict, output_format: str) -> bool:
     """Words for the layout: SUBTITLE_LAYOUT_WORDS on and a request the server lays out (SRT/VTT, no max_line_width)."""
-    # WhisperX returns no word timings and warns about the option on every call.
-    if not layout_words_on() or config.ASR_ENGINE == engine_registry.ENGINE_WHISPERX:
+    if not layout_words_on():
         return False
     return subtitles.server_lays_out(params, output_format)
 

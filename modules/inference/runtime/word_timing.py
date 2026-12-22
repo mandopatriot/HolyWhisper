@@ -13,8 +13,6 @@ each leans differently:
   near the end of its audio moves only as far as that end.
 - ``"asr"``: the model's own token timestamps (PARAKEET on its own model, which tags those
   segments; base.SegmentWrapper.word_timing).
-- ``"align"``: WhisperX's wav2vec2 forced alignment, which replaces the engine's words when
-  diarization aligned the transcript.
 - ``"mixed"``: a PARAKEET answer whose language runs went to both its own model and its
   companion (multilingual segmentation, gap filling). Each segment with words then
   carries its own ``word_timing``.
@@ -47,11 +45,10 @@ def markers(engine: str, segments: list[Any]) -> dict[str, Any]:
 
     Reads each segment's own tag and removes it, except in a mixed answer, where every segment
     with words keeps (or gets) its method. ``word_lead_corrected_sec`` (intel_words.lead_marker)
-    is added only when the INTEL engine's own DTW words reach the answer; words that
-    diarization re-aligned were never corrected, so they don't get it.
+    is added only when the INTEL engine's own DTW words reach the answer.
     """
     worded = _worded(segments)
-    kind = _answer_kind(engine, segments, worded)
+    kind = _answer_kind(engine, worded)
     if kind == MIXED:
         _tag_each(worded, engine)
     else:
@@ -61,12 +58,10 @@ def markers(engine: str, segments: list[Any]) -> dict[str, Any]:
     return {WORD_TIMING: kind} if kind else {}
 
 
-def _answer_kind(engine: str, segments: list[Any], worded: list[dict]) -> Optional[str]:
+def _answer_kind(engine: str, worded: list[dict]) -> Optional[str]:
     """The answer's method; None when it has no words or its engine's method is unknown."""
     if not worded:
         return None
-    if _aligned(segments):
-        return "align"
     return _one_kind({_kind(seg, engine) for seg in worded})
 
 
@@ -94,13 +89,3 @@ def _untag(segments: list[Any]) -> None:
     for seg in segments:
         if isinstance(seg, dict):
             seg.pop(WORD_TIMING, None)
-
-
-def _aligned(segments: list[Any]) -> bool:
-    """Whether diarization aligned these segments with WhisperX.
-
-    diarization._format_diarized_segments, which formats an aligned and diarized result, is
-    the only producer of a ``speaker`` key (``None`` where no speaker was assigned); every
-    fallback returns the engine's own segments without one.
-    """
-    return any(isinstance(seg, dict) and "speaker" in seg for seg in segments)

@@ -66,12 +66,6 @@ def test_marks_off_writes_a_sung_line_like_any_other():
         assert subtitles.generate_txt(result) == "Sh-boom"
 
 
-def test_the_notes_go_inside_the_speaker_prefix():
-    """The speaker label stays first."""
-    result = _result({"start": 0.0, "end": 2.0, "text": "Sh-boom", "sung": True, "speaker": "SPEAKER_00"})
-    assert _texts(subtitles.generate_srt(result)) == [f"[SPEAKER_00]: {NOTE} Sh-boom {NOTE}"]
-
-
 def test_a_request_width_wraps_the_notes_with_the_text():
     """A caller's max_line_width wraps the marked text."""
     result = _result({"start": 0.0, "end": 4.0, "text": "Life could be a dream sweetheart", "sung": True})
@@ -160,16 +154,14 @@ def test_a_cue_cut_to_the_line_count_still_closes_with_a_note():
 
 
 def test_highlighted_srt_blocks_are_marked_too():
-    """Word highlighting writes one block per word; each puts the notes after the speaker prefix, like the other writers."""
+    """Word highlighting writes one block per word; each gets the notes, like the other writers."""
     words = [{"word": "Sh-boom", "start": 0.0, "end": 1.0}, {"word": "sh-boom", "start": 1.0, "end": 2.0}]
-    segment = {"start": 0.0, "end": 2.0, "text": "Sh-boom sh-boom", "sung": True, "words": words, "speaker": "SPEAKER_00"}
+    segment = {"start": 0.0, "end": 2.0, "text": "Sh-boom sh-boom", "sung": True, "words": words}
     cues = _texts(subtitles.generate_srt(_result(segment), highlight_words=True))
     assert len(cues) == 2
-    assert all(cue.startswith(f"[SPEAKER_00]: {NOTE} ") and cue.endswith(f" {NOTE}") for cue in cues)
+    assert all(cue.startswith(f"{NOTE} ") and cue.endswith(f" {NOTE}") for cue in cues)
     plain = _texts(subtitles.generate_srt(_result({**segment, "sung": False}), highlight_words=True))
     assert [cue.replace(f"{NOTE} ", "").replace(f" {NOTE}", "") for cue in cues] == plain
-    unnamed = _texts(subtitles.generate_srt(_result({**segment, "speaker": None}), highlight_words=True))
-    assert all(cue.startswith(f"{NOTE} ") and cue.endswith(f" {NOTE}") for cue in unnamed)
 
 
 def test_a_sung_cue_and_a_spoken_cue_with_the_same_words_are_both_kept():

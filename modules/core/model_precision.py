@@ -120,5 +120,4 @@ _PRECISION_RULES = {
     engine_registry.ENGINE_INTEL_WHISPER: _intel_precision,
     engine_registry.ENGINE_PARAKEET: _nemo_precision,
     engine_registry.ENGINE_FASTER_WHISPER: _ctranslate2_compute_type,
-    engine_registry.ENGINE_WHISPERX: _ctranslate2_compute_type,
 }

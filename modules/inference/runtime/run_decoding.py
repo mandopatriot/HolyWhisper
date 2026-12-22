@@ -29,7 +29,7 @@ the call is the plain whole-file one it always was.
 import logging
 
 from modules.core import whisper_family
-from modules.inference.runtime import gap_recheck, model_segment_processing, resumable_decode, speech_clips
+from modules.inference.runtime import gap_recheck, resumable_decode, speech_clips
 
 logger = logging.getLogger(__name__)
 
@@ -39,18 +39,16 @@ def decode(model, processed_path: str, runs: list, *, options: dict, consume: di
 
     ``options`` are the transcribe kwargs shared by every call -- ``language`` (the file's,
     already resolved), ``multilingual`` (whether it was auto-detected), ``initial_prompt``,
-    ``vad_filter`` and the rest. ``consume`` holds the keyword arguments for
-    :func:`model_segment_processing.consume_transcription_segments` other than the segments
-    and info. ``clips`` are the padded spans that were decoded, for gap filling to treat as
-    covered; ``info`` is the dominant call's.
+    ``vad_filter`` and the rest. ``consume`` holds the task, the preemption check and the
+    pause question that :mod:`resumable_decode` consumes the segments with. ``clips`` are the
+    padded spans that were decoded, for gap filling to treat as covered; ``info`` is the
+    dominant call's.
     """
     clips = speech_clips.pad([region for run in runs for region in run["regions"]])
     groups = _grouped(runs, clips)
     if len(groups) <= 1:
         return _single_call_rechecked(model, processed_path, groups, options=options, consume=consume) + (clips,)
     results, info = _one_call_per_language(model, processed_path, groups, options=options, consume=consume)
-    if consume.get("diarize"):
-        results = model_segment_processing.diarize_segments(results, info=info, **_diarization_kwargs(consume))
     return results, info, clips
 
 
@@ -83,14 +81,11 @@ def _single_call(model, processed_path: str, groups: list, *, options: dict, con
     """The one-call cases: no runs at all, or every run in one language.
 
     Through resumable_decode like the per-language calls, so a pause releases the worker
-    here too; diarization runs once over the complete result, as it did.
+    here too.
     """
     call = _call_options(options, *groups[0]) if groups else _engine_options(options)
     clips = groups[0][1] if groups else None
-    results, info = resumable_decode.decode(model, processed_path, call, clips, consume=consume)
-    if consume.get("diarize"):
-        results = model_segment_processing.diarize_segments(results, info=info, **_diarization_kwargs(consume))
-    return results, info
+    return resumable_decode.decode(model, processed_path, call, clips, consume=consume)
 
 
 def _grouped(runs: list, clips: list) -> list:
@@ -157,7 +152,3 @@ def _for_another_language(call: dict, options: dict, language: str, clips: int) 
 
 def _translates(task) -> bool:
     return str(task).lower() == "translate"
-
-
-def _diarization_kwargs(consume: dict) -> dict:
-    return {key: consume[key] for key in ("processed_path", "min_speakers", "max_speakers", "hf_token", "unit_id")}

@@ -56,14 +56,9 @@ def _fake_run_transcription(
     language: Optional[str],
     task: str,
     *,
-    diarize: bool = False,
-    min_speakers: Optional[int] = None,
-    max_speakers: Optional[int] = None,
-    hf_token: Optional[str] = None,
     initial_prompt: Optional[str] = None,
     vad_filter: bool = True,
     word_timestamps: bool = False,
-    batch_size: Optional[int] = None,
     **_kwargs: Any,
 ) -> dict[str, Any]:
     """Deterministic stand-in for modules.inference.runtime.model_manager.run_transcription:

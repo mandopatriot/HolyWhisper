@@ -317,12 +317,7 @@ class TestV1FullParamSurface:
     """The v1 aliases must honor the full RequestParams surface, not just the narrow
     param set used by the local_path/upload happy-path tests above."""
 
-    FULL_PARAM_QUERY = (
-        "diarize=true&min_speakers=1&max_speakers=3"
-        "&word_timestamps=true&vad_filter=false"
-        "&max_line_width=40&max_line_count=2"
-        "&initial_prompt=proper+noun+glossary"
-    )
+    FULL_PARAM_QUERY = "word_timestamps=true&vad_filter=false&max_line_width=40&max_line_count=2&initial_prompt=proper+noun+glossary"
 
     def _mock_manager(self, mock_mm: mock.MagicMock) -> None:
         mock_asr_manager_for_transcription(mock_mm)
@@ -339,9 +334,6 @@ class TestV1FullParamSurface:
         assert resp.status_code == 200
         kwargs = mock_mm.run_transcription.call_args.kwargs
         expected = {
-            "diarize": True,
-            "min_speakers": 1,
-            "max_speakers": 3,
             "word_timestamps": True,
             "vad_filter": False,
             "initial_prompt": "proper noun glossary",
@@ -370,15 +362,11 @@ class TestV1FullParamSurface:
     @pytest.mark.parametrize(
         "param,value",
         [
-            ("diarize", "true"),
-            ("min_speakers", "2"),
-            ("max_speakers", "4"),
             ("word_timestamps", "true"),
             ("vad_filter", "false"),
             ("max_line_width", "35"),
             ("max_line_count", "1"),
             ("initial_prompt", "context+hint"),
-            ("hf_token", "hf_dummy_token"),
         ],
     )
     def test_each_param_individually_through_v1_transcriptions(
@@ -388,17 +376,3 @@ class TestV1FullParamSurface:
         with mock.patch("modules.core.utils.convert_to_wav", return_value=bazarr_wav):
             resp = bazarr_client.post(f"/v1/audio/transcriptions?local_path={bazarr_wav}&output=json&{param}={value}")
         assert resp.status_code == 200
-
-    def test_hf_token_forwarded_via_header(self, bazarr_client: FlaskCompatibleClient, bazarr_wav: str):
-        """hf_token supplied via the X-HF-Token header must reach the transcription call."""
-        with (
-            mock.patch("modules.core.utils.convert_to_wav", return_value=bazarr_wav),
-            mock.patch("modules.api.routes.asr.model_manager") as mock_mm,
-        ):
-            self._mock_manager(mock_mm)
-            resp = bazarr_client.post(
-                f"/v1/audio/transcriptions?local_path={bazarr_wav}&output=json&diarize=true",
-                headers={"X-HF-Token": "hf_via_header"},
-            )
-        assert resp.status_code == 200
-        assert mock_mm.run_transcription.call_args.kwargs["hf_token"] == "hf_via_header"

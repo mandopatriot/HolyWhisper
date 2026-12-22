@@ -21,7 +21,7 @@ def test_run_transcription_hands_sung_lines_the_mix_and_what_was_decoded():
         mock.patch.object(model_manager.sung_lines, "prepare", return_value=model_manager.sung_lines.Prepared()) as prepare,
         mock.patch.object(model_manager.sung_lines, "apply", return_value=sung) as apply,
     ):
-        result = model_manager.run_transcription("test.wav", language="en", task="transcribe", batch_size=1)
+        result = model_manager.run_transcription("test.wav", language="en", task="transcribe")
     assert [(seg["start"], seg["end"], seg["text"]) for seg in apply.call_args.args[0]] == [(0.0, 1.0, "La la")]
     assert (prepare.call_args.args, apply.call_args.args[1:]) == (
         ("test.wav", "stem.wav", model_manager.check_preemption, mock_model),
@@ -46,6 +46,6 @@ def test_recovered_sung_seconds_reach_the_decode_and_the_tags_reach_apply():
         mock.patch.object(model_manager.sung_lines, "prepare", return_value=prepared),
         mock.patch.object(model_manager.sung_lines, "apply", side_effect=lambda segments, *_args: segments) as apply,
     ):
-        model_manager.run_transcription("test.wav", language="en", task="transcribe", batch_size=1)
+        model_manager.run_transcription("test.wav", language="en", task="transcribe")
     assert mock_model.transcribe.call_args.kwargs["extra_speech_regions"] == [{"start": 5.0, "end": 9.0}]
     assert apply.call_args.args[4] is prepared

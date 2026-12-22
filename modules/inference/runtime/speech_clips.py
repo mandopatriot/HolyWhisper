@@ -105,9 +105,8 @@ def _clipping_applies(follows_switches: bool) -> bool:
     A transcription in a language the caller named gets the single-language path untouched:
     that language is what they asked to read. A translation follows the switches even with a
     language named, since its output is English from whatever was spoken. An engine that
-    would silently drop the clips must never be handed them: WhisperX accepts arbitrary kwargs
-    and forwards none, so clips there decode the whole file as one span while the pipeline
-    believes otherwise. The NeMo engines decode clips natively (their models take 20-30 s at
+    would silently drop the clips must never be handed them: clips there decode the whole
+    file as one span while the pipeline believes otherwise. The NeMo engines decode clips natively (their models take 20-30 s at
     a time, so a decode is clips whatever it is given), and their Whisper companion is
     Faster-Whisper, so a run routed to it takes the same clips.
     """

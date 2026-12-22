@@ -37,12 +37,7 @@ def test_idle_timeout_scheduling_and_cancellation():
 
 
 def _assert_all_model_pools_empty() -> None:
-    is_empty = (
-        len(model_manager.MODEL_POOL) == 0
-        and len(model_manager.PREPROCESSOR_POOL) == 0
-        and len(model_manager.DIARIZE_POOL) == 0
-        and len(model_manager.ALIGN_POOL) == 0
-    )
+    is_empty = len(model_manager.MODEL_POOL) == 0 and len(model_manager.PREPROCESSOR_POOL) == 0
     assert is_empty
 
 

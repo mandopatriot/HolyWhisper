@@ -85,8 +85,8 @@ def test_generate_srt_all_filtered_ignores_rendered_top_level_text() -> None:
 def test_generate_txt_uses_segments_whenever_present() -> None:
     """TXT joins the segments' text, skipping empty ones, and never falls back to rendered text."""
     assert utils.generate_txt({"text": _RENDERED, "segments": []}) == ""
-    segments = [{"text": "Hi"}, {"text": " "}, {"text": "there", "speaker": "S1"}]
-    assert utils.generate_txt({"text": _RENDERED, "segments": segments}) == "Hi\n[S1]: there"
+    segments = [{"text": "Hi"}, {"text": " "}, {"text": "there"}]
+    assert utils.generate_txt({"text": _RENDERED, "segments": segments}) == "Hi\nthere"
     assert utils.generate_txt({"text": " plain "}) == "plain"
 
 

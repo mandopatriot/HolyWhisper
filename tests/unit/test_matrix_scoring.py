@@ -100,17 +100,17 @@ class TestChoosingAStrategy:
 class TestWhichEngineADefectBelongsTo:
     """A defect can belong to an engine rather than to a clip.
 
-    Every code-switched fixture fails on WHISPERX and none on FASTER-WHISPER, so a mark that
-    ignores the engine reports six XPASSes on the default one -- the "wall of meaningless
-    XPASS" the scope mechanism exists to prevent -- and forces the entries to describe the
-    split in prose that nothing enforces.
+    A code-switched fixture can fail on one engine and pass on FASTER-WHISPER, so a mark that
+    ignores the engine reports XPASSes on the default one -- the "wall of meaningless XPASS"
+    the scope mechanism exists to prevent -- and forces the entries to describe the split in
+    prose that nothing enforces.
     """
 
     ENTRY = {
         "id": "mix_en_es",
-        "xfail_reason": "WHISPERX drops the English leg",
+        "xfail_reason": "INTEL-WHISPER drops the English leg",
         "xfail_scope": "content",
-        "xfail_engines": ["WHISPERX"],
+        "xfail_engines": ["INTEL-WHISPER"],
     }
 
     def _marks(self, entry, running, scope="content"):
@@ -120,7 +120,7 @@ class TestWhichEngineADefectBelongsTo:
 
     def test_the_named_engine_gets_the_xfail(self):
         """The recorded defect still has to be recorded where it actually happens."""
-        assert self._marks(self.ENTRY, "WHISPERX")
+        assert self._marks(self.ENTRY, "INTEL-WHISPER")
 
     def test_another_engine_holds_the_clip_strictly(self):
         """The point of the key: FASTER-WHISPER must fail if it regresses here."""
@@ -138,7 +138,7 @@ class TestWhichEngineADefectBelongsTo:
 
     def test_the_scope_still_narrows_within_the_named_engine(self):
         """Engine and concern are independent filters; neither may swallow the other."""
-        assert not self._marks(self.ENTRY, "WHISPERX", scope="identity")
+        assert not self._marks(self.ENTRY, "INTEL-WHISPER", scope="identity")
 
 
 class TestTheCeiling:
@@ -248,13 +248,13 @@ class TestTheRunningEngineCache:
         client = matrix_support.service_client
         client.forget_running_engine()
         try:
-            with mock.patch.object(client, "_ask_running_engine", side_effect=[None, "WHISPERX", "FASTER-WHISPER"]) as ask:
+            with mock.patch.object(client, "_ask_running_engine", side_effect=[None, "INTEL-WHISPER", "FASTER-WHISPER"]) as ask:
                 assert client.running_engine() is None
-                assert client.running_engine() == "WHISPERX"
-                assert client.running_engine() == "WHISPERX", "an answer, once given, is kept for the session"
+                assert client.running_engine() == "INTEL-WHISPER"
+                assert client.running_engine() == "INTEL-WHISPER", "an answer, once given, is kept for the session"
             assert ask.call_count == 2
         finally:
-            # An assertion failing above would otherwise leave "WHISPERX" cached for every
+            # An assertion failing above would otherwise leave "INTEL-WHISPER" cached for every
             # later test that consults the running engine.
             client.forget_running_engine()
 
@@ -270,7 +270,7 @@ class TestReadingTheStatusPayload:
 
     def test_a_named_engine_is_returned_as_is(self):
         """The one shape the service actually sends."""
-        assert matrix_support.service_client._engine_in({"asr_engine": "WHISPERX"}) == "WHISPERX"
+        assert matrix_support.service_client._engine_in({"asr_engine": "INTEL-WHISPER"}) == "INTEL-WHISPER"
 
 
 class TestTheEnglishMeaning:

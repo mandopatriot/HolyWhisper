@@ -57,7 +57,7 @@ class _Model:
 
 
 def _consume(pause_pending, preemption_check):
-    return {"task": "transcribe", "diarize": False, "pause_pending": pause_pending, "preemption_check": preemption_check}
+    return {"task": "transcribe", "pause_pending": pause_pending, "preemption_check": preemption_check}
 
 
 @pytest.fixture(autouse=True)

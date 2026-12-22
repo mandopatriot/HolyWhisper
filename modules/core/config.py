@@ -45,14 +45,6 @@ VERSION_DISPLAY = f"{VERSION} {IMAGE_EDITION}" if IMAGE_EDITION else VERSION
 #: two builds of the same version and edition apart. Empty when not set.
 IMAGE_BUILD = os.environ.get("WHISPER_BUILD", "").strip()
 HARDWARE_UNITS: list[dict[str, str]] = []  # Global registry for accelerator orchestration
-DIARIZATION_HF_TOKEN = os.environ.get("DIARIZATION_HF_TOKEN", "").strip()
-
-WHISPERX_LIB_PATH = os.environ.get("WHISPERX_LIB_PATH", "/app/libs/whisperx")
-#: engine_is_installed, not `isdir(WHISPERX_LIB_PATH)`. The directory existing says only
-#: that a path was created; the shared probe also accepts an importable whisperx and, for
-#: the lib-path case, requires the package itself to be inside it. The weaker check
-#: reported an empty or half-copied /app/libs/whisperx as a working WhisperX install.
-WHISPERX_AVAILABLE = engine_registry.engine_is_installed(engine_registry.ENGINE_WHISPERX)
 
 # --- [RESOURCE POOL LIMITS] ---
 CPU_CORE_LIMIT = int(os.environ.get("CPU_CORE_LIMIT", 4))
@@ -69,7 +61,7 @@ AGGRESSIVE_OFFLOAD = os.environ.get("AGGRESSIVE_OFFLOAD", "false").lower() == "t
 MODEL_IDLE_TIMEOUT = int(os.environ.get("MODEL_IDLE_TIMEOUT", 300))
 
 # --- [HARDWARE DETECTION & DEVICE MAPPING] ---
-# ASR_ENGINE can be: AUTO (default), FASTER-WHISPER, INTEL-WHISPER, WHISPERX.
+# ASR_ENGINE can be: AUTO (default), FASTER-WHISPER, INTEL-WHISPER, .
 # AUTO resolves to engine_registry.AUTO_DEFAULT_ENGINE -- Faster-Whisper -- on every host,
 # regardless of the accelerators present. The hardware still decides which *unit* the task
 # runs on (engine_registry.AUTO_DEVICE_PRIORITY), just not which engine decodes it.
@@ -406,7 +398,6 @@ else:
 ASR_ENGINE_COMPUTE_TYPE = COMPUTE_TYPE if DEVICE == "CUDA" else "int8"
 
 # --- [ASR PERFORMANCE PARAMETERS] ---
-DEFAULT_BATCH_SIZE = int(os.environ.get("ASR_BATCH_SIZE", 1))
 DEFAULT_BEAM_SIZE = int(os.environ.get("ASR_BEAM_SIZE", 5))
 
 # Re-transcribe per detected-language run for code-switched audio, instead of forcing one

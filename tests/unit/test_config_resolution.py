@@ -298,12 +298,12 @@ class TestWhichUnitsEarnAPoolSlot:
 class TestARemovedEngineRunsAsItsReplacement:
     """A removed engine keeps starting for one release, on its replacement, and says so once.
 
-    OPENAI-WHISPER and CANARY were removed in 2.1. A deployment that still names one must not
-    fail startup over a setting it has always had, but it must not be silent either.
+    OPENAI-WHISPER, CANARY and WHISPERX were removed in 2.1. A deployment that still names one
+    must not fail startup over a setting it has always had, but it must not be silent either.
     """
 
-    @pytest.mark.parametrize("name", ["OPENAI-WHISPER", "openai-whisper", " Openai-Whisper "])
-    def test_openai_whisper_maps_to_faster_whisper_in_any_case(self, name):
+    @pytest.mark.parametrize("name", ["OPENAI-WHISPER", "openai-whisper", " Openai-Whisper ", "whisperx", " WhisperX "])
+    def test_a_removed_whisper_engine_maps_to_faster_whisper_in_any_case(self, name):
         """The registry maps the old name, whatever its case or padding."""
         assert engine_registry.normalize_and_validate_engine(name) == engine_registry.ENGINE_FASTER_WHISPER
 
@@ -324,6 +324,12 @@ class TestARemovedEngineRunsAsItsReplacement:
         messages = [call.args[0] % call.args[1:] for call in log.warning.call_args_list]
         removed = [message for message in messages if "was removed" in message]
         assert removed == [f"[Config] ASR_ENGINE={name} was removed in 2.1. Using {replacement}."]
+
+    def test_a_current_engine_gets_no_removal_warning(self):
+        """Only a removed name warns."""
+        log = mock.MagicMock()
+        _resolve(asr_engine_env="FASTER-WHISPER", logger=log)
+        assert not [call for call in log.warning.call_args_list if "was removed" in call.args[0]]
 
     def test_an_engine_that_was_never_supported_still_fails_startup(self):
         """Only the names in REMOVED_ENGINES are mapped. Anything else is still an error."""

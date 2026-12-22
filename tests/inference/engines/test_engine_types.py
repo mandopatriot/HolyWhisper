@@ -17,7 +17,6 @@ from modules.core import engine_registry
     ("module", "cls", "engine"),
     [
         ("faster_whisper_engine", "FasterWhisperEngine", engine_registry.ENGINE_FASTER_WHISPER),
-        ("whisperx_engine", "WhisperXEngine", engine_registry.ENGINE_WHISPERX),
     ],
 )
 def test_each_engine_class_names_its_engine(module, cls, engine):

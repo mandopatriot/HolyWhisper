@@ -24,8 +24,6 @@ its run's language and task.
 
 The log gets counts and each gap's verdict, never its text. With GAP_RECHECK_DUMP set, every
 decoded gap's features and text go to that local file for the offline threshold sweep.
-Diarized requests are skipped, as the gap filler skips them: their speaker numbers come from
-one pass over the whole file.
 """
 
 from __future__ import annotations
@@ -48,8 +46,8 @@ _ERRORS = (RuntimeError, ValueError, ImportError, OSError, EOFError, KeyError)
 
 
 def apply(model, processed_path: str, segments: list, info, *, options: dict, consume: dict) -> list:
-    """``segments`` with the re-checked gaps' kept text added, sorted; unchanged when off or diarized."""
-    if not _wanted(consume):
+    """``segments`` with the re-checked gaps' kept text added, sorted; unchanged when off."""
+    if not config_gap_recheck.GAP_RECHECK:
         return segments
     audio = _audio(processed_path)
     if audio is None:
@@ -61,10 +59,6 @@ def apply(model, processed_path: str, segments: list, info, *, options: dict, co
     _log_summary(len(gaps), len(screened), verdicts)
     _dump(processed_path, screened, verdicts)
     return sorted(segments + kept, key=lambda seg: (float(seg["start"]), float(seg["end"])))
-
-
-def _wanted(consume: dict) -> bool:
-    return config_gap_recheck.GAP_RECHECK and not consume.get("diarize")
 
 
 def _audio(processed_path: str):

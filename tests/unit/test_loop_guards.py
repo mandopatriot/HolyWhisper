@@ -112,16 +112,14 @@ def test_the_ngram_setting_parses(raw, expected):
         assert importlib.reload(config_intel).INTEL_BEAM_NO_REPEAT_NGRAM_SIZE == expected
 
 
-def test_the_layout_keeps_different_symbol_cues_and_different_speakers():
-    """Symbol-only cues compare as written, and the same words from two speakers are two cues."""
+def test_the_layout_keeps_different_symbol_cues():
+    """Symbol-only cues compare as written, so two different symbols are two cues."""
     cues = subtitle_layout.lay_out(
         [
             {"start": 10.0, "end": 11.0, "text": "♪"},
             {"start": 10.05, "end": 11.0, "text": "♫"},
-            {"start": 20.0, "end": 21.0, "text": "No way.", "speaker": "SPEAKER_00"},
-            {"start": 20.05, "end": 21.0, "text": "No way.", "speaker": "SPEAKER_01"},
         ],
         max_line_width=42,
         max_lines=1,
     )
-    assert len(cues) == 4
+    assert len(cues) == 2

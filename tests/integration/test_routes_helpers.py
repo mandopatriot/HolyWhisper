@@ -40,13 +40,12 @@ class TestHelperFunctions:
     def test_get_request_params_custom(self):
         """Test custom request parameters."""
         mock_request = mock.MagicMock()
-        mock_request.query_params = {"output": "json", "language": "es", "task": "translate", "batch_size": "4"}
+        mock_request.query_params = {"output": "json", "language": "es", "task": "translate"}
         mock_request.url.path = "/asr"
         params = get_request_params(mock_request, {})
         assert params["output_format"] == "json"
         assert params["language"] == "es"
         assert params["task"] == "translate"
-        assert params["batch_size"] == 4
 
     def test_build_response_json(self):
         """Test JSON response building."""

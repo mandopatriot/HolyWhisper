@@ -30,9 +30,8 @@ def describe_init_failure(engine_type: str, unit: dict, error: Exception) -> str
     """Turn a load failure into something a caller can act on.
 
     A missing engine dependency is the common case and the least obvious one: not every
-    image ships every engine (WhisperX is only in the `full` and `nvidia-whisperx`
-    targets), so the honest message names the engine and the image rather than the empty
-    pool it causes.
+    image ships every engine, so the honest message names the engine and the image rather
+    than the empty pool it causes.
     """
     engine = f"ASR engine {engine_type}" if engine_type else "The ASR engine"
     if isinstance(error, ImportError):

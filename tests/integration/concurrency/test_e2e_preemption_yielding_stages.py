@@ -145,13 +145,7 @@ def _worker_inference_task(events: list[str], infer_started: threading.Event) ->
                 _mock_segment_generator(events, infer_started),
                 mock_info,
                 task="transcribe",
-                unit_id="NPU.0",
-                processed_path="sample.wav",
                 preemption_check=model_manager.check_preemption,
-                diarize=False,
-                min_speakers=None,
-                max_speakers=None,
-                hf_token=None,
             )
             assert len(results) == 5
             events.append("asr_infer_finished")

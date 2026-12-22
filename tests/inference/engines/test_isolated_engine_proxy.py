@@ -127,7 +127,7 @@ class TestChannelRegistry:
         def arrive():
             """Enter the contended path once both threads are ready."""
             ready.wait()
-            results.append(isolated_engine.channel_for("WHISPERX"))
+            results.append(isolated_engine.channel_for("FASTER-WHISPER"))
 
         threads = [threading.Thread(target=arrive, daemon=True) for _ in range(2)]
         for thread in threads:
