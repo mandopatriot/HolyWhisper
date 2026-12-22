@@ -30,6 +30,15 @@ def test_untagged_words_are_dtw_with_faster_whispers_lead(monkeypatch, engine, m
     assert word_timing.markers(engine, [_seg(0.0)]) == {"word_timing": "dtw", "word_lead_corrected_sec": lead}
 
 
+@pytest.mark.parametrize(("engine", "lead"), [("FASTER-WHISPER", 0.15), ("INTEL-WHISPER", 0.17)])
+def test_the_lead_is_the_one_of_the_model_that_answered(monkeypatch, engine, lead):
+    """A translation on a turbo unit runs on large-v3, whose words moved by large-v3's lead."""
+    monkeypatch.setattr(config_fw_words, "FW_WORD_LEAD_SET", False)
+    monkeypatch.setattr(config_intel, "INTEL_WORD_LEAD_SET", False)
+    monkeypatch.setattr(word_timing.config, "model_id_for_engine", lambda engine: "/models/whisper-turbo")
+    assert word_timing.markers(engine, WORDS, "/models/whisper")["word_lead_corrected_sec"] == lead
+
+
 @pytest.mark.parametrize("engine", ["PARAKEET"])
 def test_a_nemo_models_own_words_are_asr_and_the_tag_is_removed(engine):
     segments = [_seg(0.0, "asr"), _seg(1.0, "asr"), {"start": 2.0, "end": 3.0, "text": "no words"}]

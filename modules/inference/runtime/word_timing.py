@@ -44,8 +44,11 @@ _BY_ENGINE = {
 _FASTER_WHISPER_WORDS = (engine_registry.ENGINE_FASTER_WHISPER, engine_registry.ENGINE_PARAKEET)
 
 
-def markers(engine: str, segments: list[Any]) -> dict[str, Any]:
+def markers(engine: str, segments: list[Any], model_id: Optional[str] = None) -> dict[str, Any]:
     """The top-level word-timing fields for an answer from ``engine`` with these ``segments``.
+
+    ``model_id`` is the model that answered, whose lead is reported: a translation on a turbo unit
+    runs on large-v3 (translation_swap). Not given, it's the engine's configured model.
 
     Reads each segment's own tag and removes it, except in a mixed answer, where every segment
     with words keeps (or gets) its method. ``word_lead_corrected_sec`` is added only when DTW
@@ -57,14 +60,14 @@ def markers(engine: str, segments: list[Any]) -> dict[str, Any]:
         _tag_each(worded, engine)
     else:
         _untag(segments)
-    return {WORD_TIMING: kind, **_lead_marker(engine, segments, kind)} if kind else {}
+    return {WORD_TIMING: kind, **_lead_marker(engine, segments, kind, model_id)} if kind else {}
 
 
-def _lead_marker(engine: str, segments: list[Any], kind: str) -> dict[str, float]:
+def _lead_marker(engine: str, segments: list[Any], kind: str, model_id: Optional[str]) -> dict[str, float]:
     """``word_lead_corrected_sec`` for an answer whose DTW words the engine moved later, else empty."""
     if kind not in ("dtw", MIXED):
         return {}
-    model = config.model_id_for_engine(engine)
+    model = model_id or config.model_id_for_engine(engine)
     if engine in _FASTER_WHISPER_WORDS:
         return {intel_words.LEAD_MARKER: fw_word_lead.lead_for(model)}
     return intel_words.lead_marker(engine, segments, intel_words.lead_for(model))

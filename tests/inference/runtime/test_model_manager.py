@@ -304,8 +304,9 @@ class TestRunTranscription:
         assert result["performance"]["queue_sec"] == 30.0
 
     def test_run_transcription_adds_the_word_timing_markers(self):
-        """The markers are decided by the engine that served the request, not the global ASR_ENGINE (hybrid units)."""
-        mock_model = mock.MagicMock(engine_type="INTEL-WHISPER")
+        """The markers are decided by the engine and model that served the request, not the configured ones (hybrid units,
+        and large-v3 swapped in for a translation)."""
+        mock_model = mock.MagicMock(engine_type="INTEL-WHISPER", model_id="/models/whisper-openvino")
         mock_info = mock.MagicMock(language="en", language_probability=0.9, duration=10.0)
         mock_model.transcribe.return_value = ([mock.MagicMock(start=0.0, end=1.0, text=" Hello")], mock_info)
         model_manager.MODEL_POOL["CPU"] = mock_model
@@ -318,7 +319,7 @@ class TestRunTranscription:
         ):
             result = model_manager.run_transcription("test.wav", language="en", task="transcribe")
         assert result["word_timing"] == "dtw" and result["word_lead_corrected_sec"] == 0.17
-        assert marker.call_args.args[0] == "INTEL-WHISPER"
+        assert (marker.call_args.args[0], marker.call_args.args[2]) == ("INTEL-WHISPER", "/models/whisper-openvino")
 
 
 class TestLanguageDetection:
