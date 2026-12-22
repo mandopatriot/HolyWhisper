@@ -83,6 +83,13 @@ def test_status_shows_the_films_name_and_the_windows_length(server, media):
     assert [(task["filename"], task["video_duration"]) for task in server.tasks] == [("Film é.mkv", 2.5)]
 
 
+def test_status_says_that_windows_can_be_asked_for(client):
+    """Right after the version, as a client may read only the start of a long answer. Without it the client uploads."""
+    status = client.get("/status").json()
+    assert list(status)[:2] == ["version", "features"]
+    assert status["features"] == ["path_window"]
+
+
 @pytest.mark.parametrize("output", ["srt", "vtt", "txt", "tsv"])
 def test_a_subtitle_has_the_window_in_its_header(server, media, output):
     """The text itself is the same as without a window, and it's named after the film."""
