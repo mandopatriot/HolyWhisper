@@ -314,7 +314,7 @@ The response contains structured cumulative and daily statistics. Each breakdown
 
 ### `GET/POST /system/settings`
 
-View or update service settings at runtime.
+View the settings, or change how long telemetry and logs are kept. A change lasts until the container restarts.
 
 **GET**: Returns current configuration values (`ASR_MODEL`, `ASR_DEVICE`, `ASR_ENGINE`, `TELEMETRY_RETENTION_HOURS`, and `LOG_RETENTION_DAYS`).
 
@@ -322,18 +322,18 @@ View or update service settings at runtime.
 
 | Field | Type | Description |
 | :--- | :--- | :--- |
-| `ASR_MODEL` | string | Update the active model (triggers reload) |
-| `ASR_DEVICE` | string | Update inference target |
 | `telemetry_retention_hours` | int | Telemetry history retention |
 | `log_retention_days` | int | Log file retention period |
+
+The model and the device are fixed at start. A request with `ASR_MODEL` or `ASR_DEVICE` answers `400`, and nothing in it is applied. Set them in the container's environment and restart it.
 
 ```bash
 # View settings
 curl -H "X-API-Key: <ADMIN_KEY>" http://localhost:9000/system/settings
 
-# Update model
+# Keep telemetry for 48 hours
 curl -X POST -H "Content-Type: application/json" -H "X-API-Key: <ADMIN_KEY>" \
-  -d '{"ASR_MODEL": "Systran/faster-whisper-large-v3"}' http://localhost:9000/system/settings
+  -d '{"telemetry_retention_hours": 48}' http://localhost:9000/system/settings
 ```
 
 ### `GET /history`
@@ -417,15 +417,6 @@ Letters, digits and plain punctuation are safest in a key, because some clients 
 - **`CORS_ALLOW_ALL`**: Set to `true` to enable wildcard CORS (`*`). Defaults to `false` for defense-in-depth against cross-origin data exfiltration.
   - Wildcard CORS does **not** disable administrative anti-CSRF protection.
 - **Unauthenticated administrative mutations**: If `ADMIN_API_KEY` is not configured, state-changing admin endpoints require an `Origin` or `Referer` header and validate it against the request host / trusted origins; missing both returns `403`.
-
-### Model Allowlist & Validation (`ALLOWED_MODELS`)
-
-To prevent arbitrary model downloads and model supply chain attacks, runtime model changes via `/system/settings` are restricted to:
-
-- Standard Faster-Whisper / OpenAI models (`tiny`, `tiny.en`, `base`, `base.en`, `small`, `small.en`, `medium`, `medium.en`, `large`, `large-v1`, `large-v2`, `large-v3`, `large-v3-turbo`, `turbo`, `distil-*`).
-- Official model repositories (`Systran/faster-whisper-*`, `openai/whisper-*`, `guillaumekln/faster-whisper-*`, `deepdml/faster-whisper-*`).
-- Local system models in `/app/system_models`, `/models`, `model_cache`.
-- Additional custom models specified in the `ALLOWED_MODELS` environment variable (comma-separated).
 
 ---
 

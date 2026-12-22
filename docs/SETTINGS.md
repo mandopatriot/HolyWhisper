@@ -205,7 +205,6 @@ Every environment variable the service reads, one row each. A setting already de
 | Variable | Default | Description |
 | --- | --- | --- |
 | `ADMIN_API_KEY` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
-| `ALLOWED_MODELS` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `API_KEY` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `CORS_ALLOWED_ORIGINS` | *(empty)* | Older name for `CORS_ORIGINS`, read only when `CORS_ORIGINS` is unset. |
 | `CORS_ALLOW_ALL` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |

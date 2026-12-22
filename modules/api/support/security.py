@@ -4,9 +4,7 @@ Security and Access Control Utilities for HolyWhisper
 
 import logging
 import os
-import re
 import secrets
-from pathlib import Path
 from typing import Optional
 from urllib.parse import urlparse
 
@@ -14,41 +12,6 @@ from fastapi import Request
 from fastapi.responses import JSONResponse
 
 logger = logging.getLogger(__name__)
-
-# Standard known-safe Whisper models
-STANDARD_MODEL_NAMES = {
-    "tiny",
-    "tiny.en",
-    "base",
-    "base.en",
-    "small",
-    "small.en",
-    "medium",
-    "medium.en",
-    "large",
-    "large-v1",
-    "large-v2",
-    "large-v3",
-    "large-v3-turbo",
-    "turbo",
-    "distil-large-v2",
-    "distil-large-v3",
-    "distil-medium.en",
-    "distil-small.en",
-    "openvino",
-}
-
-# Regex pattern for trusted HuggingFace Whisper model repositories
-SAFE_HF_REPO_PATTERN = re.compile(
-    r"^(Systran/faster-whisper-[a-zA-Z0-9_.-]+|"
-    r"openai/whisper-[a-zA-Z0-9_.-]+|"
-    r"guillaumekln/faster-whisper-[a-zA-Z0-9_.-]+|"
-    r"deepdml/faster-whisper-[a-zA-Z0-9_.-]+)$",
-    re.IGNORECASE,
-)
-
-# Supported hardware device strings
-SUPPORTED_DEVICES = {"AUTO", "CUDA", "CPU", "NPU", "GPU", "AMD"}
 
 
 def _is_wildcard_cors_enabled() -> bool:
@@ -88,83 +51,6 @@ def get_api_key() -> str:
 def get_admin_api_key() -> str:
     """Retrieve the explicitly configured admin API key (no API_KEY fallback)."""
     return os.environ.get("ADMIN_API_KEY", "").strip()
-
-
-def get_custom_allowed_models() -> set[str]:
-    """Retrieve custom allowed model identifiers from environment."""
-    custom_models_env = os.environ.get("ALLOWED_MODELS", "").strip()
-    if not custom_models_env:
-        return set()
-    return {m.strip().lower() for m in custom_models_env.split(",") if m.strip()}
-
-
-def _is_standard_or_custom_model(cleaned: str) -> bool:
-    lowered = cleaned.lower()
-    return lowered in STANDARD_MODEL_NAMES or lowered in get_custom_allowed_models()
-
-
-def _clean_model_candidate(model_name: Optional[str]) -> Optional[str]:
-    if not isinstance(model_name, str):
-        return None
-    cleaned = model_name.strip()
-    if not cleaned or ".." in cleaned:
-        return None
-    return cleaned
-
-
-def is_valid_model_name(model_name: Optional[str]) -> bool:
-    """
-    Validate that a requested model identifier is safe and permitted.
-    Prevents model supply chain injection and unauthorized model downloads.
-    """
-    cleaned = _clean_model_candidate(model_name)
-    if cleaned is None:
-        return False
-
-    if _is_standard_or_custom_model(cleaned):
-        return True
-
-    if bool(SAFE_HF_REPO_PATTERN.match(cleaned)):
-        return True
-
-    return _is_valid_local_model_path(cleaned)
-
-
-def _is_valid_local_model_path(path: str) -> bool:
-    """Check if path is an authorized local system model path."""
-    allowed_roots = (
-        Path("/app/system_models"),
-        Path("/models"),
-        Path("model_cache"),
-        Path("./model_cache"),
-    )
-
-    try:
-        candidate = Path(path).expanduser().resolve(strict=False)
-    except (OSError, RuntimeError):
-        candidate = Path(path).expanduser().absolute()
-
-    for root in allowed_roots:
-        try:
-            root_resolved = root.resolve(strict=False)
-        except (OSError, RuntimeError):
-            root_resolved = root.absolute()
-
-        try:
-            # `relative_to` enforces commonpath containment, preventing symlink escapes.
-            candidate.relative_to(root_resolved)
-            return True
-        except ValueError:
-            continue
-
-    return False
-
-
-def is_valid_device(device_name: Optional[str]) -> bool:
-    """Validate hardware device identifier."""
-    if not device_name or not isinstance(device_name, str):
-        return False
-    return device_name.strip().upper() in SUPPORTED_DEVICES
 
 
 def _header_text(request: Request, name: str) -> str:

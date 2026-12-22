@@ -471,7 +471,6 @@ The service is highly tunable via environment variables in `docker-compose.yml`.
 | `ADMIN_API_KEY` | *(empty)* | Distinct admin API key for `/system/settings`, log downloads, and telemetry purge. Must be set explicitly; does not fall back to `API_KEY`. |
 | `CORS_ORIGINS` | *(empty)* | Comma-separated list of allowed CORS origins (e.g. `http://localhost:3000`). |
 | `CORS_ALLOW_ALL` | `false` | Enables wildcard CORS (`*`). Defaults to `false` for cross-origin security. |
-| `ALLOWED_MODELS` | *(empty)* | Comma-separated list of additional allowed Hugging Face models for dynamic runtime loading. |
 
 ### 📦 Which Image Should I Pick?
 
@@ -696,7 +695,7 @@ Interactive Material Design interface for real-time monitoring of task progress,
 Cumulative and daily analytics dashboard with interactive charts, providing categorized breakdowns of task counts, durations, and usage patterns by endpoint (/asr, /detect-language, /v1/audio/...).
 
 **GET/POST** `/settings`  
-View or dynamically update service configuration (model, device, telemetry retention) at runtime without container restart.
+View the settings, or change how long telemetry and logs are kept. The model and the device are fixed at start.
 
 ---
 

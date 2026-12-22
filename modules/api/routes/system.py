@@ -14,11 +14,15 @@ from modules.api.support import request_utils as routes_utils
 from modules.api.support import security, status_view
 from modules.core import config, config_nemo, engine_registry, logging_setup, model_provisioning, source_offer, utils
 from modules.inference import scheduler
-from modules.inference.runtime import model_manager
 from modules.monitoring import dashboard, history_manager, telemetry, telemetry_manager
 
 router = APIRouter(tags=["System"])
 logger = logging.getLogger(__name__)
+
+_START_ONLY_SETTINGS = frozenset({"ASR_MODEL", "ASR_DEVICE"})
+_START_ONLY_ERROR = (
+    "ASR_MODEL and ASR_DEVICE can't be changed while the server runs. Set them in the container's environment and restart it."
+)
 
 
 def _parse_int_setting(env_key: str, fallback: int, minimum: int, maximum: int) -> int:
@@ -326,7 +330,7 @@ async def update_settings(request: Request):
     """
     Dynamic Service Configuration
     ---
-    Update service settings at runtime.
+    Change how long telemetry and logs are kept. The model and the device are fixed at start.
     """
     auth_err = security.verify_admin_request(request)
     if auth_err:
@@ -344,9 +348,7 @@ async def _update_settings_impl(request: Request):
     if early_err:
         return early_err
     security.audit_log_admin_action(request, "update_settings", f"keys={list(data.keys())}")
-    model_changed = await anyio.to_thread.run_sync(_apply_settings_updates, data)
-    if model_changed:
-        await anyio.to_thread.run_sync(model_manager.load_model)
+    await anyio.to_thread.run_sync(_apply_settings_updates, data)
     return {"status": "success", "message": "Settings updated"}
 
 
@@ -380,12 +382,11 @@ def _validate_non_empty_settings_payload(data: dict) -> Optional[JSONResponse]:
     return JSONResponse(content={"error": "No data provided"}, status_code=400)
 
 
-def _validate_model_and_device(data: dict) -> Optional[JSONResponse]:
-    if "ASR_MODEL" in data and not security.is_valid_model_name(str(data["ASR_MODEL"])):
-        return JSONResponse(content={"error": "Invalid or disallowed ASR_MODEL"}, status_code=400)
-    if "ASR_DEVICE" in data and not security.is_valid_device(str(data["ASR_DEVICE"])):
-        return JSONResponse(content={"error": "Invalid ASR_DEVICE"}, status_code=400)
-    return None
+def _refuse_start_only_settings(data: dict) -> Optional[JSONResponse]:
+    """Refuse the whole request when it names the model or the device: the server reads both once, at its start."""
+    if _START_ONLY_SETTINGS.isdisjoint(data):
+        return None
+    return JSONResponse(content={"error": _START_ONLY_ERROR}, status_code=400)
 
 
 def _validate_retention_ranges(data: dict) -> Optional[JSONResponse]:
@@ -403,9 +404,9 @@ def _validate_retention_ranges(data: dict) -> Optional[JSONResponse]:
 
 
 def _validate_settings_data(data: dict) -> Optional[JSONResponse]:
-    model_err = _validate_model_and_device(data)
-    if model_err:
-        return model_err
+    start_only_err = _refuse_start_only_settings(data)
+    if start_only_err:
+        return start_only_err
     return _validate_retention_ranges(data)
 
 
@@ -422,26 +423,9 @@ def _is_invalid_positive_int_setting(data: dict, key: str, min_val: int = 1, max
         return True
 
 
-def _apply_settings_updates(data: dict) -> bool:
-    model_changed = False
-    model_changed = _update_model_setting(data, "ASR_MODEL", model_changed)
-    model_changed = _update_model_setting(data, "ASR_DEVICE", model_changed)
+def _apply_settings_updates(data: dict) -> None:
     _update_telemetry_retention_setting(data)
     _update_log_retention_setting(data)
-
-    return model_changed
-
-
-def _update_model_setting(data: dict, env_key: str, model_changed: bool) -> bool:
-    if env_key not in data:
-        return model_changed
-    old_val = os.environ.get(env_key)
-    new_val = str(data[env_key])
-    if old_val != new_val:
-        model_changed = True
-    config.update_env(env_key, data[env_key])
-    logger.info("[Settings] %s updated to %s", env_key.replace("_", " "), data[env_key])
-    return model_changed
 
 
 def _update_telemetry_retention_setting(data: dict):

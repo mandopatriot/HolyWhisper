@@ -1,5 +1,5 @@
 """
-Unit tests for security, CORS resolution, model allowlist, and access control.
+Unit tests for security, CORS resolution, and access control.
 """
 
 from unittest import mock
@@ -52,63 +52,6 @@ def test_cors_origins_explicit_list():
     ):
         origins = security.get_cors_origins()
         assert origins == ["http://localhost:3000", "https://dashboard.local"]
-
-
-@pytest.mark.parametrize(
-    "model_name",
-    [
-        "small",
-        "base.en",
-        "large-v3-turbo",
-        "OpenVINO",
-        "Systran/faster-whisper-large-v3",
-        "openai/whisper-large-v3",
-    ],
-)
-def test_is_valid_model_name_standard(model_name: str):
-    """Verify standard Whisper model identifiers are allowed."""
-    assert security.is_valid_model_name(model_name) is True
-
-
-def test_is_valid_model_name_local_paths():
-    """Verify approved local model directories are allowed."""
-    assert security.is_valid_model_name("/app/system_models/whisper") is True
-    assert security.is_valid_model_name("/models/whisper-openvino") is True
-    assert security.is_valid_model_name("./model_cache/custom") is True
-
-
-def test_is_valid_model_name_malicious_rejected():
-    """Verify arbitrary external repo injection or path traversals are rejected."""
-    assert security.is_valid_model_name("attacker/malicious-model") is False
-    assert security.is_valid_model_name("../../etc/passwd") is False
-    assert security.is_valid_model_name("") is False
-    assert security.is_valid_model_name(None) is False
-
-
-def test_is_valid_model_name_custom_allowlist():
-    """Verify custom ALLOWED_MODELS env var allows additional models."""
-    with mock.patch.dict("os.environ", {"ALLOWED_MODELS": "custom/enterprise-whisper,my-model"}, clear=True):
-        assert security.is_valid_model_name("custom/enterprise-whisper") is True
-        assert security.is_valid_model_name("my-model") is True
-        assert security.is_valid_model_name("unauthorized/repo") is False
-
-
-@pytest.mark.parametrize(
-    ("device_name", "expected"),
-    [
-        ("CUDA", True),
-        ("cpu", True),
-        ("AUTO", True),
-        ("npu", True),
-        ("AMD", True),
-        ("GPU", True),
-        ("invalid_device", False),
-        ("", False),
-    ],
-)
-def test_is_valid_device(device_name: str, expected: bool):
-    """Verify device validation against supported hardware."""
-    assert security.is_valid_device(device_name) is expected
 
 
 def test_auth_token_extraction():

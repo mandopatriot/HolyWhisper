@@ -250,8 +250,8 @@ graph TD
     CSRF -->|No: Read-Only| ROUTE
     
     AUDIT --> VALIDATE{"Payload Validation"}
-    VALIDATE -->|Disallowed Model| REJ_MODEL["400 Bad Request (Model Allowlist)"]
-    VALIDATE -->|Invalid Device| REJ_DEV["400 Bad Request (Device Whitelist)"]
+    VALIDATE -->|Model Or Device| REJ_FIXED["400 Bad Request (Fixed At Start)"]
+    VALIDATE -->|Retention Out Of Range| REJ_RANGE["400 Bad Request (Range)"]
     VALIDATE -->|Valid| ROUTE
 ```
 
@@ -266,10 +266,10 @@ graph TD
 - **`ADMIN_API_KEY`**: Distinct, explicitly configured credential for administrative endpoints (`/system/settings`, `/system/history/clear`, `/system/telemetry/clear`, `/system/cleanup`, `/logs/download`). Does not fall back to `API_KEY`.
 - **Anti-CSRF Origin Validation**: In unauthenticated/local setups, state-modifying administrative endpoints require Origin or Referer and verify the value against the request host or CORS allowlist. Missing both headers, or a cross-origin mismatch, returns `403` to prevent browser drive-by data destruction.
 
-### 3. Model Supply Chain & Parameter Hardening
+### 3. Parameter Hardening
 
-- **Strict Model Allowlist (`is_valid_model_name`)**: Restricts runtime model changes to standard Faster-Whisper/OpenAI models, official Hugging Face repositories (`Systran/faster-whisper-*`, `openai/whisper-*`), local `/app/system_models` or `/models` paths, and explicit entries in `ALLOWED_MODELS`. Rejects arbitrary repositories and path traversals (`..`).
-- **Device & Range Whitelists**: Restricts hardware targets to `{"AUTO", "CUDA", "CPU", "NPU", "GPU", "AMD"}` and bounds retention configurations within safe limits (1-720 hours for telemetry, 1-90 days for logs).
+- **No model or device change at runtime**: `POST /system/settings` refuses `ASR_MODEL` and `ASR_DEVICE`. They come only from the container's environment, so a request can't make the server download or load another model.
+- **Range checks**: The two settings that can be changed have safe limits (1-720 hours for telemetry, 1-90 days for logs).
 - **Security Audit Logging**: Logs administrative modifications (`audit_log_admin_action`) recording caller IP, User-Agent, and modified parameters.
 
 ---
