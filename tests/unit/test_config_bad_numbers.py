@@ -46,6 +46,14 @@ def _read(module: str, name: str):
     return vars(copy)[name]
 
 
+@pytest.mark.parametrize("raw", ["", "0.85"])
+def test_a_removed_setting_is_only_reported_when_it_is_set(raw, caplog):
+    """Compose files hand over empty values, which nobody needs to hear about."""
+    with mock.patch.dict(os.environ, {"HALLUCINATION_SILENCE_THRESHOLD": raw}), caplog.at_level(logging.WARNING):
+        _read("modules.core.config_loop_guards", "HALLUCINATION_COMPRESSION_RATIO")
+    assert ("HALLUCINATION_SILENCE_THRESHOLD was removed in 2.2" in caplog.text) == bool(raw)
+
+
 @pytest.mark.parametrize(("setting", "default"), [("LD_VAD_THRESHOLD", 0.3), ("LD_MIN_CONFIDENCE", 0.5)])
 def test_a_probability_over_one_warns_and_uses_the_default(setting, default, caplog):
     """A percentage such as 50 found no speech or let no sample vote. One below 0 still works like 0."""

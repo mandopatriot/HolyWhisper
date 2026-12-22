@@ -565,7 +565,6 @@ LD_MIN_CONFIDENCE = config_paths.float_env("LD_MIN_CONFIDENCE", 0.5, maximum=1.0
 
 # --- [HALLUCINATION FILTERING] ---
 # Known "silence" or "credit" hallucination phrases for removal during post-processing
-HALLUCINATION_SILENCE_THRESHOLD = config_paths.float_env("HALLUCINATION_SILENCE_THRESHOLD", 0.85)
 HALLUCINATION_REPETITION_THRESHOLD = config_paths.int_env("HALLUCINATION_REPETITION_THRESHOLD", 3)
 
 
