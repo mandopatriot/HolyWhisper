@@ -104,7 +104,8 @@ or Podman, or Kubernetes with `runAsNonRoot`, use `user:` instead.
 | Hardware | Tag | Transcription | Tested on HolyWhisper |
 | --- | --- | --- | --- |
 | Intel Arc GPU | `intel` | GPU (OpenVINO), large-v3-turbo | **Yes**, Arc A380 |
-| Intel iGPU | `intel` | GPU (OpenVINO), large-v3-turbo | Not yet tested on HolyWhisper |
+| Intel iGPU, 11th-generation Core or newer | `intel` | GPU (OpenVINO), large-v3-turbo | Not yet tested on HolyWhisper ([check yours](docs/SETUP.md#check-that-the-intel-gpu-is-used)) |
+| Older Intel iGPU, such as the UHD 630 | `cpu` | CPU | The `intel` image's driver doesn't support it |
 | Intel NPU | `intel` | CPU; the NPU runs vocal isolation | Not yet tested on HolyWhisper |
 | No GPU | `cpu` | CPU, large-v3-turbo | **Yes** |
 | NVIDIA GPU | `nvidia` | GPU (CUDA) | Not yet tested on HolyWhisper |

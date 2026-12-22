@@ -61,6 +61,32 @@ docker run -d --name whisper-pro-asr -p 9000:9000 --device /dev/accel --device /
   ghcr.io/mandopatriot/holywhisper:intel
 ```
 
+### Check that the Intel GPU is used
+
+The `intel` image's driver supports Arc cards and the integrated graphics of 11th-generation Core processors (Tiger Lake, Rocket Lake) and newer, the N100 family included. Older integrated graphics, such as the UHD 630, don't work with it, so use the `cpu` image there.
+
+When the GPU can be used, the startup log (`docker logs whisper-pro-asr`) has these lines, the first one with your GPU's name:
+
+```text
+Pipeline target               : Intel(R) UHD Graphics (iGPU)
+ASR Runtime                   : OpenVINO (GPU)
+Resource Pool                 : GPU
+OpenVINO devices              : CPU, GPU
+```
+
+The last line is the one to check. If it lists only `CPU`, the GPU can't be used, whatever the other lines say. Either the graphics are too old, or the container user can't open `/dev/dri`.
+
+Then transcribe a short file, and read `/status` within 5 minutes, before the idle model is unloaded:
+
+```bash
+curl -H "X-API-Key: ${API_KEY}" -F "audio_file=@clip.wav" "http://localhost:9000/asr?output=srt"
+curl -H "X-API-Key: ${API_KEY}" http://localhost:9000/status
+```
+
+In `hardware_units`, the GPU's `asr_execution` should be `"device": "Intel GPU"` with `"fallback": false` and `"measured": true`. `uvr_execution` says the same for vocal isolation. `"measured": false` means no model is loaded, so it only repeats the settings.
+
+Integrated graphics use system RAM. By default the transcription worker restarts itself between requests once it holds 5500 MiB of it, and `INTEL_WORKER_GPU_MEM_LIMIT_MB` changes that ([REFERENCE](REFERENCE.md#configuration-reference)). HolyWhisper has no measured speed for integrated graphics yet.
+
 ### Method 2: Local Build
 
 ```bash
