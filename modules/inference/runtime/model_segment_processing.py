@@ -69,7 +69,7 @@ def _window(progress_window) -> tuple:
 def segment_dicts(segments) -> list:
     """The segments as the pipeline's dicts, with no live text or progress reported.
 
-    For an internal decode inside a request (the gap re-check's packed clips): its segments are
+    For an internal decode inside a request (a filled gap, the gap re-check's packed clips): its segments are
     clip-relative, and reporting them would overwrite the request's own live transcript and progress.
     """
     return [_build_segment_dict(segment) for segment in segments]

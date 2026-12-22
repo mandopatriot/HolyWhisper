@@ -26,7 +26,7 @@ import os
 from modules.core import config, config_fw_vad
 from modules.inference.pipeline import language_detection_core, vad
 from modules.inference.runtime import vad_threshold
-from modules.inference.runtime.model_segment_processing import consume_transcription_segments
+from modules.inference.runtime.model_segment_processing import segment_dicts
 
 logger = logging.getLogger(__name__)
 
@@ -236,14 +236,9 @@ def _fill_one_gap(
     # A gap slice is a second or two and is consumed whole. The preemption check runs
     # between gaps (fill_language_gaps), never inside this stream: a pause taken here would
     # hold the worker channel the priority task needs -- the deadlock resumable_decode
-    # describes -- for a gain of at most one short slice.
-    gap_segments = consume_transcription_segments(
-        trans_res[0],
-        trans_res[1],
-        options["task"],
-        preemption_check=_never_pauses,
-    )
-    gap_segments = _sanitize_gap_segments(gap_segments, gap["end"] - gap["start"])
+    # describes -- for a gain of at most one short slice. No live text or progress either:
+    # the slice's times start at 0, and reporting them put its text and position in place of the film's.
+    gap_segments = _sanitize_gap_segments(segment_dicts(trans_res[0]), gap["end"] - gap["start"])
     if not gap_segments:
         return
     _offset_segment_times(gap_segments, gap["start"])
@@ -280,10 +275,6 @@ def _prompt_for(gap_lang: str, options: dict):
     if file_language and gap_lang != file_language:
         return None
     return options.get("initial_prompt")
-
-
-def _never_pauses() -> None:
-    """The in-stream check for a gap slice: nothing to do, and nothing that could block."""
 
 
 def _already_reported(gap: dict, gap_lang: str, segment_languages: list) -> bool:

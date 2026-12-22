@@ -11,12 +11,15 @@ orchestration: what gets skipped, what gets merged, and what the timestamps mean
 
 # The unit under test is the module's internals; reaching them by name is the point.
 
+from types import SimpleNamespace
 from unittest import mock
 
 import pytest
 
-from modules.core import config_fw_vad
+from modules.core import config_fw_vad, utils
+from modules.inference import scheduler
 from modules.inference.runtime import gap_filling
+from modules.monitoring import telemetry
 
 
 @pytest.fixture(name="options")
@@ -39,7 +42,7 @@ def _fill(model, segments, segment_languages, options, *, gaps, consumed=None, s
         mock.patch.object(gap_filling, "_scan_speech", return_value=[{"start": 0, "end": 1}]),
         mock.patch.object(gap_filling.language_detection_core, "find_uncovered_speech_gaps", return_value=gaps),
         mock.patch.object(gap_filling.vad, "extract_slice_to_file", return_value=slice_path),
-        mock.patch.object(gap_filling, "consume_transcription_segments", return_value=list(consumed or [])),
+        mock.patch.object(gap_filling, "segment_dicts", return_value=list(consumed or [])),
         mock.patch.object(gap_filling.os, "remove") as removed,
     ):
         result = gap_filling.fill_language_gaps(
@@ -471,7 +474,7 @@ class TestAGapSliceIsConsumedWhole:
                 return_value=[{"start": 1.0, "end": 2.0}, {"start": 5.0, "end": 6.0}],
             ),
             mock.patch.object(gap_filling.vad, "extract_slice_to_file", return_value="/tmp/slice.wav"),
-            mock.patch.object(gap_filling, "consume_transcription_segments", side_effect=lambda *a, **k: list(consumed)) as consume,
+            mock.patch.object(gap_filling, "segment_dicts", side_effect=lambda _segments: list(consumed)),
             mock.patch.object(gap_filling.os, "remove"),
         ):
             gap_filling.fill_language_gaps(
@@ -485,4 +488,49 @@ class TestAGapSliceIsConsumedWhole:
                 preemption_check=lambda: checks.append("gap"),
             )
         assert checks == ["gap", "gap"]
-        assert all(call.kwargs["preemption_check"] is gap_filling._never_pauses for call in consume.call_args_list)
+
+
+class TestTheJobKeepsShowingTheFilm:
+    """A slice's times start at 0, so its text, position and percentage are not the film's."""
+
+    SHOWN = {
+        "status": "active",
+        "stage": "Transcribing (Seg 900 | 01:38:20 / 01:40:00)",
+        "progress": 93,
+        "live_text": "900\n01:38:18,000 --> 01:38:20,000\nGood night.\n\n",
+        "current_position": 5900.0,
+    }
+
+    @pytest.fixture(name="job")
+    def _job(self):
+        """A registered job on this thread, as the film's own decode leaves it."""
+        utils.THREAD_CONTEXT.reset()
+        utils.THREAD_CONTEXT.task_id = "film"
+        scheduler.STATE.task_registry["film"] = {"task_id": "film", **self.SHOWN}
+        yield scheduler.STATE.task_registry["film"]
+        scheduler.STATE.task_registry.pop("film", None)
+        utils.THREAD_CONTEXT.reset()
+
+    def _fill_one(self, options):
+        """Fill one gap at 5000 s with a line decoded from its slice."""
+        model = _model()
+        line = SimpleNamespace(start=0.3, end=1.1, text=" Oh.", words=None)
+        model.transcribe.return_value = (iter([line]), SimpleNamespace(duration=2.0, language="en", language_probability=0.9))
+        gap = {"start": 5000.0, "end": 5002.0, "run": {"language": "en", "confidence": 0.9}}
+        segments: list = []
+        gap_filling._fill_one_gap(model, gap, slice_path="/tmp/slice.wav", segments=segments, segment_languages=[], options=options)
+        return segments
+
+    def test_a_filled_gap_leaves_text_position_and_bar_alone(self, options, job):
+        """The gap's line goes into the transcript at its place in the film, and nowhere else."""
+        segments = self._fill_one(options)
+
+        assert [(seg["start"], seg["end"], seg["text"]) for seg in segments] == [(5000.3, 5001.1, "Oh.")]
+        assert {key: job[key] for key in self.SHOWN} == self.SHOWN
+
+    def test_the_job_still_shows_as_transcribing(self, options, job):
+        """The decode's stage stays up while gaps are filled, and the status page reads it as the engine at work."""
+        self._fill_one(options)
+
+        assert job["status"] == "active"
+        assert telemetry._is_whisper_active_stage(job["stage"])
