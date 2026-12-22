@@ -29,7 +29,7 @@ from modules.api.support.upload_extraction import (
     _is_valid_upload_file,
     extract_uploaded_file,
 )
-from modules.core import utils, utils_helpers
+from modules.core import config_paths, utils, utils_helpers
 from modules.inference.runtime import model_manager
 
 # Re-exported for existing callers/tests that import these from request_utils
@@ -301,7 +301,7 @@ async def resolve_and_materialize_upload(local_path, audio_file, file, form_data
 def _is_raw_pcm_requested(request, form_data) -> bool:
     for key in ("raw_pcm", "is_pcm"):
         val = request.query_params.get(key) or form_data.get(key)
-        if val and str(val).strip().lower() in ("true", "1", "yes"):
+        if config_paths.switch_word(val):
             return True
     return False
 
@@ -311,7 +311,7 @@ def _setup_input_flags(request, form_data):
     if encode_val in (None, ""):
         encode_val = form_data.get("encode")
     raw_pcm = _is_raw_pcm_requested(request, form_data)
-    if str(encode_val).lower() == "false" or raw_pcm:
+    if config_paths.switch_word(encode_val) is False or raw_pcm:
         utils.THREAD_CONTEXT.input_flags = ["-f", "s16le", "-ar", "16000", "-ac", "1"]
     else:
         utils.THREAD_CONTEXT.input_flags = None
