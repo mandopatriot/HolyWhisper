@@ -39,6 +39,7 @@ _SWITCHES = [
     ("modules.core.config_subtitles", "SUBTITLE_DEFAULT_LAYOUT", True),
     ("modules.core.config_speech_check", "SPEECH_CHECK", True),
     ("modules.core.config_sung", "SUNG_LINES_MARKS", True),
+    ("modules.core.config_metrics", "METRICS_ENABLED", False),
 ]
 
 

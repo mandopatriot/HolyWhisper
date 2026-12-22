@@ -107,7 +107,7 @@ def verify_api_request(request: Request) -> Optional[tuple[str, int]]:
 
 
 MISSING_API_KEY_WARNING = (
-    "[Security] API_KEY is not set: /status, /analytics (and their /system aliases), the "
+    "[Security] API_KEY is not set: /status, /analytics (and their /system aliases), /metrics (when on), the "
     "transcription routes (/asr, /v1/audio/*) and language detection (/detect-language, /detectlang) "
     "are reachable without authentication. Set API_KEY before publishing the service beyond localhost."
 )
@@ -130,6 +130,7 @@ API_KEY_PROTECTED_PATHS = frozenset(
     {
         "/status",
         "/system/stats",
+        "/metrics",
         # /history and /system/history are behind the admin guard instead (they carry transcripts).
         "/analytics",
         "/system/analytics",

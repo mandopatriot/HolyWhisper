@@ -381,7 +381,7 @@ def _cleanup_unit_after_task(unit: dict, borrowed: bool):
         scheduler.mark_unit_preemptible(unit["id"])
         logger.info("[Engine] Priority task finished with borrowed unit %s", unit["id"])
     else:
-        scheduler.STATE.hw_pool.put(unit)
+        unit_choice.give_back(scheduler.STATE.hw_pool, unit)
         scheduler.STATE.model_lock.release()
 
 

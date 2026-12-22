@@ -113,6 +113,8 @@ services:
       # Older name for API_KEY, used when API_KEY is empty (security.get_api_key).
       - WHISPER_API_KEY=${WHISPER_API_KEY:-}
       - ADMIN_API_KEY=${ADMIN_API_KEY:-}
+      # Counters for Prometheus at GET /metrics (docs/API.md), behind API_KEY when it's set.
+      - METRICS_ENABLED=${METRICS_ENABLED:-false}
 
       # --- [ENGINE CONFIGURATION] ---
       # Hardware Target: AUTO (Resolves CUDA -> Intel GPU -> Intel NPU -> CPU),
