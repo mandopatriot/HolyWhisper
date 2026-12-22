@@ -181,11 +181,10 @@ Whisper Pro implements a **Zero-Wait Detection** system that allows high-priorit
 >   to the end of the file, decoded with the original call -- the request's own `vad_filter`,
 >   and the language the first call already settled on -- with every segment and word time
 >   moved back onto the file's timeline before it is consumed. The slice is removed once its
->   stream is consumed or abandoned, before any wait. Before this, the resume sent those
->   engines clips with `vad_filter=False`: INTEL-WHISPER ignored the clips
->   and decoded the whole file again from 0 s without VAD (on an Arc A380, 2026-12-03, a pause
->   at 604.5 s of a 37-minute episode returned 571 segments for 438, the first ten minutes
->   twice), and WHISPERX, which refuses clips, failed the request.
+>   stream is consumed or abandoned, before any wait. Before this, the resume sent INTEL-WHISPER
+>   clips with `vad_filter=False`. It ignored the clips and decoded the whole file again from
+>   0 s without VAD (on an Arc A380, 2026-12-03, a pause at 604.5 s of a 37-minute episode
+>   returned 571 segments for 438, the first ten minutes twice).
 > - The isolated *preprocessing* worker has the same shape and got the same treatment: a
 >   pause requested during a UVR pass (the transcription's own language-detection montage,
 >   or a full-file isolation) used to block inside the separation stream with the

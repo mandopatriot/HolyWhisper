@@ -115,8 +115,8 @@ services:
       - ADMIN_API_KEY=${ADMIN_API_KEY:-}
 
       # --- [ENGINE CONFIGURATION] ---
-      # Hardware Target: AUTO (Resolves CUDA -> AMD -> Intel GPU -> Intel NPU -> CPU),
-      # or explicit: CPU, CUDA, GPU, NPU, AMD.
+      # Hardware Target: AUTO (Resolves CUDA -> Intel GPU -> Intel NPU -> CPU),
+      # or explicit: CPU, CUDA, GPU, NPU.
       # ASR_DEVICE, ASR_ENGINE, INTEL_WORD_TIMESTAMPS and ENABLE_VOCAL_SEPARATION are left out
       # on purpose: each image sets its own defaults, and any line naming them here (even a bare
       # `- ASR_ENGINE` with nothing set on the host) replaces the image's value. Uncomment one to
@@ -149,7 +149,7 @@ services:
       - NEMO_GPU_MEM_LIMIT_MB=${NEMO_GPU_MEM_LIMIT_MB:-0}
       # AUTO = the companion shares the unit; CPU keeps it off a card too small for both.
       - NEMO_COMPANION_DEVICE=${NEMO_COMPANION_DEVICE:-AUTO}
-      # Off by default. On a host with BOTH a CUDA/AMD GPU and an Intel GPU/NPU, "true"
+      # Off by default. On a host with BOTH a CUDA GPU and an Intel GPU/NPU, "true"
       # runs each unit's native engine in its own worker so both accelerators stay busy.
       # Opt-in because it makes the engine depend on which unit serves a request.
       - HYBRID_ENGINES=${HYBRID_ENGINES:-false}
@@ -276,7 +276,7 @@ services:
       - ASR_BEAM_SIZE=5
 
       # --- [PREPROCESSING (UVR / MDX-NET)] ---
-      # Target Device: AUTO (recommended), CPU, CUDA (NVIDIA), AMD (ROCm), GPU (Intel), NPU (Intel)
+      # Target Device: AUTO (recommended), CPU, CUDA (NVIDIA), GPU (Intel), NPU (Intel)
       - ASR_PREPROCESS_DEVICE=${ASR_PREPROCESS_DEVICE:-AUTO}
       # Both isolation switches, which config and bootstrap both read but compose never
       # exposed -- so setting them on a `docker compose up` line did nothing at all and
@@ -366,7 +366,6 @@ services:
       - MAX_CUDA_UNITS=${MAX_CUDA_UNITS:-1}
       - MAX_GPU_UNITS=${MAX_GPU_UNITS:-1}
       - MAX_NPU_UNITS=${MAX_NPU_UNITS:-1}
-      # - MAX_AMD_UNITS=1
       # - MAX_CPU_UNITS=1
 
       # --- [MEDIA PROCESSING] ---

@@ -17,9 +17,8 @@ dpkg -i "${CUDA_KEYRING}"
 # directly and never touches cuDNN; only the torch engines failed.
 #
 # No static check can see this: the mismatch was a MINOR version difference and this side is
-# whatever the repository currently serves. Running a torch engine on a real CUDA device is
-# the only thing that catches it -- docs/RELEASE_VALIDATION_PLAN.md requires the CUDA rows to
-# be re-run whenever torch moves.
+# whatever the repository currently serves. Running torch on a real CUDA device is the only
+# thing that catches it, so run a CUDA host again whenever torch moves (docs/REMOTE_VALIDATION.md).
 apt-get update
 apt-get install -y --no-install-recommends \
 	cuda-libraries-13-3=* \

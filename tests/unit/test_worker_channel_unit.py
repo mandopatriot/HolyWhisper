@@ -5,9 +5,6 @@ test; these mock the process/connection objects to exercise the channel's own lo
 (worker lifecycle, error handling, shutdown sequencing) in isolation. The end-to-end
 behaviour against a real subprocess is covered in
 tests/inference/engines/test_worker_channel.py.
-
-These were originally written against the WhisperX worker client, which owned a private
-copy of this machinery. The invariants now live here and are tested once.
 """
 
 # The unit under test is the module's internals; reaching them by name is the point.

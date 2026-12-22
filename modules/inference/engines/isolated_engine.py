@@ -33,8 +33,7 @@ logger = logging.getLogger(__name__)
 #: through one channel logged "Blocked on lock for >5.0s during generation" and then nothing
 #: for 2h40m, with 2 tasks active and 9 queued behind them at exactly the client's own
 #: 15-minute timeout. WorkerChannel's default is 0.0, which it reads as "no deadline", and
-#: this call site passed nothing, while the old WhisperX worker client had a 1800s deadline
-#: all along, which is why the same hang never appeared there.
+#: this call site passed nothing.
 #:
 #: On expiry the channel shuts the worker down and the next call respawns it, so a hung
 #: generate() costs one failed request instead of the whole service.

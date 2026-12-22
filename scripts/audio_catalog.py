@@ -407,7 +407,7 @@ def _known_defect_lines(defects: dict) -> list[str]:
         return [
             "",
             "No known defects recorded: nothing in the manifest excuses an assertion on this clip. Which hosts",
-            "have run it, and with what result, is in docs/RELEASE_VALIDATION_PLAN.md -- a CPU host fails",
+            "have run it, and with what result, is in docs/validation/v1.4.0/README.md -- a CPU host fails",
             "`throughput` on every long-form clip, and that is recorded there, not here.",
             "",
         ]
