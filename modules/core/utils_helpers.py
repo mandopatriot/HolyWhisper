@@ -6,10 +6,12 @@ import importlib
 import json
 import logging
 import os
+import re
 import time
+import unicodedata
 from typing import Optional
 
-from modules.core import center_channel, config, process_exec, temp_sweep
+from modules.core import center_channel, config, languages, process_exec, temp_sweep
 
 logger = logging.getLogger(__name__)
 
@@ -160,7 +162,7 @@ def _output_channels(flags) -> Optional[int]:
 
 def _probe_streams_and_packets(source_path: str) -> dict:
     """Single ffprobe call returning both audio-stream metadata (index, language and title
-    tags, and the comment and visual_impaired dispositions) and the first ~30s of audio
+    tags, and the comment, visual_impaired and default dispositions) and the first ~30s of audio
     packet PTS data, mirroring real Bazarr's own combined ffprobe invocation. Returns {} on
     any failure -- callers must treat that as "no alignment data available" and fall back
     to today's unmodified behavior."""
@@ -174,7 +176,7 @@ def _probe_streams_and_packets(source_path: str) -> dict:
             "-read_intervals",
             "%+30",
             "-show_entries",
-            "stream=index:stream_tags=language,title:stream_disposition=comment,visual_impaired:packet=stream_index,pts_time",
+            "stream=index:stream_tags=language,title:stream_disposition=comment,visual_impaired,default:packet=stream_index,pts_time",
             "-of",
             "json",
             source_path,
@@ -185,41 +187,64 @@ def _probe_streams_and_packets(source_path: str) -> dict:
         return {}
 
 
-def _stream_language_matches(stream: dict, target_short: str) -> bool:
-    language = stream.get("language")
-    return bool(language) and target_short in str(language).lower()
+def _stream_language_matches(stream: dict, target_language: str) -> bool:
+    """Whether the tag names ``target_language``: by code ("ger" is "de"), or by its two letters for a tag not in the table."""
+    tag = str(stream.get("language") or "").lower()
+    code = languages.supported_code(tag)
+    if code:
+        return code == (languages.supported_code(target_language) or target_language[:2].lower())
+    return target_language[:2].lower() in tag
 
 
-#: Words in a track title that mark speech other than the film's dialogue: commentaries and
-#: audio description (the Whisper Subtitles plugin's notDialogue list).
-_NOT_DIALOGUE = ("comment", "comentario", "commento", "kommentar", "description", "descriptive", "described", "audiodeskription")
+#: Whole words in a track title that mark something other than the film's dialogue: commentary, audio
+#: description, an isolated score. Without accents ("й" is "и") or a leading "audio" (_title_is_dialogue drops both).
+_NOT_DIALOGUE = frozenset(
+    "comment comments commentary commentaries comentary commentay commetary description descriptions descriptive described visually ad dvs "
+    "isolated commentaire commentaires comentario comentarios descripcion commento commenti descrizione descricao "
+    "kommentar kommentare kommentarer regiekommentar deskription horfilm horfilmfassung commentaar descriptie "
+    "synstolkning synstolking synstolket syntolkning syntolkad kommentti kommentit kommenttiraita kuvailutulkkaus "
+    "komentarz komentarze deskrypcja komentar komentare popis комментарии тифлокомментарии коментар тифлокоментар".split()
+)
+#: Japanese has no spaces between words, so these count anywhere in the title.
+_NOT_DIALOGUE_UNSPACED = ("コメンタリー", "音声解説")
 
 
-def _is_dialogue(stream: dict) -> bool:
-    """False for a commentary or audio-description track, by its disposition or its title."""
+def _title_is_dialogue(title: str) -> bool:
+    """Whether no word of the title is one of the above."""
+    plain = re.sub("[\u0300-\u036f]", "", unicodedata.normalize("NFKD", title.casefold()))
+    words = {word.removeprefix("audio") for word in re.findall(r"[^\W\d_]+", plain)}
+    return words.isdisjoint(_NOT_DIALOGUE) and not any(word in plain for word in _NOT_DIALOGUE_UNSPACED)
+
+
+def _is_dialogue(stream: dict, only_default: bool) -> bool:
+    """False for a commentary or audio-description track: by its dispositions first, then by its title."""
     if stream.get("comment") or stream.get("visual_impaired"):
         return False
-    title = str(stream.get("title") or "").lower()
-    return not any(word in title for word in _NOT_DIALOGUE)
+    return only_default or _title_is_dialogue(str(stream.get("title") or ""))
 
 
-def _find_matching_stream(streams: list[dict], target_short: str) -> dict | None:
-    """The first language match that carries the film's dialogue, else the first language match."""
-    matches = [stream for stream in streams if _stream_language_matches(stream, target_short)]
-    preferred = sorted(matches, key=lambda stream: not _is_dialogue(stream))  # stable: file order within each kind
-    return preferred[0] if preferred else None
+def _find_matching_stream(streams: list[dict], target_language: str) -> dict | None:
+    """The language's best track: dialogue first, then the default, then file order."""
+    matches = [stream for stream in streams if _stream_language_matches(stream, target_language)]
+    # Many files flag every track as default, so the flag outranks a title only when one track has it.
+    one_default = sum(bool(stream.get("default")) for stream in matches) == 1
+
+    def rank(stream: dict) -> tuple[bool, ...]:
+        default = bool(stream.get("default"))
+        return not _is_dialogue(stream, default and one_default), not default
+
+    return min(matches, key=rank, default=None)
 
 
 def _select_audio_stream_index(streams: list[dict], target_language: str | None) -> int | None:
-    """Pick the audio stream whose language tag matches the target language (substring
-    match on the first 2 characters, mirroring Bazarr's `target_lang_short in stream_lang`),
+    """Pick the audio stream whose language tag matches the target language (_stream_language_matches),
     skipping a commentary or audio-description track when another track matches.
     Returns None (no -map, ffmpeg's own default stream selection) when there's no target
     language or no match -- deliberately does NOT fall back to streams[0], since that
     changes nothing from ffmpeg's implicit default."""
     if not streams or not target_language:
         return None
-    match = _find_matching_stream(streams, str(target_language)[:2].lower())
+    match = _find_matching_stream(streams, str(target_language))
     return match.get("index") if match else None
 
 
@@ -234,6 +259,7 @@ def _stream_facts(stream: dict) -> dict:
         "index": stream.get("index"),
         "language": tags.get("language"),
         "title": tags.get("title"),
+        "default": bool(disposition.get("default")),
         "comment": bool(disposition.get("comment")),
         "visual_impaired": bool(disposition.get("visual_impaired")),
     }
@@ -327,8 +353,11 @@ def _execute_ffmpeg_with_watchdog(command, duration, ffmpeg_timeout, format_dura
         logger.warning("[Prep] FFmpeg execution exceeded timeout (%.1fs).", ffmpeg_timeout)
         raise RuntimeError(f"FFmpeg standardization timed out after {ffmpeg_timeout}s") from exc
     except process_exec.CommandExecutionError as exc:
-        logger.exception("[Prep] FFmpeg failed execution: %s (stderr: %s)", exc, getattr(exc, "stderr", ""))
-        space = " (No space left)" if progress_state.get("no_space") else ""
+        # Out of space is the caller's to judge: it converts again on disk, and logs the error if that fails too.
+        no_space = bool(progress_state.get("no_space"))
+        level = logging.WARNING if no_space else logging.ERROR
+        logger.log(level, "[Prep] FFmpeg failed execution: %s (stderr: %s)", exc, getattr(exc, "stderr", ""), exc_info=not no_space)
+        space = " (No space left)" if no_space else ""
         raise RuntimeError(f"FFmpeg failed with return code {exc.returncode}{space}") from exc
 
 

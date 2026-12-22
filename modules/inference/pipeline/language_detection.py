@@ -174,8 +174,9 @@ def run_voting_detection_on_isolated(audio_path, model, model_manager, start_tim
     perf = {"start_queue": start_time or time.time(), "dur_queue": 0.0, "dur_iso": 0.0}
     montage_path = None
     try:
-        montage_path = _step_create_montage(audio_path, offsets, scans, perf)
-        return _step_run_inference((model, model_manager), montage_path or audio_path, scans, perf)
+        with scheduler.stage_only():
+            montage_path = _step_create_montage(audio_path, offsets, scans, perf)
+            return _step_run_inference((model, model_manager), montage_path or audio_path, scans, perf)
     except (OSError, ValueError, RuntimeError, ImportError, TypeError) as e:
         logger.exception("[LD] Batch consensus scan on separated audio failed: %s", e)
         return None

@@ -71,17 +71,6 @@ def _apply_standard_filters(handler):
         handler.addFilter(WerkzeugStatusFilter())
 
 
-# Suppress noisy library-level logging for transformers and optimum
-try:
-    import optimum.utils.logging
-    import transformers
-
-    transformers.utils.logging.set_verbosity_error()
-    optimum.utils.logging.set_verbosity_error()
-except ImportError:
-    pass
-
-
 class ContextualFilter(logging.Filter):
     """
     Injects thread-local context (e.g. filename) into every log record.
@@ -135,6 +124,7 @@ class IgnoreSpecificWarnings(logging.Filter):
             "chunk_length_s",  # experimental feature warnings
             "device set to use cpu",  # CPU fallback notices
             "will use cpu instead",  # CPU fallback notices
+            "no hardware acceleration could be configured",  # audio-separator, also on a GPU; "Initializing UVR" names the provider
             "this is a development server",  # Flask dev mode warning
         ]
 
@@ -149,13 +139,13 @@ class IgnoreSpecificWarnings(logging.Filter):
 
 class WerkzeugStatusFilter(logging.Filter):
     """
-    Demotes repetitive /status polling access logs to DEBUG level.
+    Demotes repetitive /status and /health polling access logs to DEBUG level.
     """
 
     def filter(self, record):
-        """Change log level for /status requests."""
+        """Change log level for /status and /health requests."""
         msg = record.getMessage()
-        if "GET /status " in msg:
+        if "GET /status " in msg or "GET /health " in msg:
             # If not in debug mode, just drop the record entirely to stop spam
             if logging.getLogger().level > logging.DEBUG:
                 return False
@@ -241,7 +231,7 @@ _INIT_HANDLER = get_file_handler()
 if _INIT_HANDLER:
     logging.root.addHandler(_INIT_HANDLER)
 
-LOGGERS_TO_FILTER = ["transformers", "optimum", "optimum.intel", "openvino", "werkzeug", "uvicorn.access"]
+LOGGERS_TO_FILTER = ["openvino", "werkzeug", "uvicorn.access"]
 
 for logger_name in LOGGERS_TO_FILTER:
     _logger = logging.getLogger(logger_name)

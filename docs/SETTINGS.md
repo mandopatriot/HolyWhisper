@@ -32,7 +32,7 @@ Every environment variable the service reads, one row each. A setting already de
 | `FW_FLAT_REDECODE` | `true` | On FASTER-WHISPER, decode a lowercase stream again as its own clip; `false` turns it off. Described in [TUNING.md, Lowercase streams on FASTER-WHISPER](TUNING.md#lowercase-streams-on-faster-whisper-fw_flat_redecode). |
 | `HALLUCINATION_REPETITION_THRESHOLD` | — | Described in [ARCHITECTURE.md, Transcription Flow (/asr)](ARCHITECTURE.md#transcription-flow-asr). |
 | `HALLUCINATION_SILENCE_THRESHOLD` | — | Described in [ARCHITECTURE.md, Transcription Flow (/asr)](ARCHITECTURE.md#transcription-flow-asr). |
-| `HOST` | `0.0.0.0` | Address the HTTP server listens on. |
+| `HOST` | `0.0.0.0` | Address the HTTP server listens on. The image's health check asks `127.0.0.1`, so with any other single address the container shows as unhealthy. |
 | `HYBRID_ENGINES` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `INITIAL_PROMPT` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `INTEL_ASR_CHUNK_DURATION` | — | Described in [README.md, Configuration Reference](REFERENCE.md#configuration-reference). |

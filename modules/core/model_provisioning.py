@@ -35,10 +35,6 @@ WHISPER_ID = "Systran/faster-whisper-large-v3"
 #: against 0.178 and 4543 spoken lines kept against 4587, its worker at about 2 GB against 5-6.7 GB.
 OV_MODEL_ID = "OpenVINO/whisper-large-v3-turbo-fp16-ov"
 OV_MODEL_REVISION = "0250c28d68c7c10d6b5cb39707e876c0c66ab6f8"
-#: The PyTorch checkpoint a build-time optimum export converts into the default's directory, pinned too.
-#: An optimum-cli without --revision fails the export, and preload falls back to the pinned download.
-OV_SOURCE_ID = "openai/whisper-large-v3-turbo"
-OV_SOURCE_REVISION = "41f01f3fe87f28c78e2fbf8b568835947dd65ed9"
 #: The earlier default, still what an explicit large-v3 ASR_MODEL gets on INTEL-WHISPER.
 OV_LARGE_V3_ID = "OpenVINO/whisper-large-v3-fp16-ov"
 OV_LARGE_V3_REVISION = "220761e60602a5ca694c409d5f424563b75d6820"
@@ -109,6 +105,9 @@ PROVISION_COMPLETE = threading.Event()
 # Set only once startup actually launches provisioning. The scheduler gate stays inert
 # unless this is set, so unit tests and embedded usage keep their existing behaviour.
 PROVISION_STARTED = threading.Event()
+#: Set by the first finished transcription. An engine fetches missing weights again when it loads, so
+#: a server whose startup download gave up can still work.
+TRANSCRIBED = threading.Event()
 _PROVISION_LOCK = threading.Lock()
 _STATE_LOCK = threading.Lock()
 PROGRESS = {"stage": "Idle", "percent": 0, "error": None}
@@ -123,6 +122,11 @@ def get_progress():
 def is_ready():
     """Return True once every required model is present and validated."""
     return MODEL_READY.is_set()
+
+
+def gave_up():
+    """Return True when the startup download failed and no transcription has worked since."""
+    return PROVISION_COMPLETE.is_set() and not MODEL_READY.is_set() and not TRANSCRIBED.is_set()
 
 
 def should_gate_tasks():
@@ -173,12 +177,17 @@ def _stream_to_file(url, target_file, expected_sha256, timeout=120):
                 os.remove(temp_path)
 
 
-def ensure_ct2_whisper(target_dir, model_id=WHISPER_ID):
-    """Ensure the CTranslate2 faster-whisper model exists in ``target_dir``."""
+def ensure_ct2_whisper(target_dir, model_id=WHISPER_ID, *, built_in=True):
+    """Ensure the CTranslate2 faster-whisper model exists in ``target_dir``.
+
+    A built-in repository is downloaded at its pinned revision, an operator's own ASR_MODEL
+    (``built_in=False``) at the latest one.
+    """
+    revision = config_model_paths.CT2_REVISIONS[model_id] if built_in else None
 
     def _download():
         faster_whisper = importlib.import_module("faster_whisper")
-        faster_whisper.download_model(model_id, output_dir=target_dir)
+        faster_whisper.download_model(model_id, output_dir=target_dir, revision=revision)
 
     return model_integrity.download_with_integrity_retry(
         download_fn=_download,
@@ -409,7 +418,7 @@ def _ct2_provisioner(config, engine: str):
     if repo_id == target_dir:
         # The default weights: large-v3, or large-v3-turbo on a CPU host (config_model_paths).
         return lambda: ensure_ct2_whisper(target_dir, getattr(config, "CT2_REPO_ID", WHISPER_ID))
-    return lambda: ensure_ct2_whisper(target_dir, repo_id)
+    return lambda: ensure_ct2_whisper(target_dir, repo_id, built_in=False)
 
 
 def _ct2_repo_id(config, engine: str) -> str:

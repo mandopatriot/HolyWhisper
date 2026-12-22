@@ -8,8 +8,10 @@ together. Window placement, Hann weights, overlap-add and trims are the same as
 """
 
 import contextlib
+import functools
 import importlib
 import logging
+import sys
 import types
 
 import numpy as np
@@ -21,9 +23,18 @@ logger = logging.getLogger(__name__)
 
 
 def finish_load(model_instance, seen_before: int, batch_size: int | None = None) -> None:
-    """After a separator model loads: warn about an unseen session, then batch its demix."""
+    """After a separator model loads: warn about an unseen session, quiet its bars, then batch its demix."""
+    _bars_only_on_a_terminal(model_instance)
     onnx_session_watch.warn_if_session_unseen(model_instance, seen_before)
     install(model_instance, config_uvr.UVR_MDX_BATCH_SIZE if batch_size is None else batch_size)
+
+
+def _bars_only_on_a_terminal(model_instance) -> None:
+    """Drop audio-separator's progress bars where nobody watches them live: docker logs keep every step as text."""
+    module = sys.modules.get(type(model_instance).__module__)
+    tqdm = getattr(module, "tqdm", None)
+    if isinstance(tqdm, type):  # not yet wrapped
+        setattr(module, "tqdm", functools.partial(tqdm, disable=None))  # None: only when stderr isn't a terminal
 
 
 def _is_mdx(model_instance) -> bool:

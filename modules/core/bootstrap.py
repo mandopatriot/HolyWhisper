@@ -31,7 +31,8 @@ def initialize_hardware_path():
     """
     _ensure_wsl_library_path()
     boot_logger = _get_boot_logger()
-    device = os.getenv("ASR_DEVICE", os.getenv("DEVICE", "cpu")).lower()
+    # Unset or empty is auto, as in config: the nvidia images don't set ASR_DEVICE.
+    device = (os.getenv("ASR_DEVICE") or os.getenv("DEVICE") or "auto").lower()
     preprocess_device = os.getenv("ASR_PREPROCESS_DEVICE", "auto").lower()
     is_intel_hw = _detect_intel_hardware(boot_logger)
     is_nvidia_hw = _detect_nvidia_hardware()
@@ -352,9 +353,14 @@ def _activate_target_library(boot_logger, target_lib: str | None, context_reason
 
 
 def _prepend_to_sys_path(boot_logger, target_lib: str, context_reason: str) -> None:
-    """Put the chosen vendor directory ahead of site-packages, once."""
-    if target_lib in sys.path:
+    """Put the chosen vendor directory first on sys.path, once.
+
+    First, not just present: a spawned worker inherits its parent's path, where another vendor's
+    build can sit ahead of this one.
+    """
+    if sys.path[:1] == [target_lib]:
         return
+    sys.path[:] = [entry for entry in sys.path if entry != target_lib]
     sys.path.insert(0, target_lib)
     boot_logger.info("Context: %s -> Path: %s", context_reason, target_lib)
 

@@ -45,6 +45,16 @@ ISO_639_2_TO_1 = {
     "jpn": "ja",
     "kor": "ko",
 }
+#: The other codes that their two letters don't find, or find in another language's code ("en" in "ben").
+ISO_639_2_TO_1.update(
+    pair.split(":")
+    for pair in (
+        "tur:tr pol:pl swe:sv ind:id gre:el msa:ms may:ms ces:cs cze:cs rum:ro tam:ta tha:th bul:bg lit:lt mri:mi mao:mi mal:ml "
+        "wel:cy slk:sk slo:sk tel:te fas:fa per:fa lav:lv ben:bn slv:sl kan:kn est:et mac:mk baq:eu isl:is ice:is arm:hy mon:mn "
+        "bos:bs kaz:kk alb:sq mar:mr khm:km afr:af geo:ka bel:be snd:sd yid:yi lao:lo fao:fo hat:ht pus:ps tuk:tk mlt:mt ltz:lb "
+        "bur:my tib:bo tgl:tl fil:tl mlg:mg tat:tt lin:ln jav:jw"
+    ).split()
+)
 
 
 def supported_code(language: str) -> str | None:

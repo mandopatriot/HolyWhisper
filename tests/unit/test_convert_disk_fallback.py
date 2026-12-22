@@ -47,17 +47,19 @@ def test_a_conversion_out_of_space_runs_once_more_on_disk(tmp_path, caplog):
     assert run.call_count == 2
     assert os.path.dirname(result) == str(disk)
     assert "disk fallback" in caplog.text
+    assert not [record for record in caplog.records if record.levelname == "ERROR"], "a conversion that worked is no error"
     assert not getattr(utils.THREAD_CONTEXT, "convert_on_disk", False)
 
 
 @pytest.mark.parametrize("errors", [[RuntimeError("FFmpeg failed with return code 1")], [_no_space(), _no_space()]])
-def test_other_failures_or_a_full_disk_are_not_retried(tmp_path, errors):
+def test_other_failures_or_a_full_disk_are_not_retried(tmp_path, caplog, errors):
     """Only out of space on the temp folder retries, and only once: a bad file, or a disk that is
     full too, ends the conversion."""
     ffmpeg, duration, temp_dir, choose = _patched(tmp_path, errors)
     with duration, temp_dir, choose, ffmpeg as run:
         assert _convert_base(_source(tmp_path), utils.STANDARD_AUDIO_FLAGS, 16000, 1) is None
     assert run.call_count == len(errors)
+    assert [record.levelname for record in caplog.records if "standardization failed" in record.getMessage()][-1] == "ERROR"
     assert not getattr(utils.THREAD_CONTEXT, "convert_on_disk", False)
 
 
@@ -101,7 +103,7 @@ def test_the_flag_is_restored_when_the_retry_raises(tmp_path):
 
 
 @pytest.mark.skipif(not shutil.which("ffmpeg") or not os.path.exists("/dev/full"), reason="needs ffmpeg and /dev/full")
-def test_real_ffmpeg_out_of_space_is_recognised():
+def test_real_ffmpeg_out_of_space_is_recognised(caplog):
     """Real FFmpeg writing to /dev/full (every write is ENOSPC): run_stream's error carries no
     stderr, so the streamed output must mark it, or the disk fallback would never trigger."""
     command = ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "anullsrc=r=16000:cl=mono"]
@@ -109,12 +111,14 @@ def test_real_ffmpeg_out_of_space_is_recognised():
     with pytest.raises(RuntimeError) as failure:
         utils_helpers.__dict__["_execute_ffmpeg_with_watchdog"](command, 5.0, 60, utils.format_duration)
     assert _out_of_space(failure.value)
+    assert [record.levelname for record in caplog.records if "failed execution" in record.getMessage()] == ["WARNING"]
 
 
-def test_a_plain_ffmpeg_failure_is_not_out_of_space(tmp_path):
+def test_a_plain_ffmpeg_failure_is_not_out_of_space(tmp_path, caplog):
     """A real failure for another reason (no such input) isn't taken for ENOSPC."""
     command = ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-i", str(tmp_path / "missing.wav"), "-f", "wav", "-y"]
     command.append(str(tmp_path / "out.wav"))
     with pytest.raises(RuntimeError) as failure:
         utils_helpers.__dict__["_execute_ffmpeg_with_watchdog"](command, 5.0, 60, utils.format_duration)
     assert not _out_of_space(failure.value)
+    assert [record.levelname for record in caplog.records if "failed execution" in record.getMessage()] == ["ERROR"]

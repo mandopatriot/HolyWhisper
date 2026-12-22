@@ -3,7 +3,6 @@ import hashlib
 import logging
 import os
 import shutil
-import subprocess
 import sys
 
 import torch
@@ -15,7 +14,6 @@ logger = logging.getLogger(__name__)
 
 # Configuration
 WHISPER_ID = model_provisioning.WHISPER_ID
-OV_SOURCE_ID = "openai/whisper-large-v3"
 UVR_MODEL = model_provisioning.UVR_MODEL
 UVR_MODEL_SHA256 = model_provisioning.UVR_MODEL_SHA256
 #: SHA-256 of the Silero VAD model at the pinned tag below.
@@ -80,23 +78,8 @@ def _restore_directory_from_cache(cache_name, target_dir, description, validator
     return True
 
 
-def _run_subprocess_command(command):
-    process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-    try:
-        for line in process.stdout:
-            logger.info(line.rstrip("\n"))
-    finally:
-        process.wait()
-    return process.returncode == 0
-
-
 def _download_openvino_genai():
-    """Download the official pre-converted OpenVINO IR (fp16).
-
-    optimum-cli is not installed in the runtime image, so the source-weight
-    conversion path never runs. This fetches the ready-made IR instead, which
-    is both usable by the Intel engine and ~22GB smaller than the raw weights.
-    """
+    """Download the official pre-converted OpenVINO IR (fp16)."""
     logger.info("Downloading pre-converted OpenVINO Whisper model: %s", OV_MODEL_ID)
     try:
         from huggingface_hub import snapshot_download
@@ -120,13 +103,9 @@ def _download_openvino_genai():
         return False
 
 
-# The raw-source fallback was removed deliberately. It downloaded ~22GB of unconverted
-# OpenAI weights into the directory the Intel engine reads, logged "source weights ready",
-# and returned success -- leaving a directory that ov_genai.WhisperPipeline cannot load.
-# Conversion needs optimum-cli, which is not installed in the runtime image, so there was
-# never a path from those weights to a usable IR. Failing here is the honest outcome:
-# preload runs at build/provision time, where a clear error is cheap and a silently broken
-# Intel engine is not.
+# No fallback to OpenAI's own weights: ov_genai.WhisperPipeline can't load them and nothing here
+# converts them. Preload runs at provision time, where a clear error is cheap and a silently
+# broken Intel engine is not.
 
 
 def _download_ct2_whisper():
@@ -151,38 +130,6 @@ def _ensure_ct2_whisper():
 
     if not _download_ct2_whisper():
         sys.exit(1)
-
-
-def _export_openvino_whisper():
-    if not shutil.which("optimum-cli"):
-        logger.info("optimum-cli not found. Skipping build-time conversion.")
-        return False
-
-    logger.info("Exporting Whisper Model to OpenVINO using optimum-cli...")
-    try:
-        cmd = [
-            "optimum-cli",
-            "export",
-            "openvino",
-            "--model",
-            model_provisioning.OV_SOURCE_ID,
-            "--revision",
-            model_provisioning.OV_SOURCE_REVISION,
-            "--task",
-            "automatic-speech-recognition",
-            "--weight-format",
-            "fp16",
-            OV_WHISPER_DIR,
-        ]
-        logger.info("Running: %s", " ".join(cmd))
-        if _run_subprocess_command(cmd) and verify_ov_model(OV_WHISPER_DIR):
-            logger.info("Whisper (OpenVINO) exported successfully.")
-            _cache_directory(OV_WHISPER_DIR, config_model_paths.OV_CACHE_SUBDIR)
-            return True
-        logger.warning("Optimum export failed or produced invalid model files.")
-    except Exception as exc:
-        logger.warning("Exception during optimum export: %s", exc)
-    return False
 
 
 def _download_silero_vad_direct(target_file):
@@ -316,17 +263,10 @@ def preload_whisper():
     if _openvino_model_already_available():
         return
 
-    if _export_openvino_whisper():
-        return
-
     if _download_openvino_genai():
         return
 
-    logger.error(
-        "Could not obtain a usable OpenVINO IR for the Intel engine: neither the optimum "
-        "export nor the pre-converted download (%s) produced one.",
-        OV_MODEL_ID,
-    )
+    logger.error("Could not download a usable OpenVINO IR (%s) for the Intel engine.", OV_MODEL_ID)
     logger.error("Re-run with --skip-intel-whisper to provision the other models without it.")
     sys.exit(1)
 

@@ -10,7 +10,7 @@ import threading
 import time
 import typing
 
-from modules.core import config, logging_setup, utils
+from modules.core import config, logging_setup, model_provisioning, utils
 from modules.inference import scheduler, stopping
 from modules.inference.engines import engine_factory
 from modules.inference.pipeline import language_detection, post_processing, preprocessing, speech_check, sung_lines, vad
@@ -401,6 +401,7 @@ def _execute_transcription_pipeline(model, processed_path, *, params, unit_id, p
     res["text"] = utils.generate_srt(res)
     check_preemption()
     scheduler.update_task_metadata(result=res, status="completed", progress=100)
+    model_provisioning.TRANSCRIBED.set()
     return res
 
 

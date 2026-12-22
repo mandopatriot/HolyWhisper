@@ -7,7 +7,7 @@ from unittest import mock
 import numpy as np
 import pytest
 
-from modules.core import config
+from modules.core import config, model_provisioning
 from modules.inference import scheduler
 from modules.inference.runtime import model_manager, model_segment_processing, preprocessor_pool
 from tests.polling_helpers import poll_until
@@ -189,12 +189,14 @@ class TestRunTranscription:
         mock_model.transcribe.return_value = ([mock_segment], mock_info)
 
         model_manager.MODEL_POOL["CPU"] = mock_model
+        model_provisioning.TRANSCRIBED.clear()
 
         with mock.patch("modules.core.config.ENABLE_VOCAL_SEPARATION", False):
             result = model_manager.run_transcription("test.wav", language="en", task="transcribe")
             assert result["language"] == "en"
             assert "Hello" in result["text"]
             assert result["video_duration_sec"] == 10.0
+            assert model_provisioning.TRANSCRIBED.is_set()  # /health reads it
 
     def test_run_transcription_vocal_separation(self):
         """Test transcription with vocal separation enabled."""

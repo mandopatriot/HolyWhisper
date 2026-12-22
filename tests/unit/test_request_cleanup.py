@@ -1,9 +1,11 @@
 """The middleware's fallback cleanup runs off the event loop, and always resets the registry and logs."""
 
 import threading
+import time
 from types import SimpleNamespace
 from unittest import mock
 
+import anyio
 import pytest
 
 from modules.api.support import request_utils
@@ -45,6 +47,23 @@ async def test_a_failing_cleanup_still_resets_the_registry_and_logs():
         mock.patch.object(utils, "cleanup_tracked_files", side_effect=OSError("stalled mount")),
         pytest.raises(OSError),
     ):
-        await request_utils.finish_request_cleanup(_request([]), token, logged)
+        await request_utils.finish_request_cleanup(_request(["a.wav"]), token, logged)
     assert utils.REQUEST_TRACKED_FILES_VAR.get() is before
+    logged.assert_called_once_with()
+
+
+@pytest.mark.anyio
+async def test_a_request_without_files_needs_no_worker_thread():
+    """Forty waiting jobs hold every thread, and /health must still answer within Docker's 10 s."""
+    threads = anyio.to_thread.current_default_thread_limiter()
+    waiting = [object() for _ in range(int(threads.available_tokens))]
+    for job in waiting:
+        threads.acquire_on_behalf_of_nowait(job)
+    logged, started = mock.Mock(), time.monotonic()
+    try:
+        await request_utils.finish_request_cleanup(_request([]), utils.REQUEST_TRACKED_FILES_VAR.set([]), logged)
+    finally:
+        for job in waiting:
+            threads.release_on_behalf_of(job)
+    assert time.monotonic() - started < 5
     logged.assert_called_once_with()

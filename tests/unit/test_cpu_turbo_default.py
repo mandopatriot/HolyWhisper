@@ -9,6 +9,7 @@ from modules.core import config_model_paths, model_provisioning
 
 FW, INTEL = "FASTER-WHISPER", "INTEL-WHISPER"
 DEFAULT = "Systran/faster-whisper-large-v3"
+TURBO = "dropbox-dash/faster-whisper-large-v3-turbo"
 
 
 @pytest.fixture(autouse=True)
@@ -56,7 +57,7 @@ def test_turbo_weights_get_their_own_cache_directory_and_repo():
     """Never mixed with large-v3's: whisper-turbo, downloaded from large-v3-turbo."""
     paths = _paths(turbo=True)
     assert paths["MODEL_ID"] == paths["CT2_CACHE_DIR"] == "/app/model_cache/whisper-turbo"
-    assert paths["CT2_REPO_ID"] == "large-v3-turbo"
+    assert paths["CT2_REPO_ID"] == TURBO
     assert paths["MODEL_ID_BY_ENGINE"][FW] == "/app/model_cache/whisper-turbo"
 
 
@@ -85,7 +86,25 @@ def test_provisioning_downloads_the_repo_for_the_default_directory():
         mock.patch.object(model_provisioning.config_sung, "SUNG_LINES", "never"),
     ):
         assert model_provisioning.provision_models(config) is True
-    ensure.assert_called_once_with("/app/model_cache/whisper-turbo", "large-v3-turbo")
+    ensure.assert_called_once_with("/app/model_cache/whisper-turbo", TURBO)
+
+
+@pytest.mark.parametrize(
+    ("repo", "built_in", "revision"),
+    [
+        (DEFAULT, True, "edaa852ec7e145841d8ffdb056a99866b5f0a478"),
+        (TURBO, True, "0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf"),
+        ("someone/their-own-ct2", False, None),
+        (DEFAULT, False, None),
+    ],
+)
+def test_the_built_in_weights_are_downloaded_at_a_fixed_revision(monkeypatch, repo, built_in, revision):
+    """A push to the repository can't change what a new install runs. An operator's own ASR_MODEL follows its repository."""
+    hub = mock.MagicMock()
+    monkeypatch.setattr(model_provisioning.importlib, "import_module", lambda name: hub)
+    monkeypatch.setattr(model_provisioning.model_integrity, "download_with_integrity_retry", lambda download_fn, **_: download_fn() or True)
+    assert model_provisioning.ensure_ct2_whisper("/cache/whisper", repo, built_in=built_in)
+    hub.download_model.assert_called_once_with(repo, output_dir="/cache/whisper", revision=revision)
 
 
 @pytest.mark.parametrize(

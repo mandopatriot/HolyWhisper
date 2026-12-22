@@ -19,6 +19,7 @@ import shutil
 import sys
 import threading
 import time
+import uuid
 
 try:
     import fcntl
@@ -67,6 +68,15 @@ def _job_dir(persistent_dir: str, task_id) -> str | None:
     if not isinstance(task_id, str) or not _TASK_ID.fullmatch(task_id):
         return None
     return os.path.join(parent_dir(persistent_dir), f"{JOB_DIR_PREFIX}{task_id}")
+
+
+def service_folder(persistent_dir: str) -> str:
+    """A folder for as long as this service runs, locked like a running job's, so a later startup removes it."""
+    task_id = str(uuid.uuid4())
+    folder = os.path.join(parent_dir(persistent_dir), f"{JOB_DIR_PREFIX}{task_id}")
+    os.makedirs(folder)
+    _hold(task_id, folder)
+    return folder
 
 
 def choose(chosen: str, persistent_temp_dir: str, persistent_dir: str) -> str:

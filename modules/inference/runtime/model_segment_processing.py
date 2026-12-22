@@ -33,14 +33,16 @@ def consume_segments(segments, info, task, *, preemption_check, progress_window=
     return raw_segments
 
 
-def consume_until_pause(segments, info, task, *, pause_pending, progress_window=None) -> tuple[list, bool]:
+def consume_until_pause(segments, info, task, *, pause_pending, progress_window=None, progress_from=0) -> tuple[list, bool]:
     """Consume segments until the stream ends or a pause is requested; ``(segments, paused)``.
 
     ``pause_pending`` is a non-blocking question -- has a priority task asked for this
     unit? -- so the caller can close the stream, release the worker channel, wait, and
     decode the rest afterwards (resumable_decode). Nothing waits while the stream is open.
+    ``progress_from`` is where the bar stood when the decode began, so it climbs from there.
     """
-    return _consume(segments, info, task, stop_when=pause_pending, progress_window=progress_window)
+    window = (*(progress_window or (0, 1)), progress_from)
+    return _consume(segments, info, task, stop_when=pause_pending, progress_window=window)
 
 
 def _consume(segments, info, task, *, before_each=None, stop_when=None, progress_window=None) -> tuple[list, bool]:
@@ -150,9 +152,9 @@ def _update_segment_progress(segment, seg_idx: int, info, task, *, window=(0, 1)
 
 
 def _segment_progress_pct(segment_end: float, duration: float, window=(0, 1)) -> int:
-    """Progress through the bar, with this call's ``(index, count)`` share of it applied."""
-    index, count = window
-    return int((index + min(segment_end / duration, 1.0)) / count * 100)
+    """Progress from where the decode began (0 unless ``window`` ends with it) to the ceiling, by ``(index, count)`` share."""
+    index, count, begin = (*window, 0)[:3]
+    return int(begin + (index + min(segment_end / duration, 1.0)) / count * (_MAX_PROGRESS - begin))
 
 
 def _maybe_log_segment_progress(segment, seg_idx: int, info, task):

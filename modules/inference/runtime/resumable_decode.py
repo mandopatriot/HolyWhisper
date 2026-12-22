@@ -303,6 +303,7 @@ def _consume(segments, info, consume: dict, progress_window) -> tuple:
         consume["task"],
         pause_pending=consume.get("pause_pending") or (lambda: False),
         progress_window=progress_window,
+        progress_from=consume.get("progress_from", 0),
     )
 
 

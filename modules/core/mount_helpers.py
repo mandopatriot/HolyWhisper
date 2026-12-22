@@ -6,6 +6,8 @@ import re
 import shutil
 import tempfile
 
+from modules.core import temp_sweep
+
 logger = logging.getLogger(__name__)
 
 
@@ -89,6 +91,7 @@ def _system_mount_roots() -> set[str]:
         "/root",
         "/home",
         tempfile.gettempdir(),
+        *temp_sweep.SHARED_ROOTS,
         "/sys/firmware",
     }
 

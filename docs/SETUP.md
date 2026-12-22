@@ -463,8 +463,6 @@ The UVR preload download stages temporary output inside the build cache (falling
 
 Legacy telemetry fallback remains multi-unit aware: when `hardware_util` is missing, per-unit values are resolved by unit ID/index from legacy NVIDIA arrays and Intel GPU/NPU keyed/indexed telemetry fields.
 
-First build exports model to INT8 (~5-10 min, ~4GB RAM).
-
 ## 3. Configuration & Device Selection
 
 The service utilizes **Autonomous Hardware Sensing**, but the engine and the device are two
@@ -560,6 +558,32 @@ volumes:
 ## SSD Protection
 
 If running on an SSD, consider adding a `tmpfs` mount to minimize write wear. See `docs/TUNING.md` for details.
+
+## Read-only root filesystem
+
+Optional. The container also runs with a read-only root filesystem, so nothing in it can change the
+image's files. It then writes only to the mounted folders and the temp folder. In
+`docker-compose.yml`, add one line to the service and keep the volumes and the `tmpfs` as they are:
+
+```yaml
+services:
+  whisper-pro-asr:
+    read_only: true
+    tmpfs:
+      - /tmp/whisper:size=2G,mode=1777
+    volumes:
+      - ./model_cache:/app/model_cache
+      - ./data:/app/data
+```
+
+With `docker run`, add `--read-only`.
+
+- `/tmp` can't be written then, so the libraries' temp files, and each upload over 1 MB while it
+  arrives, go to a folder in `/app/data/tmp`. The next start removes it. Vocal isolation needs the
+  most room there: see [Sizing Guidance](TUNING.md#sizing-guidance).
+- With `PUID` set, the log says at startup that `/app/.cache` couldn't be given to that user. That's
+  expected, and nothing is written there.
+- To keep the libraries' temp files somewhere else, mount a folder or a tmpfs at `/tmp`.
 
 ## Verify
 

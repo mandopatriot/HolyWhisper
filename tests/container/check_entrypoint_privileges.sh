@@ -127,11 +127,17 @@ start ep-link -e PUID=1000 -v "$work/data:/app/data" -v "$work/outside:/mnt/outs
 # A link to a folder isn't descended into either: /etc and what's in it keep root.
 [ "$(docker exec ep-link stat -c '%u' /etc /etc/hostname /etc/group | sort -u)" = "0" ] || fail "ep-link: chown went through a folder link"
 
+# (h) A read-only root filesystem: the service's folders resolve with only its own mounts writable.
+mkdir "$work/ro-data" "$work/ro-cache"
+output=$(docker run --rm --read-only --tmpfs /tmp/whisper:size=64M,mode=1777 -e PUID=1000 \
+	-v "$work/ro-data:/app/data" -v "$work/ro-cache:/app/model_cache" "$image" python3 -c "import modules.core.config" 2>&1) ||
+	fail "ep-readonly: $output"
+
 if [ "$failures" -gt 0 ]; then
 	echo "$failures entrypoint check(s) failed"
 	exit 1
 fi
-echo "Entrypoint privilege checks passed: plain, PUID/PGID, user:, groups, no caps, PUID=0, symlinks."
+echo "Entrypoint privilege checks passed: plain, PUID/PGID, user:, groups, no caps, PUID=0, symlinks, read-only root."
 
 # The same CI step checks UVR's real out-of-space path in the built image: the unit tests mock audio-separator.
 "$(dirname "$0")/check_uvr_export_failure.sh" "$image"

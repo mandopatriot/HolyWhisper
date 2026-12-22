@@ -252,15 +252,14 @@ def _resolve_video_file_as_path(form_data, request) -> str | None:
 
 
 def _record_audio_source_mode(mode_message: str) -> None:
-    """Log immediately (visible in the main/file log right away) and stash on
-    THREAD_CONTEXT so it can also be re-logged once task registration begins --
-    this function runs in the async route handler, before early_task_registration(),
+    """Stash the audio-source decision on THREAD_CONTEXT, to be logged once the task is registered.
+
+    This function runs in the async route handler, before early_task_registration(),
     so LogBufferHandler (dashboard per-task "Execution Logs") can't capture it yet:
     it keys its buffer by task_id/registration_thread_id, neither of which exists
     until the worker thread enters early_task_registration(). worker_context/
     apply_worker_context_from_dict carries this value into that later point (see
-    asr.py/detect.py's _perform_*_task, which re-log it right after entering)."""
-    logger.info("[System] %s", mode_message)
+    asr.py/detect.py's _perform_*_task, which log it right after entering)."""
     utils.THREAD_CONTEXT.audio_source_mode = mode_message
 
 
@@ -350,7 +349,7 @@ def apply_worker_context_from_dict(worker_context: dict) -> None:
 
 
 def log_audio_source_mode(worker_context: dict) -> None:
-    """Re-log the audio-source decision (made earlier, before task registration
+    """Log the audio-source decision (made earlier, before task registration
     existed) now that a task_id/registration_thread_id exists -- only now can
     LogBufferHandler capture it into the dashboard's per-task "Execution Logs".
     Call this right after entering early_task_registration()."""
@@ -365,10 +364,13 @@ async def finish_request_cleanup(request, token, log_complete) -> None:
 
     It ran on the event loop, so after a remove hung past that cap (a stalled disk or network
     mount) the middleware retried the same remove there and stalled the whole API.
+
+    A request without files asks for no thread: waiting jobs can hold them all, and /health has to answer then.
     """
     try:
-        with anyio.move_on_after(30, shield=True):
-            await anyio.to_thread.run_sync(utils.cleanup_tracked_files, request, abandon_on_cancel=True)
+        if request.state.tracked_files:
+            with anyio.move_on_after(30, shield=True):
+                await anyio.to_thread.run_sync(utils.cleanup_tracked_files, request, abandon_on_cancel=True)
     finally:
         utils.REQUEST_TRACKED_FILES_VAR.reset(token)
         log_complete()

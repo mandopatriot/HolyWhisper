@@ -343,7 +343,7 @@ def test_preprocess_audio_with_chunking_progress_metadata(prep_manager):
     assert (orig_sep_file.call_args, start_args[0], end_args[0], "1/3 segments" in start_args[1], "1/3 segments" in end_args[1]) == (
         mock.call("test.wav", None),
         5,
-        6,
+        23,
         True,
         True,
     )
