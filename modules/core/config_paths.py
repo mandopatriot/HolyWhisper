@@ -75,10 +75,18 @@ def _within_range(value: float, minimum: float | None, maximum: float | None) ->
     return maximum is None or value <= maximum
 
 
+def switch_word(value: object) -> bool | None:
+    """True for ``true``, ``1``, ``yes`` or ``on``, False for ``false``, ``0``, ``no`` or ``off``, in any case, else None."""
+    word = str(value).strip().lower()
+    if word in ("true", "1", "yes", "on"):
+        return True
+    return False if word in ("false", "0", "no", "off") else None
+
+
 def bool_env(name: str, default: bool) -> bool:
-    """Whether a switch is on: ``true``, ``1``, ``yes`` or ``on``, in any case. Any other value it is set to is off."""
+    """Whether a switch is on, by :func:`switch_word`. Any other value it is set to is off."""
     raw = os.environ.get(name)
-    return default if raw is None else raw.strip().lower() in ("true", "1", "yes", "on")
+    return default if raw is None else switch_word(raw) is True
 
 
 def _temp_min_free_mb() -> int:

@@ -13,6 +13,7 @@ from starlette.datastructures import FormData
 from starlette.requests import Request
 
 from modules.api.routes import asr
+from modules.core import config_paths
 
 _CONFIG = "modules.core.config"
 _SEGMENTS = "modules.core.config_segmentation"
@@ -69,3 +70,13 @@ def test_word_highlighting_takes_the_same_words_and_a_request_wins(setting, aske
     request = Request({"type": "http", "path": "/asr", "query_string": f"subtitle_highlight_words={asked}".encode(), "headers": []})
     with mock.patch.dict(os.environ, {"SUBTITLE_HIGHLIGHT_WORDS": setting}):
         assert asr.get_request_params(request, FormData())["subtitle_highlight_words"] is expected
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [("true", True), (" On ", True), ("YES", True), ("1", True), ("false", False), ("Off", False), ("no", False), ("0", False)]
+    + [(value, None) for value in ("", None, "auto", "2", "enabled")],
+)
+def test_a_switch_word_is_on_off_or_neither(value, expected):
+    """What neither switches on nor off is left to the caller."""
+    assert config_paths.switch_word(value) is expected
