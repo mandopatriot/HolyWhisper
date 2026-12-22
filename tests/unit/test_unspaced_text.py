@@ -120,7 +120,17 @@ def test_thai_that_fits_a_line_breaks_at_its_spaces_only():
     assert unspaced_text.split(text, 42)[0] == text.split()
 
 
-@pytest.mark.parametrize("text, width", [("今日は、", 10.5), ("￥５", 5.25), ("iPhone", 6), ("é…", 2), ("ที่นี่", 2 * 19 / 16), ("한국", 2)])
+@pytest.mark.parametrize(
+    "text, width",
+    [
+        ("今日は、", 10.5),
+        ("￥５", 5.25),
+        ("iPhone", 6),
+        ("é…", 2),
+        ("ที่นี่", 2 * 19 / 16),
+        ("한국", 2),
+    ],
+)
 def test_width_counts_full_width_characters_as_wider_and_thai_marks_not_at_all(text, width):
     """16 full-width or 35 Thai characters make a line of 42; Korean and Latin count as before."""
     assert unspaced_text.width(text) == width
