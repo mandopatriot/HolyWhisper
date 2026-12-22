@@ -18,12 +18,7 @@ logger = logging.getLogger(__name__)
 
 def _layout_words(raw: str):
     """``True`` or ``False`` when set so; ``None`` for ``auto`` (and anything else)."""
-    value = str(raw or "").strip().lower()
-    if value in ("true", "1", "yes"):
-        return True
-    if value in ("false", "0", "no"):
-        return False
-    return None
+    return config_paths.switch_word(raw)
 
 
 def _readability(raw: str) -> frozenset[str]:
