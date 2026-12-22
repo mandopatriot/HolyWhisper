@@ -254,7 +254,7 @@ function _buildHistoryCardData(h, i) {
         safeFilename: escapeHtml(_resolveHistoryFilename(h)),
         isAsrLike,
         finalSrt,
-        speed: _historySpeedText(h),
+        speedTag: _historySpeedTag(h),
         statusMeta,
         langBadge: _historyLanguageBadge(result),
         typeIcon: isAsrLike ? 'record_voice_over' : 'translate',
@@ -292,6 +292,14 @@ function _warnIfMissingHistoryText(result, id, item) {
     if (!result.text) {
         console.warn('[Dashboard] History item missing result.text:', id, item);
     }
+}
+
+// A language detection only reads samples, so the film's whole length says nothing about its speed.
+function _historySpeedTag(h) {
+    if (_taskFieldLower(h, 'type').includes('language detection')) {
+        return '';
+    }
+    return `<span class="meta-tag" title="Transcription Speed"><span class="material-icons-sharp" style="font-size:12px">speed</span>Speed: ${_historySpeedText(h)}</span>`;
 }
 
 function _historySpeedText(h) {
@@ -465,7 +473,7 @@ function _renderHistoryCardHtml(card) {
                         <span class="meta-tag"><span class="material-icons-sharp" style="font-size:12px">movie</span>${formatDur(card.h.video_duration)}</span>
                         <span class="meta-tag" title="Processing Time"><span class="material-icons-sharp" style="font-size:12px">timer</span>Took: ${formatDur(card.processingDuration)}</span>
                         <span class="meta-tag" title="Queue Time"><span class="material-icons-sharp" style="font-size:12px">hourglass_empty</span>Queue: ${formatDur(card.queueDuration)}</span>
-                        <span class="meta-tag" title="Transcription Speed"><span class="material-icons-sharp" style="font-size:12px">speed</span>Speed: ${card.speed}</span>
+                        ${card.speedTag}
                         ${card.hwTag}
                         <span class="meta-tag" title="Processed Segments"><span class="material-icons-sharp" style="font-size:12px">segment</span>Segments: ${card.segmentsCount}</span>
                     </div>

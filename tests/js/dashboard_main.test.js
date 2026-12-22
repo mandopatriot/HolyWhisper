@@ -748,6 +748,20 @@ describe("main.js", () => {
     expect(audit).toContain("No audio source provided");
   });
 
+  it("shows no speed for a language detection, which only reads samples of the film", () => {
+    const job = { task_id: "card", filename: "film.mkv", completed_at: "now", status: "completed", video_duration: 3600, active_elapsed_sec: 12, result: {}, logs: [] };
+    const cardOf = (type) => {
+      evalInContext(context, `fullTaskHistory = ${JSON.stringify([{ ...job, type }])}`);
+      context.renderHistory();
+      return dom.window.document.getElementById("history-list").textContent;
+    };
+    expect(cardOf("Transcription")).toContain("Speed: 300.0x");
+    for (const type of ["Language Detection", "Language Detection (Coalesced)"]) {
+      expect(cardOf(type)).toContain("Took:");
+      expect(cardOf(type)).not.toContain("Speed");
+    }
+  });
+
   it("renders slot suffix for history hardware when multiple units of the same family exist", () => {
     evalInContext(
       context,
