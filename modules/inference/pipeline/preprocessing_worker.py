@@ -31,6 +31,7 @@ at its next chunk. A plain request/response call would have silently dropped pre
 """
 
 import contextlib
+import gc
 import importlib
 import logging
 import os
@@ -201,6 +202,9 @@ def _separate(
             utils.THREAD_CONTEXT.job_temp_dir = None
             if abort.is_set():  # the request stopped waiting, so its folder may have gone before this thread's last file
                 importlib.import_module("modules.core.job_temp").remove_orphan(job_dir)
+            # A long film gets a separator of its own, which refers to itself, so only a collection takes it off the card.
+            gc.collect()
+            utils.clear_gpu_cache()
 
     thread = threading.Thread(target=_run, name="uvr-separate", daemon=True)
     thread.start()
