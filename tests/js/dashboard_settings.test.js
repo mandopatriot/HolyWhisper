@@ -180,14 +180,29 @@ describe("dashboard settings", () => {
     expect(opts.headers["X-API-Key"]).toBe("regular_key");
   });
 
+  it("saveSettings keeps the server's value of a slider nobody moved, with only the API key typed in", async () => {
+    const saved = [];
+    fetchMock.mockImplementation(async (_url, { method, headers, body }) => {
+      if (method === "POST") saved.push(JSON.parse(body));
+      return headers["X-API-Key"] ? { ok: true, json: async () => ({ TELEMETRY_RETENTION_HOURS: 72, LOG_RETENTION_DAYS: 30 }) } : { ok: false, status: 401 };
+    });
+    await context.loadRetentionSettings(); // the tab opens before a key is typed in
+    dom.window.document.getElementById("api-key-input").value = "made-up";
+    const moved = dom.window.document.getElementById("log-retention-range");
+    moved.value = "14";
+    moved.dataset.userEdited = "1";
+    await context.saveSettings();
+    expect(saved).toEqual([{ telemetry_retention_hours: 72, log_retention_days: 14 }]);
+  });
+
   it("saveSettings alerts with the status code on a non-OK response", async () => {
-    fetchMock.mockResolvedValueOnce({ ok: false, status: 403 });
+    fetchMock.mockResolvedValue({ ok: false, status: 403 });
     await context.saveSettings();
     expect(alerts.some((msg) => msg.includes("Failed to save settings (403)"))).toBe(true);
   });
 
   it("saveSettings alerts on a network/fetch rejection", async () => {
-    fetchMock.mockRejectedValueOnce(new Error("network down"));
+    fetchMock.mockRejectedValue(new Error("network down"));
     await context.saveSettings();
     expect(alerts.some((msg) => msg.includes("Failed to save settings: Error: network down"))).toBe(true);
   });

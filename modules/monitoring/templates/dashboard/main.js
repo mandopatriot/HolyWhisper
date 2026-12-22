@@ -152,6 +152,8 @@ function _applyRetentionSlider(rangeId, labelId, value, suffix) {
 
 async function saveSettings() {
     persistDashboardApiKeys();
+    // A slider nobody moved may still show the page's default, when no key was typed in as the tab opened.
+    await loadRetentionSettings();
     const telemetryHours = document.getElementById('retention-range').value;
     const logDays = document.getElementById('log-retention-range').value;
     try {
