@@ -10,6 +10,7 @@ from modules.core import config_short_first
 from modules.inference import scheduler
 from modules.inference.runtime import model_manager
 from tests.integration.concurrency.concurrency_fixtures import create_test_wav_file
+from tests.polling_helpers import poll_until
 
 
 @pytest.mark.parametrize(("mode", "expected"), [("off", [5, 4, 2]), ("queue", [5, 2, 4])])
@@ -30,8 +31,7 @@ def test_a_short_upload_goes_ahead_of_the_waiting_film(client, monkeypatch, tmp_
             files = {"audio_file": (f"{seconds}.wav", audio.read(), "audio/wav")}
         answers.append(pool.submit(client.post, "/asr?language=en", files=files))
         if seconds != 5:
-            with scheduler.STATE.cond:
-                assert scheduler.STATE.cond.wait_for(lambda: scheduler.STATE.queued_sessions == len(answers) - 1, timeout=20)
+            assert poll_until(lambda: scheduler.STATE.queued_sessions == len(answers) - 1, timeout=20)
 
     def _transcribe(path, **_call):
         with wave.open(path, "rb") as wav:

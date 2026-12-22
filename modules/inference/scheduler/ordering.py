@@ -142,6 +142,4 @@ def _is_matching_priority_task(task, is_priority: bool) -> bool:
 
 
 def _is_waiting_for_hardware(task: dict) -> bool:
-    # A short request without a language takes a unit twice, and it's "post-processing" in between.
-    waiting = {"initializing", "queued", "post-processing"} if task.get("short") else {"initializing", "queued"}
-    return task.get("status") in waiting and not task.get("unit_id")
+    return task.get("status") in {"initializing", "queued"} and not task.get("unit_id")
