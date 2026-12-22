@@ -279,6 +279,19 @@ def test_intel_engine_transcribe_failure_raises():
         list(segments)
 
 
+def test_a_failed_speech_scan_decodes_the_audio_instead_of_returning_no_lines():
+    """The detector itself raises: the film is decoded unmasked, not answered as one without speech."""
+    engine = _make_intel_engine()
+    line = Namespace(start_ts=0.0, end_ts=1.0, text=" Hello.")
+    engine.pipeline.generate.return_value = Namespace(chunks=[line], language="en", words=None)
+    broken = mock.Mock(side_effect=MemoryError("detector down"))
+    with mock.patch("modules.inference.pipeline.vad.lazy_import_vad", return_value=(broken, mock.Mock(), mock.Mock())):
+        segments, info = engine.transcribe(np.ones(16000 * 2, dtype=np.float32), language="en", vad_filter=True)
+        texts = [segment.text.strip() for segment in segments]
+    assert texts == ["Hello."]
+    assert info.duration == 2.0
+
+
 def test_intel_engine_apply_vad_failure_returns_full_audio():
     """VAD failures should fall back to returning the original audio length."""
     engine = _make_intel_engine()

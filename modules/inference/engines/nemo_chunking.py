@@ -82,14 +82,22 @@ def clips_from_kwargs(clip_timestamps: Any, duration: float) -> list | None:
 
 
 def speech_spans(audio: np.ndarray, vad_parameters: dict | None) -> list:
-    """Silero's speech regions, with the request's threshold and pause length where it gave them."""
+    """Silero's speech regions, with the request's threshold and pause length where it gave them.
+
+    The whole audio when the scan itself fails: no regions would decode nothing.
+    """
     params = vad_parameters or {}
-    regions = vad.get_speech_timestamps(
-        audio,
-        params.get("threshold", config.VAD_THRESHOLD),
-        params.get("min_silence_duration_ms", config.VAD_MIN_SILENCE_DURATION_MS),
-        config.VAD_SPEECH_PAD_MS,
-    )
+    try:
+        regions = vad.get_speech_timestamps(
+            audio,
+            params.get("threshold", config.VAD_THRESHOLD),
+            params.get("min_silence_duration_ms", config.VAD_MIN_SILENCE_DURATION_MS),
+            config.VAD_SPEECH_PAD_MS,
+            strict=True,
+        )
+    except vad.SpeechScanError as e:
+        logger.warning("[NeMo] The speech scan failed, decoding all of the audio: %s", e)
+        return [(0.0, len(audio) / SAMPLE_RATE)]
     if not regions:
         logger.info("[NeMo] VAD found no speech in %.1fs of audio", len(audio) / SAMPLE_RATE)
     return [(float(region["start"]), float(region["end"])) for region in regions]

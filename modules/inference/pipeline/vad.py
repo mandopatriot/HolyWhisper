@@ -226,14 +226,20 @@ def _build_ffmpeg_decode_cmd(
     return cmd
 
 
-def get_speech_timestamps(audio, threshold=0.35, min_silence_duration_ms=500, speech_pad_ms=500):
+class SpeechScanError(RuntimeError):
+    """The speech scan itself failed, which is not the same as finding no speech."""
+
+
+def get_speech_timestamps(audio, threshold=0.35, min_silence_duration_ms=500, speech_pad_ms=500, *, strict=False):
     """
     Identify regions of active speech within a numpy audio buffer (16kHz mono).
     Returns a list of dictionaries with 'start' and 'end' keys in seconds.
+    A scan that fails returns an empty list too, unless ``strict``: then it raises
+    SpeechScanError, for a caller that decodes only what the scan found and would lose the film.
     """
     fw_get_vad_ts, vad_opts_class, _ = lazy_import_vad()
     if fw_get_vad_ts is None:
-        return []
+        return _no_regions("faster-whisper, which runs the speech scan, is not installed", strict)
 
     try:
         # Configure VAD options
@@ -246,21 +252,29 @@ def get_speech_timestamps(audio, threshold=0.35, min_silence_duration_ms=500, sp
         # Convert sample counts (at 16kHz) to seconds
         return [{"start": round(ts["start"] / 16000, 3), "end": round(ts["end"] / 16000, 3)} for ts in speech_ts]
     except _ANY_EXCEPTION as e:
-        logger.warning("[VAD] Unified segment analysis failed: %s", e)
-        return []
+        return _no_regions(e, strict)
+
+
+def _no_regions(failure: Exception | str, strict: bool) -> list:
+    """What a failed scan gives its caller: the error when it asked for it, else an empty list and a warning."""
+    if strict:
+        raise SpeechScanError(str(failure))
+    logger.warning("[VAD] Unified segment analysis failed: %s", failure)
+    return []
 
 
 def get_speech_timestamps_from_path(audio_path, threshold=0.35, **kwargs):
     """Helper to run VAD directly on a file path."""
-    # kwargs can contain: min_silence_duration_ms, speech_pad_ms, start_offset, duration
+    # kwargs can contain: min_silence_duration_ms, speech_pad_ms, start_offset, duration, strict
     min_silence = kwargs.get("min_silence_duration_ms", 500)
     speech_pad = kwargs.get("speech_pad_ms", 500)
     start_offset = kwargs.get("start_offset")
     duration = kwargs.get("duration")
+    strict = bool(kwargs.get("strict"))
 
     try:
         audio = decode_audio(audio_path, start_offset=start_offset, duration=duration)
-        results = get_speech_timestamps(audio, threshold, min_silence, speech_pad)
+        results = get_speech_timestamps(audio, threshold, min_silence, speech_pad, strict=strict)
         # If we had an offset, we must shift the results back to the original timeline
         if start_offset:
             for ts in results:
@@ -268,5 +282,7 @@ def get_speech_timestamps_from_path(audio_path, threshold=0.35, **kwargs):
                 ts["end"] += start_offset
         return results
     except (ImportError, RuntimeError, process_exec.CommandExecutionError, process_exec.CommandTimeoutError, OSError, ValueError) as e:
+        if strict:
+            raise SpeechScanError(str(e)) from e
         logger.exception("[VAD] File decoding failed: %s", e)
         return []

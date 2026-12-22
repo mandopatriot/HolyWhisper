@@ -396,13 +396,21 @@ def _after(spans: list, last_end: float) -> list:
 
 
 def _speech_after(processed_path: str, start: float, duration: float) -> list:
-    """The decode VAD's speech regions from ``start`` to the end of the file, padded."""
-    regions = vad.get_speech_timestamps_from_path(
-        processed_path,
-        vad_threshold.current(),
-        min_silence_duration_ms=config.VAD_MIN_SILENCE_DURATION_MS,
-        speech_pad_ms=config.VAD_SPEECH_PAD_MS,
-        start_offset=start,
-        duration=max(duration - start, 0.0) or None,
-    )
+    """The decode VAD's speech regions from ``start`` to the end of the file, padded.
+
+    All of it when the scan itself fails: no regions would end the decode at the pause.
+    """
+    try:
+        regions = vad.get_speech_timestamps_from_path(
+            processed_path,
+            vad_threshold.current(),
+            min_silence_duration_ms=config.VAD_MIN_SILENCE_DURATION_MS,
+            speech_pad_ms=config.VAD_SPEECH_PAD_MS,
+            start_offset=start,
+            duration=max(duration - start, 0.0) or None,
+            strict=True,
+        )
+    except vad.SpeechScanError as e:
+        logger.warning("[ASR] The speech scan failed on resuming at %.2fs, decoding the rest of the file: %s", start, e)
+        return [{"start": start, "end": duration}]
     return [{"start": float(r["start"]), "end": float(r["end"])} for r in regions]
