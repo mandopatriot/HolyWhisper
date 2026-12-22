@@ -228,10 +228,7 @@ class IsolatedPreprocessor:
             logger.warning("[Isolated] UVR %s worker died (%s); retrying once on a fresh worker.", self._device_type, exc)
             self._handle = None
             self._state_cache = {"loaded": False, "providers": []}
-            # The retry starts separation from the beginning, and a progress update lower than the
-            # task's current one is ignored, so the bar would freeze at the pre-crash value. A
-            # metadata write isn't checked that way.
-            scheduler.update_task_metadata(progress=0)
+            # The retry starts from the beginning; the bar holds where it was until the retry passes it.
             return self._separate_once(audio_path, force, yield_cb, stage)
 
     def _separate_once(self, audio_path, force, yield_cb, stage):

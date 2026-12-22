@@ -1,9 +1,10 @@
 """Task-registry mutation helpers used by the scheduler module."""
 
+import contextlib
 import logging
 import threading
 import time
-from typing import Any
+from typing import Any, Iterator
 
 from modules.core import config, job_temp, logging_setup, utils
 
@@ -143,6 +144,25 @@ def update_task_progress(state: Any, progress: int | float | None, stage: str | 
     if stage and sample_temp:
         # Each stage is a point to sample the job's temp use (logged as its peak when it ends).
         job_temp.sample(task_id, utils.get_tracked_files(), config.TEMP_DIR)
+
+
+def task_progress(state: Any) -> int | float:
+    """The current task's percentage, 0 when it has none."""
+    task_id = getattr(utils.THREAD_CONTEXT, "task_id", None)
+    thread_id = getattr(utils.THREAD_CONTEXT, "registration_thread_id", None) or threading.get_ident()
+    with state.task_registry_lock:
+        return state.task_registry.get(_find_target_key(state, task_id, thread_id), {}).get("progress") or 0
+
+
+@contextlib.contextmanager
+def stage_only() -> Iterator[None]:
+    """A step inside a bigger job, with a 0-95 count of its own: its updates change the stage, not the job's percentage."""
+    before = getattr(utils.THREAD_CONTEXT, "stage_only", False)
+    utils.THREAD_CONTEXT.stage_only = True
+    try:
+        yield
+    finally:
+        utils.THREAD_CONTEXT.stage_only = before
 
 
 def _find_target_key(state: Any, task_id: str | None, thread_id: int) -> str | int | None:

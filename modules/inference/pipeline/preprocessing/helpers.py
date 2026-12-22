@@ -250,6 +250,10 @@ def _resolve_chunk_progress_context():
     return chunk_paths_len, sched, chunk_idx
 
 
+#: Isolation's part of the job's bar, 5-60%: it took 42-71% of the time of the jobs measured (Arc A380, RTX 5080, CPU).
+_ISOLATION_FROM, _ISOLATION_SPAN = 5.0, 55.0
+
+
 def _compute_chunk_progress(
     start_phase: bool,
     chunk_idx: int,
@@ -257,13 +261,8 @@ def _compute_chunk_progress(
     chunk_dur: float,
     audio_dur_val: float,
 ):
-    if start_phase:
-        processed_dur = min((chunk_idx - 1) * chunk_dur, audio_dur_val)
-        pct = 5.0 + (float(chunk_idx - 1) / chunk_paths_len) * 5.0
-        return processed_dur, pct
-    processed_dur = min(chunk_idx * chunk_dur, audio_dur_val)
-    pct = 5.0 + (float(chunk_idx) / chunk_paths_len) * 5.0
-    return processed_dur, pct
+    done = chunk_idx - 1 if start_phase else chunk_idx
+    return min(done * chunk_dur, audio_dur_val), _ISOLATION_FROM + done / chunk_paths_len * _ISOLATION_SPAN
 
 
 def _run_thread_yield_cb():

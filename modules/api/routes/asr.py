@@ -17,6 +17,7 @@ from modules.api.support import request_utils as routes_utils
 from modules.api.support.local_path import normalize_bazarr_request_params
 from modules.api.support.translation_guard import checked_for_translation
 from modules.core import languages, utils
+from modules.inference import scheduler
 from modules.inference.pipeline import language_detection, selective_isolation
 from modules.inference.runtime import model_manager
 from modules.inference.runtime.concurrency import _check_preemption
@@ -435,7 +436,8 @@ def _detect_lang_if_needed(lang: Optional[str], path: str) -> Optional[str]:
         model_manager.update_task_progress(0, "Language Detection")
         logger.info("[LD] Running language detection on post-FFmpeg audio")
         logger.debug("[LD] Post-FFmpeg audio: %s", path)
-        res = language_detection.run_voting_detection(path, model_manager)
+        with scheduler.stage_only():
+            res = language_detection.run_voting_detection(path, model_manager)
         loggable = {k: v for k, v in res.items() if k != "logs"}
         logger.info("LD Response JSON: %s", json.dumps(loggable, ensure_ascii=False, indent=None))
         return res.get("detected_language")

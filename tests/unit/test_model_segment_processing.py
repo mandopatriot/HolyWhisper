@@ -91,13 +91,15 @@ def test_a_progress_window_confines_one_call_to_its_share_of_the_bar():
     ):
         model_segment_processing.consume_segments(segments, info, "transcribe", preemption_check=lambda: None, progress_window=(1, 2))
 
-    assert [call.args[0] for call in mock_progress.call_args_list] == [75, 95]
+    assert [call.args[0] for call in mock_progress.call_args_list] == [71, 95]
 
 
-def test_without_a_window_progress_is_the_whole_bar():
-    """The single-call path is unchanged: a segment at the end of the file is at the cap."""
-    assert model_segment_processing._segment_progress_pct(10.0, 10.0) == 100
-    assert model_segment_processing._segment_progress_pct(2.5, 10.0) == 25
+def test_the_decode_climbs_from_where_it_began_to_the_ceiling():
+    """A segment at the end of the file is at the ceiling, and one at the start is where the bar already stood."""
+    assert model_segment_processing._segment_progress_pct(10.0, 10.0) == 95
+    assert model_segment_processing._segment_progress_pct(2.5, 10.0) == 23
+    assert model_segment_processing._segment_progress_pct(0.0, 10.0, (0, 1, 60)) == 60
+    assert model_segment_processing._segment_progress_pct(5.0, 10.0, (0, 1, 61)) == 78
 
 
 def _quiet(monkeypatch):

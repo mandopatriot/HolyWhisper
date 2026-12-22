@@ -509,7 +509,17 @@ def record_task_failure(msg: str, code: int = 400, context: str = "Task") -> Non
 
 def update_task_progress(progress, stage=None, *, sample_temp=True):
     """Updates progress percentage and stage."""
+    if getattr(utils.THREAD_CONTEXT, "stage_only", False):
+        progress = None
     scheduler_task_helpers.update_task_progress(STATE, progress, stage=stage, sample_temp=sample_temp)
+
+
+def task_progress():
+    """The current task's percentage."""
+    return scheduler_task_helpers.task_progress(STATE)
+
+
+stage_only = scheduler_task_helpers.stage_only
 
 
 def increment_active_session():

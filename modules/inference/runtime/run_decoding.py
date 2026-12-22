@@ -29,6 +29,7 @@ the call is the plain whole-file one it always was.
 import logging
 
 from modules.core import whisper_family
+from modules.inference import scheduler
 from modules.inference.runtime import gap_recheck, resumable_decode, speech_clips
 
 logger = logging.getLogger(__name__)
@@ -44,6 +45,7 @@ def decode(model, processed_path: str, runs: list, *, options: dict, consume: di
     padded spans that were decoded, for gap filling to treat as covered; ``info`` is the
     dominant call's.
     """
+    consume = {**consume, "progress_from": scheduler.task_progress()}  # where the decode's part of the bar starts
     clips = speech_clips.pad([region for run in runs for region in run["regions"]])
     groups = _grouped(runs, clips)
     if len(groups) <= 1:
