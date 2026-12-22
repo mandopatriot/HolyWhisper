@@ -109,8 +109,8 @@ function handleTelemetryPurgeSuccess() {
     renderCharts();
 }
 
-function onAdminApiKeyChanged() {
-    // On a fresh page load the admin key is empty, so the settings-tab GET made
+function onKeyChanged() {
+    // On a fresh page load no key is typed in, so the settings-tab GET made
     // by showTab('settings') 401s and the sliders keep their HTML-default values
     // -- silently entering the key afterward never re-fetches, so Save could
     // overwrite real server settings with those defaults. Re-load once a key is

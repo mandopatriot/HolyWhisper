@@ -262,9 +262,9 @@ graph TD
 
 ### 2. Dual-Tier Authentication & Anti-CSRF
 
-- **`API_KEY`**: Authenticates general API usage (`/asr`, `/detect-language`, `/status`, `/history`).
-- **`ADMIN_API_KEY`**: Distinct, explicitly configured credential for administrative endpoints (`/system/settings`, `/system/history/clear`, `/system/telemetry/clear`, `/system/cleanup`, `/logs/download`). Does not fall back to `API_KEY`.
-- **Anti-CSRF Origin Validation**: In unauthenticated/local setups, state-modifying administrative endpoints require Origin or Referer and verify the value against the request host or CORS allowlist. Missing both headers, or a cross-origin mismatch, returns `403` to prevent browser drive-by data destruction.
+- **`API_KEY`**: Authenticates general API usage (`/asr`, `/detect-language`, `/status`), and the administrative endpoints when `ADMIN_API_KEY` isn't set.
+- **`ADMIN_API_KEY`**: Distinct, explicitly configured credential for administrative endpoints (`/history`, `/system/tasks/{task_id}`, `/system/settings`, `/system/history/clear`, `/system/telemetry/clear`, `/system/cleanup`, `/logs/download`). With it set, `API_KEY` doesn't open them.
+- **Anti-CSRF Origin Validation**: With neither key set, the administrative endpoints require Origin or Referer and verify the value against the request host or CORS allowlist. Missing both headers, or a cross-origin mismatch, returns `403` to prevent browser drive-by data destruction.
 
 ### 3. Parameter Hardening
 

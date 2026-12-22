@@ -55,6 +55,26 @@ test.describe("Dashboard settings tab", () => {
     expect(events.settingsSaves.length).toBe(0);
   });
 
+  // Save sends both sliders, so they must show the server's values once a key opens the settings.
+  for (const field of ["api-key-input", "admin-api-key-input"]) {
+    test(`reads the retention settings again when a key is typed into ${field}`, async ({ page }) => {
+      await page.route("**/system/settings", (route) => {
+        const opened = route.request().headers()["x-api-key"] === "typed_key";
+        const settings = { TELEMETRY_RETENTION_HOURS: 48, LOG_RETENTION_DAYS: 14 };
+        return route.fulfill(opened ? { json: settings } : { status: 401, json: { error: "Unauthorized" } });
+      });
+      await page.goto("/dashboard");
+      await page.click("#tab-settings");
+      await expect(page.locator("#retention-range")).toHaveValue("24");
+
+      await page.locator(`#${field}`).fill("typed_key");
+      await page.locator(`#${field}`).press("Tab");
+
+      await expect(page.locator("#retention-label")).toHaveText("48h");
+      await expect(page.locator("#log-retention-label")).toHaveText("14d");
+    });
+  }
+
   test("sends the entered API key as X-API-Key when saving configuration", async ({ page, request }) => {
     await page.goto("/dashboard");
     await page.click("#tab-settings");

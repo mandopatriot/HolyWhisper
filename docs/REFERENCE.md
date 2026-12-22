@@ -470,8 +470,8 @@ The service is highly tunable via environment variables in `docker-compose.yml`.
 | `SEGMENT_RUN_MIN_SWITCH_SHARE` | `0.2` | On a short clip the bar above is the lesser of the seconds and this share of the labelled speech: half of a five-second file is not a slip, and the six code-switched fixtures are exactly that shape. Only reaches files with under 15 s of speech. |
 | `SEGMENT_CLIP_MERGE_GAP_SEC` | `0.3` | Rejoin regions split by a pause shorter than this. Silero splits at breaths inside an utterance, and those sub-second fragments are where language detection is least reliable. Raising it past ~0.4s starts merging genuinely different languages into one clip. |
 | **Security & Access Control** | | |
-| `API_KEY` / `WHISPER_API_KEY` | *(empty)* | Optional API key to authenticate transcription, language-ID, and telemetry API routes. |
-| `ADMIN_API_KEY` | *(empty)* | Distinct admin API key for `/system/settings`, log downloads, and telemetry purge. Must be set explicitly; does not fall back to `API_KEY`. |
+| `API_KEY` / `WHISPER_API_KEY` | *(empty)* | Optional API key to authenticate transcription, language-ID, and telemetry API routes, and everything `ADMIN_API_KEY` covers when that one isn't set. Leave it empty when Bazarr uses the server, since Bazarr can't send a key. |
+| `ADMIN_API_KEY` | *(empty)* | Distinct admin API key for task history and detail, `/system/settings`, log downloads, and the clearing routes. With it set, `API_KEY` doesn't open them. |
 | `CORS_ORIGINS` | *(empty)* | Comma-separated list of allowed CORS origins (e.g. `http://localhost:3000`). |
 | `CORS_ALLOW_ALL` | `false` | Enables wildcard CORS (`*`). Defaults to `false` for cross-origin security. |
 

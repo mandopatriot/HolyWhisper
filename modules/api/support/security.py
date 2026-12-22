@@ -109,20 +109,21 @@ def verify_api_request(request: Request) -> Optional[tuple[str, int]]:
 MISSING_API_KEY_WARNING = (
     "[Security] API_KEY is not set: /status, /analytics (and their /system aliases), the "
     "transcription routes (/asr, /v1/audio/*) and language detection (/detect-language, /detectlang) "
-    "are reachable without authentication. Set API_KEY before publishing the service beyond localhost."
+    "are reachable without authentication, so keep the port on your own network. Setting API_KEY closes them "
+    "to every client that sends no key, and Bazarr can't send one."
 )
 MISSING_ADMIN_KEY_WARNING = (
-    "[Security] ADMIN_API_KEY is not set: settings, purge and log-download routes (and task history "
-    "and detail, unless API_KEY is set) are guarded only by an Origin/Referer check, which is not "
-    "authentication. Set ADMIN_API_KEY before publishing the service beyond localhost."
+    "[Security] Neither ADMIN_API_KEY nor API_KEY is set: settings, purge and log-download routes, task "
+    "history and detail are guarded only by an Origin/Referer check, which is not authentication. Set "
+    "ADMIN_API_KEY before publishing the service beyond localhost. Bazarr works on without a key then."
 )
 
 
 def log_unauthenticated_exposure_warning() -> None:
-    """Warn at startup for each optional key that is unset, naming the routes it leaves open."""
+    """Warn at startup about the routes that no key guards, naming the key to set."""
     if not get_api_key():
         logger.warning(MISSING_API_KEY_WARNING)
-    if not get_admin_api_key():
+    if not get_api_key() and not get_admin_api_key():
         logger.warning(MISSING_ADMIN_KEY_WARNING)
 
 
@@ -159,10 +160,9 @@ def api_key_rejection_response(request: Request) -> Optional[JSONResponse]:
 
 
 def verify_admin_request(request: Request) -> Optional[tuple[str, int]]:
-    """
-    Verify administrative request.
-    If ADMIN_API_KEY is configured, checks token.
-    If no key is configured, verifies anti-CSRF headers / origin.
+    """Verify a request for the settings, the log download, the clearing routes, or task history and detail.
+
+    ADMIN_API_KEY when that is set, otherwise API_KEY when that is set, otherwise the same-origin check.
     """
     admin_key = get_admin_api_key()
     if admin_key:
@@ -171,20 +171,9 @@ def verify_admin_request(request: Request) -> Optional[tuple[str, int]]:
             return ("Unauthorized: Valid Admin API key required", 401)
         return None
 
-    return _verify_csrf_origin(request)
-
-
-def verify_task_data_request(request: Request) -> Optional[tuple[str, int]]:
-    """Verify a request for task history or detail (transcripts, logs, caller details).
-
-    The admin key when ADMIN_API_KEY is set, otherwise API_KEY when that is set (as these routes
-    had before they moved behind the admin check), otherwise the same-origin check. So the
-    protection is never weaker than with API_KEY alone.
-    """
-    if get_admin_api_key():
-        return verify_admin_request(request)
     if get_api_key():
         return verify_api_request(request)
+
     return _verify_csrf_origin(request)
 
 
