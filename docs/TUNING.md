@@ -675,7 +675,7 @@ The decoder often starts a segment at the end of the sound before the speech: cr
 
 - Example: Cars, Tex's "That was one close finish", decoder segment 11:01.33–11:08.91, first word at 11:06.14. Without words the cue ran 11:01.33–11:06.33; with words it starts at 11:06.14 (the human cue: 11:06.23).
 
-`SUBTITLE_LAYOUT_WORDS=auto` (the default) asks for words on INTEL-WHISPER with `INTEL_WORD_TIMESTAMPS=true`, and on FASTER-WHISPER on the CPU (outside hybrid mode).
+`SUBTITLE_LAYOUT_WORDS=auto` (the default) asks for words on INTEL-WHISPER with `INTEL_WORD_TIMESTAMPS=true`, and on FASTER-WHISPER (outside hybrid mode).
 
 **Measured** on an Arc A380 (image all-fixes-d2a48c6) by laying out the same decodes with and without words. Four titles (Secret Invasion S01E05, Ted Lasso, Chernobyl, Cars); starts against the human cue, mean per title:
 
@@ -708,7 +708,8 @@ The decoder often starts a segment at the end of the sound before the speech: cr
   | subgen turbo (reference) | 0.124 | 2268 | 42.5% | 0.247 s | 20 | 73 |
 
   The gain is the layout's, not the decode's. A separate control, at the 1200 ms pad (so not comparable with the table, which is at the default pad: 2197 without words), asked faster-whisper for words but dropped them before the layout: first-word starts, and no more kept lines (2229 with words, against 2230 without). At the default pad, the +49 (2197 → 2246) comes with the words reaching the layout. **Cost: none measurable.** On a quiet dev01 (cores 4-7, one fresh container per run, nothing else running), one clean pair over the five titles took 893.9 s with words against 931.7 s without (−4.1%), per title between −13.5% and +8.7%, which is run-to-run noise. Two more rounds overlapped other work and aren't counted. The word timestamps come from the same decode: the layout run's SRTs were byte-identical to the earlier runs that asked for words by request.
-- `true` asks every engine. It is not measured on faster-whisper on a GPU or on the NeMo engines, and a segment that comes back without words falls back to character-share timing. In `HYBRID_ENGINES` mode `auto` doesn't ask, since the unit, and so the engine, is chosen after the request is read.
+- **faster-whisper on an NVIDIA GPU:** `auto` asks there too, since the model and the word pass are the same as on the CPU. On an RTX 5080 without words (large-v3, vocal isolation, the same five titles), 119 cues started more than 1 s before the human one and 32 lines were in silence, against 23 and 16 on the Arc A380 with words. A third of those 32 were real lines shown 7 to 55 s early, which word times put right. The cost of the word pass on a GPU isn't measured yet.
+- `true` asks every engine. It is not measured on the NeMo engines, and a segment that comes back without words falls back to character-share timing. In `HYBRID_ENGINES` mode `auto` doesn't ask, since the unit, and so the engine, is chosen after the request is read.
 
 ### Word lead on FASTER-WHISPER (`FW_WORD_LEAD_SEC`)
 

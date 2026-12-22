@@ -64,14 +64,14 @@ def test_an_explicit_false_is_kept():
     [
         ("INTEL-WHISPER", True, "GPU", True),
         ("INTEL-WHISPER", False, "GPU", False),
-        ("FASTER-WHISPER", True, "CPU", True),  # measured on the five CPU titles
+        ("FASTER-WHISPER", True, "CPU", True),
         ("FASTER-WHISPER", False, "CPU", True),
-        ("FASTER-WHISPER", True, "CUDA", False),  # not measured on a GPU
+        ("FASTER-WHISPER", False, "CUDA", True),
         ("PARAKEET", True, "CPU", False),
     ],
 )
 def test_layout_words_are_auto_by_default(monkeypatch, engine, intel_words, device, expected):
-    """The shipped default asks for words on INTEL-WHISPER with INTEL_WORD_TIMESTAMPS on and on FASTER-WHISPER on the CPU."""
+    """The shipped default asks for words on INTEL-WHISPER with INTEL_WORD_TIMESTAMPS on and on FASTER-WHISPER on any device."""
     monkeypatch.delenv("SUBTITLE_LAYOUT_WORDS", raising=False)
     try:
         reloaded = importlib.reload(config_subtitles)
