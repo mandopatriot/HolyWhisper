@@ -31,7 +31,7 @@ The scheduler uses queued waiting and cooperative yielding under contention. Tun
 > UVR preprocessing uses a dedicated OpenVINO configuration for stability under mixed GPU/NPU detect-language bursts:
 >
 > - OpenVINO UVR sessions are pinned to `num_streams=1`.
-> - OpenVINO UVR sessions normally get no OpenVINO cache on disk, because loading a compiled model back from it has crashed the process on an Intel GPU.
+> - OpenVINO UVR sessions get no OpenVINO cache on disk, because loading a compiled model back from it has crashed the process on an Intel GPU.
 
 ## Long Movies (4h+)
 
