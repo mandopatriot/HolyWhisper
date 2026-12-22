@@ -96,15 +96,11 @@ else:
 # Engines and vocal separation each run in their own worker process. Declared before
 # hardware detection because device assignment below depends on whether preprocessing is
 # isolated: the cross-vendor restriction only applies when contexts share an interpreter.
-ISOLATE_ENGINES = (os.environ.get("ASR_ISOLATE_ENGINES") or "1").strip().lower() not in ("0", "false", "no")
+ISOLATE_ENGINES = config_paths.switch_word(os.environ.get("ASR_ISOLATE_ENGINES")) is not False
 #: Vocal separation runs out-of-process too. Separate switch from ISOLATE_ENGINES because
 #: the trade-offs differ: UVR is where ONNX Runtime's CUDA provider parks device memory
 #: the in-process purge cannot reclaim, and where cross-vendor contexts collide.
-ISOLATE_PREPROCESSING = (os.environ.get("ASR_ISOLATE_PREPROCESSING") or ("1" if ISOLATE_ENGINES else "0")).strip().lower() not in (
-    "0",
-    "false",
-    "no",
-)
+ISOLATE_PREPROCESSING = config_paths.switch_word(os.environ.get("ASR_ISOLATE_PREPROCESSING") or ISOLATE_ENGINES) is not False
 
 # --- [HARDWARE DETECTION] ---
 logger.debug("Performing hardware detection...")

@@ -15,7 +15,7 @@ Write switches as `true` or `false`.
 | `ASR_COMPUTE_TYPE` | `AUTO` | Compute precision for the engine, passed as given in lower case (for example `float16`, `int8_float16`, `int8`). `AUTO` picks `int8` on the CPU. On an NVIDIA card it picks `float16`, or the best type CTranslate2 has for an older card without it. The startup banner shows the choice. On the CPU, half-precision types run as `int8`. `INTEL-WHISPER` doesn't use it, and with `PARAKEET` only the Whisper companion does. |
 | `ASR_DEVICE` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `ASR_ENGINE` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
-| `ASR_ISOLATE_ENGINES` | on | Run each ASR engine in its own worker process. `0`, `false` or `no` runs engines inside the API process. |
+| `ASR_ISOLATE_ENGINES` | on | Run each ASR engine in its own worker process. `0`, `false`, `no` or `off` runs engines inside the API process. |
 | `ASR_ISOLATE_PREPROCESSING` | same as `ASR_ISOLATE_ENGINES` | Run vocal separation in its own worker process. It's a separate switch because UVR is where ONNX Runtime's CUDA provider holds device memory an in-process purge can't free, and where contexts from different vendors collide. |
 | `ASR_MODEL` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `ASR_MULTILINGUAL_SEGMENTATION` | `true` | When the quick language vote suspects more than one language, scan the file per 30 s chunk and transcribe each language run on its own, instead of forcing one language across the file. Single-language files never pay for the scan. |

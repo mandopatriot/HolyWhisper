@@ -51,7 +51,7 @@ def _detect_explicit_amd_first(
 
 #: Values that read as "off" wherever this module parses a boolean environment variable,
 #: matching config.py's ISOLATE_ENGINES/ISOLATE_PREPROCESSING parsing.
-_FALSE_WORDS = ("0", "false", "no")
+_FALSE_WORDS = ("0", "false", "no", "off")
 
 
 def is_worker_context() -> bool:
