@@ -7,24 +7,40 @@ The cut is made before the job exists, on a thread that can be left behind: noth
 folder that hangs.
 """
 
+import contextvars
 import json
+import logging
 import math
 import os
 import re
 import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from decimal import Decimal
 from pathlib import PurePosixPath
 from typing import Optional
 
+import anyio
+from fastapi import Response
+from fastapi.responses import JSONResponse
+
+from modules.api.support import path_window, source_resolution
 from modules.api.support import request_utils as routes_utils
-from modules.api.support import source_resolution
 from modules.api.support.client_errors import ClientError
+from modules.api.support.local_path import is_path_approved
 from modules.api.support.path_window import PathWindow
-from modules.core import process_exec, utils
+from modules.core import config, process_exec, utils
+
+logger = logging.getLogger(__name__)
 
 #: Reading the film may take this long, and so may every 5% of the cut.
 _PATIENCE_SEC = 30.0
+#: Cuts at the same moment. There are more threads, as some can be stuck in a folder that hangs.
+_AT_ONCE = anyio.CapacityLimiter(4)
+_THREADS = ThreadPoolExecutor(12, "film-window")
+#: The folders a read still hangs in, with the reason their windows are refused for.
+_HANGING: dict[str, str] = {}
+
 _FACTS = "stream=index,codec_type,channel_layout:format=duration,size"
 
 #: The decode starts this much earlier: near the place ffmpeg jumps to, sound can be missing, and some codecs need a run-up.
@@ -57,6 +73,54 @@ class _Pulse:
         if self.over:
             raise RuntimeError("nobody waits for this window any more")
         self.last = time.monotonic()
+
+
+async def resolve_source(local_path, audio_file, file, form_data, request) -> tuple:
+    """What resolve_and_materialize_upload gives. For a window that's its cut or a refusal, never the upload or ``video_file``."""
+    wanted = path_window.from_query(request.query_params)
+    if wanted is None:
+        return await routes_utils.resolve_and_materialize_upload(local_path, audio_file, file, form_data, request)
+    source = await _cut_or_give_up(request.query_params["local_path"], wanted)
+    utils.THREAD_CONTEXT.audio_source_mode = f"Audio source: WINDOW {source.answer} of {source.original_filename}"
+    return None, source
+
+
+def finish_answer(source, answer: Response) -> Response:
+    """The route's answer. One for a window says which, in X-Window and in a JSON body; any other stays as it is."""
+    if not isinstance(source, WindowCut) or answer.status_code != 200:
+        return answer
+    if isinstance(answer, JSONResponse):
+        answer = JSONResponse(json.loads(answer.body) | {"window": source.answer})
+    answer.headers["X-Window"] = json.dumps(source.answer)
+    return answer
+
+
+def subtitle_path(source, path: Optional[str]) -> Optional[str]:
+    """The path a subtitle is named after: the film's for a window, whose own is a temporary file."""
+    return source.original_filename if isinstance(source, WindowCut) else path
+
+
+async def _cut_or_give_up(local_path: str, wanted: PathWindow) -> WindowCut:
+    """The cut, or a refusal once it hasn't got further for ``_PATIENCE_SEC``. It doesn't wait for a thread or process that hangs."""
+    folder = os.path.dirname(local_path)
+    async with _AT_ONCE:
+        if folder in _HANGING:
+            raise _unreadable(_HANGING[folder])
+        pulse = _Pulse()
+        job = _THREADS.submit(contextvars.copy_context().run, cut, local_path, wanted, pulse)
+        try:
+            while not job.done():
+                if time.monotonic() - pulse.last > _PATIENCE_SEC:
+                    logger.warning("[Window] The film's folder hasn't answered for %.0f s; the window is refused.", _PATIENCE_SEC)
+                    # Told for the approved folders only, so the answer says nothing about any other.
+                    approved = is_path_approved(pulse.place, config.APPROVED_ROOTS)
+                    _HANGING[folder] = reason = "folder_not_answering" if approved else "not_readable"
+                    job.add_done_callback(lambda _: _HANGING.pop(folder, None))
+                    raise _unreadable(reason)
+                await anyio.sleep(0.05)
+        finally:
+            pulse.over = True
+        return job.result()
 
 
 def _unreadable(reason: str = "not_readable") -> ClientError:

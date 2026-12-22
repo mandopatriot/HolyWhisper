@@ -12,6 +12,7 @@ from typing import Optional
 
 import anyio
 from fastapi import Request
+from fastapi.responses import JSONResponse
 
 from modules.api.support.audio_standardization import get_clean_wav_or_error
 from modules.api.support.client_errors import ClientError
@@ -415,6 +416,13 @@ def handle_error(err, context="ASR"):
         logger.warning("[%s] %s", context, err)
         return err.ANSWER
     return generic_error(err, context, 404 if isinstance(err, FileNotFoundError) else 500)
+
+
+def error_response(err, context="ASR") -> JSONResponse:
+    """:func:`handle_error` as the route's answer. A :class:`ClientError` with a ``reason`` has it next to the message."""
+    msg, code = handle_error(err, context)
+    reason = {"reason": err.reason} if isinstance(err, ClientError) and err.reason else {}
+    return JSONResponse(content={"error": msg} | reason, status_code=code)
 
 
 #: The body's message for a status that gets no exception text.

@@ -1,0 +1,281 @@
+"""Requests for one window of a library file, through the real routes: the server cuts the film, only the engine is a stand-in."""
+
+import io
+import json
+import os
+import subprocess
+import threading
+import time
+import wave
+from types import SimpleNamespace
+
+import pytest
+
+from modules.api.support import film_window
+from modules.core import config, utils
+from modules.inference import scheduler
+from modules.inference.runtime import model_manager
+from tests.polling_helpers import poll_until
+
+WINDOW = {"start_ms": 1500, "end_ms": 4000, "audio_stream": 1}
+UNREADABLE = {"error": "The film can't be read.", "reason": "not_readable"}
+NOT_ANSWERING = UNREADABLE | {"reason": "folder_not_answering"}
+
+
+@pytest.fixture(name="media")
+def fixture_media(tmp_path, monkeypatch):
+    """An approved library with a ten second film of two tracks, a picture without sound, and files next to it."""
+    library = tmp_path / "library"
+    library.mkdir()
+    (tmp_path / "outside").mkdir()
+    tone = ["-f", "lavfi", "-i", "sine=duration=10"]
+    picture = ["-f", "lavfi", "-i", "testsrc2=size=64x64:rate=5:duration=2"]
+    for output in (
+        [*tone, *tone, "-map", "0:a", "-map", "1:a", "-c:a", "flac", library / "Film é.mkv"],
+        [*tone, "-t", "2", tmp_path / "outside" / "Film.mkv"],
+        [*picture, "-c:v", "mpeg4", library / "silent.mkv"],
+    ):
+        subprocess.run([str(part) for part in ("ffmpeg", "-loglevel", "error", *output)], check=True)
+    monkeypatch.setattr(config, "APPROVED_ROOTS", [str(library)])
+    return library
+
+
+@pytest.fixture(name="server")
+def fixture_server(client, monkeypatch, tmp_path):
+    """The whole service with an engine that says one line and notes what it was given. ``ask`` sends no body, as the plugin does."""
+    state = SimpleNamespace(client=client, heard=[], tasks=[], temp=tmp_path / "temp")
+    state.temp.mkdir()
+
+    def _transcribe(audio, **_):
+        state.heard.append(utils.get_audio_duration(audio))
+        state.tasks.extend(client.get("/status").json()["tasks"])
+        line = SimpleNamespace(start=0.5, end=1.5, text="Guten Morgen.", words=None)
+        return iter([line]), SimpleNamespace(language="de", language_probability=1.0, duration=state.heard[-1])
+
+    monkeypatch.setattr(config, "HARDWARE_UNITS", [{"type": "CPU", "id": "CPU", "name": "Host CPU"}])
+    monkeypatch.setattr(config, "TEMP_DIR", str(state.temp))
+    monkeypatch.setattr(scheduler, "STATE", scheduler.SchedulerState())
+    monkeypatch.setattr(model_manager, "_build_engine", lambda *_: SimpleNamespace(transcribe=_transcribe))
+    monkeypatch.setattr(model_manager, "_isolate_vocals_if_needed", lambda audio, *_: audio)
+    scheduler.STATE.engine_initialized = True
+    state.ask = lambda path, route="/asr", **query: client.post(route, params={"language": "de", "local_path": str(path)} | query)
+    return state
+
+
+def test_a_window_is_transcribed_and_named_in_the_answer(server, media):
+    """The four parameters alone, without a body or a Content-Type. The answer's length is the window's."""
+    film = media / "Film é.mkv"
+    answer = server.ask(film, output="json", **WINDOW)
+    window = WINDOW | {"file_size": film.stat().st_size}
+    assert (answer.status_code, answer.json()["window"], answer.json()["video_duration_sec"]) == (200, window, 2.5)
+    assert answer.headers["x-window"] == json.dumps(window)
+    assert answer.headers["x-window"].isascii()
+    assert server.heard == [2.5]
+    assert not list(server.temp.iterdir())
+
+
+def test_status_shows_the_films_name_and_the_windows_length(server, media):
+    """The plugin finds its own job by them. The name has no folders."""
+    server.ask(media / "Film é.mkv", **WINDOW)
+    assert [(task["filename"], task["video_duration"]) for task in server.tasks] == [("Film é.mkv", 2.5)]
+
+
+@pytest.mark.parametrize("output", ["srt", "vtt", "txt", "tsv"])
+def test_a_subtitle_has_the_window_in_its_header(server, media, output):
+    """The text itself is the same as without a window, and it's named after the film."""
+    whole = server.ask(media / "Film é.mkv", output=output)
+    window = server.ask(media / "Film é.mkv", output=output, start_ms=0, end_ms=99999)
+    assert window.data == whole.data
+    end_ms = json.loads(window.headers["x-window"])["end_ms"]
+    assert 10000 <= end_ms <= 10100
+    assert window.headers["content-disposition"] == whole.headers["content-disposition"]
+    assert "Film%20%C3%A9.de-ai" in window.headers["content-disposition"]
+
+
+SRT = b"1\n00:00:00,500 --> 00:00:01,500\nGuten Morgen.\n"
+
+
+@pytest.mark.parametrize("query", [{}, {"audio_stream": "1"}, {"audio_stream": "x"}])
+def test_a_request_without_a_window_gives_the_same_bytes_as_before(server, media, query):
+    """Path or upload: the whole film, and nothing about a window. audio_stream alone asks for none, nor does a form field."""
+    headers = {"content-length": str(len(SRT)), "content-type": "text/plain; charset=utf-8"}
+    name = "attachment; filename=\"Film .de-ai.srt\"; filename*=UTF-8''Film%20%C3%A9.de-ai.srt"
+    answer = server.ask(media / "Film é.mkv", **query)
+    assert (answer.status_code, answer.data, dict(answer.headers)) == (200, SRT, headers | {"content-disposition": name})
+    upload = {"audio_file": (io.BytesIO((media / "Film é.mkv").read_bytes()), "Film.mkv"), "start_ms": "0", "end_ms": "1000"}
+    answer = server.client.post("/asr", params={"language": "de"} | query, data=upload)
+    assert (answer.status_code, answer.data) == (200, SRT)
+    assert set(answer.headers) == {"content-length", "content-type", "content-disposition"}
+    assert all(10 <= seconds < 10.1 for seconds in server.heard)
+
+
+def test_a_window_never_falls_back_to_an_upload_or_video_file(server, media):
+    """With a film the server could use next to the path it can't read, the answer is still the refusal."""
+    film = (media / "Film é.mkv").read_bytes()
+    query = {"local_path": str(media / "gone.mkv"), "video_file": str(media / "Film é.mkv")} | WINDOW
+    form = {"audio_file": (io.BytesIO(film), "Film.mkv"), "video_file": query["video_file"]}
+    answer = server.client.post("/asr", params=query, data=form)
+    assert (answer.status_code, answer.json(), server.heard) == (404, UNREADABLE, [])
+
+
+def test_every_refused_path_gets_the_same_answer(server, media, tmp_path):
+    """Missing or not allowed, a folder, no film: status, body and headers are the same, so none tells what is there."""
+    outside = tmp_path / "outside"
+    (media / "link.mkv").symlink_to(outside / "Film.mkv")
+    (media / "dead link.mkv").symlink_to(outside / "gone.mkv")
+    (media / "folder link").symlink_to(outside)
+    (media / "notes.mkv").write_text("no film")
+    (media / "empty.mkv").touch()
+    os.mkfifo(media / "pipe.mkv")
+    refused = {
+        "missing": media / "gone.mkv",
+        "outside": outside / "Film.mkv",
+        "missing outside": outside / "gone.mkv",
+        "a link out": media / "link.mkv",
+        "a link to nothing outside": media / "dead link.mkv",
+        "through a linked folder": f"{media}/folder link/Film.mkv",
+        "missing through a linked folder": f"{media}/folder link/gone.mkv",
+        "out by ..": f"{media}/../outside/Film.mkv",
+        "missing out by ..": f"{media}/../outside/gone.mkv",
+        "the system's": "/etc/passwd",
+        "a relative path": "library/Film.mkv",
+        "a folder": media,
+        "no film": media / "notes.mkv",
+        "an empty file": media / "empty.mkv",
+        "a pipe": media / "pipe.mkv",
+    }
+    answers = {name: server.ask(path, **WINDOW) for name, path in refused.items()}
+    seen = {name: (answer.status_code, answer.data, dict(answer.headers)) for name, answer in answers.items()}
+    body = json.dumps(UNREADABLE, separators=(",", ":")).encode()
+    same = (404, body, {"content-type": "application/json", "content-length": str(len(body))})
+    assert seen == dict.fromkeys(refused, same)
+    assert not server.tasks and not scheduler.STATE.task_registry
+
+
+@pytest.mark.parametrize(
+    ("query", "status", "message"),
+    [
+        ({"end_ms": "x"}, 400, "end_ms must be a whole number, 0 or more."),
+        ({"start_ms": 20000, "end_ms": 30000}, 400, "start_ms is past the end of the film."),
+        ({"audio_stream": 2}, 422, "The film has no audio track 2."),
+        ({"local_path": ""}, 400, "A window needs local_path in the query."),
+    ],
+)
+def test_a_window_that_cannot_be_served_is_refused(server, media, query, status, message):
+    """400 for the numbers and 422 for the track, before there is a job."""
+    answer = server.ask(media / "Film é.mkv", **(WINDOW | query))
+    assert (answer.status_code, answer.json(), server.heard) == (status, {"error": message}, [])
+    assert "x-window" not in answer.headers
+
+
+def test_a_film_without_sound_has_no_track(server, media):
+    """Not even the first one, which is the default."""
+    assert server.ask(media / "silent.mkv", start_ms=0, end_ms=1000).status_code == 422
+
+
+@pytest.fixture(name="hangs")
+def fixture_hangs(tmp_path, monkeypatch):
+    """A folder ``nas`` in the library and one outside that hang: touching them opens a pipe nobody writes to, which blocks for real."""
+    monkeypatch.setattr(film_window, "_PATIENCE_SEC", 1.0)
+    state = SimpleNamespace(touched=[], answer=lambda: opened.append(os.open(pipe, os.O_RDWR | os.O_NONBLOCK)))
+    opened: list[int] = []
+    folders = [tmp_path / "library" / "nas", tmp_path / "outside" / "nas"]
+    for folder in folders:
+        folder.mkdir()
+    pipe, islink = tmp_path / "pipe", os.path.islink
+    os.mkfifo(pipe)
+
+    def _islink(path):
+        if str(path).startswith(tuple(map(str, folders))):
+            state.touched.append(path)
+            with open(pipe, "rb"):
+                pass
+        return islink(path)
+
+    monkeypatch.setattr(film_window.os.path, "islink", _islink)
+    yield state
+    state.answer()  # so no thread stays behind
+    for descriptor in opened:
+        os.close(descriptor)
+
+
+@pytest.mark.parametrize(
+    ("path", "body"),
+    [
+        ("library/nas/Film.mkv", NOT_ANSWERING),
+        ("outside/in/Film.mkv", NOT_ANSWERING),
+        ("outside/nas/Film.mkv", UNREADABLE),
+        ("library/out/Film.mkv", UNREADABLE),
+        ("library/../outside/nas/Film.mkv", UNREADABLE),
+    ],
+)
+def test_a_folder_that_hangs_is_given_up(server, media, hangs, path, body):
+    """The answer comes without waiting for the read, and the next one from that folder at once, without another read.
+
+    It names the reason for an approved folder only, wherever the path itself starts. Other folders are served.
+    """
+    outside = media.parent / "outside"
+    (outside / "in").symlink_to(media / "nas")
+    (media / "out").symlink_to(outside / "nas")
+    answers = [server.ask(f"{media.parent}/{path}", **WINDOW) for _ in range(2)]
+    assert [(answer.status_code, answer.json()) for answer in answers] == [(404, body)] * 2
+    assert len(hangs.touched) == 1
+    assert server.ask(media / "Film é.mkv", **WINDOW).status_code == 200
+    assert len(server.tasks) == 1
+
+
+def test_a_folder_that_answers_again_is_served(server, media, hangs):
+    """Once the read returns, so do the folder's windows."""
+    film = media / "nas" / "Film.mkv"
+    film.write_bytes((media / "Film é.mkv").read_bytes())
+    assert server.ask(film, **WINDOW).json() == NOT_ANSWERING
+    hangs.answer()
+    assert poll_until(lambda: server.ask(film, **WINDOW).status_code == 200)
+
+
+def test_a_probe_that_hangs_is_ended(server, media, monkeypatch):
+    """ffprobe itself waits for the pipe. It's stopped, and the answer is the same refusal."""
+    monkeypatch.setattr(film_window, "_PATIENCE_SEC", 1.0)
+    monkeypatch.setattr(film_window.os.path, "isfile", lambda _: True)
+    os.mkfifo(media / "pipe.mkv")
+    answer = server.ask(media / "pipe.mkv", **WINDOW)
+    assert (answer.status_code, answer.json()) == (404, NOT_ANSWERING)
+
+
+def test_a_cut_that_gets_on_is_waited_for_and_one_that_stops_is_not(server, media, monkeypatch):
+    """The patience counts from the last progress, not from the start. A cut given up on ends itself, and its file goes."""
+    monkeypatch.setattr(film_window, "_PATIENCE_SEC", 1.0)
+    cut_to_wav, ended, stuck = utils.cut_to_wav, threading.Event(), threading.Event()
+
+    def _slow(*args, yield_cb, **kwargs):
+        for _ in range(6):
+            time.sleep(0.3)
+            yield_cb()
+        return cut_to_wav(*args, yield_cb=yield_cb, **kwargs)
+
+    def _stuck(*args, yield_cb, **kwargs):
+        stuck.wait(20)
+        assert cut_to_wav(*args, yield_cb=yield_cb, **kwargs) is None
+        ended.set()
+
+    monkeypatch.setattr(utils, "cut_to_wav", _slow)
+    assert server.ask(media / "Film é.mkv", **WINDOW).status_code == 200
+    monkeypatch.setattr(utils, "cut_to_wav", _stuck)
+    answer = server.ask(media / "Film é.mkv", **WINDOW)
+    assert (answer.status_code, answer.json()) == (404, NOT_ANSWERING)
+    stuck.set()
+    assert ended.wait(20)
+    assert not list(server.temp.iterdir())
+
+
+def test_a_film_ffmpeg_cannot_cut_is_refused(server, media, monkeypatch):
+    """With the answer an upload ffmpeg can't convert gets."""
+    monkeypatch.setattr(utils, "cut_to_wav", lambda *_, **__: None)
+    answer = server.ask(media / "Film é.mkv", **WINDOW)
+    assert (answer.status_code, answer.json()) == (400, {"error": "FFmpeg conversion failed - invalid media format"})
+
+
+def test_the_cut_is_full_band_pcm(media):
+    """Mono as the film's track is, at 48 kHz, so vocal isolation gets the full band."""
+    with wave.open(film_window.cut(str(media / "Film é.mkv"), film_window.PathWindow(0, 1000)), "rb") as wav:
+        assert (wav.getframerate(), wav.getnchannels(), wav.getsampwidth()) == (48000, 1, 2)
