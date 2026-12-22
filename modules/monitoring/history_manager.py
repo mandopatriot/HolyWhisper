@@ -50,6 +50,8 @@ LAST_SYNC = time.time()
 STATS_CACHE: Optional[Dict[str, Any]] = None
 STATS_CACHE_DATE: Optional[str] = None
 ANALYTICS_LOCK = threading.RLock()
+#: One job at a time goes into the history and its file. A stop ends several at once, and they all write the same .tmp file.
+HISTORY_LOCK = threading.Lock()
 ANALYTICS_SCHEMA_VERSION = 2
 ANALYTICS_SCHEMA_KEY = "__schema_version__"
 
@@ -372,15 +374,16 @@ def log_completed_task(task_data: Dict[str, Any]) -> None:
         history_entry = task_data.copy()
         truncate_large_segments(history_entry)
 
-        module.HISTORY_CACHE.insert(0, history_entry)
-        module.HISTORY_CACHE = module.HISTORY_CACHE[:MAX_HISTORY_DISK]
+        with HISTORY_LOCK:
+            module.HISTORY_CACHE.insert(0, history_entry)
+            module.HISTORY_CACHE = module.HISTORY_CACHE[:MAX_HISTORY_DISK]
 
-        # Invalidate stats cache so it's recalculated on next request
-        module.STATS_CACHE = None
-        module.UNSAVED_COUNT += 1
+            # Invalidate stats cache so it's recalculated on next request
+            module.STATS_CACHE = None
+            module.UNSAVED_COUNT += 1
 
-        # Immediate persistence: Save to SSD after every task completion as requested
-        flush_history()
+            # Immediate persistence: Save to SSD after every task completion as requested
+            flush_history()
 
         # Update analytics stats
         update_analytics(task_data)
@@ -580,13 +583,14 @@ def clear_history() -> None:
     Purges all history from RAM cache and SSD.
     """
     module = sys.modules[__name__]
-    module.HISTORY_CACHE = []
-    module.STATS_CACHE = None
-    module.STATS_CACHE_DATE = None
-    module.UNSAVED_COUNT = 0
-    if os.path.exists(HISTORY_FILE):
-        try:
-            os.remove(HISTORY_FILE)
-            logger.info("[History] History file purged on disk.")
-        except OSError as e:
-            logger.exception("[History] Failed to purge history file: %s", e)
+    with HISTORY_LOCK:
+        module.HISTORY_CACHE = []
+        module.STATS_CACHE = None
+        module.STATS_CACHE_DATE = None
+        module.UNSAVED_COUNT = 0
+        if os.path.exists(HISTORY_FILE):
+            try:
+                os.remove(HISTORY_FILE)
+                logger.info("[History] History file purged on disk.")
+            except OSError as e:
+                logger.exception("[History] Failed to purge history file: %s", e)
