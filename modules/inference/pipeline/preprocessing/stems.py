@@ -5,6 +5,7 @@ service's own output folders. A full-band WAV goes to separation unconverted, so
 a client's file in a media folder, and a stem resolved next to it would delete a file there.
 """
 
+import errno
 import logging
 import os
 
@@ -14,6 +15,9 @@ from .chunk_folder import full_disk_code, release_frames
 from .helpers import existing_stem_candidates, is_inside_any
 
 logger = logging.getLogger(__name__)
+
+#: How the reason for a full disk begins. A worker process passes only that text on, not the error.
+_DISK_FULL = "the disk is full: "
 
 
 class StemOutsideServiceFoldersError(RuntimeError):
@@ -40,7 +44,15 @@ def take_isolation_skip() -> str | None:
     """The reason isolation was skipped on this thread since the last call, if it was, and clear it."""
     reason = getattr(utils.THREAD_CONTEXT, "isolation_skip_reason", None)
     utils.THREAD_CONTEXT.isolation_skip_reason = None
+    utils.THREAD_CONTEXT.isolation_disk_full = (reason or "").startswith(_DISK_FULL)
     return reason
+
+
+def input_given_back() -> Exception:
+    """The error for a separation that just gave its input back on this thread: a full disk, or another failure."""
+    if getattr(utils.THREAD_CONTEXT, "isolation_disk_full", False):
+        return OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+    return RuntimeError("UVR returned its input")
 
 
 def skip_if_stem_refused(error: BaseException, audio_path) -> bool:
@@ -58,7 +70,7 @@ def skip_if_disk_is_full(error: BaseException) -> bool:
     """
     if full_disk_code(error) is None:
         return False
-    utils.THREAD_CONTEXT.isolation_skip_reason = f"the disk is full: {error}"
+    utils.THREAD_CONTEXT.isolation_skip_reason = f"{_DISK_FULL}{error}"
     release_frames(error)
     return True
 
