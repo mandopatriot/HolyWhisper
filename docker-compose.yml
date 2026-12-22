@@ -248,10 +248,10 @@ services:
       - SUNG_LINES_RECOVER_SPEECH=${SUNG_LINES_RECOVER_SPEECH:-0}
       # auto leaves shorter audio alone: too little dialogue to know the speakers by.
       - SUNG_LINES_MIN_AUDIO_SEC=${SUNG_LINES_MIN_AUDIO_SEC:-600}
-      # Tagger step: 1.0 (about 2 min per hour of audio on two cores) or 0.5 (about 4 min; keeps
+      # Tagger step: 1.0 (about 35 s per hour of audio on one core) or 0.5 (twice as long; keeps
       # a few more sung lines).
       - SUNG_LINES_TAGGER_STEP_SEC=${SUNG_LINES_TAGGER_STEP_SEC:-1.0}
-      # false: the tagger waits for a GPU's vocal isolation, for a computer that freezes in the first minutes of a job.
+      # false: the tagger waits for a GPU's vocal isolation to end.
       - SUNG_LINES_TAGGER_DURING_ISOLATION=${SUNG_LINES_TAGGER_DURING_ISOLATION:-true}
       # In a marked run with less sung time than this (s), a line keeps its notes only at or above
       # the ratio (log10 Singing/Speech; 0 = at least as much Singing as Speech). 0 s = off.
