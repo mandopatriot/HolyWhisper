@@ -52,14 +52,6 @@ class TestOpenAIV1ContractMatrix:
             txt_resp = bazarr_client.post(f"/v1/audio/transcriptions?local_path={bazarr_wav}&output=txt")
         assert text_resp.data == txt_resp.data
 
-    def test_response_format_verbose_json_matches_json_output(self, bazarr_client: FlaskCompatibleClient, bazarr_wav: str):
-        """response_format=verbose_json must produce the same structured JSON body as
-        our internal 'json' format."""
-        with mock.patch("modules.core.utils.convert_to_wav", return_value=bazarr_wav):
-            verbose_resp = bazarr_client.post(f"/v1/audio/transcriptions?local_path={bazarr_wav}&response_format=verbose_json")
-            json_resp = bazarr_client.post(f"/v1/audio/transcriptions?local_path={bazarr_wav}&output=json")
-        assert json.loads(verbose_resp.data) == json.loads(json_resp.data)
-
     def test_multipart_response_format_text_produces_plain_text_output(self, bazarr_client: FlaskCompatibleClient):
         """response_format=text sent as a multipart form field (alongside the audio upload,
         as OpenAI SDKs do) must produce plain-text output, not silently fall through to srt."""
@@ -92,13 +84,6 @@ class TestOpenAIV1ContractMatrix:
         assert resp.status_code == 200
         data = json.loads(resp.data)
         assert data["text"] == _BAZARR_TRANSCRIPTION_RESULT["text"]
-
-    def test_unrecognized_response_format_falls_back_to_srt(self, bazarr_client: FlaskCompatibleClient, bazarr_wav: str):
-        """An unrecognized response_format value must fall back to srt, not error."""
-        with mock.patch("modules.core.utils.convert_to_wav", return_value=bazarr_wav):
-            resp = bazarr_client.post(f"/v1/audio/transcriptions?local_path={bazarr_wav}&response_format=bogus")
-        assert resp.status_code == 200
-        assert "-->" in resp.data.decode()
 
     def test_prompt_field_reaches_transcription_same_as_initial_prompt(self, bazarr_client: FlaskCompatibleClient, bazarr_wav: str):
         """OpenAI SDKs send `prompt`, not `initial_prompt` — this was a real bug where
@@ -233,12 +218,12 @@ class TestTaskInferenceFromPath:
 
 class TestAliasEquivalence:
     """/asr, /v1/audio/transcriptions, and /v1/audio/translations (with task=translate)
-    must behave identically for a fixed param set, so an edit to one alias can't silently
-    diverge from the others."""
+    must run the same transcription for a fixed param set, so an edit to one alias can't silently
+    diverge from the others. Their answers differ on purpose (test_openai_answers.py)."""
 
     @pytest.mark.parametrize("path", ["/asr", "/v1/audio/transcriptions"])
-    def test_transcription_aliases_produce_identical_output(self, bazarr_client: FlaskCompatibleClient, bazarr_wav: str, path: str):
-        """/asr and /v1/audio/transcriptions must produce identical output for the same params."""
+    def test_transcription_aliases_give_the_same_transcript(self, bazarr_client: FlaskCompatibleClient, bazarr_wav: str, path: str):
+        """/asr and /v1/audio/transcriptions must take the same params and give the same transcript."""
         with mock.patch("modules.core.utils.convert_to_wav", return_value=bazarr_wav):
             resp = bazarr_client.post(f"{path}?local_path={bazarr_wav}&output=json&prompt=glossary")
         assert resp.status_code == 200

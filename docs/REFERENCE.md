@@ -304,8 +304,8 @@ Coverage policy for monitored dashboard and analytics JavaScript files (`modules
 
 ### Production Ready
 
-- **OpenAI Standard API**: Drop-in compatible with the OpenAI whisper specification, allowing immediate integration with existing clients.
-- **Endpoint Taxonomy (Contract)**: `/asr` and `/v1/audio/...` are equivalent standard-priority ASR surfaces, while `/detect-language` (and alias `/detectlang`) is the high-priority language-identification surface.
+- **OpenAI Standard API**: `/v1/audio/transcriptions` and `/v1/audio/translations` take OpenAI's requests and answer in its formats, JSON by default. [API.md](API.md#openai-answers) lists the differences.
+- **Endpoint Taxonomy (Contract)**: `/asr` and `/v1/audio/...` run the same standard-priority transcription and differ only in the answer, while `/detect-language` (and alias `/detectlang`) is the high-priority language-identification surface.
 - **Interactive Documentation**: Full OpenAPI/Swagger interface available at `/docs` for testing and endpoint exploration.
 - **Live SRT Streaming**: Features a real-time, auto-scrolling SubRip (SRT) display during processing, providing immediate visual feedback identical to the final output.
 - **Persistent History Dashboard**: Maintains a durable log of all ASR and Language Detection tasks, including the hardware unit used for each completed task. The most recent 1,000 completed tasks are kept on disk (a fixed limit), and their transcriptions can be downloaded as `.srt` files directly from the dashboard.
@@ -676,7 +676,7 @@ Performs multi-zone analysis to identify source language metadata. Returns full 
 **POST** `/v1/audio/transcriptions`  
 Main entry point for generating subtitles.
 
-- **Formats**: `srt` (default), `vtt`, `txt`, `tsv`, `json` (with segments).
+- **Formats**: `srt` (default on `/asr`), `vtt`, `txt`, `tsv`, `json` (with segments, default on `/v1/audio/...`).
 - **ASR Tuning**: `initial_prompt`, `vad_filter`, `word_timestamps` for fine-grained control.
 - **Subtitle Layout**: `max_line_width` and `max_line_count` for custom subtitle formatting.
 - **Word Highlighting**: `subtitle_highlight_words=true` highlights the active spoken word in SRT/VTT output.

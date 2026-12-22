@@ -223,13 +223,32 @@ curl -X POST -F "audio_file=@video.mp4" "http://localhost:9000/asr?initial_promp
 
 ### `POST /v1/audio/translations`
 
-OpenAI-compatible translation endpoint. Behaves identically to `/asr` with `task=translate`. Accepts the same parameters.
+OpenAI-compatible translation endpoint. Transcribes like `/asr` with `task=translate` and accepts the same parameters. The answer follows OpenAI, see [below](#openai-answers).
 
 ### `POST /v1/audio/transcriptions`
 
-OpenAI-compatible transcription endpoint. Behaves identically to `/asr` with `task=transcribe` defaults and accepts equivalent parameters.
+OpenAI-compatible transcription endpoint. Transcribes like `/asr` and accepts the same parameters. The answer follows OpenAI, see [below](#openai-answers).
 
 **OpenAI SDK compatibility**: both endpoints accept the multipart field name `file` (OpenAI SDKs' upload field) as an alias for `audio_file` (Bazarr's field name) — if both are sent in the same request, `audio_file` takes precedence. They also accept `model` (any value; the service has one active model and the field is accepted but not used to select it), `prompt` (alias for `initial_prompt`), and `response_format` (alias for `output`, including the OpenAI-spec values `text` and `verbose_json`). `temperature`, `timestamp_granularities[]`, and `stream` are accepted and ignored — sending them (as most OpenAI client libraries do by default) will not fail the request.
+
+#### OpenAI answers
+
+Both endpoints answer in the shapes [OpenAI documents](https://developers.openai.com/api/reference/resources/audio/subresources/transcriptions/methods/create). `/asr` is different: its default is SRT, and `text` in its JSON holds the SRT.
+
+| `response_format` | Answer |
+| :--- | :--- |
+| none, or `json` | JSON. `text` is the plain transcript in one line, without numbers and times. |
+| `verbose_json` | The same JSON with `task`, `language` (the English name, such as `german`, and always `english` for a translation), `duration` in seconds, and an `id` in each of the `segments`. With `word_timestamps=true` it also has a list of all `words`. |
+| `text` | Plain text, one line per segment. |
+| `srt`, `vtt` | Subtitles, laid out as on `/asr`. |
+
+These things differ from OpenAI:
+
+- Both JSON answers have extra fields: the rest of `/asr`'s JSON, such as `performance` and `segment_languages`. In `json` that includes `segments`, and `language` as a code (`de`), which stays the spoken language for a translation.
+- A segment in `verbose_json` has no `seek`, `tokens`, `temperature`, `avg_logprob`, `compression_ratio` or `no_speech_prob`.
+- `usage` and `logprobs` are never there, and nothing is streamed.
+- A `response_format` the server doesn't know, `diarized_json` included, gives JSON instead of an error. `txt` and `tsv` work too, and so does `output` as another name for `response_format`.
+- An error is `{"error": "<message>"}`, where OpenAI's `error` is an object.
 
 ---
 
