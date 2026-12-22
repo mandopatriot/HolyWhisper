@@ -215,7 +215,7 @@ def _separate(
             utils.THREAD_CONTEXT.job_temp_dir = None
             if abort.is_set():  # the request stopped waiting, so its folder may have gone before this thread's last file
                 importlib.import_module("modules.core.job_temp").remove_orphan(job_dir)
-            # A long film gets a separator of its own, which refers to itself, so only a collection takes it off the card.
+            # A separator refers to itself. The card's one, dropped when the job goes to the CPU, leaves it only with a collection.
             gc.collect()
             utils.clear_gpu_cache()
 

@@ -150,19 +150,13 @@ def test_separate_audio_cpu_lock_and_context_cleanup():
     lock.__exit__ = mock.MagicMock(return_value=False)
     sep = mock.MagicMock()
 
-    fake_separator = mock.MagicMock()
-    fake_separator.hardware_acceleration_enabled = True
-
-    def _fallback(_sep, make_sep, _audio, yield_cb=None):
+    def _fallback(used, _audio, yield_cb=None):
         _ = yield_cb
-        made = make_sep("out")
-        assert made is fake_separator
-        return ["vocals.wav"], fake_separator
+        assert used is sep
+        assert execution.utils.THREAD_CONTEXT.ov_options == {"device_type": "NPU.0"}
+        return ["vocals.wav"], sep
 
-    with (
-        mock.patch("modules.inference.pipeline.preprocessing.execution.create_separator", return_value=fake_separator),
-        mock.patch("modules.inference.pipeline.preprocessing.execution.utils.cpu_lock_ctx") as mock_cpu_ctx,
-    ):
+    with mock.patch("modules.inference.pipeline.preprocessing.execution.utils.cpu_lock_ctx") as mock_cpu_ctx:
         mock_cpu_ctx.return_value.__enter__ = mock.MagicMock()
         mock_cpu_ctx.return_value.__exit__ = mock.MagicMock(return_value=False)
         result = execution.separate_audio(
@@ -172,7 +166,6 @@ def test_separate_audio_cpu_lock_and_context_cleanup():
             use_cpu_lock=True,
             target_options=[{"device_type": "NPU.0"}],
             active_yield_cb=None,
-            lazy_import_separator=mock.MagicMock(),
             separate_with_fallback=_fallback,
         )
 
@@ -195,7 +188,6 @@ def test_separate_audio_without_cpu_lock_and_resolve_output_path():
             use_cpu_lock=False,
             target_options=[{}],
             active_yield_cb=None,
-            lazy_import_separator=mock.MagicMock(),
             separate_with_fallback=lambda *_args, **_kwargs: (["v.wav"], sep),
         )
         mock_cpu_ctx.assert_not_called()

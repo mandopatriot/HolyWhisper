@@ -9,6 +9,7 @@ import importlib
 import os
 import subprocess
 import sys
+import types
 
 # First: importing the app puts ONNX Runtime (/app/libs) where audio-separator's import finds it.
 from modules.inference.pipeline.preprocessing import helpers
@@ -40,6 +41,7 @@ class _MergingSeparator:
 
     output_dir = "/t"
     chunk_duration = None
+    model_instance = types.SimpleNamespace()
 
     def __init__(self, chunks):
         self._chunks = chunks
@@ -59,7 +61,7 @@ def main():
     chunks = _chunks("/w")
     sep = _MergingSeparator(chunks[1:])
     try:
-        stems, _, error = helpers.__dict__["_try_separate_candidate"](sep, None, chunks[0], "/t", idx=0)
+        stems, error = helpers.__dict__["_try_separate_candidate"](sep, chunks[0], "/t")
     except RuntimeError as exc:
         print(f"FAIL: the merge's failure wasn't taken for ENOSPC, so nothing would retry it: {exc!r}")
         return 1
