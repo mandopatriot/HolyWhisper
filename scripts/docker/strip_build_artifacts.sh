@@ -59,8 +59,8 @@ fi
 
 # Python sources remain installed, so cached bytecode is rebuilt lazily by writable runtime
 # directories when useful. Static archives are link-time inputs only; no shipped component
-# compiles or links native code. Cover every runtime prefix because vendor and WhisperX wheels
-# install their artifacts outside `/opt/venv`.
+# compiles or links native code. Cover every runtime prefix because vendor wheels install
+# their artifacts outside `/opt/venv`.
 find / -xdev -type d -name __pycache__ -prune -exec rm -rf {} + 2>/dev/null || true
 find / -xdev -type f \( -name "*.pyc" -o -name "*.pyo" -o -name "*.a" \) -delete \
 	2>/dev/null || true

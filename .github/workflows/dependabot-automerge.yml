@@ -35,13 +35,11 @@ jobs:
           NAMES: ${{ steps.meta.outputs.dependency-names }}
           GROUP: ${{ steps.meta.outputs.dependency-group }}
           ECOSYSTEM: ${{ steps.meta.outputs.package-ecosystem }}
-          DIRECTORY: ${{ steps.meta.outputs.directory }}
         run: |
           # The GPU stack first, so its majors are labelled too. Each name is checked on its own, so
           # a group with one GPU or ML dependency is held. The label names the test the update waits
           # for: needs-nvidia-gpu-check for the CUDA stack, needs-intel-gpu-check for the Intel stack,
-          # both for packages both use. The WhisperX lock (/docker/requirements) is only in the NVIDIA
-          # images, so a held update there waits for the NVIDIA test.
+          # both for packages both use.
           # tests/unit/test_dependabot_automerge.py runs this script.
           nvidia='torch|cuda|triton|^nvidia-|onnxruntime|tokenizers'
           intel='openvino|genai|level-zero|level_zero|onnxruntime|tokenizers'
@@ -53,11 +51,8 @@ jobs:
             if grep -Eiq "$nvidia" <<<"$name"; then labels+=(needs-nvidia-gpu-check); fi
             if grep -Eiq "$intel" <<<"$name"; then labels+=(needs-intel-gpu-check); fi
           done
-          whisperx=false
-          case "${DIRECTORY%/}" in /docker/requirements) whisperx=true ;; esac
           hold() {
-            # Each label once; a held WhisperX-lock update waits for the NVIDIA check.
-            if [ "$whisperx" = true ]; then labels+=(needs-nvidia-gpu-check); fi
+            # Each label once.
             for label in $(printf '%s\n' ${labels[@]+"${labels[@]}"} | sort -u); do
               gh pr edit "$PR" --add-label "$label"
             done

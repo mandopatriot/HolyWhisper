@@ -32,7 +32,7 @@ from packaging.version import InvalidVersion, Version
 # checks, faster-whisper's tokenizer), so theirs is an A380 and CPU smoke rather than the RTX 5080.
 GPU_ML = (
     "openvino*", "torch*", "onnxruntime*", "ctranslate2", "faster-whisper", "transformers",
-    "nemo*", "numpy", "nvidia-*", "intel-*", "lightning", "pyannote*", "whisperx", "cuda-*", "triton",
+    "nemo*", "numpy", "nvidia-*", "intel-*", "cuda-*", "triton",
     "tokenizers", "huggingface-hub",
 )  # fmt: skip
 # Packages on the audio path (decoding, resampling, vocal isolation, the NeMo engine). A change to

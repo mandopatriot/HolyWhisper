@@ -6,8 +6,7 @@
 #             labels run in parallel. Two labels must therefore never name the same
 #             physical box -- see the dual-boot note at the bottom.
 # user@host   SSH destination, or `local` to use this machine
-# target      build target (cpu | intel | intel-xpu | nvidia | nvidia-whisperx | full |
-#             nvidia-intel)
+# target      build target (cpu | intel | intel-xpu | nvidia | full | nvidia-intel)
 # engine      ASR_ENGINE for the run
 # preprocess  ASR_PREPROCESS_DEVICE (AUTO | CPU | GPU | NPU | CUDA) -- UVR runs here, and
 #             it is independent of the ASR device
@@ -34,7 +33,6 @@
 # Which engine can use which device is a hard constraint, not a preference:
 #   FASTER-WHISPER  CTranslate2  -> CUDA or CPU only; no OpenVINO or ROCm backend exists
 #   INTEL-WHISPER   OpenVINO     -> Intel GPU (the NPU cannot execute Whisper's dynamic IR)
-#   WHISPERX        torch        -> CUDA
 #   PARAKEET        ONNX Runtime -> CUDA, or Intel GPU via OpenVINO; NPU/AMD units run it on
 #                                   the CPU. Its Whisper companion follows FASTER-WHISPER.
 # A combination outside that table would silently run on the CPU and report a clean pass.
@@ -42,7 +40,6 @@
 # nuc|user@10.0.0.5|intel|INTEL-WHISPER|NPU|full
 # nuc|user@10.0.0.5|intel|INTEL-WHISPER|GPU|smoke
 # gpubox|user@10.0.0.6|nvidia|FASTER-WHISPER|AUTO|stress
-# gpubox|user@10.0.0.6|nvidia|WHISPERX|AUTO|smoke
 # gpubox|user@10.0.0.6|nvidia|PARAKEET|AUTO|bench
 # nuc|user@10.0.0.5|intel|PARAKEET|NPU|smoke
 

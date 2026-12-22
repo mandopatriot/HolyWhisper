@@ -3,7 +3,7 @@
 # date, /opt/venv and, per flavour, the CUDA and Intel runtimes; and FFmpeg. They're rebuilt weekly,
 # so a normal build fetches no Ubuntu packages except the wheel toolchain each deps stage installs
 # and purges. Dependabot moves these digests when a weekly build moves its -latest tag.
-# OS_BASE picks the flavour per target: os-ubuntu (cpu), os-ubuntu-cuda (nvidia, nvidia-whisperx),
+# OS_BASE picks the flavour per target: os-ubuntu (cpu), os-ubuntu-cuda (nvidia),
 # os-openvino (intel, intel-xpu), os-openvino-cuda (nvidia-intel, full).
 ARG OS_BASE=os-openvino
 
@@ -58,9 +58,8 @@ ENV PIP_DEFAULT_TIMEOUT=1800
 ENV POETRY_VIRTUALENVS_CREATE=false
 
 ENV HF_HOME=/app/model_cache/huggingface
-# No usage reports from libraries: huggingface_hub's telemetry pings, and pyannote.audio's usage
-# metrics (on by default, sent to otel.pyannote.ai; the nvidia-whisperx and full images ship it).
-ENV HF_HUB_DISABLE_TELEMETRY=1 PYANNOTE_METRICS_ENABLED=0
+# No usage reports from huggingface_hub (its telemetry pings).
+ENV HF_HUB_DISABLE_TELEMETRY=1
 
 # Application code
 COPY modules/ ./modules/
@@ -269,38 +268,6 @@ FROM sys-nvidia-intel AS sys-full
 # Stage 5: Shippable targets. /app/libs/cpu is present in every one -- it is the
 # fallback modules/core/bootstrap.py resolves to when a vendor runtime is absent.
 
-# Stage 5b: WhisperX's segregated stack, built once and copied into every target that
-# ships it. WhisperX pins an older transformers/huggingface-hub than the rest of the app,
-# which is why it lives in its own directory that is prepended to sys.path in the worker.
-FROM base AS whisperx-libs
-USER root
-COPY docker/requirements/whisperx.lock.txt /tmp/whisperx.lock.txt
-RUN --mount=type=cache,target=/root/.cache \
-  mkdir -p /out/whisperx && \
-  PYTHONDONTWRITEBYTECODE=1 python3 -m pip install --no-cache-dir --require-hashes --no-deps \
-  --extra-index-url https://download.pytorch.org/whl/cpu \
-  --target /out/whisperx \
-  -r /tmp/whisperx.lock.txt && \
-  # --no-deps means pip never checks the lock is consistent, so check it here, before the
-  # duplicated torch stack below is removed. A lock with one package of a family bumped
-  # (opentelemetry-api without opentelemetry-sdk) fails the build instead of shipping.
-  python3 /usr/local/build/check_requirements.py --path /out/whisperx && \
-  rm -f /tmp/whisperx.lock.txt && \
-  # Reuse the image's torch stack instead of WhisperX's bundled CPU copy. The lock pins
-  # torch 2.8.0+cpu, which is both ~1.2GB of duplication and the reason WhisperX could
-  # only ever run on the CPU ("Torch not compiled with CUDA enabled"). The directory is
-  # prepended to sys.path, so deleting these lets the import fall through to the image's
-  # CUDA build while WhisperX keeps its own pinned transformers and huggingface-hub --
-  # the actual reason it is segregated.
-  # Only the exact duplicates go: torch_audiomentations, torch_pitch_shift, torchcodec
-  # and torchmetrics are WhisperX's own and a `torch*` glob would take them too.
-  rm -rf /out/whisperx/torch /out/whisperx/torch-*.dist-info \
-  /out/whisperx/torchaudio /out/whisperx/torchaudio-*.dist-info \
-  /out/whisperx/torchvision /out/whisperx/torchvision-*.dist-info \
-  /out/whisperx/triton /out/whisperx/triton-*.dist-info \
-  /out/whisperx/functorch /out/whisperx/torchgen /out/whisperx/nvidia
-USER nobody
-
 FROM deps-cpu AS cpu
 ENV WHISPER_IMAGE_EDITION=cpu
 # Vocal separation is off on the CPU (set ENABLE_VOCAL_SEPARATION=true to turn it on).
@@ -370,32 +337,6 @@ ARG WHISPER_BUILD=""
 ENV WHISPER_BUILD=${WHISPER_BUILD}
 CMD ["python3", "holywhisper.py"]
 
-# Stage 7: NVIDIA + WhisperX -- CUDA acceleration with speaker diarization. This is the
-# NVIDIA-only WhisperX option; `full` ships WhisperX as well, alongside every other vendor's
-# runtime. WhisperX runs on CUDA in both because they reuse this image's torch rather than
-# the CPU build its lock pins.
-FROM sys-cuda AS nvidia-whisperx
-ENV WHISPER_IMAGE_EDITION=nvidia-whisperx
-ENV ENABLE_VOCAL_SEPARATION=true
-COPY --from=ort-builder /out/cpu /app/libs/cpu
-COPY --from=ort-builder /out/nvidia /app/libs/nvidia
-COPY --from=whisperx-libs /out/whisperx /app/libs/whisperx
-ENV WHISPERX_LIB_PATH=/app/libs/whisperx
-USER root
-RUN /usr/local/build/strip_build_artifacts.sh && /usr/local/build/verify_mdx_without_diffq.sh \
-  && /usr/local/build/verify_uvr_cuda_provider.sh \
-  && /usr/local/build/verify_no_openvino_telemetry.sh
-# Same executable-stack audit the full target runs; WhisperX ships the libraries it covers.
-RUN /usr/local/build/clear_execstack.sh
-USER root
-ENTRYPOINT ["/usr/local/bin/holywhisper-entrypoint"]
-EXPOSE 9000
-# The commit this image was built from (shown as "build" in / and /status). Last, so a new
-# commit rebuilds only this layer.
-ARG WHISPER_BUILD=""
-ENV WHISPER_BUILD=${WHISPER_BUILD}
-CMD ["python3", "holywhisper.py"]
-
 # Stage 9: Intel with XPU PyTorch -- opt-in, because the XPU torch build plus Intel's
 # oneAPI/SYCL runtime adds ~6GB (5.2GB -> ~11.2GB) and only accelerates the torch-based
 # engines. INTEL-WHISPER (OpenVINO) and UVR (onnxruntime-openvino) do not use torch, so
@@ -415,7 +356,7 @@ ARG WHISPER_BUILD=""
 ENV WHISPER_BUILD=${WHISPER_BUILD}
 CMD ["python3", "holywhisper.py"]
 
-# Stage 10: NVIDIA and Intel in one image, plus WhisperX. Supported, but the wrong default for a
+# Stage 10: NVIDIA and Intel in one image. Supported, but the wrong default for a
 # host whose hardware IS known: every capability it offers is available from a smaller,
 # purpose-built target above, and it is by far the largest. Its reason to exist is a host
 # whose hardware is not known ahead of time, or one image serving a mixed fleet -- which is
@@ -427,8 +368,6 @@ ENV ENABLE_VOCAL_SEPARATION=true
 COPY --from=ort-builder /out/cpu /app/libs/cpu
 COPY --from=ort-builder /out/nvidia /app/libs/nvidia
 COPY --from=ort-builder /out/intel /app/libs/intel
-COPY --from=whisperx-libs /out/whisperx /app/libs/whisperx
-ENV WHISPERX_LIB_PATH=/app/libs/whisperx
 USER root
 RUN /usr/local/build/verify_ort_provider_links.sh
 RUN /usr/local/build/strip_build_artifacts.sh && /usr/local/build/verify_mdx_without_diffq.sh \

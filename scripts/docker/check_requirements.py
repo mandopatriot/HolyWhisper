@@ -1,9 +1,8 @@
 """Fail the build when installed packages don't satisfy each other's requirements.
 
 Like ``pip check``, but it can look at one ``--target`` directory alone, and it accepts packages
-the build removes on purpose. The WhisperX stack is installed with ``--no-deps`` into its own
-directory, so pip never checks that its lock is consistent. A single-package bump there (one
-opentelemetry package without the rest of its family) would otherwise ship without an error.
+the build removes on purpose. A single-package bump (one opentelemetry package without the
+rest of its family) would otherwise ship without an error.
 
 Usage:
   check_requirements.py [--path DIR] [--allow-missing NAME ...] [--allow-version-mismatch NAME:REQUIRED:INSTALLED ...]

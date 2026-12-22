@@ -17,7 +17,6 @@
 # Which engine can use which device is a hard constraint, not a preference:
 #   FASTER-WHISPER  CTranslate2  -> CUDA or CPU only; no OpenVINO backend exists
 #   INTEL-WHISPER   OpenVINO     -> Intel GPU (the NPU cannot execute Whisper's dynamic IR)
-#   WHISPERX        torch        -> CUDA
 #   PARAKEET        ONNX Runtime -> CUDA, or Intel GPU via OpenVINO; NPU/AMD units run it on
 #                                   the CPU. Its Whisper companion follows FASTER-WHISPER.
 # A combination outside that table would silently run on the CPU and report a clean pass.
@@ -107,8 +106,7 @@ note() {
 # exist -- so on any developer machine without an AMD GPU all four local rows died with
 # `error gathering device information while adding custom device "/dev/kfd"`, before a
 # single test ran. compose/docker-compose.full.yml says so in its own header: a host missing a
-# vendor should use the narrower override. `nvidia-intel` is that override here, and
-# WhisperX gets `nvidia-whisperx` because nvidia-intel does not ship it.
+# vendor should use the narrower override. `nvidia-intel` is that override here.
 #
 # Row 2 is the one worth understanding: an explicit Intel preprocess device on a CUDA ASR
 # host is the combination that used to load the Intel ONNX Runtime and then serve UVR on the
@@ -121,7 +119,6 @@ PLAN=$(
 local|local|nvidia-intel|FASTER-WHISPER|AUTO|smoke|||on
 local|local|nvidia-intel|FASTER-WHISPER|GPU|accuracy||CUDA|on
 local|local|nvidia-intel|FASTER-WHISPER|AUTO|accuracy|||off
-local|local|nvidia-whisperx|WHISPERX|AUTO|smoke|||on
 local|local|cpu|FASTER-WHISPER|CPU|accuracy||CPU|on
 PLAN
 )
@@ -159,7 +156,7 @@ PLAN="$(printf '%s\n' "$PLAN" | awk -F'|' 'NF {
 # device is reachable from the image the row builds.
 engine_is_known() {
 	case "$1" in
-	FASTER-WHISPER | INTEL-WHISPER | WHISPERX | PARAKEET) return 0 ;;
+	FASTER-WHISPER | INTEL-WHISPER | PARAKEET) return 0 ;;
 	*) ;; # Anything else falls through to the rejection below.
 	esac
 	return 1

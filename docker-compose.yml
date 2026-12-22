@@ -34,11 +34,11 @@ services:
       dockerfile: Dockerfile
       # Hardware target. Models are downloaded at startup, not baked in.
       #   cpu (~4.9GB) | intel (~5.2GB) | intel-xpu (~11.2GB) | nvidia (~17.5GB)
-      #   nvidia-intel (~17.9GB) | nvidia-whisperx (~18.4GB) | full (adds WhisperX diarization)
+      #   nvidia-intel (~17.9GB) | full (NVIDIA and Intel in one image)
       #   No AMD image: AMD GPUs aren't supported for now; use cpu.
       #
       # OS_BASE picks the prebuilt base image the target starts from (docs/BASE_IMAGES.md):
-      # os-ubuntu (cpu), os-ubuntu-cuda (nvidia, nvidia-whisperx), os-openvino (intel,
+      # os-ubuntu (cpu), os-ubuntu-cuda (nvidia), os-openvino (intel,
       # intel-xpu), os-openvino-cuda (nvidia-intel, full). This base file defaults to the cpu
       # pair; merge the matching compose/docker-compose.<target>.yml, which sets both, for any other.
       target: ${BUILD_TARGET:-cpu}
@@ -114,9 +114,6 @@ services:
       - ZE_AFFINITY_MASK=${ZE_AFFINITY_MASK:-}
       - OCL_ICD_VENDORS=${OCL_ICD_VENDORS:-}
 
-      # Speaker diarization token (Hugging Face). Required for PyAnnote speaker segmentation.
-      - DIARIZATION_HF_TOKEN=${DIARIZATION_HF_TOKEN:-}
-
       # Both required when publishing beyond localhost (LAN / Bazarr on another host).
       # Passed through from .env / the shell; empty means unset.
       - API_KEY=${API_KEY:-}
@@ -137,7 +134,7 @@ services:
       # Model Weight Source (Faster-Whisper ID or local path). With PARAKEET this
       # is the Whisper *companion* that answers language detection and other languages.
       - ASR_MODEL=${ASR_MODEL:-}
-      # ASR engine backend: AUTO, FASTER-WHISPER, INTEL-WHISPER, WHISPERX, PARAKEET.
+      # ASR engine backend: AUTO, FASTER-WHISPER, INTEL-WHISPER, PARAKEET.
       # The intel and intel-xpu images default to INTEL-WHISPER; the others to AUTO, which
       # resolves to FASTER-WHISPER on every host, whatever accelerators are present.
       # CTranslate2 has no OpenVINO backend, so FASTER-WHISPER decodes on the CPU on Intel, and
@@ -226,8 +223,8 @@ services:
       - SUBTITLE_MAX_LINE_WIDTH=${SUBTITLE_MAX_LINE_WIDTH:-42}
       - SUBTITLE_MAX_LINES=${SUBTITLE_MAX_LINES:-2}
       # Time cues from word timings: a cue starts at its first word. auto = only with
-      # INTEL_WORD_TIMESTAMPS=true on INTEL-WHISPER (about +7% decode time); true = every engine
-      # but WhisperX; false = never (cues timed by character share).
+      # INTEL_WORD_TIMESTAMPS=true on INTEL-WHISPER (about +7% decode time); true = every engine;
+      # false = never (cues timed by character share).
       - SUBTITLE_LAYOUT_WORDS=${SUBTITLE_LAYOUT_WORDS:-auto}
       # --- [SUNG LINES] ---
       # auto: on isolated requests of at least SUNG_LINES_MIN_AUDIO_SEC, flag every sung line (with
@@ -281,8 +278,6 @@ services:
       # --- [INFERENCE PARAMETERS] ---
       # Generation Search Breadth (Higher = more accurate, lower = faster)
       - ASR_BEAM_SIZE=5
-      # Parallel segment batching (1 is recommended for single-GPU/NPU stability)
-      - ASR_BATCH_SIZE=1
 
       # --- [PREPROCESSING (UVR / MDX-NET)] ---
       # Target Device: AUTO (recommended), CPU, CUDA (NVIDIA), AMD (ROCm), GPU (Intel), NPU (Intel)
@@ -343,10 +338,7 @@ services:
       #   long-form RTF            0.063      0.110      76% slower
       #
       # So it costs 76% more compute to remove two hallucinated windows in twenty-five,
-      # while doing nothing for clean speech and slightly hurting harder audio. And for
-      # that one win there is a better lever: WHISPERX scores 0/25 on the same metric and
-      # is 2.2x faster than FASTER-WHISPER (see the engine comparison in
-      # docs/REMOTE_VALIDATION.md).
+      # while doing nothing for clean speech and slightly hurting harder audio.
       #
       # Worth turning on for music-heavy source material, where there is genuinely
       # non-speech content to strip -- which is not what the test corpus represents.
