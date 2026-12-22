@@ -1,5 +1,7 @@
 """A stopping server drops its jobs. A real uvicorn on a free port, stopped the way its signal handler does it."""
 
+import asyncio
+import concurrent.futures
 import http.client
 import json
 import logging
@@ -13,6 +15,7 @@ import pytest
 import uvicorn
 from fastapi import FastAPI, Request
 
+from modules.api.routes import detect_coalescing
 from modules.api.support import audio_standardization, clean_stop
 from modules.inference import scheduler, stopping
 from modules.inference.runtime import model_manager
@@ -125,6 +128,30 @@ def test_a_job_that_cannot_be_interrupted_does_not_hold_the_stop(serving, monkey
     assert not folder.exists()
 
 
+def test_a_job_that_goes_on_cannot_change_its_status_before_it_is_saved(monkeypatch):
+    """Its next progress update made the job a completed one in the history."""
+    history, updates = [], []
+    monkeypatch.setattr(scheduler.history_manager, "log_completed_task", history.append)
+    monkeypatch.setattr("modules.api.support.clean_stop.os._exit", lambda code: None)
+    task = scheduler.STATE.task_registry["busy"] = {"task_id": "busy", "filename": "film.mkv"}
+    save = scheduler.finalize_stale_task
+
+    def _progress():
+        with scheduler.STATE.task_registry_lock:
+            task["status"] = "post-processing"
+
+    def _save(task_id):
+        updates.append(threading.Thread(target=_progress))
+        updates[0].start()
+        updates[0].join(0.2)
+        save(task_id)
+
+    monkeypatch.setattr(scheduler, "finalize_stale_task", _save)
+    clean_stop._end_now()
+    updates[0].join(5)
+    assert [entry["status"] for entry in history] == ["cancelled"]
+
+
 def test_a_server_that_never_started_exits_with_uvicorns_code(monkeypatch):
     """serve stands in for uvicorn.run, whose exit code says that the port was taken."""
     monkeypatch.setattr("modules.api.support.clean_stop._Server.run", lambda _self: None)
@@ -153,6 +180,17 @@ def test_a_language_detection_is_dropped_as_well(client, tmp_path):
     wav = create_test_wav_file(str(tmp_path / "a.wav"), duration_sec=1)
     answer = client.post(f"/detect-language?local_path={wav}")
     assert (answer.status_code, json.loads(answer.data)["error"]) == (503, "Cancelled: the server stopped before the job finished")
+
+
+@pytest.mark.usefixtures("stopping_now")
+def test_a_detection_that_waits_for_the_same_answer_is_cancelled_too(monkeypatch):
+    """It gets the first request's 503, which made it a failed one in the history."""
+    history, shared = [], concurrent.futures.Future()
+    monkeypatch.setattr(scheduler.history_manager, "log_completed_task", history.append)
+    shared.set_result((None, abandoned.error()))
+    context = {"request_json": {}, "caller_info": {}, "endpoint": "/detect-language"}
+    asyncio.run(detect_coalescing._await_shared_result_with_dashboard_task(shared, "film", "film.mkv", worker_context=context))
+    assert [(task["status"], task["result"]["status_code"]) for task in history] == [("cancelled", 503)]
 
 
 def test_a_stop_leaves_the_loaded_models_alone(monkeypatch):

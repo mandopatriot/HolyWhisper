@@ -360,15 +360,17 @@ def _stopping_now():
     stopping.REQUESTED.clear()
 
 
-@pytest.mark.usefixtures("stopping_now")
-def test_a_stopping_server_ends_the_wait_for_a_worker(channel):
-    """A model load or a long chunk can't be cancelled in the worker, so the job stops waiting for it."""
-    channel._state.update(process=_mock_process(), conn=mock.MagicMock(**{"poll.return_value": False}))
-    with pytest.raises(stopping.JobAbandoned):
-        channel._wait_for_message(channel._state["conn"])
-    with pytest.raises(stopping.JobAbandoned):
-        channel.call("load")
-    channel._state["conn"].send.assert_not_called()
+def test_a_stopping_server_ends_the_wait_for_a_worker(channel, monkeypatch):
+    """A model load can't be cancelled in the worker, so the job stops waiting and the worker goes. No later call starts one."""
+    monkeypatch.setattr(stopping, "REQUESTED", threading.Event())
+    process, conn = _mock_process(), mock.MagicMock(**{"poll.side_effect": lambda _seconds: stopping.REQUESTED.set()})
+    channel._state.update(process=process, conn=conn)
+    for _ in range(2):
+        with pytest.raises(stopping.JobAbandoned):
+            channel.call("load")
+    conn.send.assert_called_once()
+    process.terminate.assert_called_once()
+    assert channel._state["process"] is None
 
 
 @pytest.mark.usefixtures("stopping_now")

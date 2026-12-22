@@ -326,7 +326,7 @@ def early_task_registration(task_type="ASR/LD", stage="Initializing", filename=N
         try:
             yield
         except abandoned.JobAbandoned:
-            update_task_metadata(status="cancelled", stage="Cancelled", result=dict(zip(("error", "status_code"), abandoned.error())))
+            update_task_metadata(**abandoned.outcome())
             raise
         except Exception as exc:
             if not scheduler_task_helpers.task_has_failure_metadata(STATE, task_id):

@@ -29,20 +29,21 @@ _STARTUP_FAILURE = 3
 
 def _jobs() -> str:
     """The jobs the server still has, for the log."""
-    return ", ".join(f"{task.get('filename')} ({task.get('stage')})" for task in tuple(scheduler.STATE.task_registry.values()))
+    with scheduler.STATE.task_registry_lock:
+        return ", ".join(f"{task.get('filename')} ({task.get('stage')})" for task in scheduler.STATE.task_registry.values())
 
 
 def _end_now() -> None:
     """End the process over whatever can't be interrupted: a slow FFmpeg step, or a model load in this process."""
-    logger.warning("[Stop] Still busy after %.0f s, ending anyway: %s", _STOP_SEC, _jobs() or "no job")
     limit = threading.Timer(_SAVE_SEC, os._exit, (0,))
     limit.daemon = True
     limit.start()
-    message, code = abandoned.error()
-    jobs = tuple(scheduler.STATE.task_registry.items())
-    for task_id, task in jobs:
-        task.update(status="cancelled", stage="Cancelled", result={"error": message, "status_code": code})
-        scheduler.finalize_stale_task(task_id)
+    logger.warning("[Stop] Still busy after %.0f s, ending anyway: %s", _STOP_SEC, _jobs() or "no job")
+    with scheduler.STATE.task_registry_lock:  # a job still at work can't change its status before it is saved
+        jobs = tuple(scheduler.STATE.task_registry.items())
+        for task_id, task in jobs:
+            task.update(abandoned.outcome())
+            scheduler.finalize_stale_task(task_id)
     for worker in multiprocessing.active_children():
         worker.kill()
     # Up to 11 GB for a long film, and a start within a minute leaves the folder: it could be a new job's.

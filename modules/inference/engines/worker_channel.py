@@ -311,8 +311,8 @@ class WorkerChannel:
     def _wait_for_message(self, conn: Connection) -> bool:
         """Block for one inbound message.
 
-        Returns False when the fixed deadline elapses, or when a concurrent shutdown is
-        requested, so a hung worker cannot pin the lock forever.
+        Returns False when the fixed deadline elapses, or when a concurrent shutdown or the
+        server's stop is requested, so a hung worker cannot pin the lock forever.
 
         The wait is always chunked at ``_SHUTDOWN_POLL_INTERVAL_SEC`` rather than handed to
         ``poll`` as one long timeout. Sleeping for the whole deadline is the same bug the
@@ -324,9 +324,12 @@ class WorkerChannel:
         while True:
             if conn.poll(_SHUTDOWN_POLL_INTERVAL_SEC):
                 return True
-            stopping.check()
-            if self._shutdown_requested.is_set() or _deadline_passed(deadline):
+            if self._ending() or _deadline_passed(deadline):
                 return False
+
+    def _ending(self) -> bool:
+        """Whether this worker is being shut down, or the whole server."""
+        return stopping.REQUESTED.is_set() or self._shutdown_requested.is_set()
 
     def _deadline(self) -> Optional[float]:
         """The monotonic instant this call must give up at, or None when unbounded."""

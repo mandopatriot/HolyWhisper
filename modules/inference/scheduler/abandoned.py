@@ -21,6 +21,12 @@ def error() -> tuple[str, int]:
     return "Cancelled: the client disconnected before the job finished", 499
 
 
+def outcome() -> dict:
+    """The same as a job's fields in the task list and the history."""
+    message, code = error()
+    return {"status": "cancelled", "stage": "Cancelled", "result": {"error": message, "status_code": code}}
+
+
 def pending() -> bool:
     """Whether this thread's job has lost its client, or the server is stopping."""
     if stopping.REQUESTED.is_set():
