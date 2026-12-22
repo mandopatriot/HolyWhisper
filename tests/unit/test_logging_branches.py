@@ -3,6 +3,8 @@
 import logging
 from unittest import mock
 
+import pytest
+
 from modules.core import logging_setup
 
 
@@ -115,11 +117,23 @@ def test_log_banner_config_lines_without_optional_sections():
         "prep_display": "CPU",
         "resource_pool": "CPU",
         "unique_props": [],
-        "intel_env": [],
-        "openvino_devices": "  OpenVINO devices               : <none>",
-        "openvino_probe": [],
+        "intel": [],
         "model_status": "OK",
         "cache_status": "OK",
     }
     lines = banner_config_lines(cfg)
     assert "  [DEVICE PROPERTIES]" not in lines
+    assert not any("Binary Cache Status" in line for line in lines)
+
+
+@pytest.mark.parametrize(
+    ("edition", "shown"), [("cpu", False), ("nvidia", False), ("intel", True), ("nvidia-intel", True), ("full", True), ("", True)]
+)
+def test_the_intel_block_is_only_on_images_with_intel_support(monkeypatch, edition, shown):
+    """On the nvidia image it listed Intel settings and "OpenVINO devices: CPU". An unknown image keeps the block."""
+    monkeypatch.setattr(logging_setup.config, "IMAGE_EDITION", edition)
+    monkeypatch.setattr(logging_setup, "_get_openvino_available_devices_line", lambda: "  OpenVINO devices: GPU")
+    monkeypatch.setattr(logging_setup, "_get_openvino_target_probe_lines", lambda: [])
+    text = "\n".join(logging_setup._banner_config_lines(logging_setup._build_banner_config()))
+    assert all((part in text) == shown for part in ("[INTEL RUNTIME ENV]", "OpenVINO devices", "Binary Cache Status"))
+    assert "Model Source" in text

@@ -257,6 +257,8 @@ _ANY_EXCEPTION: tuple[type[Exception], ...] = (Exception,)
 
 # Alignment constants for banner output
 _LABEL_WIDTH = 30
+#: The images with no Intel support. Their banner leaves out the Intel settings and OpenVINO's devices and cache.
+_EDITIONS_WITHOUT_INTEL = ("cpu", "nvidia")
 _BANNER_RULE = "=" * 64
 
 
@@ -477,24 +479,17 @@ def _banner_config_lines(cfg):
         f"  {'Resource Pool':<{w}}: {cfg['resource_pool']}",
         "",
     ]
-    lines.append("  [INTEL RUNTIME ENV]")
-    lines.extend(cfg.get("intel_env", []))
-    lines.extend(["", cfg.get("openvino_devices", f"  {'OpenVINO devices':<{w}}: <unavailable>"), ""])
-    lines.extend(cfg.get("openvino_probe", []))
-    if cfg.get("openvino_probe"):
-        lines.append("")
+    intel = cfg.get("intel", [])
+    lines.extend(intel)
     if cfg["unique_props"]:
         lines.append("  [DEVICE PROPERTIES]")
         lines.extend(cfg["unique_props"])
         lines.append("")
 
-    lines.extend(
-        [
-            f"  {'Model Source':<{w}}: {cfg['model_status']}",
-            f"  {'Binary Cache Status':<{w}}: {cfg['cache_status']}",
-            _BANNER_RULE,
-        ]
-    )
+    lines.append(f"  {'Model Source':<{w}}: {cfg['model_status']}")
+    if intel:
+        lines.append(f"  {'Binary Cache Status':<{w}}: {cfg['cache_status']}")
+    lines.append(_BANNER_RULE)
     return lines
 
 
@@ -516,10 +511,17 @@ def _build_banner_config() -> dict:
         "prep_display": prep_full or config.PREPROCESS_DEVICE_NAME,
         "resource_pool": ", ".join([u["id"] for u in config.HARDWARE_UNITS]),
         "unique_props": _unique_device_props(asr_props, prep_props),
-        "intel_env": _get_intel_runtime_env_lines(),
-        "openvino_devices": _get_openvino_available_devices_line(),
-        "openvino_probe": _get_openvino_target_probe_lines(),
+        "intel": _intel_lines(),
     }
+
+
+def _intel_lines() -> list[str]:
+    """The banner's Intel block: the runtime settings and what OpenVINO sees. Empty on an image without Intel support."""
+    if config.IMAGE_EDITION in _EDITIONS_WITHOUT_INTEL:
+        return []
+    probe = _get_openvino_target_probe_lines()
+    lines = ["  [INTEL RUNTIME ENV]", *_get_intel_runtime_env_lines(), "", _get_openvino_available_devices_line(), "", *probe]
+    return [*lines, ""] if probe else lines
 
 
 def _log_banner_config_lines(cfg: dict):
