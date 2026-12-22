@@ -13,6 +13,9 @@ _LONG = (
 )
 
 
+_RULES = {"pauses", "hold", "fragments"}
+
+
 def _cues(segments, width=42, lines=2):
     return subtitle_layout.lay_out(segments, max_line_width=width, max_lines=lines)
 
@@ -36,7 +39,7 @@ def _defaults():
         SUBTITLE_MAX_CPS=20.0,
         SUBTITLE_MAX_DURATION=5.0,
         SUBTITLE_MIN_GAP=0.084,
-        SUBTITLE_READABILITY=frozenset(),
+        SUBTITLE_READABILITY=frozenset(),  # each rule has its own tests
     ):
         yield
 
@@ -427,11 +430,22 @@ class TestPromo:
 
 @pytest.mark.parametrize(
     ("value", "expected"),
-    [(None, set()), ("", set()), (" Pauses ,", {"pauses"}), ("pauses,pause", {"pauses"}), ("sentences", set())],
-    ids=["unset", "empty", "spaces and capitals", "an unknown name", "a rule that is gone"],
+    [
+        (None, _RULES),
+        ("", _RULES),
+        (" , ", _RULES),
+        ("on", _RULES),
+        (" Off ", set()),
+        ("0", set()),
+        (" Pauses ,", {"pauses"}),
+        ("hold,fragments", {"hold", "fragments"}),
+        ("pauses,pause", {"pauses"}),
+        ("sentences", set()),
+    ],
+    ids=["unset", "empty", "a comma", "on", "off", "0", "spaces and capitals", "two of them", "an unknown name", "a rule that is gone"],
 )
-def test_the_readability_rules_are_named_in_a_list(monkeypatch, caplog, value, expected):
-    """None is on by default, and a name that isn't a rule is left out and named in the log."""
+def test_the_readability_rules_are_on_unless_switched_off_or_named(monkeypatch, caplog, value, expected):
+    """All are on by default, a list switches on just its own, and a name that isn't a rule is left out and named in the log."""
     monkeypatch.delenv("SUBTITLE_READABILITY", raising=False)
     if value is not None:
         monkeypatch.setenv("SUBTITLE_READABILITY", value)
