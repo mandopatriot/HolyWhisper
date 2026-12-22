@@ -106,6 +106,35 @@ def test_verbose_json_keeps_a_language_code_without_a_name(post):
     assert post(TRANSCRIPTIONS, _result() | {"language": None}, response_format="verbose_json").json()["language"] == ""
 
 
+@pytest.mark.parametrize(
+    "lines,text",
+    [
+        (["もうすぐだよ。", "ほら、あれ小学校だよ", "新しい学校だよ"], "もうすぐだよ。ほら、あれ小学校だよ新しい学校だよ"),
+        (["お前これ知ってるかい?", "いえ!", "ハクの本です…", "「ごめん」"], "お前これ知ってるかい?いえ!ハクの本です…「ごめん」"),
+        (["敏捷的棕色狐狸", "跳过了懒惰的狗。", "𠮷野家"], "敏捷的棕色狐狸跳过了懒惰的狗。𠮷野家"),
+        (["วันนี้อากาศดีมากเลยนะครับ", "เมื่อคืนคุณทำอะไรอยู่"], "วันนี้อากาศดีมากเลยนะครับ เมื่อคืนคุณทำอะไรอยู่"),
+        (["ສະບາຍດີ", "ຂອບໃຈ"], "ສະບາຍດີ ຂອບໃຈ"),
+        (["សួស្តី", "អរគុណ"], "សួស្តី អរគុណ"),
+        (["မင်္ဂလာပါ", "ကျေးဇူးပါ"], "မင်္ဂလာပါ ကျေးဇူးပါ"),
+        (["맞지?", "아니야", "학교에 가요"], "맞지? 아니야 학교에 가요"),
+        (["これは Python", "です", "OK", "Yes", "はい"], "これは Python です OK Yes はい"),
+        (["もう 明かりが入った", "急いで"], "もう 明かりが入った急いで"),
+    ],
+    ids=["ja", "ja-half-width", "zh", "th-space", "lo-space", "km-space", "my-space", "ko-space", "latin-space", "own-space-stays"],
+)
+def test_japanese_and_chinese_lines_are_joined_without_a_space(post, lines, text):
+    """A space there would be one no such text has. Thai and its neighbours have one between sentences, so they keep it."""
+    result = _result() | {"segments": [{"start": float(i), "end": i + 0.9, "text": line} for i, line in enumerate(lines)]}
+    assert post(TRANSCRIPTIONS, result).json()["text"] == text
+
+
+def test_sung_lines_keep_the_space_between_their_notes(post):
+    """The note that closes a sung line isn't run together with the one that opens the next."""
+    segments = [{"start": float(i), "end": i + 0.9, "text": "いつも何度でも", "sung": True} for i in range(2)]
+    text = post(TRANSCRIPTIONS, _result() | {"segments": segments}).json()["text"]
+    assert text == "♪ いつも何度でも ♪ ♪ いつも何度でも ♪"
+
+
 def test_a_file_without_speech_has_an_empty_text(post):
     """No "[No dialogue detected]" cue: the text is empty, as OpenAI's is."""
     silent = _result() | {"segments": []}

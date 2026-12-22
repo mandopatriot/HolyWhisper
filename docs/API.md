@@ -242,7 +242,7 @@ Both endpoints answer in the shapes [OpenAI documents](https://developers.openai
 
 | `response_format` | Answer |
 | :--- | :--- |
-| none, or `json` | JSON. `text` is the plain transcript in one line, without numbers and times. |
+| none, or `json` | JSON. `text` is the plain transcript in one line, without numbers and times. Lines are joined with a space, two Japanese or Chinese ones without. |
 | `verbose_json` | The same JSON with `task`, `language` (the English name, such as `german`, and always `english` for a translation), `duration` in seconds, and an `id` in each of the `segments`. With `word_timestamps=true` it also has a list of all `words`. |
 | `text` | Plain text, one line per segment. |
 | `srt`, `vtt` | Subtitles, laid out as on `/asr`. |
