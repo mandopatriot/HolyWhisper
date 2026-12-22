@@ -11,11 +11,13 @@ from urllib.parse import urlparse
 from fastapi import Request
 from fastapi.responses import JSONResponse
 
+from modules.core import config_paths
+
 logger = logging.getLogger(__name__)
 
 
 def _is_wildcard_cors_enabled() -> bool:
-    allow_all = os.environ.get("CORS_ALLOW_ALL", "false").strip().lower() in ("true", "1", "yes")
+    allow_all = config_paths.bool_env("CORS_ALLOW_ALL", False)
     cors_env = os.environ.get("CORS_ORIGINS", os.environ.get("CORS_ALLOWED_ORIGINS", "")).strip()
     return allow_all or cors_env == "*"
 
