@@ -48,7 +48,7 @@ def test_uvr_progress_bars_show_only_on_a_terminal(monkeypatch, terminal):
 def test_a_separation_that_moves_to_the_next_folder_logs_no_error(caplog, tmp_path):
     """Out of space in one folder and fine in the next is a warning."""
     full, roomy = mock.MagicMock(), mock.MagicMock()
-    full.separate.side_effect = OSError(errno.ENOSPC, "No space")
+    full.separate.side_effect = OSError(errno.ENOSPC, "No space", str(tmp_path / "a" / "vocal.wav"))
     roomy.separate.return_value = ["vocal.wav"]
     folders = [str(tmp_path / "a"), str(tmp_path / "b")]
     with mock.patch("modules.inference.pipeline.preprocessing._candidate_output_dirs", return_value=folders):

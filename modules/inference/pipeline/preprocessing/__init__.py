@@ -26,7 +26,7 @@ from .helpers import run_optional_yield as _run_optional_yield_impl
 from .helpers import separate_with_fallback as _separate_with_fallback_impl
 from .helpers import stem_resolution_candidates as _stem_resolution_candidates_impl
 from .stems import resolve_stem_path as _resolve_stem_path_impl
-from .stems import skip_if_stem_refused
+from .stems import skip_if_disk_is_full, skip_if_stem_refused
 
 logger = logging.getLogger(__name__)
 
@@ -517,7 +517,7 @@ class PreprocessingManager:
 
     def _handle_preprocess_error(self, audio_path, yield_cb, error: Exception, stage=_DEFAULT_STAGE):
         _run_optional_yield_impl(yield_cb)  # a cancelled job ends here: its folder may be gone, which is no fault of the device
-        if skip_if_stem_refused(error, audio_path):
+        if skip_if_stem_refused(error, audio_path) or skip_if_disk_is_full(error):
             return audio_path
         if isinstance(error, UVRAcceleratorUnavailableError) or self._should_cpu_fallback(error):
             return self._run_cpu_fallback(audio_path, yield_cb, error, stage=stage)
@@ -541,7 +541,7 @@ class PreprocessingManager:
         try:
             return self._run_preprocess_pipeline(audio_path, yield_cb=yield_cb, stage=stage)
         except (AttributeError, ImportError, OSError, RuntimeError, TypeError, ValueError) as cpu_error:
-            if not skip_if_stem_refused(cpu_error, audio_path):
+            if not (skip_if_stem_refused(cpu_error, audio_path) or skip_if_disk_is_full(cpu_error)):
                 preprocessing_stems.give_up(audio_path, cpu_error, "[UVR] CPU fallback preprocessing failed")
             return audio_path
         finally:

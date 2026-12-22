@@ -10,7 +10,8 @@ import os
 
 from modules.core import utils
 
-from .helpers import existing_stem_candidates, is_inside_any, release_frames
+from .chunk_folder import full_disk_code, release_frames
+from .helpers import existing_stem_candidates, is_inside_any
 
 logger = logging.getLogger(__name__)
 
@@ -47,6 +48,18 @@ def skip_if_stem_refused(error: BaseException, audio_path) -> bool:
     if not isinstance(error, StemOutsideServiceFoldersError):
         return False
     note_isolation_skipped(audio_path, "a stem resolved outside the service's folders")
+    return True
+
+
+def skip_if_disk_is_full(error: BaseException) -> bool:
+    """For a full disk: keep the reason, which names the folder, and return True. No CPU retry, it would fill the disk again.
+
+    The request logs the reason once (resumable_decode).
+    """
+    if full_disk_code(error) is None:
+        return False
+    utils.THREAD_CONTEXT.isolation_skip_reason = f"the disk is full: {error}"
+    release_frames(error)
     return True
 
 
