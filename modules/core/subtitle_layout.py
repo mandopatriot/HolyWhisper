@@ -29,6 +29,8 @@ Applied by the writers only when the request leaves the layout to the server (no
   blink off between two lines. No start moves.
 - ``sentences``: when two short segments are joined and the second goes on with the first one's
   sentence, they share one line if both fit it, not a line each.
+- ``hold``: a cue is held to 1.2 times ``SUBTITLE_MIN_DURATION`` where the next cue allows. Which
+  cues are joined doesn't change.
 """
 
 from __future__ import annotations
@@ -70,6 +72,9 @@ _MIN_CUE_SEC = 0.1
 #: ``pauses`` closes a pause of at most this long. In human subtitles 4% of the cues are followed by a
 #: pause of 0.12-0.5 s, and in this layout 27%.
 _CLOSED_PAUSE_SEC = 0.5
+#: ``hold`` holds a cue this many times ``SUBTITLE_MIN_DURATION``. In human subtitles 10% of the cues are
+#: under 1.2 s, and held to the minimum of 1 s it's 27% in this layout.
+_ROOMY_HOLD = 1.2
 #: Narrowest line the sung notes may leave for the text.
 _MIN_LINE_WIDTH = 10
 #: The note the writers put either side of a cue flagged ``sung`` (config_sung.SUNG_LINES_MARKS).
@@ -473,7 +478,7 @@ def _settled_end(cue: dict, limit: float) -> float:
     """The cue's end: held to its readable length, capped, and ``SUBTITLE_MIN_GAP`` before the next cue."""
     start, end = _span(cue)
     chars = len(str(cue.get("text") or "").replace("\n", " "))
-    wanted = max(config_subtitles.SUBTITLE_MIN_DURATION, chars / config_subtitles.SUBTITLE_MAX_CPS)
+    wanted = max(_shortest_hold(), chars / config_subtitles.SUBTITLE_MAX_CPS)
     longest = start + config_subtitles.SUBTITLE_MAX_DURATION
     held = min(max(end, start + wanted), longest)
     closed = _CLOSED_PAUSE_SEC if _is_on("pauses") else 0.0
@@ -482,6 +487,11 @@ def _settled_end(cue: dict, limit: float) -> float:
     # The gap wins over any minimum length; only a cue whose successor starts with it (or
     # within the gap) cannot keep both, and gets a token length instead of none.
     return min(held, limit) if limit > start else start + _MIN_CUE_SEC
+
+
+def _shortest_hold() -> float:
+    """``SUBTITLE_MIN_DURATION``, and a fifth more with ``hold``."""
+    return config_subtitles.SUBTITLE_MIN_DURATION * (_ROOMY_HOLD if _is_on("hold") else 1.0)
 
 
 # --- helpers ------------------------------------------------------------------------------
