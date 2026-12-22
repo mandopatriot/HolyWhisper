@@ -28,7 +28,7 @@ def _one_unit(monkeypatch):
 
 @pytest.mark.usefixtures("one_unit")
 def test_a_film_without_a_language_keeps_its_turn(client, monkeypatch, tmp_path):
-    """The film of 5 s runs, 4 s has no language, 2 s came last. The unit is free for a moment after the detection, and 2 s must not take it."""
+    """The film of 5 s runs, 4 s has no language, 2 s came last. The unit is free for a moment after the detection. 2 s must not take it."""
     order, answers, transcribe = [], [], asr._run_transcription
 
     def _send(seconds, query="?language=en"):
@@ -71,7 +71,7 @@ def test_a_film_without_a_language_keeps_its_turn(client, monkeypatch, tmp_path)
 
 @pytest.mark.usefixtures("one_unit")
 def test_a_film_that_is_done_with_the_unit_holds_nobody_up(monkeypatch):
-    """Only the detection ahead of a transcription keeps the place. After the transcription the next film starts while this one is written."""
+    """Only the detection ahead of a transcription keeps the place. After the transcription the next film starts while this is written."""
     monkeypatch.setattr(model_manager, "MODEL_POOL", {"CPU": SimpleNamespace()})
     monkeypatch.setattr(model_manager, "PREPROCESSOR_POOL", {"CPU": SimpleNamespace()})
 

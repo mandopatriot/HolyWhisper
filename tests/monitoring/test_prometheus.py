@@ -31,7 +31,7 @@ def parse(text: str) -> dict[str, float]:
         head = _HEAD.match(family)
         assert head and head[1] == head[3], family
         assert (head[4] == "counter") == head[1].endswith("_total")
-        for line in family[head.end() :].splitlines():
+        for line in family.removeprefix(head[0]).splitlines():
             sample = _SAMPLE.fullmatch(line)
             assert sample, line
             assert sample[1].removeprefix(head[1]) in _SUFFIXES[head[4]], line
