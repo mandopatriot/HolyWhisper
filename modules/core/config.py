@@ -558,9 +558,9 @@ ENABLE_LD_PREPROCESSING = config_paths.bool_env("ENABLE_LD_PREPROCESSING", True)
 # Coalesce concurrent identical detect-language requests (same local path) into one leader execution.
 ENABLE_LD_REQUEST_COALESCING = config_paths.bool_env("ENABLE_LD_REQUEST_COALESCING", True)
 # Aggressiveness of VAD during language detection (0.0 to 1.0)
-LD_VAD_THRESHOLD = config_paths.float_env("LD_VAD_THRESHOLD", 0.3)
+LD_VAD_THRESHOLD = config_paths.float_env("LD_VAD_THRESHOLD", 0.3, maximum=1.0)
 # Minimum confidence threshold to consider a segment's vote in language detection
-LD_MIN_CONFIDENCE = config_paths.float_env("LD_MIN_CONFIDENCE", 0.5)
+LD_MIN_CONFIDENCE = config_paths.float_env("LD_MIN_CONFIDENCE", 0.5, maximum=1.0)
 
 
 # --- [HALLUCINATION FILTERING] ---

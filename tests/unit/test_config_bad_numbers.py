@@ -27,9 +27,6 @@ _NUMBERS = [
     (_CONFIG, "ASR_THREADS", "DEFAULT_WHISPER_THREADS", 4),
     (_CONFIG, "ASR_PREPROCESS_THREADS", "PREPROCESS_THREADS_ENV", 4),
     (_CONFIG, "FFMPEG_THREADS", "FFMPEG_THREADS", 1),
-    (_CONFIG, "LD_VAD_THRESHOLD", "LD_VAD_THRESHOLD", 0.3),
-    (_CONFIG, "LD_MIN_CONFIDENCE", "LD_MIN_CONFIDENCE", 0.5),
-    (_CONFIG, "HALLUCINATION_SILENCE_THRESHOLD", "HALLUCINATION_SILENCE_THRESHOLD", 0.85),
     (_CONFIG, "HALLUCINATION_REPETITION_THRESHOLD", "HALLUCINATION_REPETITION_THRESHOLD", 3),
     (_SEGMENTS, "SEGMENT_SPLIT_MIN_SILENCE_MS", "SEGMENT_SPLIT_MIN_SILENCE_MS", 250),
     (_SEGMENTS, "SEGMENT_SPLIT_PAD_MS", "SEGMENT_SPLIT_PAD_MS", 200),
@@ -47,6 +44,20 @@ def _read(module: str, name: str):
     copy = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(copy)
     return vars(copy)[name]
+
+
+@pytest.mark.parametrize(("setting", "default"), [("LD_VAD_THRESHOLD", 0.3), ("LD_MIN_CONFIDENCE", 0.5)])
+def test_a_probability_over_one_warns_and_uses_the_default(setting, default, caplog):
+    """A percentage such as 50 found no speech or let no sample vote. One below 0 still works like 0."""
+    with caplog.at_level(logging.WARNING, logger="modules.core.config_paths"):
+        for raw, expected in (("", default), ("0", 0.0), ("0.6", 0.6), ("1", 1.0), ("-1", -1.0)):
+            with mock.patch.dict(os.environ, {setting: raw}):
+                assert _read(_CONFIG, setting) == expected
+        assert setting not in caplog.text
+        for raw, reason in (("50", "is outside the usable range"), ("abc", "is not a number")):
+            with mock.patch.dict(os.environ, {setting: raw}):
+                assert _read(_CONFIG, setting) == default
+            assert f"{setting}='{raw}' {reason}" in caplog.text
 
 
 @pytest.mark.parametrize(("module", "setting", "name", "default"), _NUMBERS, ids=[row[1] for row in _NUMBERS])
