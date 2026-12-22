@@ -175,6 +175,8 @@ services:
       - INTEL_VAD_THRESHOLD=${INTEL_VAD_THRESHOLD:-}
       # Silero threshold for the other engines (empty = 0.5; 0.3 for FASTER-WHISPER under the CPU turbo default).
       - VAD_THRESHOLD=${VAD_THRESHOLD:-}
+      # Silence kept around each stretch of speech, in ms (empty = 400 for FASTER-WHISPER, 500 for INTEL-WHISPER).
+      - VAD_SPEECH_PAD_MS=${VAD_SPEECH_PAD_MS:-}
       # Silence (s) between joined speech regions in compact mode (0-3).
       - INTEL_COMPACT_GAP_SEC=${INTEL_COMPACT_GAP_SEC:-0.5}
       # Greedy-decoding repetition penalty (1.0 = off, 1.0-2.0); never used under beam search.
@@ -337,6 +339,8 @@ services:
       # non-speech content to strip -- which is not what the test corpus represents.
       # - ENABLE_VOCAL_SEPARATION=true  # uncomment to override the image default
       - ENABLE_LD_PREPROCESSING=true
+      # Decode a surround track from its centre channel, where films put the dialogue.
+      - CENTER_CHANNEL=${CENTER_CHANNEL:-true}
       # Coalesce identical concurrent /detect-language requests (same local_path).
       - ENABLE_LD_REQUEST_COALESCING=true
       - SMART_SAMPLING_SEARCH=false
@@ -348,12 +352,13 @@ services:
       - ASR_THREADS=4
       # Core limit per Preprocessing task (Auto-capped by CPU_CORE_LIMIT)
       - ASR_PREPROCESS_THREADS=4
-      # Core limit for Media Normalization (0 = auto-detect system-wide)
-      - FFMPEG_THREADS=4
+      # Core limit for Media Normalization (0 = auto-detect system-wide). With the line above it
+      # should stay within CPU_CORE_LIMIT plus 2, or the log warns at every start.
+      - FFMPEG_THREADS=1
       # Aggressive RAM/VRAM offloading (Default: false)
       - AGGRESSIVE_OFFLOAD=false
       # Idle timeout before unloading models (Default: 300 seconds)
-      - MODEL_IDLE_TIMEOUT=300
+      - MODEL_IDLE_TIMEOUT=${MODEL_IDLE_TIMEOUT:-300}
       # --- [ACCELERATOR ORCHESTRATION] ---
       # Control how many physical hardware units are utilized. 
       # Default: 1 (Safest for multi-service environments). Set to 'ALL' to use everything.
@@ -364,8 +369,8 @@ services:
       # - MAX_CPU_UNITS=1
 
       # --- [MEDIA PROCESSING] ---
-      # Hardware Acceleration: none (CPU), cuda (NVIDIA), vaapi, qsv (Intel)
-      - FFMPEG_HWACCEL=${FFMPEG_HWACCEL:-qsv}
+      # FFmpeg's -hwaccel. It only speeds up video decoding, and the service decodes only the audio.
+      - FFMPEG_HWACCEL=${FFMPEG_HWACCEL:-none}
       # Normalization: dynaudnorm (Standard), loudnorm (Broadcast Quality)
       - FFMPEG_FILTER=dynaudnorm
 
@@ -393,12 +398,12 @@ services:
       # the compile cost again on every restart to avoid a few MB of writes.
       - NUMBA_CACHE_DIR=/app/model_cache/kernel_cache/numba
       # Minimum free space (MB) in TEMP_DIR before falling back to disk.
-      # Default: 2048 MB.  The service also applies a 1.5× headroom
+      # Default: 256 MB.  The service also applies a 1.5× headroom
       # multiplier on top of the estimated WAV size.  For very long
       # movies (15h+) the estimated WAV alone exceeds 2 GB, so the
       # service will automatically fall back to persistent (SSD) storage
       # — no ENOSPC crash will occur.
-      # - WHISPER_TEMP_MIN_FREE_MB=2048
+      # - WHISPER_TEMP_MIN_FREE_MB=256
 
     # RAM-backed temp storage for transient processing files (SSD protection).
     # Explicit mode survives `docker compose restart`, which remounts tmpfs and

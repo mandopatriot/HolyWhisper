@@ -85,6 +85,26 @@ def test_model_settings_reach_the_container_from_the_environment():
     assert env["MAX_NPU_UNITS"] == "${MAX_NPU_UNITS:-1}"
 
 
+def test_the_settings_people_change_most_reach_the_container():
+    """README names CENTER_CHANNEL and VAD_SPEECH_PAD_MS, and a value for either in .env used to do nothing."""
+    env = _env()
+    assert env["CENTER_CHANNEL"] == "${CENTER_CHANNEL:-true}"
+    # Empty, so each engine keeps its own default (400 or 500 ms).
+    assert env["VAD_SPEECH_PAD_MS"] == "${VAD_SPEECH_PAD_MS:-}"
+    assert env["MODEL_IDLE_TIMEOUT"] == "${MODEL_IDLE_TIMEOUT:-300}"
+
+
+def test_the_bundled_thread_counts_do_not_warn_at_startup():
+    """config.py warns when preprocessing plus FFmpeg threads exceed CPU_CORE_LIMIT by more than 2."""
+    env = _env()
+    assert int(env["ASR_PREPROCESS_THREADS"]) + int(env["FFMPEG_THREADS"]) <= int(env["CPU_CORE_LIMIT"]) + 2
+
+
+def test_ffmpeg_decodes_without_a_hardware_target():
+    """Only the audio is decoded, and a target the host lacks buys nothing."""
+    assert _env()["FFMPEG_HWACCEL"] == "${FFMPEG_HWACCEL:-none}"
+
+
 def test_nemo_settings_are_forwarded_with_the_code_defaults():
     """Each NEMO_* setting reaches the container, defaulting to what config_nemo defaults to."""
     env = _env()

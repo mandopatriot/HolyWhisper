@@ -454,7 +454,7 @@ The service is highly tunable via environment variables in `docker-compose.yml`.
 | `MAX_GPU_UNITS` | `1` | Max Intel GPUs to utilize (supports `ALL`, `AUTO`). |
 | `MAX_NPU_UNITS` | `1` | Max Intel NPUs to utilize (supports `ALL`, `AUTO`). |
 | `MAX_CPU_UNITS` | `1` | Max concurrent CPU scheduler units (supports `ALL`, `AUTO`). Caps CPU fallbacks, including AMD hosts. |
-| `FFMPEG_HWACCEL` | `none` | FFmpeg hardware acceleration target (`cuda`, `vaapi`, `qsv`). |
+| `FFMPEG_HWACCEL` | `none` | FFmpeg's `-hwaccel` (`cuda`, `vaapi`, `qsv`). It only speeds up video decoding, and the service decodes only the audio, so leave it at `none`. |
 | `FFMPEG_FILTER` | `dynaudnorm` | Normalization filter: `dynaudnorm` (Standard) or `loudnorm` (Broadcast). |
 | **Segment-First Decoding** | | |
 | `ASR_SEGMENT_FIRST` | `true` | Detect the language of each speech region before decoding, group regions into runs of one language, and decode each language in its own call, one clip per region, instead of in fixed 30-second blocks. FASTER-WHISPER only; applies to auto-detected requests and to every translation (its output is English whatever was spoken, so a named language there is the main audio, not a constraint), and not to a transcription in a language the caller named. A decode window is the unit of language commitment, so this is what lets the language follow a switch faster than 30s. Measured on the 20-minute long-form fixture: wrong-language windows 67/118 -> **0/118**, hallucinated text in silence 11/25 -> 0/25. The cost depends on the device: decoding the fixture directly, clips took RTF 0.044 to 0.086 (~1.95x) on an RTX 3080; through the service the same card measured 1.5x, an RTX 5090 was *faster* (silence is never decoded), and a CPU pays ~2.3x. |
@@ -637,7 +637,7 @@ services:
       # Core limit for Preprocessing (ONNX Runtime)
       - ASR_PREPROCESS_THREADS=4
       # Core limit for Media Normalization (0 = auto-detect system-wide)
-      - FFMPEG_THREADS=4
+      - FFMPEG_THREADS=1
       # Max number of physical accelerators to use (default: 1)
       - MAX_GPU_UNITS=1    # per vendor: MAX_CUDA_UNITS, MAX_GPU_UNITS, MAX_NPU_UNITS, MAX_CPU_UNITS
 

@@ -66,13 +66,7 @@ Then rebuild: `docker compose up -d --build`
 
 ## 🛠 Hardware Acceleration (FFmpeg)
 
-By default, media standardization runs on the CPU to ensure maximum compatibility. You can offload this to your GPU to reduce CPU load:
-
-| Variable | Value | Hardware |
-| :--- | :--- | :--- |
-| `FFMPEG_HWACCEL` | `cuda` | NVIDIA GPUs |
-| `FFMPEG_HWACCEL` | `qsv` | Intel GPUs (Recommended) |
-| `FFMPEG_HWACCEL` | `vaapi` | AMD / Generic Linux |
+`FFMPEG_HWACCEL` has no effect on speed. The service decodes only the audio, and FFmpeg's hardware decoding is for video. Leave it at `none`.
 
 ## 🧩 Granular Resource Orchestration
 
