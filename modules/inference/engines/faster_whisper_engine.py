@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typing import Any, Optional
 
 from modules.core import config, config_fw_vad, config_sung, engine_registry, model_integrity, model_provisioning
-from modules.inference.engines import extra_speech, fw_first_word, fw_flat_redecode, fw_word_lead
+from modules.inference.engines import extra_speech, first_word, fw_flat_redecode, fw_word_lead
 from modules.inference.engines.base import BaseASREngine
 
 logger = logging.getLogger(__name__)
@@ -267,7 +267,7 @@ class FasterWhisperEngine(BaseASREngine):
         result = fw_flat_redecode.wrap(self.model, audio_path, result, {**params, "language": language, "task": task})
         if not params["word_timestamps"]:
             return result
-        result = fw_first_word.shortened(result)
+        result = first_word.shortened(result)
         return fw_word_lead.corrected(result, self.word_lead)
 
     def detect_language(self, audio: Any):

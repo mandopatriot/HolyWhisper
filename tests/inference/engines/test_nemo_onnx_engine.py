@@ -6,7 +6,7 @@ import pytest
 
 from modules.core import config_nemo, engine_registry
 from modules.inference.engines import nemo_chunking, nemo_onnx_engine, nemo_runtime
-from tests.inference.engines.nemo_fixtures import FakeModel, companion, speech
+from tests.inference.engines.nemo_fixtures import FakeModel, companion, speech, timed_result
 
 CUDA_UNIT = {"type": "CUDA", "id": "cuda:0", "name": "RTX"}
 
@@ -112,6 +112,16 @@ def test_word_timestamps_are_attached_when_requested():
         segments, _ = engine.transcribe("f.wav", language="en", clip_timestamps=[0.0, 2.0], vad_filter=False, word_timestamps=True)
         [segment] = list(segments)
     assert [w.word for w in segment.words][0] == " The"
+
+
+def test_a_long_first_word_of_parakeets_own_stays_as_it_was_timed():
+    """Parakeet hears where a word begins. Shortening its first words as Whisper's (first_word) made its cues worse."""
+    engine, _, _ = _engine(model=FakeModel(result=timed_result("It was.", [" I", "t", " was", "."], [0.0, 0.4, 0.8, 1.04])))
+    with mock.patch.object(nemo_chunking, "decode", return_value=speech(3.0)):
+        segments, _ = engine.transcribe("f.wav", language="en", clip_timestamps=[0.0, 2.0], vad_filter=False, word_timestamps=True)
+        [segment] = list(segments)
+    first = segment.words[0]
+    assert (first.word, first.start, first.end) == (" It", 0.0, 0.64)
 
 
 def test_initial_prompt_is_ignored_on_nemo_and_says_so_at_debug(caplog):
