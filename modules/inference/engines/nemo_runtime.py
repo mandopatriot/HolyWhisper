@@ -92,7 +92,7 @@ _ACCELERATED_PROVIDERS = {
 
 
 def session_options(ort: Any) -> Any:
-    """Thread limits from config (AGENTS.md: every runtime respects ASR_THREADS), quiet logs.
+    """Thread limits from config (every runtime respects ASR_THREADS), quiet logs.
 
     Severity 3 (errors only): ONNX Runtime 1.29 warns once per session that no plugin device
     is registered for the CUDA provider while using it correctly, and the startup banner,

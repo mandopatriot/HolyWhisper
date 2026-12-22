@@ -1,7 +1,6 @@
 """Tests probing whether `model_lock_ctx` is truly thread-local re-entrant.
 
-Investigation summary (see .agents/skills/runtime/concurrency_orchestration_skill.md,
-"Nesting-Safe Locking (model_lock_ctx)" section):
+Investigation summary (see docs/ARCHITECTURE.md, "Nesting-Safe Hardware Locks"):
 
 `scheduler.STATE.model_lock` is created in
 `modules/inference/scheduler/state_helpers.py` as a plain
@@ -27,11 +26,11 @@ lock. Every place that needs the already-acquired model from an outer
 `unit_id` as parameters and never re-acquires the lock. This is a
 deliberate structural avoidance of nesting, not a reentrant lock.
 
-`.agents/skills/runtime/concurrency_orchestration_skill.md` documents this
-correctly under "Nesting-Safe Locking (`model_lock_ctx`)": a single global
-permit semaphore for top-level task dispatch (with per-unit assignment
-tracked separately via `STATE.hw_pool`), with nested sub-stages routed through
-dedicated non-locking "_direct" entry points instead of re-acquiring the lock
+docs/ARCHITECTURE.md documents this correctly under "Nesting-Safe Hardware
+Locks": a single global permit semaphore for top-level task dispatch (with
+per-unit assignment tracked separately via `STATE.hw_pool`), with nested
+sub-stages routed through dedicated non-locking "_direct" entry points instead
+of re-acquiring the lock
 — not a reentrant lock. The tests below exist to keep that documented
 mechanism honest against the actual primitive: nested same-thread same-unit
 acquisition scenarios 1.2, 1.4, and 1.8 from the E2E plan do not occur

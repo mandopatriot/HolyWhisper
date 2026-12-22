@@ -10,8 +10,7 @@ Two claims are separate throughout and must never be merged:
   perfect transcript, so this proves the software, never the accelerator.
 - **The accelerator was used** -- a device-side observation taken while work was in flight.
 
-A row is complete only when both are recorded. See
-`.agents/skills/hardware-verification/SKILL.md` for the reasoning.
+A row is complete only when both are recorded.
 
 The previous plan (v1.3.0) ran 25 rows across four machines because that release moved
 every vendor runtime out of the API process. This one changes the FASTER-WHISPER decode

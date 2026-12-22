@@ -209,9 +209,7 @@ def _set_special_context_attr(name, value) -> bool:
 
 
 def _delete_special_context_attr(name) -> bool:
-    # A table lookup rather than an if-chain: SonarQube's symbolic execution misread the
-    # chain as always returning True and flagged the caller's fallback as unreachable
-    # (pythonbugs:S2583), which it is not -- any ordinary attribute takes that path.
+    # Any ordinary attribute isn't in the table, so the caller's fallback handles it.
     special = _SPECIAL_CONTEXT_VARS.get(name)
     if special is None:
         return False

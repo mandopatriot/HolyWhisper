@@ -2,7 +2,7 @@
 #
 # This file exists so the PSAvoidUsingWriteHost exemption is one reviewable decision rather
 # than a [SuppressMessageAttribute] pasted into every operator-facing script. Inline
-# suppressions are banned repo-wide (AGENTS.md, scripts/ci/check-inline-ignores.py), and
+# suppressions are banned repo-wide (scripts/ci/check-inline-ignores.py), and
 # PSScriptAnalyzer attributes are suppressions like any other -- the checker simply has no
 # pattern for them yet, which made them invisible rather than allowed.
 #
