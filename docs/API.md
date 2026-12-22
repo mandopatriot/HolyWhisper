@@ -79,9 +79,12 @@ Detect audio language with **High Priority**. All ingested audio is automaticall
 | Field | Type | Description |
 | :--- | :--- | :--- |
 | `detected_language` | string | ISO 639-1 code (e.g. `en`) |
-| `language_name` | string | Full English name (e.g. `english`) |
+| `language` | string | The same code again |
 | `confidence` | float | 0.0 to 1.0 confidence score |
-| `voting_details` | dict | Weights for all detected candidates |
+| `segments_processed` | int | How many samples of the file were checked |
+| `voting_details` | dict | Weights for all detected candidates. Missing when the samples gave no clear answer and the file was checked in one piece |
+
+With no speech found, or a file FFmpeg can't read, the answer is `en` with a confidence of 0.0.
 
 **Observability**: Task status is visible on the dashboard with a `translate` icon and `/detect-language` label.
 
@@ -129,14 +132,16 @@ persistent temp), the preprocessing cache, the runtime fallback folders and the 
 The check runs on the resolved path, so a symlink from a media folder into one of them is refused
 too. Uploads the service saves itself are handled separately and aren't affected.
 
-**Parameters**:
+**Parameters**, in the query or the form. The query wins when both have one:
 
 | Param | Type | Default | Description |
 | ------- | ------ | --------- | ------------- |
 | `audio_file` | file | - | Binary upload |
 | `local_path` | string | - | Server file path (faster) |
+| `video_file` | string | - | Server file path, used when `local_path` can't be read |
 | `task` | string | `transcribe` | `transcribe` or `translate` |
-| `language` | string | auto | Source language (`en`, `es`, etc.) |
+| `language` | string | auto | Source language (`en`, `es`, etc.). `source_lang` is accepted as an alias. An unknown code means auto-detect. |
+| `force_transcription` | bool | config | For a film that switches language: transcribe the file's language and translate the other passages into English. Overrides `ASR_FORCE_TRANSCRIPTION` for this request. |
 | `output` | string | `srt` | `srt`, `vtt`, `txt`, `tsv`, or `json`. `response_format` is accepted as an alias (OpenAI-compatible clients send this name); its `text` and `verbose_json` values map to `txt` and `json` respectively. |
 | `initial_prompt` | string | config | Context prompt to guide transcription. `prompt` is accepted as an alias (the field name OpenAI SDKs send); `initial_prompt` takes precedence if both are provided. |
 | `vad_filter` | bool | `true` | Enable Voice Activity Detection filtering. On `INTEL-WHISPER`, segment times are corrected only when this is on, `INTEL_SEGMENT_TIMING` is on (the default), and VAD succeeded; otherwise they are the decoder's own. |
@@ -204,8 +209,8 @@ All subtitle responses are returned with a structured filename of the form `<sou
 
 **Error Codes**:
 
-- `400`: Malformed request or media format standardization failed.
-- `503`: Inference engine unavailable or warming up.
+- `400`: Something in the request to fix, such as no audio, an empty upload, a path the server can't read, or a file FFmpeg can't read.
+- `503`: The engine isn't initialised. `/asr` says so in JSON, `/detect-language` in plain text. During the first model download, requests wait in the queue instead.
 
 ```bash
 # Local file (fast)
@@ -258,9 +263,9 @@ The transcription and language-detection routes (`/asr`, `/v1/audio/*`, `/detect
 
 | status | when | message |
 | --- | --- | --- |
-| `400` | a `ValueError`; transcription and language detection only. It's meant for the caller's input, and is usually something they can fix | the `ValueError`'s own text, e.g. what was wrong with `task` |
+| `400` | something the caller can fix, such as an empty upload, a path the server can't read, or `task=translate` on a server that can't translate; transcription and language detection only | what to fix |
 | `404` | a file is missing (`FileNotFoundError`), usually the one the request named | `Not found (error id 1a2b3c4d)` |
-| `500` | anything else, including a `ValueError` on the log-download and settings routes | `Service error (error id 1a2b3c4d)` |
+| `500` | anything else | `Service error (error id 1a2b3c4d)` |
 
 Since 2026-12-15, `404` and `500` bodies carry no exception text: it could name internal paths. The 8-character error id appears in the service log: a `500` at ERROR with the full exception and traceback; a `404`, a client-side condition, at WARNING with the exception (its traceback at DEBUG). Quote it when reporting a problem. Before that change, those bodies were `Service Error: <exception>` and the bare exception text.
 
@@ -357,7 +362,7 @@ curl -X POST -H "Content-Type: application/json" -H "X-API-Key: <ADMIN_KEY>" \
 
 ### `GET /history`
 
-Retrieves the full list of completed and active tasks from persistent storage, with their
+Returns the 60 most recent finished tasks (up to 1000 are kept on disk), with their
 transcripts, logs and caller details. `/system/history` is an alias. It needs the admin key when
 `ADMIN_API_KEY` is set, otherwise the `API_KEY` when that's set, and with neither it answers only a
 request whose `Origin` or `Referer` is the request's own host or an origin listed in
@@ -381,9 +386,17 @@ Purges all task records from the history manager.
 curl -X POST -H "X-API-Key: <ADMIN_KEY>" http://localhost:9000/system/history/clear
 ```
 
+### `POST /system/telemetry/clear`
+
+Clears the telemetry history behind the dashboard's charts.
+
+```bash
+curl -X POST -H "X-API-Key: <ADMIN_KEY>" http://localhost:9000/system/telemetry/clear
+```
+
 ### `POST /system/cleanup`
 
-Removes leftover temporary audio now instead of at the next start: uploads, converted audio and vocal stems in both temp folders (`WHISPER_TEMP_DIR` and its disk fallback). Only the app's own files older than 6 hours go. While jobs are queued or running, a file must also be 6 hours older than the oldest of them, so a running job never loses one.
+Removes leftover temporary audio now instead of at the next start: uploads, converted audio and vocal stems in both temp folders (`WHISPER_TEMP_DIR` and its disk fallback). Only the app's own files older than 6 hours go. While jobs are queued or running, a file must also be 6 hours older than the oldest of them, so a running job never loses one. Log files older than `LOG_RETENTION_DAYS` go too.
 
 ```bash
 curl -X POST -H "X-API-Key: <ADMIN_KEY>" http://localhost:9000/system/cleanup
@@ -399,11 +412,22 @@ curl -H "X-API-Key: <ADMIN_KEY>" -O http://localhost:9000/logs/download
 
 ### `GET /help`
 
-API discovery endpoint. Returns a list of all available endpoints and a link to the Swagger documentation.
+API discovery endpoint. Returns the main endpoints and a link to the Swagger documentation.
 
 ```bash
 curl http://localhost:9000/help
 ```
+
+### Other routes
+
+| Route | What it answers |
+| :--- | :--- |
+| `GET /asr` | `ready` or `not_ready`, in plain text |
+| `GET /dashboard` | the dashboard page |
+| `GET /docs` | the Swagger page |
+| `GET /system/stats` | the same as `/status` |
+| `GET /system/analytics` | the same as `/analytics` |
+| `GET/POST /settings` | the same as `/system/settings` |
 
 ---
 
@@ -433,9 +457,9 @@ Letters, digits and plain punctuation are safest in a key, because some clients 
 
 - **`CORS_ORIGINS`**: Comma-separated list of allowed cross-origin URLs (e.g. `http://localhost:3000,https://app.example.com`).
   - This controls what browsers are allowed to read (i.e. it affects CORS response headers such as `Access-Control-Allow-Origin` via CORSMiddleware).
-- **`CORS_ALLOW_ALL`**: Set to `true` to enable wildcard CORS (`*`). Defaults to `false` for defense-in-depth against cross-origin data exfiltration.
+- **`CORS_ALLOW_ALL`**: Set to `true` to enable wildcard CORS (`*`). `CORS_ORIGINS=*` does the same. Defaults to `false` for defense-in-depth against cross-origin data exfiltration.
   - Wildcard CORS does **not** disable administrative anti-CSRF protection.
-- **Unauthenticated administrative mutations**: If `ADMIN_API_KEY` is not configured, state-changing admin endpoints require an `Origin` or `Referer` header and validate it against the request host / trusted origins; missing both returns `403`.
+- **Admin endpoints without a key**: If `ADMIN_API_KEY` is not configured, all admin endpoints, reading the settings and the log included, require an `Origin` or `Referer` header and validate it against the request host / trusted origins; missing both returns `403`.
 
 ---
 

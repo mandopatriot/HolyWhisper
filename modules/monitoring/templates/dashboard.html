@@ -208,11 +208,11 @@
                         </div>
                         <div>
                             <label for="api-key-input" style="font-size:14px; font-weight:600; display:block; margin-bottom:8px;">API Key</label>
-                            <input type="password" id="api-key-input" autocomplete="new-password" placeholder="Used for /status, /history, and transcription APIs during this session" style="width:100%; padding:8px;">
+                            <input type="password" id="api-key-input" autocomplete="new-password" placeholder="For status and transcription, during this session" style="width:100%; padding:8px;">
                         </div>
                         <div>
                             <label for="admin-api-key-input" style="font-size:14px; font-weight:600; display:block; margin-bottom:8px;">Admin API Key</label>
-                            <input type="password" id="admin-api-key-input" autocomplete="new-password" placeholder="Optional; used during this session for settings and purge actions" style="width:100%; padding:8px;" onchange="onAdminApiKeyChanged()">
+                            <input type="password" id="admin-api-key-input" autocomplete="new-password" placeholder="For settings, history, logs and purge, during this session" style="width:100%; padding:8px;" onchange="onAdminApiKeyChanged()">
                         </div>
                         <div style="display:flex; justify-content:flex-end;">
                             <button type="button" onclick="saveSettings()" class="btn-swagger" style="border:none; cursor:pointer; padding: 10px 40px; font-size:15px;">Save Configuration</button>

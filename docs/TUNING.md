@@ -21,11 +21,11 @@ The scheduler uses queued waiting and cooperative yielding under contention. Tun
 
 ## Profiles
 
-| Goal | Beam | OpenVINO Mode | Notes |
-| ------ | ------ | --------------- | ------- |
-| **Quality** | 5 | `LATENCY` | Default, ~0.65x realtime |
-| **Speed** | 1 | `THROUGHPUT` | Fastest, lower accuracy |
-| **Low RAM** | 1 | `LATENCY` | For <16GB systems |
+| Goal | Beam | Notes |
+| ------ | ------ | ------- |
+| **Quality** | 5 | Default, ~0.65x realtime |
+| **Speed** | 1 | Fastest, lower accuracy |
+| **Low RAM** | 1 | For <16GB systems |
 
 > [!NOTE]
 > UVR preprocessing uses a dedicated OpenVINO configuration for stability under mixed GPU/NPU detect-language bursts:
@@ -33,26 +33,12 @@ The scheduler uses queued waiting and cooperative yielding under contention. Tun
 > - OpenVINO UVR sessions are pinned to `num_streams=1`.
 > - OpenVINO UVR cache is partitioned per accelerator family (`.../uvr/gpu`, `.../uvr/npu`) to avoid first-batch cross-device cache contention.
 
-## Changing Quantization
-
-Edit `Dockerfile`:
-
-```dockerfile
-# INT8 (default)
---weight-format int8
-
-# INT4 (faster, less accurate)
---weight-format int4
-```
-
-Then rebuild: `docker compose up -d --build`
-
 ## Long Movies (4h+)
 
 - **Intel ASR Chunking & Streaming**: For Intel Whisper runtime workloads, set `INTEL_ASR_CHUNK_DURATION` (default `300` seconds) to chunk audio processing. This keeps long jobs bounded and preserves continuous progress metrics. `INTEL-WHISPER` accelerates ASR on Intel GPUs; Intel NPUs are for vocal isolation, so ASR falls back to CPU when no Intel GPU is available.
 - **Intel segment timing**: see [Intel segment timing](#intel-segment-timing) below.
 - **UVR Preprocessing Chunking**: Set `UVR_CHUNK_DURATION` (default `600` seconds / 10 minutes) to segment vocal separation. This caps peak RAM utilization and enables periodic chunk-level progress updates on the dashboard.
-- **Bazarr timeout**: Set to `36000` (10 hours) for high reliability.
+- **Bazarr timeout**: Set to `54000` (15 hours) for high reliability.
 - **RAM**: 32GB recommended for language detection on extremely large libraries.
 
 ## Troubleshooting
@@ -80,18 +66,19 @@ As of v1.0.4, you can control exactly how many hardware units the service utiliz
 
 The service provides two strategies for managing model memory when the system is idle:
 
-### Aggressive Offload (Default)
+### Unload at once
 
 ```yaml
 environment:
   - AGGRESSIVE_OFFLOAD=true
+  - MODEL_IDLE_TIMEOUT=0
 
 ```
 
-Models are immediately unloaded from memory when all active sessions complete and no tasks remain waiting in the queue. This is ideal for shared-resource environments where RAM must be reclaimed as fast as possible without interrupting work that is already queued.
+Off by default. Both lines are needed, because an idle timeout above 0 wins. Models are immediately unloaded from memory when all active sessions complete and no tasks remain waiting in the queue. This is ideal for shared-resource environments where RAM must be reclaimed as fast as possible without interrupting work that is already queued.
 Reclaim logs report process RSS explicitly (`RAM(RSS)`) and, on NVIDIA hosts with `nvidia-smi` available, include CUDA VRAM before/after plus delta.
 
-### Idle Timeout
+### Idle Timeout (Default)
 
 ```yaml
 environment:
@@ -102,7 +89,7 @@ environment:
 When set to a positive value (in seconds), models remain warm in memory after the last session completes. A deferred `threading.Timer` is started after the last task finishes and only purges models after the timeout elapses. If new tasks arrive during the waiting period, the timer is automatically cancelled and rescheduled, keeping models warm for bursty workloads.
 
 > [!TIP]
-> Set `MODEL_IDLE_TIMEOUT=300` (5 minutes) for a good balance between memory efficiency and response latency. The deferred timer has zero CPU overhead while waiting (compared to the previous polling approach).
+> The default, 300 (5 minutes), is a good balance between memory efficiency and response latency. The deferred timer has zero CPU overhead while waiting (compared to the previous polling approach).
 
 When `MODEL_IDLE_TIMEOUT > 0`, it takes precedence over `AGGRESSIVE_OFFLOAD`.
 
@@ -116,7 +103,7 @@ The service supports multiple ASR backend engines to run inference. You can conf
   that unit selection, and an explicit engine selects an engine-specific backend.
 - **`FASTER-WHISPER`**: Uses the CTranslate2 engine, and is what `AUTO` resolves to. This is the recommended choice for general CPU and NVIDIA CUDA environments, offering extremely fast processing and low memory footprint.
 - **`INTEL-WHISPER`**: Uses the Intel Whisper engine (`IntelWhisperEngine`) on Intel Integrated/Arc GPUs. Intel NPUs accelerate vocal isolation only. With no Intel GPU or NPU in the host, and on a CPU unit of any host, `ASR_ENGINE=INTEL-WHISPER` decodes with `FASTER-WHISPER` instead (logged at startup); OpenVINO on the CPU cannot be selected, and happens only as the fallback of an NPU unit that cannot execute the model.
-- **`PARAKEET`**: NVIDIA NeMo models on onnx-asr, with a Whisper companion for language detection and the languages they do not cover (see the README). Tuning knobs:
+- **`PARAKEET`**: NVIDIA NeMo models on onnx-asr, with a Whisper companion for language detection and the languages they do not cover (see [REFERENCE.md](REFERENCE.md)). Tuning knobs:
   - `NEMO_BATCH_SIZE` (default 4): throughput against device memory. Parakeet on an RTX 3080 laptop ran 82x real time at 1 and 123x at 4. It is also the longest a preemption waits, since the stream is checked between batches.
   - `NEMO_MAX_CHUNK_SEC` (default 20): the longest item per call; the exports are not trained past ~30 s.
   - `NEMO_QUANTIZATION`: leave on `AUTO`. int8 halves memory on the CPU at equal speed (4.0x vs 4.3x real time on an i9-11900H, 4 threads) but is 15x slower on CUDA and does not execute on the OpenVINO GPU plugin.
@@ -365,7 +352,7 @@ Both settings are read at startup, so other values can be tried with a restart.
 
 At 448 tokens per window a looping window can take the worker past the card during its own request: in window 8 on the A380, Cars left the worker at 6670 MiB, against 5151 before it and the card's 5784. The recycle between requests can't stop that, because it acts after the request. With word timestamps, OpenVINO GenAI keeps the memory of the longest token run any one window has decoded, so the footprint is set by the worst window rather than by what came before it. A looping window at 448 probably doesn't fit a 6 GB A380 even on a freshly loaded worker; window 10 checks that. The guard's job is to keep such a spill to one chunk, and on larger cards to keep the cap at 448 only while there is room.
 
-`INTEL_TOKEN_GUARD` (default `off`) acts only on English requests on a GPU that decode word timestamps (asked for, with `INTEL_WORD_TIMESTAMPS=true`), whose cap comes from the default. A valid `INTEL_MAX_NEW_TOKENS_EN` (an invalid one is ignored with a warning, and the guard stays on), or a request's own `max_new_tokens`, turns it off for that request. It decides at the start of a request, so a request whose language is auto-detected (known only after its first chunk) isn't guarded; Bazarr and the plugins name the language.
+`INTEL_TOKEN_GUARD` (default `off`) acts only on English requests on a GPU that decode word timestamps (asked for, with `INTEL_WORD_TIMESTAMPS=true`), whose cap comes from the default. A valid `INTEL_MAX_NEW_TOKENS_EN` (an invalid one is ignored with a warning, and the guard stays on) turns it off. It decides at the start of a request, so a request whose language is auto-detected (known only after its first chunk) isn't guarded; Bazarr and the plugins name the language.
 
 - **Before each chunk** (one `generate()` call, about 300 s): `speed` sets 448 tokens per window. `bounded` sets 448 while the card has `INTEL_TOKEN_GUARD_LOOP_MB` (1600) free above the worker's current reading, else `INTEL_TOKEN_GUARD_SAFE_CAP` (224).
 - **After each chunk** but the last: if the worker's GPU reading is at or over the recycle limit and at least 256 MiB above the lowest reading this request, the pipeline is rebuilt before the next chunk. That is the recycle's own rule between requests (5500 MiB on the A380), so a worker that loads at or over the limit isn't rebuilt after every chunk. A rebuild costs a model load, estimated at 13–25 s on the A380 and measured in window 10.

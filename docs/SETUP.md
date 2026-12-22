@@ -1,13 +1,14 @@
 # Setup Guide
 
-> **Network exposure:** with `-p 9000:9000` / `"9000:9000"` the service is reachable from other machines. In that case set **both** `API_KEY` (protects `/status` and transcription) and `ADMIN_API_KEY` (protects task history and live text, settings, purge and log download, which otherwise rely on `API_KEY` for the history and only on an Origin/Referer check for the rest). Startup logs a warning for each one that is missing. Publish `127.0.0.1:9000:9000` to keep the service local. The bundled `docker-compose.yml` passes `API_KEY` and `ADMIN_API_KEY` through from `.env` or the shell. If you use your own Compose file, list them under `environment:` too: a value in `.env` alone never reaches the container.
+> **Network exposure:** with `-p 9000:9000` / `"9000:9000"` the service is reachable from other machines. In that case always set `ADMIN_API_KEY`. It protects task history and live text, settings, purge and log download, which otherwise rely on `API_KEY` for the history and only on an Origin/Referer check for the rest. `API_KEY` protects `/status`, transcription and language detection. Set it too only when every client can send a key. Bazarr's Whisper provider and the Whisper Subtitles plugin can't, so with either of them leave `API_KEY` empty and keep port 9000 on your own network. Startup logs a warning for each one that is missing. Publish `127.0.0.1:9000:9000` to keep the service local. The bundled `docker-compose.yml` passes `API_KEY` and `ADMIN_API_KEY` through from `.env` or the shell. If you use your own Compose file, list them under `environment:` too: a value in `.env` alone never reaches the container.
 
 ## Prerequisites
 
-- Intel Core Ultra (Meteor Lake/Lunar Lake) with NPU, OR NVIDIA GPU (CUDA), OR generic CPU
+- An Intel GPU (Arc, or the integrated graphics of an 11th-generation Core processor or newer), an NVIDIA GPU, or only a CPU
 - Windows 11 (WSL2) or Linux (Ubuntu 22.04+)
 - Intel NPU drivers installed (for NPU acceleration)
-- Docker
+- The NVIDIA Container Toolkit installed (for an NVIDIA GPU)
+- Docker 23 or newer, with the Compose plugin
 
 ## Installation
 
@@ -19,21 +20,23 @@ Create the two persistent folders, so task history, telemetry and model download
 mkdir -p data model_cache
 ```
 
+`PUID` and `PGID` can't be 0. If you're logged in as root, put the ID of a normal user, such as 1000, in place of `$(id -u)` and `$(id -g)` in the commands below.
+
 Without `PUID` the service runs as `nobody` (65534). A container started with `--user` (or compose's `user:`) as a non-root user runs as that user unchanged, as in 1.x, and then needs `--group-add` for the GPU and folders that user can write. The entrypoint needs Docker's default `CHOWN`, `SETUID` and `SETGID` capabilities; use `--user` under rootless Docker or Podman.
 
-The commands below publish port 9000 on every interface, so they pass both keys from your shell, and refuse to start if either is unset. Set them first, for example:
+The commands below publish port 9000 on every interface, so they pass `ADMIN_API_KEY` from your shell, and refuse to start if it's unset. Set it first, for example:
 
 ```bash
-API_KEY="$(openssl rand -hex 24)" && ADMIN_API_KEY="$(openssl rand -hex 24)" && export API_KEY ADMIN_API_KEY
+export ADMIN_API_KEY="$(openssl rand -hex 32)"   # keep it, the settings page asks for it
 ```
 
-If `openssl` fails, nothing is exported and the `docker run` below stops with "API_KEY: set it first" instead of starting without keys. To keep the service local instead, publish `127.0.0.1:9000:9000` and leave out the two `-e` options.
+If `openssl` fails, the key stays empty and the `docker run` below stops with "ADMIN_API_KEY: set it first" instead of starting without it. If every client can send a key, add `-e API_KEY=...` with a second one. Bazarr and the Whisper Subtitles plugin can't. To keep the service on this machine only, publish `127.0.0.1:9000:9000`.
 
 CPU-only (works on any host; the service auto-detects hardware and falls back to CPU when no accelerator device is mapped):
 
 ```bash
-docker run -d --name whisper-pro-asr -p 9000:9000 -e PUID="$(id -u)" -e PGID="$(id -g)" \
-  -e API_KEY="${API_KEY:?set it first}" -e ADMIN_API_KEY="${ADMIN_API_KEY:?set it first}" \
+docker run -d --name whisper-pro-asr --restart unless-stopped -p 9000:9000 -e PUID="$(id -u)" -e PGID="$(id -g)" \
+  -e ADMIN_API_KEY="${ADMIN_API_KEY:?set it first}" \
   --tmpfs /tmp/whisper:size=2G --tmpfs /tmp/numba-cache:size=128M \
   -v "$(pwd)/data:/app/data" -v "$(pwd)/model_cache:/app/model_cache" \
   ghcr.io/mandopatriot/holywhisper:cpu
@@ -44,8 +47,8 @@ If the container logs that it couldn't give a folder to `PUID:PGID` (NFS with ro
 Intel iGPU/Arc hosts (GPU-only, no NPU), only if `/dev/dri` exists on the host:
 
 ```bash
-docker run -d --name whisper-pro-asr -p 9000:9000 --device /dev/dri -e PUID="$(id -u)" -e PGID="$(id -g)" \
-  -e API_KEY="${API_KEY:?set it first}" -e ADMIN_API_KEY="${ADMIN_API_KEY:?set it first}" \
+docker run -d --name whisper-pro-asr --restart unless-stopped -p 9000:9000 --device /dev/dri -e PUID="$(id -u)" -e PGID="$(id -g)" \
+  -e ADMIN_API_KEY="${ADMIN_API_KEY:?set it first}" \
   --tmpfs /tmp/whisper:size=2G --tmpfs /tmp/numba-cache:size=128M \
   -v "$(pwd)/data:/app/data" -v "$(pwd)/model_cache:/app/model_cache" \
   ghcr.io/mandopatriot/holywhisper:intel
@@ -54,11 +57,21 @@ docker run -d --name whisper-pro-asr -p 9000:9000 --device /dev/dri -e PUID="$(i
 Intel NPU hosts, only if `/dev/dri` and `/dev/accel` exist on the host:
 
 ```bash
-docker run -d --name whisper-pro-asr -p 9000:9000 --device /dev/accel --device /dev/dri -e PUID="$(id -u)" -e PGID="$(id -g)" \
-  -e API_KEY="${API_KEY:?set it first}" -e ADMIN_API_KEY="${ADMIN_API_KEY:?set it first}" \
+docker run -d --name whisper-pro-asr --restart unless-stopped -p 9000:9000 --device /dev/accel --device /dev/dri -e PUID="$(id -u)" -e PGID="$(id -g)" \
+  -e ADMIN_API_KEY="${ADMIN_API_KEY:?set it first}" \
   --tmpfs /tmp/whisper:size=2G --tmpfs /tmp/numba-cache:size=128M \
   -v "$(pwd)/data:/app/data" -v "$(pwd)/model_cache:/app/model_cache" \
   ghcr.io/mandopatriot/holywhisper:intel
+```
+
+NVIDIA hosts, only with the NVIDIA Container Toolkit installed:
+
+```bash
+docker run -d --name whisper-pro-asr --restart unless-stopped -p 9000:9000 --gpus all -e PUID="$(id -u)" -e PGID="$(id -g)" \
+  -e ADMIN_API_KEY="${ADMIN_API_KEY:?set it first}" \
+  --tmpfs /tmp/whisper:size=2G --tmpfs /tmp/numba-cache:size=128M \
+  -v "$(pwd)/data:/app/data" -v "$(pwd)/model_cache:/app/model_cache" \
+  ghcr.io/mandopatriot/holywhisper:nvidia
 ```
 
 ### Check that the Intel GPU is used
@@ -79,9 +92,11 @@ The last line is the one to check. If it lists only `CPU`, the GPU can't be used
 Then transcribe a short file, and read `/status` within 5 minutes, before the idle model is unloaded:
 
 ```bash
-curl -H "X-API-Key: ${API_KEY}" -F "audio_file=@clip.wav" "http://localhost:9000/asr?output=srt"
-curl -H "X-API-Key: ${API_KEY}" http://localhost:9000/status
+curl -F "audio_file=@clip.wav" "http://localhost:9000/asr?output=srt"
+curl http://localhost:9000/status
 ```
+
+With `API_KEY` set, add `-H "X-API-Key: ${API_KEY}"` to both.
 
 In `hardware_units`, the GPU's `asr_execution` should be `"device": "Intel GPU"` with `"fallback": false` and `"measured": true`. `uvr_execution` says the same for vocal isolation. `"measured": false` means no model is loaded, so it only repeats the settings.
 
@@ -89,29 +104,36 @@ Integrated graphics use system RAM. By default the transcription worker restarts
 
 ### Method 2: Local Build
 
+Get the code, create the two folders, and put an admin key in `.env`:
+
 ```bash
-git clone https://github.com/ventura8/Whisper-Pro-ASR.git
-cd Whisper-Pro-ASR
+git clone https://github.com/mandopatriot/HolyWhisper.git
+cd HolyWhisper
+mkdir -p data model_cache
+echo "ADMIN_API_KEY=$(openssl rand -hex 32)" >> .env   # the settings page asks for it
+```
 
-# 1. Audit the host, then pick the hardware target and record it in .env
+The service runs as user and group 1000. If yours are others (`id -u`, `id -g`), add `USER_ID=` and `GROUP_ID=` lines with them to `.env`. They can't be 0.
+
+Record the hardware target in `.env`. The audit finds the right one:
+
+```bash
 scripts/audit_hardware.sh --env            # Linux; or scripts/audit_hardware.ps1 -Env on Windows/WSL2
+```
 
-# (or set it by hand -- run this INSTEAD of the audit, not after it. .env is read
-#  top-to-bottom with the last assignment winning, so appending a second BUILD_TARGET
-#  line silently overrides whatever the audit just detected:)
-echo "BUILD_TARGET=nvidia" >> .env          # cpu | intel | nvidia | full | nvidia-intel
+To choose it yourself, run this instead of the audit, with your target. The last `BUILD_TARGET` line in `.env` wins:
 
-# 2. For Intel (or nvidia-intel) also pin the host render group. `--env` above already
-#    wrote it; do this by hand only if you set BUILD_TARGET yourself. renderD128 is not
-#    guaranteed to exist -- the first render node is renderD128 on most hosts but numbering
-#    starts higher when other DRM devices are present -- so glob rather than hardcode:
-echo "HOST_INTEL_RENDER_GID=$(stat -c '%g' /dev/dri/renderD* | head -n 1)" >> .env
+```bash
+echo "BUILD_TARGET=cpu" >> .env            # cpu | intel | nvidia | nvidia-intel | full
+```
 
-# 3. Resolve BUILD_TARGET to its overlay files. Each target has one overlay file. Any Intel
-#    target also needs compose/docker-compose.intel-npu.yml when NPU preprocessing is wanted,
-#    because `devices:` is mandatory in Compose and /dev/accel cannot be listed unconditionally.
-#    There is no default here: compose/docker-compose.nvidia.yml on an Intel, AMD or CPU host
-#    either fails on a device that does not exist or starts an image with no passthrough.
+Then build and start it with the target's overlay file. The base file alone passes no GPU to the container:
+
+```bash
+(
+# Any Intel target also needs compose/docker-compose.intel-npu.yml when NPU preprocessing is
+# wanted, because `devices:` is mandatory in Compose and /dev/accel cannot be listed
+# unconditionally.
 # Read only BUILD_TARGET, without executing .env. `. ./.env` runs the whole file as
 # shell and exports every variable in it; the one value needed here is the target the
 # override filename interpolates. Compose still reads .env itself for the container.
@@ -127,16 +149,19 @@ case "$BUILD_TARGET" in
     [ -e /dev/accel ] && OVERLAYS="$OVERLAYS -f compose/docker-compose.intel-npu.yml" ;;
 esac
 docker compose -f docker-compose.yml $OVERLAYS up -d --build
+)
 ```
 
-`docker-compose.yml` passes only the variables it lists into the container; a variable set in `.env` or on the command line but not listed there has no effect. The subtitle layout (`SUBTITLE_DEFAULT_LAYOUT`, `SUBTITLE_MAX_LINE_WIDTH`, `SUBTITLE_MAX_LINES`, `SUBTITLE_LAYOUT_WORDS`) and the hallucination filters (`HALLUCINATION_REPETITION_THRESHOLD`, `SPEECH_CHECK`) are listed with their defaults.
+Give every later `docker compose up` the same `-f` files. Without them the container starts again without the GPU.
+
+`docker-compose.yml` passes only the settings it lists into the container. For a line with `${NAME:-...}`, set the value in `.env`. For a line with a fixed value, change it in `docker-compose.yml`. To use any other setting, add a line for it under `environment:`. The subtitle layout (`SUBTITLE_DEFAULT_LAYOUT`, `SUBTITLE_MAX_LINE_WIDTH`, `SUBTITLE_MAX_LINES`, `SUBTITLE_LAYOUT_WORDS`) and the hallucination filters (`HALLUCINATION_REPETITION_THRESHOLD`, `SPEECH_CHECK`) are listed with their defaults.
 
 The audit verifies NVIDIA availability with both `nvidia-smi` and a real Docker GPU
 probe. This is authoritative even when a Docker daemon configuration file does not list
 an `nvidia` runtime explicitly.
 
 Device passthrough differs per vendor, so it lives in a per-target override file rather
-than the base compose. Merge the one matching `BUILD_TARGET`:
+than the base compose. Merge the one matching `BUILD_TARGET`, as the commands above do.
 
 Sizes are uncompressed on-disk (`docker images`); a registry reports a smaller
 compressed number.
@@ -192,13 +217,7 @@ Optional timezone overrides for `docker-compose.yml` can be set via a local `.en
 TZ=America/New_York
 ```
 
-This controls the container timezone (`TZ`) without editing compose YAML. `USER_ID` and `GROUP_ID` in `.env` become the service's `PUID` and `PGID`. Intel hosts don't need `HOST_INTEL_RENDER_GID` any more: the entrypoint adds the render nodes' group itself (the compose overrides' `group_add` is then redundant but harmless).
-
-Before starting, ensure local bind-mount directories exist:
-
-```bash
-mkdir -p data model_cache
-```
+This controls the container timezone (`TZ`) without editing compose YAML. `USER_ID` and `GROUP_ID` in `.env` become the service's `PUID` and `PGID`. Intel hosts don't need `HOST_INTEL_RENDER_GID`, which the audit also writes: the entrypoint adds the render nodes' group itself (the compose overrides' `group_add` is then redundant but harmless).
 
 **Automatic permission fix**: The `init-permissions` service in `docker-compose.yml` runs once on every `docker compose up`, fixing bind-mount ownership so the runtime user can write task history and model cache (the image's entrypoint does the same for `PUID:PGID`, so it then finds nothing to change). This ensures history persists across image updates and stack redeployments without any manual intervention.
 
@@ -206,48 +225,37 @@ For local quality runs, `docker/Dockerfile.test` uses BuildKit cache mounts for 
 
 **Note**: The system automatically detects NVIDIA CUDA, Intel GPU, and Intel NPU resources. Manual device selection (`ASR_DEVICE`) is optional; Intel NPUs accelerate vocal isolation rather than Whisper ASR.
 
-**NVIDIA CUDA compose note**: Uncomment the NVIDIA reservation block in `docker-compose.yml` when deploying on CUDA hosts, then launch normally:
+**NVIDIA with Compose**: install the NVIDIA Container Toolkit on the host and set `BUILD_TARGET=nvidia` in `.env`. The NVIDIA overlay passes the GPU to the container:
 
 ```bash
-docker compose up -d --build --force-recreate
+docker compose -f docker-compose.yml -f compose/docker-compose.nvidia.yml up -d --build
 ```
 
 Set `NVIDIA_VISIBLE_DEVICES` in `.env` if you need to target specific GPUs (for example `NVIDIA_VISIBLE_DEVICES=0`).
 
-**Intel Docker access note**: Intel GPU/NPU inference requires device nodes inside the container. The shipped `docker-compose.yml` now documents separate Linux and Windows/WSL2 Intel snippets:
+**Intel with Compose**: set `BUILD_TARGET=intel` in `.env`. The Intel overlay passes `/dev/dri` to the container:
 
-- Linux Intel hosts: uncomment `/dev/dri:/dev/dri` and `/dev/accel:/dev/accel`. With `PUID` set no `group_add` is needed; with `user:` add the render group as `group_add` (`stat -c '%g' /dev/dri/renderD* | head -n 1`).
-- Windows 11 / WSL2 Intel hosts: uncomment `/dev/dxg:/dev/dxg`, and also `/dev/dri:/dev/dri` and `/dev/accel:/dev/accel` when WSL exposes them.
+```bash
+docker compose -f docker-compose.yml -f compose/docker-compose.intel.yml up -d --build
+```
+
+If the host has `/dev/accel` (an NPU), add `-f compose/docker-compose.intel-npu.yml` before `up`. With `PUID` set no `group_add` is needed; with `user:` add the render group as `group_add` (`stat -c '%g' /dev/dri/renderD* | head -n 1`). There is no overlay for Windows 11 / WSL2. There, use the device lines from the example in [REFERENCE.md](REFERENCE.md#-quick-start).
 
 **Intel telemetry container-access note (Ubuntu 24.04)**: Hardware telemetry tools need additional low-level visibility beyond device-node passthrough.
 
 - `intel_gpu_top` requires Intel DRM access plus performance-counter capability (`PERFMON` preferred; `SYS_ADMIN` fallback for older runtimes).
-- The Windows/WSL2 Intel snippet in `docker-compose.yml` also documents `pid: host`, `privileged: true`, and relaxed seccomp/capability settings to improve PMU/sysfs compatibility when telemetry or OpenVINO enumeration is blocked by container isolation.
+- `pid: host` and `privileged: true` improve PMU/sysfs compatibility when telemetry or OpenVINO enumeration is blocked by container isolation.
 - NPU busy-time telemetry requires read-only sysfs visibility so `npu_busy_time` or `npu_busy_time_us` counters are visible from inside the container.
 - No extra host package installs are required. Intel telemetry CLI tooling is bundled automatically in the container image, with runtime fallback to sysfs-delta probing when optional tools are unavailable.
 
-**Intel launch note**: After uncommenting the relevant Intel block in `docker-compose.yml`, launch normally:
-
-```bash
-docker compose up -d --build --force-recreate
-```
-
 For Linux Intel hosts, prefer `/dev/dri:/dev/dri` and `/dev/accel:/dev/accel` directory mappings instead of a single `/dev/accel/accel0` node so multi-GPU and multi-NPU systems stay visible to runtime discovery.
 
-Equivalent direct `docker run` telemetry flags:
+With `docker run`, add these flags to the command from Method 1 for the same access:
 
-```bash
-docker run -d \
-  --device /dev/dri:/dev/dri \
-  --device /dev/accel:/dev/accel \
-  --pid=host \
-  --privileged \
-  --cap-add=PERFMON \
-  --cap-add=SYS_ADMIN \
-  -v /sys:/sys:ro \
-  -v /sys/class/accel:/sys/class/accel:ro \
-  -v /sys/bus/pci/drivers/intel_vpu:/sys/bus/pci/drivers/intel_vpu:ro \
-  ghcr.io/mandopatriot/holywhisper:intel
+```text
+--pid=host --privileged --cap-add=PERFMON --cap-add=SYS_ADMIN
+-v /sys:/sys:ro -v /sys/class/accel:/sys/class/accel:ro
+-v /sys/bus/pci/drivers/intel_vpu:/sys/bus/pci/drivers/intel_vpu:ro
 ```
 
 **Production persistence note**: The runtime writes history/telemetry to `/app/data` by default. Keep `./data:/app/data` mounted so tasks survive restarts and image updates. The `init-permissions` init container guarantees the directory is writable by the configured UID/GID on every deployment.
@@ -264,11 +272,7 @@ docker run -d \
 - `Intel node details`: mode/uid/gid for `/dev/accel/*` and `/dev/dri/renderD*`.
 - `Intel sysfs`: vendor/device/driver mapping from `/sys/class/drm/renderD*/device` and `/sys/class/accel/accel*/device`.
 
-Deep OpenVINO target probing (`GPU/GPU.0/NPU/NPU.0`) is **disabled by default** to avoid crash loops on some driver/plugin combinations. Enable only when explicitly troubleshooting:
-
-```bash
-INTEL_DEEP_OV_PROBE=true docker compose up -d --build --force-recreate
-```
+Deep OpenVINO target probing (`GPU/GPU.0/NPU/NPU.0`) is **disabled by default** to avoid crash loops on some driver/plugin combinations. Enable only when explicitly troubleshooting: add `- INTEL_DEEP_OV_PROBE=true` under `environment:` in `docker-compose.yml`, then recreate the container.
 
 If nodes are visible but `OpenVINO target probe` reports GPU/NPU unavailable, the blocker is usually host kernel driver exposure or container security policy rather than ONNX provider injection.
 
@@ -303,14 +307,6 @@ Linux NPU integration details:
 - Runtime now probes `intel_vpu` cumulative busy-time counters (`npu_busy_time` and `npu_busy_time_us`) from sysfs paths (for example `/sys/bus/pci/drivers/intel_vpu/*/npu_busy_time_us`) and computes utilization from consecutive deltas.
 - This delta-based path is consulted before synthetic activity fallback, which helps avoid persistent `0%` chart values when direct `utilization` nodes are absent.
 
-Enable detailed telemetry trace logs when debugging chart mismatches:
-
-```bash
-INTEL_TELEMETRY_DEBUG=true docker compose up -d --build --force-recreate
-```
-
-This emits `[intel-telemetry]` log lines showing discovered sysfs paths, vendor filtering decisions, raw source values (`sysfs` / `intel_native_cli` / windows counters), and final selected source/value per GPU/NPU sample.
-
 **UVR OpenVINO device note**: For vocal separation, generic preprocess targets like `ASR_PREPROCESS_DEVICE=NPU` are resolved against OpenVINO runtime-reported device IDs. GPU slot selection is passed directly in OpenVINO `device_type` (for example `GPU.0`, `GPU.1`). NPU slot selection uses OpenVINO `load_config` with `DEVICE_ID` while keeping provider `device_type=NPU`, because the ORT OpenVINO provider in this runtime rejects dotted NPU `device_type` values such as `NPU.0`. When `ASR_PREPROCESS_DEVICE=AUTO`, the runtime selects the next available Intel accelerator in OpenVINO discovery order and falls back to CPU if no Intel accelerator is available.
 
 **OpenVINO compatibility note**: The runtime image pins OpenVINO 2026.5.1. The base image (`openvino/ubuntu24_runtime`) puts its own OpenVINO Python packages first on `PYTHONPATH`, so its tag and the `openvino`/`openvino-genai`/`openvino-tokenizers` pins in `pyproject.toml` must always move together; the Intel image build runs `scripts/docker/verify_openvino_versions.py` and fails if Python would import a different version than the one installed. Intel startup logs include ONNX Runtime/OpenVINO versions, provider paths, available devices, and Linux node visibility to distinguish device-mapping failures from provider compatibility failures. Hardware validation must confirm provider/device metadata identifies `GPU`; CPU fallback is not accepted as acceleration evidence.
@@ -327,6 +323,7 @@ Every other test mocks the ASR engine, so a broken accelerator path still passes
 **Always run the real-engine accuracy test when validating on a local machine:**
 
 ```bash
+(
 # 1. Bring up the stack for the target the audit recommended (BUILD_TARGET in .env):
 #    cpu | intel | nvidia | nvidia-intel | full
 # Same overlay resolution as the Method 2 build above. Intel targets add
@@ -343,6 +340,7 @@ case "$BUILD_TARGET" in
     [ -e /dev/accel ] && OVERLAYS="$OVERLAYS -f compose/docker-compose.intel-npu.yml" ;;
 esac
 docker compose -f docker-compose.yml $OVERLAYS up -d
+)
 
 # 2. Run the real-engine checks through the Docker test image, never on the host.
 RUN_REAL_ASR=1 PIPELINE_STAGE=real-audio scripts/ci/build-and-test.sh          # smoke, <20 min
@@ -453,9 +451,7 @@ wiring the smoke stage into CI requires a self-hosted runner with the stack alre
 
 **Runtime model provisioning note**: Images no longer bake model weights. `modules/core/model_provisioning.py` downloads the models the active configuration needs at startup into `/app/model_cache`, reusing them when already present and valid. The container reports healthy immediately, and tasks submitted during the download wait in the scheduler queue with stage `Downloading Model (xx%)` rather than being rejected; `GET /status` reports `engines.whisper.status: "downloading"`. A failed download releases the queue gate so tasks surface a real engine error instead of waiting forever.
 
-The UVR preload download stages temporary output inside the build cache (falling back to the configured persistent temp directory), so production builds do not depend on the retired `CACHE_DIR` configuration setting.
-
-**Numba cache note**: Runtime now sets `NUMBA_CACHE_DIR=/tmp/numba-cache` by default so libraries like `librosa` can write JIT caches, preventing `no locator available` cache failures during preprocessing.
+**Numba cache note**: The images set `NUMBA_CACHE_DIR=/tmp/numba-cache`, and `docker-compose.yml` moves it to `model_cache`, so libraries like `librosa` can write JIT caches, preventing `no locator available` cache failures during preprocessing.
 
 **UVR accelerator fallback note**: When vocal separation explicitly targets Intel preprocessing (`ASR_PREPROCESS_DEVICE=NPU` or `GPU`) and OpenVINO cannot initialize the requested device, runtime retries other available Intel OpenVINO devices first, logs any ONNX Runtime CPU provider fallback, and then falls back to CPU preprocessing. `AUTO` may choose CPU immediately when OpenVINO reports no Intel accelerators.
 
@@ -505,7 +501,7 @@ GPU (OpenVINO execution provider); NPU units run it on the CPU. The default mode
 covers 25 European languages (the optional `nemo-parakeet-tdt-0.6b-v2`, English only) and
 cannot identify a language, so it loads a Whisper companion
 (`ASR_MODEL`) that answers language detection and transcribes everything else; see the
-routing table in the README and [ASR_ENGINE_EVALUATION.md](ASR_ENGINE_EVALUATION.md).
+`PARAKEET` entry in [REFERENCE.md](REFERENCE.md) and [ASR_ENGINE_EVALUATION.md](ASR_ENGINE_EVALUATION.md).
 
 Device memory is the constraint to plan for. The NeMo model, its companion and -- with
 `ENABLE_LD_PREPROCESSING` on -- a CUDA vocal-isolation worker share the card. On an 8 GB card
@@ -588,45 +584,10 @@ With `docker run`, add `--read-only`.
 ## Verify
 
 ```bash
-docker compose logs -f
-# Look for: "Model loaded successfully!"
+curl http://localhost:9000/health
 ```
 
-## Watch JS E2E In A Real Browser
-
-Use the headed Playwright helpers to see test steps live in Chromium.
-
-Linux/macOS (sh):
-
-```bash
-scripts/quality/run-e2e-headed.sh
-```
-
-Windows (PowerShell):
-
-```powershell
-./scripts/quality/run-e2e-headed.ps1
-```
-
-Run a single spec (both scripts accept extra Playwright args):
-
-```bash
-scripts/quality/run-e2e-headed.sh tests/e2e/dashboard-filters.spec.cjs
-```
-
-```powershell
-./scripts/quality/run-e2e-headed.ps1 -- tests/e2e/dashboard-filters.spec.cjs
-```
-
-Optional slow-motion override:
-
-```bash
-PW_SLOW_MO=300 scripts/quality/run-e2e-headed.sh
-```
-
-```powershell
-./scripts/quality/run-e2e-headed.ps1 -SlowMoMs 300
-```
+It answers `{"status": "ok"}` once the service takes jobs. The first start downloads the models, and `docker logs -f whisper-pro-asr` shows it. On an Intel GPU, also [check that the GPU is used](#check-that-the-intel-gpu-is-used).
 
 ## Concurrency Verification (Required for Scheduler Changes)
 
@@ -651,6 +612,6 @@ It must print nothing. Any block it reports has complexity rank `B` or worse and
 ## Troubleshooting
 
 - **NPU preprocessing unavailable**: Some NPU versions have memory limits for static shapes. Set `ASR_PREPROCESS_DEVICE=CPU` to bypass NPU preprocessing; Whisper ASR itself uses CPU unless an Intel GPU is selected with `INTEL-WHISPER`.
-- **Models consuming too much RAM when idle**: Set `MODEL_IDLE_TIMEOUT=300` to automatically unload models after 5 minutes of inactivity. A deferred cleanup timer starts after the last task completes and is cancelled when new tasks arrive, preventing unnecessary model reloads.
+- **Models consuming too much RAM when idle**: Models are unloaded after 5 minutes without a task. Set `MODEL_IDLE_TIMEOUT` lower than its default 300, such as 60, to unload them sooner. A deferred cleanup timer starts after the last task completes and is cancelled when new tasks arrive, preventing unnecessary model reloads.
 - **Out of memory or hangs during long movie transcription/vocal separation**: Ensure chunked processing is enabled. Check that `INTEL_ASR_CHUNK_DURATION` (default `300` seconds) and `UVR_CHUNK_DURATION` (default `600` seconds) are configured in your environment.
 - **Optimization**: Check `docs/TUNING.md` for performance profiles.
