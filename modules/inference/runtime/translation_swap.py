@@ -35,9 +35,8 @@ _LOAD_ERRORS = (ValueError, RuntimeError, ImportError, AttributeError, KeyError,
 #: One large-v3 download at a time: two units translating at once share its cache directory.
 _PROVISION_LOCK = threading.Lock()
 #: One swap build at a time, so two units translating at once never construct two large-v3 engines
-#: together. Its own lock, not model_manager's pool lock: the request already holds its unit's
-#: model slot, and unload_models takes the pool lock before that slot, so the pool lock here would
-#: invert that order. Nothing else is acquired while it is held.
+#: together. Its own lock, not model_manager's pool lock, so a swap never waits for another unit's
+#: load. Nothing else is acquired while it is held.
 _BUILD_LOCK = threading.Lock()
 
 
@@ -79,9 +78,8 @@ def for_unit(model: Any, unit_id: str, task: str, build: Callable):
     The entry is dropped first, so a rebuild that fails leaves no unloaded engine behind; the
     next request then initialises the unit afresh, and the failure is recorded as a load failure.
 
-    The builds don't take model_manager's pool lock. The request already holds its unit's slot
-    of the scheduler's model semaphore for the whole task, and ``unload_models`` takes the pool
-    lock before that semaphore, so taking the pool lock here would invert that order.
+    The builds don't take model_manager's pool lock: the request holds its unit for the whole task,
+    and ``unload_models`` leaves the pool alone while a request is active.
     """
     manager = importlib.import_module("modules.inference.runtime.model_manager")
     unit = next((unit for unit in config.HARDWARE_UNITS if unit.get("id") == unit_id), {"id": unit_id})

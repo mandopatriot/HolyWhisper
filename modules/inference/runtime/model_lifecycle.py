@@ -50,20 +50,39 @@ def _format_reclamation_delta(
     return ", ".join(parts)
 
 
-def _clear_whisper_models(model_pool: dict[str, Any]) -> int:
-    with scheduler.STATE.model_lock:
-        whisper_count = len(model_pool)
-        for unit_id in list(model_pool.keys()):
-            model = model_pool.pop(unit_id)
-            try:
-                if hasattr(model, "unload"):
-                    model.unload()
-                elif hasattr(model, "pipeline"):
-                    model.pipeline = None
-            except _ANY_EXCEPTION as exc:
-                logger.debug("[Engine] Error unloading model %s: %s", unit_id, exc)
-            del model
+def _take_models_if_idle(model_pool: dict[str, Any]) -> dict[str, Any] | None:
+    """Empty the pool and return its engines, or None, with the pool left alone, while a request is active.
+
+    The idle timer can't be cancelled once it has fired, so a request may arrive as it runs. One
+    step under the lock that counts sessions: a request counted before it keeps its engine, and one
+    counted after it finds an empty pool and waits in init_unit until the unload is done.
+    """
+    with scheduler.STATE.task_registry_lock:
+        if scheduler.STATE.active_sessions > 0:
+            logger.info("[Engine] Models kept: a new task arrived before they were unloaded")
+            return None
+        models = dict(model_pool)
         model_pool.clear()
+    return models
+
+
+def _clear_whisper_models(models: dict[str, Any]) -> int:
+    """Unload engines already taken out of the pool.
+
+    Without the scheduler's model semaphore: a request that arrives now holds a slot of it and waits
+    for the pool lock its caller holds, so on a host with one unit the two would wait for each other.
+    """
+    whisper_count = len(models)
+    for unit_id in list(models.keys()):
+        model = models.pop(unit_id)
+        try:
+            if hasattr(model, "unload"):
+                model.unload()
+            elif hasattr(model, "pipeline"):
+                model.pipeline = None
+        except _ANY_EXCEPTION as exc:
+            logger.debug("[Engine] Error unloading model %s: %s", unit_id, exc)
+        del model
     return whisper_count
 
 
