@@ -38,7 +38,7 @@ def test_every_published_target_ends_on_the_entrypoint():
     """The ENTRYPOINT is set in the stage itself, and no USER follows it."""
     stages = _stages()
     targets = _published_targets()
-    assert len(targets) == 6, targets
+    assert len(targets) == 5, targets
     for target in targets:
         lines = stages[target]
         assert ENTRYPOINT in lines, f"{target} doesn't set the entrypoint"

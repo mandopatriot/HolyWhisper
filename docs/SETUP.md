@@ -73,7 +73,7 @@ scripts/audit_hardware.sh --env            # Linux; or scripts/audit_hardware.ps
 # (or set it by hand -- run this INSTEAD of the audit, not after it. .env is read
 #  top-to-bottom with the last assignment winning, so appending a second BUILD_TARGET
 #  line silently overrides whatever the audit just detected:)
-echo "BUILD_TARGET=nvidia" >> .env          # cpu | intel | intel-xpu | nvidia | full | nvidia-intel
+echo "BUILD_TARGET=nvidia" >> .env          # cpu | intel | nvidia | full | nvidia-intel
 
 # 2. For Intel (or nvidia-intel) also pin the host render group. `--env` above already
 #    wrote it; do this by hand only if you set BUILD_TARGET yourself. renderD128 is not
@@ -81,12 +81,9 @@ echo "BUILD_TARGET=nvidia" >> .env          # cpu | intel | intel-xpu | nvidia |
 #    starts higher when other DRM devices are present -- so glob rather than hardcode:
 echo "HOST_INTEL_RENDER_GID=$(stat -c '%g' /dev/dri/renderD* | head -n 1)" >> .env
 
-# 3. Resolve BUILD_TARGET to its overlay files. Most targets are one file, but two are not:
-#    intel-xpu declares no devices of its own and REQUIRES compose/docker-compose.intel.yml as its
-#    parent (on its own it starts with no render-group membership, so the XPU torch build
-#    finds no device and openai-whisper silently runs on the CPU), and any Intel target
-#    additionally needs compose/docker-compose.intel-npu.yml when NPU preprocessing is wanted --
-#    `devices:` is mandatory in Compose, so /dev/accel cannot be listed unconditionally.
+# 3. Resolve BUILD_TARGET to its overlay files. Each target has one overlay file. Any Intel
+#    target also needs compose/docker-compose.intel-npu.yml when NPU preprocessing is wanted,
+#    because `devices:` is mandatory in Compose and /dev/accel cannot be listed unconditionally.
 #    There is no default here: compose/docker-compose.nvidia.yml on an Intel, AMD or CPU host
 #    either fails on a device that does not exist or starts an image with no passthrough.
 # Read only BUILD_TARGET, without executing .env. `. ./.env` runs the whole file as
@@ -94,16 +91,13 @@ echo "HOST_INTEL_RENDER_GID=$(stat -c '%g' /dev/dri/renderD* | head -n 1)" >> .e
 # override filename interpolates. Compose still reads .env itself for the container.
 BUILD_TARGET="$(sed -n 's/^[[:space:]]*BUILD_TARGET[[:space:]]*=[[:space:]]*//p' .env | tail -n1 | tr -d '\"'\''\r')"
 case "$BUILD_TARGET" in
-  cpu|intel|intel-xpu|nvidia|nvidia-intel|full) ;;
+  cpu|intel|nvidia|nvidia-intel|full) ;;
   *) echo "BUILD_TARGET in .env is missing or unsupported: '$BUILD_TARGET'" >&2; exit 1 ;;
 esac
-case "$BUILD_TARGET" in
-  intel-xpu) OVERLAYS="-f compose/docker-compose.intel.yml -f compose/docker-compose.intel-xpu.yml" ;;
-  *)         OVERLAYS="-f compose/docker-compose.${BUILD_TARGET}.yml" ;;
-esac
+OVERLAYS="-f compose/docker-compose.${BUILD_TARGET}.yml"
 # Add the NPU passthrough only on an Intel-bearing target whose host actually has one.
 case "$BUILD_TARGET" in
-  intel*|nvidia-intel|full)
+  intel|nvidia-intel|full)
     [ -e /dev/accel ] && OVERLAYS="$OVERLAYS -f compose/docker-compose.intel-npu.yml" ;;
 esac
 docker compose -f docker-compose.yml $OVERLAYS up -d --build
@@ -128,13 +122,12 @@ compressed number.
 | `nvidia` | `compose/docker-compose.nvidia.yml` | ~17.5 GB |
 | `nvidia-intel` | `compose/docker-compose.nvidia-intel.yml` | ~17.9 GB |
 | `full` | `compose/docker-compose.full.yml` | NVIDIA and Intel ONNX Runtime in one image |
-| `intel-xpu` | `compose/docker-compose.intel-xpu.yml` | ~11.2 GB (adds openai-whisper on the Intel GPU) |
 | AMD GPUs | — | Not supported for now: use `cpu`. |
 
 The `Dockerfile` also supports direct target builds. Each target starts from a prebuilt
 base image ([BASE_IMAGES.md](BASE_IMAGES.md)), picked with `OS_BASE`: `os-ubuntu` for `cpu`,
-`os-ubuntu-cuda` for `nvidia`, `os-openvino` (the default) for `intel`
-and `intel-xpu`, and `os-openvino-cuda` for `nvidia-intel` and `full`. The Compose overrides
+`os-ubuntu-cuda` for `nvidia`, `os-openvino` (the default) for `intel`,
+and `os-openvino-cuda` for `nvidia-intel` and `full`. The Compose overrides
 set it for you:
 
 ```bash
@@ -310,21 +303,18 @@ Every other test mocks the ASR engine, so a broken accelerator path still passes
 
 ```bash
 # 1. Bring up the stack for the target the audit recommended (BUILD_TARGET in .env):
-#    cpu | intel | intel-xpu | nvidia | nvidia-intel | full
-# Same overlay resolution as the Method 2 build above: intel-xpu requires
-# compose/docker-compose.intel.yml as its parent, and Intel targets add compose/docker-compose.intel-npu.yml
-# when the host has an NPU. BUILD_TARGET is read without executing .env, exactly as there.
+#    cpu | intel | nvidia | nvidia-intel | full
+# Same overlay resolution as the Method 2 build above. Intel targets add
+# compose/docker-compose.intel-npu.yml when the host has an NPU. BUILD_TARGET is read without
+# executing .env, exactly as there.
 BUILD_TARGET="$(sed -n 's/^[[:space:]]*BUILD_TARGET[[:space:]]*=[[:space:]]*//p' .env | tail -n1 | tr -d '"'"'"'\r')"
 case "$BUILD_TARGET" in
-  cpu|intel|intel-xpu|nvidia|nvidia-intel|full) ;;
+  cpu|intel|nvidia|nvidia-intel|full) ;;
   *) echo "BUILD_TARGET in .env is missing or unsupported: '$BUILD_TARGET'" >&2; exit 1 ;;
 esac
+OVERLAYS="-f compose/docker-compose.${BUILD_TARGET}.yml"
 case "$BUILD_TARGET" in
-  intel-xpu) OVERLAYS="-f compose/docker-compose.intel.yml -f compose/docker-compose.intel-xpu.yml" ;;
-  *)         OVERLAYS="-f compose/docker-compose.${BUILD_TARGET}.yml" ;;
-esac
-case "$BUILD_TARGET" in
-  intel*|nvidia-intel|full)
+  intel|nvidia-intel|full)
     [ -e /dev/accel ] && OVERLAYS="$OVERLAYS -f compose/docker-compose.intel-npu.yml" ;;
 esac
 docker compose -f docker-compose.yml $OVERLAYS up -d
@@ -455,7 +445,7 @@ First build exports model to INT8 (~5-10 min, ~4GB RAM).
 The service utilizes **Autonomous Hardware Sensing**, but the engine and the device are two
 separate decisions.
 
-**Engine.** The `intel` and `intel-xpu` images set `ASR_ENGINE=INTEL-WHISPER`; the others leave
+**Engine.** The `intel` image sets `ASR_ENGINE=INTEL-WHISPER`; the others leave
 it at `AUTO`. `ASR_ENGINE=AUTO` always resolves to **`FASTER-WHISPER`**, on every host. This
 is deliberate: when the engine varied with the accelerator, the decoding behaviour -- and
 therefore the transcript -- became a property of whichever machine a request landed on. One

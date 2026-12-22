@@ -25,7 +25,7 @@ services:
     # Choose the edition matching your hardware (the README's Hardware table) and uncomment
     # its devices below; latest is `full`. Models are downloaded on first start into
     # ./model_cache, so images ship without weights:
-    #   cpu | intel | intel-xpu | nvidia | full
+    #   cpu | intel | nvidia | full
     #   nvidia-intel      (see the image table below)
     image: ghcr.io/mandopatriot/holywhisper:latest
     container_name: whisper-pro-asr
@@ -152,13 +152,13 @@ all. **When testing on a local machine, always run the real-engine accuracy test
 
 ```bash
 # 1. Bring up the stack for the target the audit recommended (BUILD_TARGET in .env):
-#    cpu | intel | intel-xpu | nvidia | nvidia-intel | full
+#    cpu | intel | nvidia | nvidia-intel | full
 #    Read only BUILD_TARGET, without executing .env. `. ./.env` runs the whole file as
 #    shell and exports every variable in it; the one value needed here is the target the
 #    override filename interpolates. Compose still reads .env itself for the container.
 BUILD_TARGET="$(sed -n 's/^[[:space:]]*BUILD_TARGET[[:space:]]*=[[:space:]]*//p' .env | tail -n1 | tr -d '\"'\''\r')"
 case "$BUILD_TARGET" in
-  cpu|intel|intel-xpu|nvidia|nvidia-intel|full) ;;
+  cpu|intel|nvidia|nvidia-intel|full) ;;
   *) echo "BUILD_TARGET in .env is missing or unsupported: '$BUILD_TARGET'" >&2; exit 1 ;;
 esac
 docker compose -f docker-compose.yml -f "compose/docker-compose.${BUILD_TARGET}.yml" up -d
@@ -485,14 +485,9 @@ on first start into `./model_cache`.
 | NVIDIA GPU **and** an Intel iGPU in the same box | **`nvidia-intel`** |
 | AMD Radeon | not supported for now: **`cpu`** |
 
-One extra image exists only if you want to run the **openai-whisper** engine *on an Intel GPU*;
-most people don't need it. **NVIDIA** gets GPU transcription with the default engine, and
+**NVIDIA** gets GPU transcription with the default engine, and
 **Intel** with `ASR_ENGINE=INTEL-WHISPER`. HolyWhisper ships no AMD (ROCm) image: no AMD host
 has been available to validate one, so AMD GPUs run the `cpu` image for now.
-
-| Special case | Use this image |
-| :--- | :--- |
-| openai-whisper on an Intel GPU | **`intel-xpu`** |
 
 #### Capability Matrix
 
@@ -502,7 +497,6 @@ Sizes are uncompressed on disk; the registry reports a smaller compressed number
 | :--- | ---: | :--- | :--- | :--- |
 | **`cpu`** | 4.9 GB | CPU | CPU | Faster-Whisper |
 | **`intel`** | 5.2 GB | **Intel GPU** (OpenVINO); CPU fallback on NPU | **Intel GPU / NPU** (OpenVINO) | + Intel-Whisper |
-| **`intel-xpu`** | 11.2 GB | **Intel GPU** (OpenVINO); CPU fallback on NPU | **Intel GPU / NPU** (OpenVINO) | + Intel-Whisper<br>OpenAI-Whisper also on **Intel GPU** **Requires Intel Arc (Alchemist) or newer** -- torch's XPU backend does not execute Whisper on older iGPUs (verified: UHD Graphics selects XPU but fails with a Level Zero error even for the `tiny` model). |
 | **`nvidia`** | 17.5 GB | **NVIDIA GPU** (CUDA) | **NVIDIA GPU** (CUDA) | Faster-Whisper |
 | **`full`** | under 29.8 GB, not re-measured | **NVIDIA GPU** *and* **Intel GPU** (CUDA / OpenVINO); CPU fallback on NPU | either GPU or the Intel NPU | Faster-Whisper, Intel-Whisper |
 | **`nvidia-intel`** | 17.9 GB | **NVIDIA GPU** *and* **Intel GPU** at the same time | either GPU | Faster-Whisper, Intel-Whisper |

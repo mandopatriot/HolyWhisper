@@ -49,7 +49,6 @@ class TestNormalizingDeviceStrings:
             ("cuda:0", "CUDA"),
             ("GPU.0", "GPU"),
             ("NPU.0", "NPU"),
-            ("xpu", "XPU"),
             ("cpu", "CPU"),
             ("CPU", "CPU"),
             ("hip", "AMD"),

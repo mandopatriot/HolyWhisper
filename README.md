@@ -117,10 +117,10 @@ Each tag above follows releases, so it moves to a new release's image when one c
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `ASR_ENGINE` | `INTEL-WHISPER` in the `intel` images, `AUTO` (faster-whisper) in the others | The ASR engine. |
+| `ASR_ENGINE` | `INTEL-WHISPER` in the `intel` image, `AUTO` (faster-whisper) in the others | The ASR engine. |
 | `ENABLE_VOCAL_SEPARATION` | `true` in the GPU images, `false` in `cpu` | Isolates the voices before decoding. About 0.1 s per second of audio extra, for more lines kept and fewer errors under music. |
 | `CENTER_CHANNEL` | `true` | Decodes a 5.1, 7.1 or Atmos track from its centre channel, where films put the dialogue. It needs the source file, so in Bazarr turn on "Pass video filename to Whisper". Bazarr's default upload is already mixed down to mono, and stereo is never touched. |
-| `INTEL_WORD_TIMESTAMPS` | `true` in the `intel` images | Word timings on Intel. Needed for word-timed cues there. |
+| `INTEL_WORD_TIMESTAMPS` | `true` in the `intel` image | Word timings on Intel. Needed for word-timed cues there. |
 | `ASR_MODEL` | large-v3-turbo on the CPU and an Intel GPU, large-v3 on an NVIDIA GPU | Other Whisper weights. Turbo can't translate, so a `task=translate` request swaps to large-v3 for that request and back afterwards (`TRANSLATE_WITH_LARGE_V3`, on by default). |
 | `API_KEY`, `ADMIN_API_KEY` | (empty) | Set both when the port is reachable from other machines. |
 | `VAD_SPEECH_PAD_MS` | 400 ms (faster-whisper), 500 ms (Intel) | Silence kept around each stretch of speech. More keeps more short lines and costs time ([TUNING](docs/TUNING.md)). |

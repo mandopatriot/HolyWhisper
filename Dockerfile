@@ -4,7 +4,7 @@
 # so a normal build fetches no Ubuntu packages except the wheel toolchain each deps stage installs
 # and purges. Dependabot moves these digests when a weekly build moves its -latest tag.
 # OS_BASE picks the flavour per target: os-ubuntu (cpu), os-ubuntu-cuda (nvidia),
-# os-openvino (intel, intel-xpu), os-openvino-cuda (nvidia-intel, full).
+# os-openvino (intel), os-openvino-cuda (nvidia-intel, full).
 ARG OS_BASE=os-openvino
 
 FROM ghcr.io/mandopatriot/holywhisper-base:ubuntu-latest@sha256:31ec60d8a471eb07bcbfdce568f41c71c021b46dac206d36f6768f79a6a8d92a AS os-ubuntu
@@ -225,7 +225,7 @@ RUN --mount=type=cache,target=/root/.cache \
 USER nobody
 
 # base, not deps-cuda: this stage only pip-installs three ONNX Runtime wheels into /out and
-# every target then COPYs from it. Inheriting deps-cuda made CPU, Intel and Intel-XPU
+# every target then COPYs from it. Inheriting deps-cuda made CPU and Intel
 # builds materialize the ~3.3GB CUDA dependency layer purely as a build-graph dependency of
 # a stage whose output does not use it.
 FROM base AS ort-builder
@@ -287,7 +287,7 @@ CMD ["python3", "holywhisper.py"]
 FROM sys-intel AS intel
 ENV WHISPER_IMAGE_EDITION=intel
 # Intel defaults: the OpenVINO engine on the best Intel device, with word timing, and vocal
-# separation (intel-xpu inherits all four). Each can be set otherwise at run time.
+# separation. Each can be set otherwise at run time.
 ENV ASR_ENGINE=INTEL-WHISPER ASR_DEVICE=AUTO INTEL_WORD_TIMESTAMPS=true ENABLE_VOCAL_SEPARATION=true
 COPY --from=ort-builder /out/cpu /app/libs/cpu
 COPY --from=ort-builder /out/intel /app/libs/intel
@@ -328,25 +328,6 @@ COPY --from=ort-builder /out/intel /app/libs/intel
 USER root
 RUN /usr/local/build/strip_build_artifacts.sh && /usr/local/build/verify_mdx_without_diffq.sh \
   && /usr/local/build/verify_uvr_cuda_provider.sh \
-  && /usr/local/build/verify_no_openvino_telemetry.sh
-ENTRYPOINT ["/usr/local/bin/holywhisper-entrypoint"]
-EXPOSE 9000
-# The commit this image was built from (shown as "build" in / and /status). Last, so a new
-# commit rebuilds only this layer.
-ARG WHISPER_BUILD=""
-ENV WHISPER_BUILD=${WHISPER_BUILD}
-CMD ["python3", "holywhisper.py"]
-
-# Stage 9: Intel with XPU PyTorch -- opt-in, because the XPU torch build plus Intel's
-# oneAPI/SYCL runtime adds ~6GB (5.2GB -> ~11.2GB) and only accelerates the torch-based
-# engines. INTEL-WHISPER (OpenVINO) and UVR (onnxruntime-openvino) do not use torch, so
-# the plain `intel` target stays lean for the engines most Intel deployments actually run.
-# Only viable on an Intel-only image: one interpreter can hold one torch build, and the
-# CUDA-bearing targets need theirs.
-FROM intel AS intel-xpu
-ENV WHISPER_IMAGE_EDITION=intel-xpu
-USER root
-RUN --mount=type=cache,target=/root/.cache /usr/local/build/install_xpu_torch.sh \
   && /usr/local/build/verify_no_openvino_telemetry.sh
 ENTRYPOINT ["/usr/local/bin/holywhisper-entrypoint"]
 EXPOSE 9000

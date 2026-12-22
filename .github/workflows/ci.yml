@@ -151,8 +151,8 @@ jobs:
         # far); a push to main or release/*, a tag and the weekly run build them all.
         target: >-
           ${{ fromJSON((github.event_name == 'pull_request' || startsWith(github.ref, 'refs/heads/feature/'))
-          && '["cpu","intel","intel-xpu","nvidia","nvidia-intel"]'
-          || '["cpu","intel","intel-xpu","nvidia","full","nvidia-intel"]') }}
+          && '["cpu","intel","nvidia","nvidia-intel"]'
+          || '["cpu","intel","nvidia","full","nvidia-intel"]') }}
     permissions:
       contents: read
       actions: write
@@ -204,7 +204,7 @@ jobs:
           case "$TARGET" in
             cpu)               echo "stage=os-ubuntu" >> "$GITHUB_OUTPUT" ;;
             nvidia)            echo "stage=os-ubuntu-cuda" >> "$GITHUB_OUTPUT" ;;
-            intel|intel-xpu)   echo "stage=os-openvino" >> "$GITHUB_OUTPUT" ;;
+            intel)             echo "stage=os-openvino" >> "$GITHUB_OUTPUT" ;;
             nvidia-intel|full) echo "stage=os-openvino-cuda" >> "$GITHUB_OUTPUT" ;;
             *) echo "::error::no base flavour for target $TARGET"; exit 1 ;;
           esac
@@ -222,7 +222,7 @@ jobs:
           cache-from: type=gha,scope=whisper-pro-asr-${{ matrix.target }}
           # mode=min, not max: this job only proves the target builds, and its output is
           # discarded (no push; only cpu is loaded, for the entrypoint check). mode=max exports every
-          # intermediate stage's layers for seven targets, which is a large multiple of the
+          # intermediate stage's layers for every target, which is a large multiple of the
           # GHA cache budget spent on layers no later job restores from.
           cache-to: type=gha,mode=min,scope=whisper-pro-asr-${{ matrix.target }}
 
@@ -527,7 +527,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [cpu, intel, intel-xpu, nvidia, full, nvidia-intel]
+        target: [cpu, intel, nvidia, full, nvidia-intel]
     permissions:
       contents: read
       packages: write
@@ -623,7 +623,7 @@ jobs:
           case "$TARGET" in
             cpu)               echo "stage=os-ubuntu" >> "$GITHUB_OUTPUT" ;;
             nvidia)            echo "stage=os-ubuntu-cuda" >> "$GITHUB_OUTPUT" ;;
-            intel|intel-xpu)   echo "stage=os-openvino" >> "$GITHUB_OUTPUT" ;;
+            intel)             echo "stage=os-openvino" >> "$GITHUB_OUTPUT" ;;
             nvidia-intel|full) echo "stage=os-openvino-cuda" >> "$GITHUB_OUTPUT" ;;
             *) echo "::error::no base flavour for target $TARGET"; exit 1 ;;
           esac

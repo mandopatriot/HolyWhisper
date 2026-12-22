@@ -175,7 +175,7 @@ preprocess_is_reachable() {
 		;;
 	GPU | NPU)
 		case "$target" in
-		intel | intel-xpu | intel-npu | nvidia-intel | full) return 0 ;;
+		intel | intel-npu | nvidia-intel | full) return 0 ;;
 		*) ;; # This image does not carry that provider: rejected below.
 		esac
 		;;
