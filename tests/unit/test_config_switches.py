@@ -85,3 +85,21 @@ def test_word_highlighting_takes_the_same_words_and_a_request_wins(setting, aske
 def test_a_switch_word_is_on_off_or_neither(value, expected):
     """What neither switches on nor off is left to the caller."""
     assert config_paths.switch_word(value) is expected
+
+
+@pytest.mark.parametrize(
+    ("engines", "separation", "expected"),
+    [(word, None, (False, False)) for word in ("0", "false", "no", "off")]
+    + [(None, None, (True, True)), ("", "", (True, True)), ("on", "", (True, True)), ("2", "2", (True, True))]
+    + [("off", "on", (False, True)), ("", "off", (True, False)), ("off", "", (False, False))],
+)
+def test_the_isolation_switches_are_on_unless_switched_off(engines, separation, expected):
+    """An empty ASR_ISOLATE_PREPROCESSING follows ASR_ISOLATE_ENGINES, and an unreadable value of either is on."""
+    env = {"ASR_ISOLATE_ENGINES": engines, "ASR_ISOLATE_PREPROCESSING": separation}
+    spec = importlib.util.find_spec(_CONFIG)
+    copy = importlib.util.module_from_spec(spec)
+    with mock.patch.dict(os.environ, {name: value for name, value in env.items() if value is not None}):
+        for name in (name for name, value in env.items() if value is None):
+            os.environ.pop(name, None)
+        spec.loader.exec_module(copy)
+    assert (copy.ISOLATE_ENGINES, copy.ISOLATE_PREPROCESSING) == expected

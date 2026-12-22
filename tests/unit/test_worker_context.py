@@ -20,8 +20,9 @@ def test_worker_context_is_detected_from_the_environment():
     with mock.patch.dict(os.environ, {"WHISPER_WORKER_CONTEXT": "1"}):
         assert config_helpers.is_worker_context() is True
 
-    with mock.patch.dict(os.environ, {}, clear=True):
-        assert config_helpers.is_worker_context() is False
+    for unset in ({}, {"WHISPER_WORKER_CONTEXT": "0"}, {"WHISPER_WORKER_CONTEXT": "off"}):
+        with mock.patch.dict(os.environ, unset, clear=True):
+            assert config_helpers.is_worker_context() is False
 
 
 def test_worker_context_skips_every_vendor_probe():
