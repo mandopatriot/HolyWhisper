@@ -149,6 +149,19 @@ class TestOnTimeline:
         assert out.words is None
         assert "words" not in model_segment_processing._build_segment_dict(out)
 
+    def test_a_segment_left_open_ends_at_its_last_word(self):
+        """OpenVINO's end -1.0 went on as a time, and the segment came out with no length."""
+        context = intel_words.ChunkWords(ends=(12.0, 40.0))
+        out = _only(intel_words.on_timeline([_seg(5.0, -1.0, " Hi")], [_word(5.2, 5.6, " Hi")], 300.0, context))
+        assert (out.start, out.end) == (305.0, 305.6)
+
+    @pytest.mark.parametrize(("next_start", "end"), [(30.0, 312.0), (7.0, 307.0)])
+    def test_an_open_segment_without_words_ends_with_its_audio_or_at_the_next_one(self, next_start, end):
+        """It ends where the joined region it starts in does, or where the next segment starts if that's sooner."""
+        segments = [_seg(5.0, -1.0, " Hi"), _seg(next_start, 35.0, " there")]
+        out, _ = intel_words.on_timeline(segments, [], 300.0, intel_words.ChunkWords(ends=(12.0, 40.0)))
+        assert (out.start, out.end) == (305.0, end)
+
     def test_the_api_shape_comes_out_of_segment_processing(self):
         """The api shape comes out of segment processing."""
         out = _only(intel_words.on_timeline([_seg(0.0, 1.0, " Hi")], [_word(0.2, 0.6, " Hi")], 5.0))
