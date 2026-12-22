@@ -18,8 +18,10 @@ from modules.inference.scheduler import unit_choice
 logger = logging.getLogger(__name__)
 
 _PAUSED_STAGE = "Paused for Priority Task"  # dashboard contract: status=queued + this stage
-PRIORITY_RETRY_DELAY_SEC = 0.05
-STANDARD_RETRY_DELAY_SEC = 0.5
+# A waiting job is woken when a unit or its turn may have come. These are only for what wakes nobody.
+_NEXT_CHECK_SEC = 0.5  # the first in line: a busy preprocessor on a unit it could borrow, a client that left, a stop
+_BEHIND_CHECK_SEC = 5.0  # the others, who can't go before it anyway
+_DOWNLOAD_CHECK_SEC = 2.0  # the model download, whose percentage is also on the dashboard
 
 
 def _is_preprocessor_lock_available(unit_id):
@@ -179,12 +181,6 @@ def _priority_acquire_unit():
     return unit, borrowed
 
 
-def _has_priority_tasks_in_registry():
-    """Return True when any priority task is currently registered."""
-    with scheduler.STATE.task_registry_lock:
-        return any(t.get("is_priority", False) for t in scheduler.STATE.task_registry.values())
-
-
 def _mark_task_queued_once(queued_added, stage="Waiting for Hardware"):
     """Mark current task queued exactly once and return updated state."""
     if not queued_added:
@@ -239,7 +235,7 @@ def _loop_step_acquire(task_id, is_priority, queued_added) -> tuple[Optional[dic
         return None, False, _wait_for_model_download(queued_added)
 
     if _is_task_waiting_for_earlier_fifo(task_id, is_priority):
-        return None, False, _wait_in_scheduler_queue(queued_added)
+        return None, False, _wait_in_scheduler_queue(queued_added, _BEHIND_CHECK_SEC)
 
     unit, borrowed = _try_allocating_unit(is_priority)
     if unit is None:
@@ -248,7 +244,7 @@ def _loop_step_acquire(task_id, is_priority, queued_added) -> tuple[Optional[dic
     if unit is not None:
         return unit, borrowed, queued_added
 
-    return None, False, _wait_in_scheduler_queue(queued_added)
+    return None, False, _wait_in_scheduler_queue(queued_added, _NEXT_CHECK_SEC)
 
 
 def _is_task_waiting_for_earlier_fifo(task_id, is_priority) -> bool:
@@ -264,7 +260,6 @@ def _try_non_priority_acquire(is_priority) -> Optional[dict]:
 def _finalize_queued_status(queued_added: bool):
     if queued_added:
         scheduler.decrement_queued_session()
-        scheduler.STATE.cond.notify_all()
 
 
 def _wait_for_model_download(queued_added: bool) -> bool:
@@ -281,16 +276,14 @@ def _wait_for_model_download(queued_added: bool) -> bool:
     # Refresh every iteration so the dashboard tracks download progress. Stage-only
     # updates pass progress=None because task progress is monotonic.
     scheduler.update_task_progress(None, stage, sample_temp=False)
-    scheduler.STATE.cond.notify_all()
-    scheduler.STATE.cond.wait(timeout=0.5)
+    scheduler.STATE.cond.wait(timeout=_DOWNLOAD_CHECK_SEC)
     return res
 
 
-def _wait_in_scheduler_queue(queued_added: bool) -> bool:
+def _wait_in_scheduler_queue(queued_added: bool, check_sec: float) -> bool:
+    """Wait for a change. It wakes nobody else: waiting jobs that woke each other kept /status from answering."""
     res = _mark_task_queued_once(queued_added)
-    scheduler.STATE.cond.notify_all()
-    scheduler.STATE.cond.wait(timeout=0.1)
-    time.sleep(0.001)
+    scheduler.STATE.cond.wait(timeout=check_sec)
     return res
 
 
@@ -376,13 +369,15 @@ def _cleanup_unit_after_task(unit: dict, borrowed: bool):
     except (KeyError, RuntimeError, ValueError, TypeError, AttributeError):
         logger.exception("[Engine] Failed to update post-processing metadata during cleanup.")
 
-    if borrowed:
-        # Return unit to preemptible pool so the original task can take it back
-        scheduler.mark_unit_preemptible(unit["id"])
-        logger.info("[Engine] Priority task finished with borrowed unit %s", unit["id"])
-    else:
-        unit_choice.give_back(scheduler.STATE.hw_pool, unit)
-        scheduler.STATE.model_lock.release()
+    with scheduler.STATE.cond:
+        if borrowed:
+            # Return unit to preemptible pool so the original task can take it back
+            scheduler.mark_unit_preemptible(unit["id"])
+            logger.info("[Engine] Priority task finished with borrowed unit %s", unit["id"])
+        else:
+            unit_choice.give_back(scheduler.STATE.hw_pool, unit)
+            scheduler.STATE.model_lock.release()
+        scheduler.STATE.cond.notify_all()
 
 
 def _get_current_task_info():

@@ -51,7 +51,11 @@ def update_task_metadata(state: Any, **kwargs: Any) -> None:
 
 
 def _apply_metadata_update(state: Any, target_key: str | int, kwargs: dict[str, Any]) -> None:
+    before = state.task_registry[target_key].get("status")
     state.task_registry[target_key].update(kwargs)
+    # The next job in line may go once this one started or ended. One that only joins the line lets nobody go.
+    if state.task_registry[target_key].get("status") not in (before, "queued"):
+        state.cond.notify_all()
     # Any metadata write from the owning worker (e.g. current_position during
     # transcription/preprocessing) is itself evidence of liveness -- stamp the
     # same heartbeat used by update_task_progress so the staleness reaper

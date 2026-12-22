@@ -93,17 +93,18 @@ def test_an_already_queued_task_is_not_counted_twice(quiet_scheduler):
     quiet_scheduler["metadata"].assert_not_called()
 
 
-def test_waiters_are_woken_so_the_gate_clearing_is_noticed(quiet_scheduler):
-    """Without the notify, a task can sleep past the end of provisioning."""
+def test_a_gated_task_looks_again_by_itself_and_wakes_nobody(quiet_scheduler):
+    """The end of the download wakes no task, so the wait has to time out. The other tasks do the same on their own."""
     gate, progress = _gate(True)
     with gate, progress, scheduler.STATE.cond:
         with (
-            mock.patch.object(scheduler.STATE.cond, "wait"),
+            mock.patch.object(scheduler.STATE.cond, "wait") as wait,
             mock.patch.object(scheduler.STATE.cond, "notify_all") as notify,
         ):
             concurrency._loop_step_acquire("t1", False, False)
 
-    notify.assert_called_once()
+    assert 0 < wait.call_args.kwargs["timeout"] <= 5
+    notify.assert_not_called()
 
 
 def test_hardware_allocation_resumes_once_the_gate_clears(quiet_scheduler):
