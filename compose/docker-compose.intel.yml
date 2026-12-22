@@ -1,8 +1,8 @@
 ---
 # Intel iGPU / Arc / NPU target.
 # Usage: docker compose -f docker-compose.yml -f compose/docker-compose.intel.yml up -d
-# Set BUILD_TARGET=intel in .env, and set the host render group explicitly:
-#   echo "HOST_INTEL_RENDER_GID=$(stat -c '%g' /dev/dri/renderD128)" >> .env
+# Set BUILD_TARGET=intel in .env. The container joins the GPU's group by itself, so
+# HOST_INTEL_RENDER_GID is only needed when you start it with `user:`.
 services:
   whisper-pro-asr:
     build:
@@ -14,8 +14,7 @@ services:
       - "${HOST_INTEL_RENDER_GID:-990}"
     devices:
       - /dev/dri:/dev/dri
-      # Uncomment on hosts with an Intel NPU (check: ls /dev/accel):
-      # - /dev/accel:/dev/accel
+      # For an NPU (check: ls /dev/accel), add compose/docker-compose.intel-npu.yml.
     volumes:
       # `devices:` alone can drop the Intel entry from /dev/dri/by-path, which Intel's
       # compute-runtime uses to enumerate GPUs, even when renderD* is present and

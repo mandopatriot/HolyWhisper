@@ -53,7 +53,7 @@ def large_v3_for(engine: str) -> Optional[str]:
     if engine == engine_registry.ENGINE_INTEL_WHISPER:
         return os.path.join(cache, config_model_paths.OV_LARGE_V3_SUBDIR)
     if engine == engine_registry.ENGINE_FASTER_WHISPER:
-        return os.path.join(cache, "whisper")
+        return os.path.join(cache, config_model_paths.CT2_CACHE_SUBDIR)
     return None
 
 

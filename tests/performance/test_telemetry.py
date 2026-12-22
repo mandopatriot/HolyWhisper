@@ -79,6 +79,14 @@ def test_record_snapshot_pruning(mock_telemetry_file):
     assert new_history[0]["mem_sys_gb"] == 8.0
 
 
+def test_an_empty_retention_still_records(mock_telemetry_file, monkeypatch):
+    """``TELEMETRY_RETENTION_HOURS=`` means the default 24 hours, and no longer fails every snapshot."""
+    monkeypatch.setenv("TELEMETRY_RETENTION_HOURS", "")
+    system = dict.fromkeys(("cpu_percent", "app_cpu_percent", "memory_percent", "app_memory_gb"), 1.0)
+    telemetry_manager.record_snapshot({"system": system, "telemetry": {}})
+    assert len(telemetry_manager.get_telemetry_history()) == 1
+
+
 def test_record_snapshot_limit(mock_telemetry_file):
     history = [{"timestamp": int(time.time()), "cpu_sys": float(i)} for i in range(2005)]
     with open(mock_telemetry_file, "w") as f:

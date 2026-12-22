@@ -323,16 +323,13 @@ def test_system_routes_logic_gaps():
         mock_post_request = mock.AsyncMock()
         mock_post_request.headers = {"origin": "http://localhost:9000", "host": "localhost:9000"}
         mock_post_request.json.return_value = {
-            "ASR_MODEL": "small",
-            "ASR_DEVICE": "CPU",
             "telemetry_retention_hours": 12,
             "log_retention_days": 5,
         }
 
         with mock.patch("modules.core.config.update_env"):
-            with mock.patch("modules.inference.runtime.model_manager.load_model"):
-                resp = asyncio.run(routes_system.update_settings(mock_post_request))
-                assert resp["status"] == "success"
+            resp = asyncio.run(routes_system.update_settings(mock_post_request))
+            assert resp["status"] == "success"
 
     # 4. help_endpoint
     mock_help_request = mock.MagicMock()

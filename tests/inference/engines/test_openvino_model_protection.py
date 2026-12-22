@@ -56,10 +56,11 @@ def test_purge_local_dir_spares_openvino_model(tmp_path):
     assert os.path.exists(os.path.join(model_dir, "openvino_encoder_model.xml"))
 
 
-def test_purge_local_dir_still_removes_corrupt_ct2_dir(tmp_path):
+def test_purge_local_dir_still_removes_corrupt_ct2_dir(tmp_path, monkeypatch):
     """The protection must not disarm the purge for a genuinely corrupt CT2 directory."""
+    monkeypatch.setattr("modules.core.config.OV_CACHE_DIR", str(tmp_path))
     corrupt = tmp_path / "whisper"
-    corrupt.mkdir()
+    (corrupt / ".cache" / "huggingface").mkdir(parents=True)
     (corrupt / "config.json").write_text("{}")
 
     engine = FasterWhisperEngine.__new__(FasterWhisperEngine)

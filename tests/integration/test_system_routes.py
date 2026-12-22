@@ -10,6 +10,7 @@ import pytest
 
 from modules.api.routes import system
 from modules.core import config
+from modules.inference.runtime import vad_threshold
 from modules.monitoring import telemetry
 from tests.conftest import FlaskCompatibleClient
 
@@ -84,18 +85,34 @@ def test_settings_get(client):
 
 
 def test_settings_update(client):
-    """Test updating system settings."""
-    # We need to mock config and model reloading
-    with (
-        mock.patch("modules.core.config.update_env") as mock_update,
-        mock.patch("modules.inference.runtime.model_manager.load_model") as mock_load,
-    ):
-        payload = {"ASR_MODEL": "small"}
+    """A retention change is applied, and shown by the next GET."""
+    with mock.patch.dict("os.environ"), mock.patch("modules.core.logging_setup.update_log_retention") as mock_logs:
+        payload = {"telemetry_retention_hours": 12, "log_retention_days": 5}
         response = client.post("/system/settings", data=json.dumps(payload), content_type="application/json", headers=_admin_headers())
-
         assert response.status_code == 200
-        mock_update.assert_called_once()
-        mock_load.assert_called_once()
+        shown = client.get("/system/settings", headers=_admin_headers()).json()
+    assert (shown["TELEMETRY_RETENTION_HOURS"], shown["LOG_RETENTION_DAYS"]) == (12, 5)
+    mock_logs.assert_called_once_with(5)
+
+
+@pytest.mark.parametrize("path", ["/system/settings", "/settings"])
+@pytest.mark.parametrize("fixed", [{"ASR_MODEL": "small"}, {"ASR_DEVICE": "CPU"}, {"ASR_MODEL": None, "ASR_DEVICE": "nonsense"}])
+def test_settings_refuse_the_model_and_the_device(client, monkeypatch, path, fixed):
+    """The model and the device are read once, at the start: naming one is a 400, and nothing else in the request is applied."""
+    for name in ("ASR_MODEL", "ASR_DEVICE", "VAD_THRESHOLD"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(config, "ASR_ENGINE", "FASTER-WHISPER")
+    monkeypatch.setattr(config, "DEVICE", "CPU")
+    payload = {"telemetry_retention_hours": 12, "log_retention_days": 5} | fixed
+    with mock.patch.dict("os.environ"), mock.patch("modules.core.logging_setup.update_log_retention") as mock_logs:
+        before = dict(os.environ)
+        response = client.post(path, data=json.dumps(payload), content_type="application/json", headers=_admin_headers())
+        assert dict(os.environ) == before
+        # Setting ASR_MODEL here used to end the CPU turbo default, and its speech threshold of 0.3 with it.
+        assert vad_threshold.for_engine("FASTER-WHISPER") == vad_threshold.CPU_TURBO_THRESHOLD
+    assert response.status_code == 400
+    assert "Set them in the container's environment and restart it" in response.json()["error"]
+    mock_logs.assert_not_called()
 
 
 def test_history_endpoint(client):
@@ -228,18 +245,6 @@ def test_system_routes_update_settings_missing_data(client):
     assert response.status_code == 400
 
 
-def test_system_routes_update_settings_all_fields(client):
-    """Cover all updateable fields in settings."""
-    payload = {"ASR_DEVICE": "cuda", "telemetry_retention_hours": 12, "log_retention_days": 7}
-    with (
-        mock.patch("modules.core.config.update_env") as mock_upd,
-        mock.patch("modules.inference.runtime.model_manager.load_model"),
-    ):
-        response = client.post("/system/settings", data=json.dumps(payload), content_type="application/json", headers=_admin_headers())
-        assert response.status_code == 200
-        assert mock_upd.call_count == 3
-
-
 def test_analytics_json(client):
     """Test the /analytics endpoint JSON response."""
     mock_analytics_data = {
@@ -308,24 +313,6 @@ def test_clear_telemetry(client):
         data = response.json()
         assert data["status"] == "success"
         mock_clear.assert_called_once()
-
-
-def test_update_settings_disallowed_model(client):
-    """Test update_settings rejects arbitrary unauthorized models."""
-    payload = {"ASR_MODEL": "attacker/malicious-repo"}
-    response = client.post("/system/settings", data=json.dumps(payload), content_type="application/json", headers=_admin_headers())
-    assert response.status_code == 400
-    data = json.loads(response.data)
-    assert "Invalid or disallowed ASR_MODEL" in data["error"]
-
-
-def test_update_settings_invalid_device(client):
-    """Test update_settings rejects invalid hardware devices."""
-    payload = {"ASR_DEVICE": "INVALID_HARDWARE"}
-    response = client.post("/system/settings", data=json.dumps(payload), content_type="application/json", headers=_admin_headers())
-    assert response.status_code == 400
-    data = json.loads(response.data)
-    assert "Invalid ASR_DEVICE" in data["error"]
 
 
 def test_update_settings_out_of_bounds_retention(client):
@@ -400,10 +387,7 @@ def test_admin_request_without_origin_or_referer_rejected(client):
 
 def test_update_settings_accepts_retention_values_at_ui_slider_cap(client: FlaskCompatibleClient):
     """Backend allows retention values at the dashboard UI slider max (720h/90d)."""
-    with (
-        mock.patch("modules.core.config.update_env") as mock_update,
-        mock.patch("modules.inference.runtime.model_manager.load_model"),
-    ):
+    with mock.patch("modules.core.config.update_env") as mock_update:
         payload = {"telemetry_retention_hours": 720, "log_retention_days": 90}
         response = client.post("/system/settings", data=json.dumps(payload), content_type="application/json", headers=_admin_headers())
         assert response.status_code == 200

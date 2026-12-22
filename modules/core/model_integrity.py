@@ -14,6 +14,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from modules.core import model_ownership
+
 logger = logging.getLogger(__name__)
 
 # Minimum expected file sizes to detect empty/truncated model files (in bytes)
@@ -45,8 +47,10 @@ def verify_file_sha256(file_path: str | Path, expected_sha256: str) -> bool:
     try:
         if not path.is_file() or path.stat().st_size == 0:
             return False
-        digest = compute_file_sha256(path)
-        return digest.lower() == expected_sha256.lower()
+        matches = compute_file_sha256(path).lower() == expected_sha256.lower()
+        if not matches:
+            logger.warning("[Integrity] %s doesn't match its expected sha256.", path)
+        return matches
     except OSError as exc:
         logger.warning("[Integrity] Failed to compute hash for %s: %s", path, exc)
         return False
@@ -68,8 +72,8 @@ def _has_ct2_binary(path: Path, min_bin_bytes: int) -> bool:
 
 
 def _has_ct2_configs(path: Path) -> bool:
-
-    for name in ("config.json", "preprocessor_config.json", "tokenizer.json"):
+    # Not preprocessor_config.json: faster-whisper loads without it, and Systran's medium and large-v2 don't ship one.
+    for name in ("config.json", "tokenizer.json"):
         if not verify_file_min_size(path / name, 1):
             logger.warning("[Integrity] CT2 model directory %s is missing %s.", path, name)
             return False
@@ -175,13 +179,24 @@ def verify_nemo_onnx_dir(dir_path: str | Path, required: list[str]) -> bool:
 
 
 def purge_corrupted_path(target_path: str | Path, description: str = "asset") -> bool:
-    """Safely and recursively remove a corrupted file or directory."""
+    """Remove a corrupted file or directory that this server downloaded itself.
+
+    Anything else stays as it is, whatever the caller thinks of it: only its owner can say if there is another copy.
+    """
     path = Path(target_path)
     if not path.exists():
         return True
 
-    logger.warning("[Integrity] Purging corrupted %s at %s...", description, path)
     try:
+        if not model_ownership.is_own_download(path):
+            logger.error(
+                "[Integrity] %s at %s is damaged or incomplete (the lines above say what is wrong), but this server didn't download it, "
+                "so it stays as it is. Repair it or remove it yourself.",
+                description,
+                path,
+            )
+            return False
+        logger.warning("[Integrity] Purging corrupted %s at %s...", description, path)
         if path.is_dir():
             shutil.rmtree(path)
         else:
@@ -216,6 +231,19 @@ def _execute_download_attempt(
     return False
 
 
+def _existing_asset(path: Path, validator_fn: Callable[[str | Path], bool], description: str) -> bool | None:
+    """True for a valid asset, False for a damaged one that isn't the server's to replace, None when a download is due."""
+    if not path.exists():
+        return None
+    if validator_fn(path):
+        logger.info("[Integrity] %s already exists and passed integrity verification.", description)
+        return True
+    logger.warning("[Integrity] Existing %s failed integrity check.", description)
+    own = model_ownership.is_own_download(path)
+    purge_corrupted_path(path, description)
+    return None if own else False
+
+
 def download_with_integrity_retry(
     download_fn: Callable[[], Any],
     validator_fn: Callable[[str | Path], bool],
@@ -230,15 +258,9 @@ def download_with_integrity_retry(
     (e.g., `max_retries=2` executes up to two total attempts).
     """
 
-    path = Path(target_path)
-
-    # Initial check: if already present and valid, skip download
-    if path.exists():
-        if validator_fn(path):
-            logger.info("[Integrity] %s already exists and passed integrity verification.", description)
-            return True
-        logger.warning("[Integrity] Existing %s failed integrity check; purging and redownloading.", description)
-        purge_corrupted_path(path, description)
+    existing = _existing_asset(Path(target_path), validator_fn, description)
+    if existing is not None:
+        return existing
 
     for attempt in range(1, max_retries + 1):
         if _execute_download_attempt(download_fn, validator_fn, target_path, description, attempt=attempt, max_retries=max_retries):

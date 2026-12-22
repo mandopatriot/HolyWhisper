@@ -4,12 +4,7 @@ Kept out of config.py, which is at its module-length limit. The engine reads the
 directly, the way config_segmentation and config_nemo are read.
 """
 
-import os
-
-
-def _flag(name: str, default: str) -> bool:
-    return os.environ.get(name, default).strip().lower() in ("true", "1", "yes")
-
+from modules.core import config_paths
 
 #: Correct INTEL segment times after decoding (``intel_timing``). On by default.
 #:
@@ -21,4 +16,4 @@ def _flag(name: str, default: str) -> bool:
 #: their words, when they carry word timings. The audio the model hears is unchanged, so the
 #: transcript is identical with this on or off; only times move. Turn it off to get the
 #: decoder's raw times.
-INTEL_SEGMENT_TIMING = _flag("INTEL_SEGMENT_TIMING", "true")
+INTEL_SEGMENT_TIMING = config_paths.bool_env("INTEL_SEGMENT_TIMING", True)

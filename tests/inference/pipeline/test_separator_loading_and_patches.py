@@ -91,6 +91,7 @@ class TestAudioSeparatorPatches:
         with (
             mock.patch("importlib.import_module") as mock_import,
             mock.patch.object(preprocessing_helpers.model_integrity, "verify_onnx_model_file", return_value=False),
+            mock.patch.object(preprocessing_helpers.model_integrity.model_ownership, "is_own_download", return_value=True),
         ):
             mock_import.return_value = mock.MagicMock(Separator=fake_cls)
             preprocessing_helpers._patch_audio_separator_onnx_check()
@@ -109,6 +110,7 @@ class TestAudioSeparatorPatches:
         with (
             mock.patch("importlib.import_module") as mock_import,
             mock.patch.object(preprocessing_helpers.model_integrity, "verify_onnx_model_file", return_value=False),
+            mock.patch.object(preprocessing_helpers.model_integrity.model_ownership, "is_own_download", return_value=True),
         ):
             mock_import.return_value = mock.MagicMock(Separator=fake_cls)
             preprocessing_helpers._patch_audio_separator_onnx_check()

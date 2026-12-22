@@ -7,7 +7,15 @@ bad bytes instead of fetching new ones.
 
 from unittest import mock
 
+import pytest
+
 from modules.core import model_integrity
+
+
+@pytest.fixture(autouse=True)
+def _every_path_is_our_own_download(monkeypatch):
+    """What may be deleted at all is test_model_ownership.py's subject."""
+    monkeypatch.setattr(model_integrity.model_ownership, "is_own_download", lambda _path: True)
 
 
 class TestPurgingACorruptedPath:

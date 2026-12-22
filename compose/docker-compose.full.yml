@@ -17,8 +17,8 @@ services:
             - driver: nvidia
               count: 1
               capabilities: [gpu]
-    # The Intel render node's group:
-    #   echo "HOST_INTEL_RENDER_GID=$(stat -c '%g' /dev/dri/renderD* | head -n 1)" >> .env
+    # The container joins the Intel render node's group by itself, so HOST_INTEL_RENDER_GID is
+    # only needed when you start it with `user:`.
     group_add:
       - "${HOST_INTEL_RENDER_GID:-990}"
     devices:

@@ -44,7 +44,7 @@ container gives its two folders to that user, joins the groups of the GPU's devi
 ```bash
 mkdir -p model_cache data
 export ADMIN_API_KEY="$(openssl rand -hex 32)"   # keep it, the settings page asks for it
-docker run -d --name holywhisper -p 9000:9000 -e PUID="$(id -u)" -e PGID="$(id -g)" \
+docker run -d --name holywhisper --restart unless-stopped -p 9000:9000 -e PUID="$(id -u)" -e PGID="$(id -g)" \
   -e ADMIN_API_KEY="${ADMIN_API_KEY:?set it first}" \
   --device /dev/dri:/dev/dri \
   -v ./model_cache:/app/model_cache -v ./data:/app/data \
@@ -93,7 +93,22 @@ which are `--device /dev/dri:/dev/dri` in `docker run` and the `devices:` block 
 isolation is off there, and `ENABLE_VOCAL_SEPARATION=true` turns it on. In Bazarr, add the Whisper provider with the address `http://<host>:9000`. The status page is at
 `http://<host>:9000`.
 
-Without `PUID`, the service runs as `nobody` (65534). A container started with `user:` (or
+On an NVIDIA GPU, install the NVIDIA Container Toolkit on the host and use the `nvidia` tag. In
+`docker run`, put `--gpus all` in place of `--device /dev/dri:/dev/dri`. In Compose, put this in
+place of the `devices:` block:
+
+```yaml
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+```
+
+`PUID` and `PGID` can't be 0. If you're logged in as root, use the ID of a normal user, such as
+1000. Without `PUID`, the service runs as `nobody` (65534). A container started with `user:` (or
 `--user`) as a non-root user is run as that user unchanged, as before, and then needs `group_add`
 for the GPU. The
 entrypoint needs Docker's default `CHOWN`, `SETUID` and `SETGID` capabilities; under rootless Docker
@@ -123,7 +138,7 @@ Each tag above follows releases, so it moves to a new release's image when one c
 | `CENTER_CHANNEL` | `true` | Decodes a 5.1, 7.1 or Atmos track from its centre channel, where films put the dialogue. It needs the source file, so in Bazarr turn on "Pass video filename to Whisper". Bazarr's default upload is already mixed down to mono, and stereo is never touched. |
 | `INTEL_WORD_TIMESTAMPS` | `true` in the `intel` image | Word timings on Intel. Needed for word-timed cues there. |
 | `ASR_MODEL` | large-v3-turbo on the CPU and an Intel GPU, large-v3 on an NVIDIA GPU | Other Whisper weights. Turbo can't translate, so a `task=translate` request swaps to large-v3 for that request and back afterwards (`TRANSLATE_WITH_LARGE_V3`, on by default). |
-| `API_KEY`, `ADMIN_API_KEY` | (empty) | Set both when the port is reachable from other machines. |
+| `API_KEY`, `ADMIN_API_KEY` | (empty) | `ADMIN_API_KEY`: always set it. `API_KEY`: set it only when every client can send a key. Bazarr and the Whisper Subtitles plugin can't. |
 | `VAD_SPEECH_PAD_MS` | 400 ms (faster-whisper), 500 ms (Intel) | Silence kept around each stretch of speech. More keeps more short lines and costs time ([TUNING](docs/TUNING.md)). |
 
 Every setting: [docs/SETTINGS.md](docs/SETTINGS.md) and [docs/REFERENCE.md](docs/REFERENCE.md#configuration-reference).

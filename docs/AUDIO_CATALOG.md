@@ -210,35 +210,35 @@ does not hang; a correct transcript is not always expected.
 `longform_stress` -- rendered on demand. About 20 minutes of audio in 10 languages (en, es, fr, de, it, pt, nl, pl, ru, uk): a language change on every utterance over silence, music and noise beds -- the worst case. Rendered to test_data/audio_matrix/longform_stress.wav.
 
 No known defects recorded: nothing in the manifest excuses an assertion on this clip. Which hosts
-have run it, and with what result, is in docs/RELEASE_VALIDATION_PLAN.md -- a CPU host fails
+have run it, and with what result, is in docs/validation/v1.4.0/README.md -- a CPU host fails
 `throughput` on every long-form clip, and that is recorded there, not here.
 
 `longform_natural` -- rendered on demand. About 20 minutes of audio in 10 languages (en, es, fr, de, it, pt, nl, pl, ru, uk): scene-shaped runs of one language with the pause spacing measured on real film. Rendered to test_data/audio_matrix/longform_natural.wav.
 
 No known defects recorded: nothing in the manifest excuses an assertion on this clip. Which hosts
-have run it, and with what result, is in docs/RELEASE_VALIDATION_PLAN.md -- a CPU host fails
+have run it, and with what result, is in docs/validation/v1.4.0/README.md -- a CPU host fails
 `throughput` on every long-form clip, and that is recorded there, not here.
 
 `longform_film` -- rendered on demand. About 20 minutes of audio in 10 languages (en, es, fr, de, it, pt, nl, pl, ru, uk): short lines of dialogue over a music-and-room bed at the level measured on real film. Rendered to test_data/audio_matrix/longform_film.wav.
 
 No known defects recorded: nothing in the manifest excuses an assertion on this clip. Which hosts
-have run it, and with what result, is in docs/RELEASE_VALIDATION_PLAN.md -- a CPU host fails
+have run it, and with what result, is in docs/validation/v1.4.0/README.md -- a CPU host fails
 `throughput` on every long-form clip, and that is recorded there, not here.
 
 `longform_film_mono` -- rendered on demand. About 20 minutes of audio in one language (ru): short lines of dialogue over a music-and-room bed at the level measured on real film. Rendered to test_data/audio_matrix/longform_film_mono.wav.
 
 No known defects recorded: nothing in the manifest excuses an assertion on this clip. Which hosts
-have run it, and with what result, is in docs/RELEASE_VALIDATION_PLAN.md -- a CPU host fails
+have run it, and with what result, is in docs/validation/v1.4.0/README.md -- a CPU host fails
 `throughput` on every long-form clip, and that is recorded there, not here.
 
 `longform_film_bookends` -- rendered on demand. About 20 minutes of audio in one language (en): short lines of dialogue over a music-and-room bed at the level measured on real film, with a film's opening (logo and title music before the first line), a long passage inside, and its credits. Rendered to test_data/audio_matrix/longform_film_bookends.wav.
 
 No known defects recorded: nothing in the manifest excuses an assertion on this clip. Which hosts
-have run it, and with what result, is in docs/RELEASE_VALIDATION_PLAN.md -- a CPU host fails
+have run it, and with what result, is in docs/validation/v1.4.0/README.md -- a CPU host fails
 `throughput` on every long-form clip, and that is recorded there, not here.
 
 `longform_episode` -- rendered on demand. About 20 minutes of audio in one language (fr): short lines of dialogue over a music-and-room bed at the level measured on real film, shaped as a television episode: a cold open, a title sequence louder than the dialogue, tighter scene gaps. Rendered to test_data/audio_matrix/longform_episode.wav.
 
 No known defects recorded: nothing in the manifest excuses an assertion on this clip. Which hosts
-have run it, and with what result, is in docs/RELEASE_VALIDATION_PLAN.md -- a CPU host fails
+have run it, and with what result, is in docs/validation/v1.4.0/README.md -- a CPU host fails
 `throughput` on every long-form clip, and that is recorded there, not here.

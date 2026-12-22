@@ -922,10 +922,9 @@ longform)
 	SUITE_ARGS="tests/real_audio/test_longform_stress.py"
 	SUITE_ENV="-e RUN_GPU_LONG_ASR=1"
 	;;
-# Just the six code-switched clips. Every engine but FASTER-WHISPER returns one leg of a
-# two-language file, and the manifest records that per engine (`xfail_engines`) -- which
-# means every engine has to be measured on all six before its entry can be written. The
-# smoke tier carries one of the six and the full tier costs two hours; this is five minutes.
+# Just the six code-switched clips, for checking one engine on all of them. An engine that
+# loses one of a clip's two languages is recorded per clip in the manifest (`xfail_engines`).
+# The smoke tier carries one of the six and the full tier costs two hours; this is five minutes.
 codeswitch)
 	SUITE_ARGS="tests/real_audio/test_code_switched.py"
 	SUITE_ENV=""

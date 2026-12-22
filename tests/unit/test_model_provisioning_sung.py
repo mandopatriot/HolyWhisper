@@ -38,6 +38,14 @@ def _config(**overrides):
     return SimpleNamespace(**base)
 
 
+@pytest.fixture(name="sung_folder")
+def _sung_folder(tmp_path, monkeypatch):
+    """The cache's own folder for these models: only there is a damaged one deleted."""
+    monkeypatch.setattr("modules.core.config.OV_CACHE_DIR", str(tmp_path))
+    (tmp_path / "sung_models").mkdir()
+    return tmp_path / "sung_models"
+
+
 class TestSungLinesModels:
     """The two SUNG_LINES models: when they are fetched at startup, and that each is one pinned file."""
 
@@ -126,11 +134,11 @@ class TestSungLinesModels:
             assert model_provisioning.ensure_pinned_file(str(tmp_path), asset) is True
         stream.assert_not_called()
 
-    def test_a_file_with_the_wrong_digest_is_replaced_by_the_pinned_download(self, tmp_path):
+    def test_a_file_with_the_wrong_digest_is_replaced_by_the_pinned_download(self, sung_folder):
         """A stale or damaged file is purged and fetched again."""
         content = b"weights"
-        asset = ("model.bin", "https://example.invalid/model.bin", hashlib.sha256(content).hexdigest())
-        target = tmp_path / "model.bin"
+        asset = (model_provisioning.SUNG_VOICE[0], "https://example.invalid/model.bin", hashlib.sha256(content).hexdigest())
+        target = sung_folder / asset[0]
         target.write_bytes(b"something else")
 
         def download(url, target_file, expected_sha256):
@@ -138,16 +146,16 @@ class TestSungLinesModels:
             pathlib.Path(target_file).write_bytes(content)
 
         with mock.patch.object(model_provisioning, "_stream_to_file", side_effect=download) as stream:
-            assert model_provisioning.ensure_pinned_file(str(tmp_path), asset) is True
+            assert model_provisioning.ensure_pinned_file(str(sung_folder), asset) is True
         assert stream.call_count == 1 and target.read_bytes() == content
 
-    def test_a_download_that_does_not_match_is_refused(self, tmp_path):
+    def test_a_download_that_does_not_match_is_refused(self, sung_folder):
         """Two attempts, both the wrong bytes: nothing is left in place and the answer is no."""
-        asset = ("model.bin", "https://example.invalid/model.bin", hashlib.sha256(b"weights").hexdigest())
+        asset = (model_provisioning.SUNG_VOICE[0], "https://example.invalid/model.bin", hashlib.sha256(b"weights").hexdigest())
 
         def download(_url, target_file, _sha256):
             pathlib.Path(target_file).write_bytes(b"tampered")
 
         with mock.patch.object(model_provisioning, "_stream_to_file", side_effect=download) as stream:
-            assert model_provisioning.ensure_pinned_file(str(tmp_path), asset) is False
-        assert stream.call_count == 2 and not (tmp_path / "model.bin").exists()
+            assert model_provisioning.ensure_pinned_file(str(sung_folder), asset) is False
+        assert stream.call_count == 2 and not (sung_folder / asset[0]).exists()

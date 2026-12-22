@@ -12,11 +12,6 @@ from modules.core import config_paths
 
 logger = logging.getLogger(__name__)
 
-
-def _flag(name: str, default: str) -> bool:
-    return os.environ.get(name, default).strip().lower() in ("true", "1", "yes")
-
-
 #: Build the OpenVINO GenAI WhisperPipeline with word-level timestamps, so requests that ask
 #: for ``word_timestamps=true`` get a ``words`` list on every segment, as faster-whisper
 #: and PARAKEET already return.
@@ -28,7 +23,7 @@ def _flag(name: str, default: str) -> bool:
 #: for every request, including the ones that never ask for words. The DTW pass itself only
 #: runs for requests that ask. Turn this on when a client needs word timings (subtitle
 #: alignment, karaoke highlighting); leave it off for plain transcription.
-INTEL_WORD_TIMESTAMPS = _flag("INTEL_WORD_TIMESTAMPS", "false")
+INTEL_WORD_TIMESTAMPS = config_paths.bool_env("INTEL_WORD_TIMESTAMPS", False)
 
 #: Seconds added to every INTEL word time, start and end. OpenVINO GenAI's DTW follows
 #: OpenAI's reference Whisper exactly and, like it, puts words early by a steady amount. For large-v3:
@@ -55,7 +50,7 @@ INTEL_WORD_LEAD_TURBO_SEC = 0.08
 #: returned a run of fourteen wordless 1-2 s grid segments about 6 s before the same lines in
 #: a CPU decode, but the GPU's own word times there have not been seen yet. Either way, each
 #: run found is logged with its segment and word times.
-INTEL_KEEP_DRIFTED_GRID_WORDS = _flag("INTEL_KEEP_DRIFTED_GRID_WORDS", "false")
+INTEL_KEEP_DRIFTED_GRID_WORDS = config_paths.bool_env("INTEL_KEEP_DRIFTED_GRID_WORDS", False)
 
 #: The repetition penalty greedy decoding gets (OpenVINO GenAI's ``repetition_penalty``).
 #:
@@ -136,7 +131,7 @@ INTEL_WINDOW_PAD_SEC = config_paths.float_env("INTEL_WINDOW_PAD_SEC", 1.0, minim
 #: took 1.5-1.8x as long (docs/TUNING.md). If beam search fails on a GPU with one of those
 #: errors, intel_beam decodes the chunk again greedily and keeps the engine greedy; the
 #: request then succeeds if that greedy decode does.
-INTEL_GPU_BEAM_SEARCH = _flag("INTEL_GPU_BEAM_SEARCH", "false")
+INTEL_GPU_BEAM_SEARCH = config_paths.bool_env("INTEL_GPU_BEAM_SEARCH", False)
 
 
 #: Beam search's loop guard: no n-gram of this many tokens is decoded twice in one window

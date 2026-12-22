@@ -12,11 +12,11 @@ from typing import Any, Optional, TypedDict
 from fastapi import APIRouter, File, Query, Request, Response, UploadFile
 from fastapi.responses import JSONResponse
 
-from modules.api.support import job_threads, layout_words
+from modules.api.support import job_threads, layout_words, openai_answers
 from modules.api.support import request_utils as routes_utils
 from modules.api.support.local_path import normalize_bazarr_request_params
 from modules.api.support.translation_guard import checked_for_translation
-from modules.core import languages, utils
+from modules.core import config_paths, languages, utils
 from modules.inference import scheduler
 from modules.inference.pipeline import language_detection, selective_isolation
 from modules.inference.runtime import model_manager
@@ -125,7 +125,8 @@ async def transcribe(
             msg, code = err
             return JSONResponse(content={"error": msg}, status_code=code)
 
-        return build_response(result, params, {"total": time.time() - start_time}, source_path, start_time)
+        stats = {"total": time.time() - start_time}
+        return build_response(result, params, stats, source_path, start_time, openai=openai_answers.serves(request.url.path))
     except _ANY_EXCEPTION as e:
         msg, code = routes_utils.handle_error(e)
         return JSONResponse(content={"error": msg}, status_code=code)
@@ -312,7 +313,9 @@ def _build_base_request_params(
     params = {
         "task": _pick_first(query_params, form_data, ["task"], "transcribe"),
         "language": _pick_first(query_params, form_data, ["language", "source_lang"]),
-        "output_format": _pick_first(query_params, form_data, ["response_format", "output"], "srt"),
+        "output_format": openai_answers.requested_format(
+            request.url.path, _pick_first(query_params, form_data, ["response_format", "output"])
+        ),
     }
     if "/translations" in request.url.path:
         params["task"] = "translate"
@@ -379,9 +382,8 @@ def _parse_subtitle_highlight(query_params: QueryParams, form_data: FormData) ->
         or query_params.get("SUBTITLE_HIGHLIGHT_WORDS")
         or form_data.get("subtitle_highlight_words")
         or form_data.get("SUBTITLE_HIGHLIGHT_WORDS")
-        or os.environ.get("SUBTITLE_HIGHLIGHT_WORDS", "false")
     )
-    return str(val).lower() == "true"
+    return str(val).lower() == "true" if val else config_paths.bool_env("SUBTITLE_HIGHLIGHT_WORDS", False)
 
 
 def _pick_first(
@@ -450,8 +452,10 @@ def build_response(
     stats: dict[str, float],
     path: str,
     start: float,
+    *,
+    openai: bool = False,
 ) -> Response:
-    """Format final response."""
+    """Format final response. ``openai`` gives a JSON answer in OpenAI's shape."""
     if not isinstance(result, dict) or not result:
         return JSONResponse(content={"error": "Transcription failed: no result produced"}, status_code=500)
 
@@ -460,7 +464,7 @@ def build_response(
     fmt = _normalize_output_format(params.get("output_format", "srt"))
 
     if fmt == "json":
-        return JSONResponse(content=result)
+        return JSONResponse(content=openai_answers.json_answer(result, params) if openai else result)
 
     content = _generate_formatted_content(result, params, fmt)
     return _build_file_attachment_response(content, result, params, path, fmt)

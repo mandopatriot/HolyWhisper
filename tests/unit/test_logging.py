@@ -179,7 +179,7 @@ class TestLogBanner:
             mock_conf.ASR_THREADS = 4
             mock_conf.PREPROCESS_THREADS = 8
             mock_conf.FFMPEG_THREADS = 2
-            mock_conf.APP_NAME = "Whisper Intel XPU"
+            mock_conf.APP_NAME = "HolyWhisper"
             mock_conf.VERSION = "1.0.1"
             mock_conf.MODEL_ID = "test-model"
             mock_conf.OV_CACHE_DIR = "/tmp/cache"

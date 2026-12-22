@@ -529,10 +529,22 @@ def on_timeline(segments: list[Any], words: list[IntelWord], offset: float, cont
     buckets = attach_words(segments, words)
     apply_whisper_word_rules(segments, buckets)
     drop_far_segments(segments, buckets, offset, context)
-    for segment, seg_words in zip(segments, buckets):
+    following = [segment.start for segment in segments[1:]] + [math.inf]
+    for segment, seg_words, limit in zip(segments, buckets, following):
         yield SegmentWrapper(
             start=segment.start + offset,
-            end=segment.end + offset,
+            end=_closed_end(segment, seg_words, min(limit, _end_for(segment.start, context.ends))) + offset,
             text=segment.text,
             words=[replace(w, start=w.start + offset, end=w.end + offset) for w in seg_words] or None,
         )
+
+
+def _closed_end(segment: Any, words: list[IntelWord], limit: float) -> float:
+    """The segment's end; one the decoder left open ends at its last word, or at ``limit`` without words.
+
+    ``limit`` is where its audio ends or the next segment starts. Passed on as -1.0, the end came out at the
+    segment's start, and gap filling skips a segment with no length and could decode its speech again.
+    """
+    if _segment_end(segment) < math.inf:
+        return segment.end
+    return max(words[-1].end if words else limit, segment.start)

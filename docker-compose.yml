@@ -61,9 +61,9 @@ services:
     image: whisper-pro-asr:${BUILD_TARGET:-cpu}
     container_name: whisper-pro-asr
     restart: unless-stopped
-    # Published on all interfaces. Set BOTH API_KEY (history, transcription) and ADMIN_API_KEY
-    # (settings, logs, purge) when it is reachable from other machines; to keep it local, use
-    # "127.0.0.1:9000:9000".
+    # Published on all interfaces. Set ADMIN_API_KEY (history, settings, logs, purge) in .env.
+    # Set API_KEY (status, transcription) too only if every client can send a key. Bazarr and the
+    # Whisper Subtitles plugin can't. To keep it local, use "127.0.0.1:9000:9000".
     ports:
       - "9000:9000"
     healthcheck:
@@ -107,16 +107,16 @@ services:
       - ZE_AFFINITY_MASK=${ZE_AFFINITY_MASK:-}
       - OCL_ICD_VENDORS=${OCL_ICD_VENDORS:-}
 
-      # Both required when publishing beyond localhost (LAN / Bazarr on another host).
-      # Passed through from .env / the shell; empty means unset.
+      # Set ADMIN_API_KEY. Leave API_KEY empty with Bazarr or the Whisper Subtitles plugin, which
+      # can't send a key. Passed through from .env / the shell; empty means unset.
       - API_KEY=${API_KEY:-}
       # Older name for API_KEY, used when API_KEY is empty (security.get_api_key).
       - WHISPER_API_KEY=${WHISPER_API_KEY:-}
       - ADMIN_API_KEY=${ADMIN_API_KEY:-}
 
       # --- [ENGINE CONFIGURATION] ---
-      # Hardware Target: AUTO (Resolves CUDA -> AMD -> Intel GPU -> Intel NPU -> CPU),
-      # or explicit: CPU, CUDA, GPU, NPU, AMD.
+      # Hardware Target: AUTO (Resolves CUDA -> Intel GPU -> Intel NPU -> CPU),
+      # or explicit: CPU, CUDA, GPU, NPU.
       # ASR_DEVICE, ASR_ENGINE, INTEL_WORD_TIMESTAMPS and ENABLE_VOCAL_SEPARATION are left out
       # on purpose: each image sets its own defaults, and any line naming them here (even a bare
       # `- ASR_ENGINE` with nothing set on the host) replaces the image's value. Uncomment one to
@@ -133,7 +133,8 @@ services:
       # CTranslate2 has no OpenVINO backend, so FASTER-WHISPER decodes on the CPU on Intel, and
       # the startup banner says so.
       # PARAKEET runs NVIDIA NeMo models (onnx-asr) for 25 European languages, with
-      # a Whisper companion for language detection and everything else -- see README.
+      # a Whisper companion for language detection and everything else -- see
+      # docs/REFERENCE.md.
       # - ASR_ENGINE=INTEL-WHISPER  # uncomment to override the image default
       # PARAKEET only. NEMO_MODEL: nemo-parakeet-tdt-0.6b-v3 (default),
       # nemo-parakeet-tdt-0.6b-v2 (English only).
@@ -148,7 +149,7 @@ services:
       - NEMO_GPU_MEM_LIMIT_MB=${NEMO_GPU_MEM_LIMIT_MB:-0}
       # AUTO = the companion shares the unit; CPU keeps it off a card too small for both.
       - NEMO_COMPANION_DEVICE=${NEMO_COMPANION_DEVICE:-AUTO}
-      # Off by default. On a host with BOTH a CUDA/AMD GPU and an Intel GPU/NPU, "true"
+      # Off by default. On a host with BOTH a CUDA GPU and an Intel GPU/NPU, "true"
       # runs each unit's native engine in its own worker so both accelerators stay busy.
       # Opt-in because it makes the engine depend on which unit serves a request.
       - HYBRID_ENGINES=${HYBRID_ENGINES:-false}
@@ -175,6 +176,8 @@ services:
       - INTEL_VAD_THRESHOLD=${INTEL_VAD_THRESHOLD:-}
       # Silero threshold for the other engines (empty = 0.5; 0.3 for FASTER-WHISPER under the CPU turbo default).
       - VAD_THRESHOLD=${VAD_THRESHOLD:-}
+      # Silence kept around each stretch of speech, in ms (empty = 400 for FASTER-WHISPER, 500 for INTEL-WHISPER).
+      - VAD_SPEECH_PAD_MS=${VAD_SPEECH_PAD_MS:-}
       # Silence (s) between joined speech regions in compact mode (0-3).
       - INTEL_COMPACT_GAP_SEC=${INTEL_COMPACT_GAP_SEC:-0.5}
       # Greedy-decoding repetition penalty (1.0 = off, 1.0-2.0); never used under beam search.
@@ -273,7 +276,7 @@ services:
       - ASR_BEAM_SIZE=5
 
       # --- [PREPROCESSING (UVR / MDX-NET)] ---
-      # Target Device: AUTO (recommended), CPU, CUDA (NVIDIA), AMD (ROCm), GPU (Intel), NPU (Intel)
+      # Target Device: AUTO (recommended), CPU, CUDA (NVIDIA), GPU (Intel), NPU (Intel)
       - ASR_PREPROCESS_DEVICE=${ASR_PREPROCESS_DEVICE:-AUTO}
       # Both isolation switches, which config and bootstrap both read but compose never
       # exposed -- so setting them on a `docker compose up` line did nothing at all and
@@ -295,7 +298,7 @@ services:
       # The tuning behind the two switches, forwarded for the same reason the switches are:
       # a value in .env or on the `docker compose up` line must reach the container. The
       # defaults repeat modules/core/config_segmentation.py's, and a unit test holds the two
-      # together. What each one does is in the README's configuration table.
+      # together. What each one does is in docs/REFERENCE.md.
       - SEGMENT_SPLIT_MIN_SILENCE_MS=${SEGMENT_SPLIT_MIN_SILENCE_MS:-250}
       - SEGMENT_SPLIT_PAD_MS=${SEGMENT_SPLIT_PAD_MS:-200}
       - SEGMENT_FIRST_MIN_REGIONS=${SEGMENT_FIRST_MIN_REGIONS:-2}
@@ -337,6 +340,8 @@ services:
       # non-speech content to strip -- which is not what the test corpus represents.
       # - ENABLE_VOCAL_SEPARATION=true  # uncomment to override the image default
       - ENABLE_LD_PREPROCESSING=true
+      # Decode a surround track from its centre channel, where films put the dialogue.
+      - CENTER_CHANNEL=${CENTER_CHANNEL:-true}
       # Coalesce identical concurrent /detect-language requests (same local_path).
       - ENABLE_LD_REQUEST_COALESCING=true
       - SMART_SAMPLING_SEARCH=false
@@ -348,24 +353,24 @@ services:
       - ASR_THREADS=4
       # Core limit per Preprocessing task (Auto-capped by CPU_CORE_LIMIT)
       - ASR_PREPROCESS_THREADS=4
-      # Core limit for Media Normalization (0 = auto-detect system-wide)
-      - FFMPEG_THREADS=4
+      # Core limit for Media Normalization (0 = auto-detect system-wide). With the line above it
+      # should stay within CPU_CORE_LIMIT plus 2, or the log warns at every start.
+      - FFMPEG_THREADS=1
       # Aggressive RAM/VRAM offloading (Default: false)
       - AGGRESSIVE_OFFLOAD=false
       # Idle timeout before unloading models (Default: 300 seconds)
-      - MODEL_IDLE_TIMEOUT=300
+      - MODEL_IDLE_TIMEOUT=${MODEL_IDLE_TIMEOUT:-300}
       # --- [ACCELERATOR ORCHESTRATION] ---
       # Control how many physical hardware units are utilized. 
       # Default: 1 (Safest for multi-service environments). Set to 'ALL' to use everything.
       - MAX_CUDA_UNITS=${MAX_CUDA_UNITS:-1}
       - MAX_GPU_UNITS=${MAX_GPU_UNITS:-1}
       - MAX_NPU_UNITS=${MAX_NPU_UNITS:-1}
-      # - MAX_AMD_UNITS=1
       # - MAX_CPU_UNITS=1
 
       # --- [MEDIA PROCESSING] ---
-      # Hardware Acceleration: none (CPU), cuda (NVIDIA), vaapi, qsv (Intel)
-      - FFMPEG_HWACCEL=${FFMPEG_HWACCEL:-qsv}
+      # FFmpeg's -hwaccel. It only speeds up video decoding, and the service decodes only the audio.
+      - FFMPEG_HWACCEL=${FFMPEG_HWACCEL:-none}
       # Normalization: dynaudnorm (Standard), loudnorm (Broadcast Quality)
       - FFMPEG_FILTER=dynaudnorm
 
@@ -393,12 +398,12 @@ services:
       # the compile cost again on every restart to avoid a few MB of writes.
       - NUMBA_CACHE_DIR=/app/model_cache/kernel_cache/numba
       # Minimum free space (MB) in TEMP_DIR before falling back to disk.
-      # Default: 2048 MB.  The service also applies a 1.5× headroom
+      # Default: 256 MB.  The service also applies a 1.5× headroom
       # multiplier on top of the estimated WAV size.  For very long
       # movies (15h+) the estimated WAV alone exceeds 2 GB, so the
       # service will automatically fall back to persistent (SSD) storage
       # — no ENOSPC crash will occur.
-      # - WHISPER_TEMP_MIN_FREE_MB=2048
+      # - WHISPER_TEMP_MIN_FREE_MB=256
 
     # RAM-backed temp storage for transient processing files (SSD protection).
     # Explicit mode survives `docker compose restart`, which remounts tmpfs and

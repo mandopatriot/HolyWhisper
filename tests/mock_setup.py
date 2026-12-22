@@ -55,7 +55,7 @@ def _fake_ct2_download(_model_id, output_dir=None, **_kwargs):
     os.makedirs(output_dir, exist_ok=True)
     with open(os.path.join(output_dir, "model.bin"), "wb") as handle:
         handle.truncate(10 * 1024 * 1024)
-    for name in ("config.json", "preprocessor_config.json", "tokenizer.json"):
+    for name in ("config.json", "tokenizer.json"):
         with open(os.path.join(output_dir, name), "w", encoding="utf-8") as handle:
             handle.write("{}")
     return output_dir
@@ -81,6 +81,7 @@ sys.modules["audio_separator.separator"] = mock.MagicMock()
 # 6. CTranslate2 mock
 mock_ctranslate2 = mock.MagicMock()
 mock_ctranslate2.get_cuda_device_count = mock.MagicMock(return_value=0)
+mock_ctranslate2.get_supported_compute_types = mock.MagicMock(return_value={"float32", "float16", "int8", "int8_float16", "int8_float32"})
 sys.modules["ctranslate2"] = mock_ctranslate2
 
 sys.modules["pydub"] = mock.MagicMock()

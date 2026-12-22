@@ -28,7 +28,7 @@ one thread ever writes each direction, so no additional synchronisation is requi
 beyond the channel lock.
 
 The concurrency invariants here (generation stamping, shutdown races, lock-free
-teardown) came from the WhisperX worker client this channel replaced.
+teardown) are pinned in tests/unit/test_worker_channel_unit.py.
 """
 
 import logging

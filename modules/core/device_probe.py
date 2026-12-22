@@ -22,6 +22,21 @@ logger = logging.getLogger(__name__)
 
 _IR_PARTS = ("openvino_encoder_model.xml", "openvino_decoder_model.xml")
 
+#: CTranslate2 types for an NVIDIA card, best first. It has float16 from Volta on (compute capability 7.0) and
+#: refuses to load it on an older card, int8 also on the GTX 10 series (6.1), and float32 everywhere.
+_CUDA_COMPUTE_TYPES = ("float16", "int8_float32", "float32")
+
+
+def cuda_compute_type(cards: int) -> tuple[str, str]:
+    """``(the type, why)`` for ASR_COMPUTE_TYPE=AUTO on this host's ``cards`` NVIDIA cards: float16 when all of them have it."""
+    try:
+        ct2 = importlib.import_module("ctranslate2")
+        supported = set.intersection(*(set(ct2.get_supported_compute_types("cuda", index)) for index in range(cards)))
+    except (ImportError, AttributeError, ValueError, TypeError, RuntimeError, OSError) as exc:
+        return "float16", f"AUTO (CTranslate2 didn't say what the card supports: {exc})"
+    picked = next((name for name in _CUDA_COMPUTE_TYPES if name in supported), "float16")
+    return picked, f"AUTO (the card supports {', '.join(sorted(supported))})"
+
 
 def _dynamic_inputs(core, path: str, part: str) -> list[str] | None:
     """This IR file's dynamically-shaped inputs, empty when static, None when unreadable.

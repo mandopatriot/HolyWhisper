@@ -95,7 +95,7 @@ def test_the_mount_type_comes_from_the_longest_matching_mount(tmp_path):
     ):
         assert job_temp._mount_type("/tmp/whisper") == "tmpfs"
         assert job_temp._mount_type("/tmp/whisper/sub") == "tmpfs"
-        assert job_temp._mount_type("/tmp/whisperx") == "overlay"
+        assert job_temp._mount_type("/tmp/whisper-old") == "overlay"
 
 
 def test_the_startup_line_names_tmpfs_or_disk_and_the_size(tmp_path, caplog):

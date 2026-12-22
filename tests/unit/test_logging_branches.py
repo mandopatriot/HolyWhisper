@@ -1,6 +1,7 @@
 """Branch coverage tests for modules/core/logging_setup.py."""
 
 import logging
+import os
 from unittest import mock
 
 import pytest
@@ -73,6 +74,19 @@ def test_get_file_handler_returns_none_on_initialization_error():
     mock_print.assert_called_once()
 
 
+def test_a_retention_that_is_not_a_number_keeps_the_log_file(tmp_path):
+    """The handler takes config's checked value. Reading the environment again left the service without a log file."""
+    with (
+        mock.patch.dict(os.environ, {"LOG_RETENTION_DAYS": "abc"}),
+        mock.patch("modules.core.logging_setup._FILE_HANDLER_HOLDER", [None]),
+        mock.patch.object(logging_setup.config, "LOG_DIR", str(tmp_path)),
+    ):
+        handler = logging_setup.get_file_handler()
+    assert handler is not None
+    handler.close()
+    assert handler.backupCount == logging_setup.config.LOG_RETENTION_DAYS
+
+
 def test_update_log_retention_logs_error_on_invalid_value():
     """Dynamic retention update should log errors for invalid values."""
     fake_handler = mock.MagicMock()
@@ -99,7 +113,7 @@ def test_openvino_device_and_probe_lines_error_paths():
     ov_module.Core.return_value = ov_core
 
     with (
-        mock.patch.dict("os.environ", {"INTEL_DEEP_OV_PROBE": "true"}, clear=False),
+        mock.patch.dict("os.environ", {"INTEL_DEEP_OV_PROBE": "1"}, clear=False),
         mock.patch("modules.core.logging_setup.importlib.import_module", return_value=ov_module),
     ):
         lines = get_openvino_probe_lines()

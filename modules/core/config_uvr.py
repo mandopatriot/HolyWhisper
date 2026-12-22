@@ -22,14 +22,6 @@ _PRECISIONS = ("FP16", "FP32", "ACCURACY")
 _RESERVED_OPTIONS = ("device_type", "cache_dir", "precision")
 
 
-def _whole(name: str, default: int, *, minimum: int, maximum: int) -> int:
-    value = config_paths.float_env(name, default, minimum=minimum, maximum=maximum)
-    if value != int(value):
-        logger.warning("[Config] %s=%s is not a whole number; using the default %s.", name, value, default)
-        return default
-    return int(value)
-
-
 def _precision() -> str:
     raw = os.environ.get("UVR_OPENVINO_PRECISION", "").strip().upper()
     if raw and raw not in _PRECISIONS:
@@ -61,7 +53,7 @@ def _option(item: str) -> tuple | None:
 #: (modules/inference/pipeline/mdx_batching.py). 1 keeps the library's loop, and so do
 #: models without MDX's demix/run_model, ONNX models with a fixed batch axis, and the
 #: match-mix demix pass (its own chunk size).
-UVR_MDX_BATCH_SIZE = _whole("UVR_MDX_BATCH_SIZE", 1, minimum=1, maximum=16)
+UVR_MDX_BATCH_SIZE = config_paths.int_env("UVR_MDX_BATCH_SIZE", 1, minimum=1, maximum=16)
 #: Overlap between neighbouring segments. 0.1, against audio-separator's 0.25: on an Arc A380
 #: it cut isolation of a 10-minute clip from 47.9 s to 40.5 s, with whole-file accuracy equal or
 #: better on the three test titles. Raise it if seams are heard.

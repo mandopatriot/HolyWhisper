@@ -110,10 +110,17 @@ def test_engine_init_with_mock_pipeline(monkeypatch):
     getattr(engine, "unload")()
 
 
-def test_intel_engine_init_corrupt_model_dir_purged(tmp_path):
+def _corrupt_download(tmp_path, monkeypatch):
+    """The default export's folder in the cache, downloaded by the server and incomplete."""
+    monkeypatch.setattr("modules.core.config.OV_CACHE_DIR", str(tmp_path))
+    corrupt_dir = tmp_path / "whisper-openvino-turbo"
+    (corrupt_dir / ".cache" / "huggingface").mkdir(parents=True)
+    return corrupt_dir
+
+
+def test_intel_engine_init_corrupt_model_dir_purged(tmp_path, monkeypatch):
     """Test corrupted Intel model directory is detected and purged after initial load fails."""
-    corrupt_dir = tmp_path / "corrupt_ov"
-    corrupt_dir.mkdir()
+    corrupt_dir = _corrupt_download(tmp_path, monkeypatch)
     (corrupt_dir / "openvino_encoder_model.xml").write_text("<xml/>")
     # Missing .bin files
 
@@ -134,14 +141,13 @@ def test_intel_engine_init_corrupt_model_dir_purged(tmp_path):
     assert mock_genai.WhisperPipeline.call_count == 2
 
 
-def test_intel_engine_does_not_retry_a_load_it_cannot_reprovision_for(tmp_path):
+def test_intel_engine_does_not_retry_a_load_it_cannot_reprovision_for(tmp_path, monkeypatch):
     """Purging deletes the weights, so a retry without re-provisioning cannot succeed.
 
     Retrying anyway spends a load attempt to reach a guaranteed "path does not exist",
     burying the real initialization error under a second, less informative one.
     """
-    corrupt_dir = tmp_path / "corrupt_ov_no_reprovision"
-    corrupt_dir.mkdir()
+    corrupt_dir = _corrupt_download(tmp_path, monkeypatch)
     (corrupt_dir / "openvino_encoder_model.xml").write_text("<xml/>")
 
     mock_genai = mock.MagicMock()

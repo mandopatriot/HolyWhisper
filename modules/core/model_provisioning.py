@@ -387,7 +387,19 @@ def _whisper_asset_for_engine(config, engine: str):
         if ov_export_for(config.OV_MODEL_PATH, config) is None or not _intel_uses_default_dir(config):
             return None
         return ("OpenVINO Whisper", lambda: ensure_openvino_whisper(config.OV_MODEL_PATH))
+    if _loads_own_folder(config, engine):
+        return None
     return ("Whisper", _ct2_provisioner(config, engine))
+
+
+def _loads_own_folder(config, engine: str) -> bool:
+    """Whether ASR_MODEL names a folder that is there: the operator's weights, with nothing to download.
+
+    The path went to the hub as a repository id, which failed, and the vocal isolation, sung-lines and
+    NeMo downloads after it never ran.
+    """
+    model = _ct2_repo_id(config, engine)
+    return os.path.isdir(model) and model != getattr(config, "CT2_CACHE_DIR", model)
 
 
 def _intel_uses_default_dir(config) -> bool:

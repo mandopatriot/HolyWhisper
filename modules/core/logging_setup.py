@@ -12,7 +12,7 @@ import sys
 import threading
 from logging.handlers import TimedRotatingFileHandler
 
-from modules.core import config, config_nemo, engine_registry, model_provisioning, utils
+from modules.core import config, config_nemo, config_paths, engine_registry, model_provisioning, utils
 from modules.core.constants import INTEL_ENV_KEYS
 
 # Thread-safe global log buffer for dashboard visibility
@@ -204,7 +204,7 @@ def get_file_handler():
     try:
         os.makedirs(config.LOG_DIR, exist_ok=True)
         # Retention is configurable via environment, defaults to 7 days
-        retention_days = int(os.environ.get("LOG_RETENTION_DAYS", 7))
+        retention_days = config.LOG_RETENTION_DAYS
         handler = TimedRotatingFileHandler(log_file, when="D", interval=1, backupCount=retention_days, encoding="utf-8")
         handler.setFormatter(logging.Formatter("%(asctime)s %(task_ctx)s [%(levelname)s] %(message)s"))
         _apply_standard_filters(handler)
@@ -386,7 +386,7 @@ def _get_openvino_available_devices_line():
 
 
 def _get_openvino_target_probe_lines():
-    if os.environ.get("INTEL_DEEP_OV_PROBE", "false").lower() != "true":
+    if not config_paths.bool_env("INTEL_DEEP_OV_PROBE", False):
         return []
 
     probe_targets = ["GPU", "GPU.0", "NPU", "NPU.0"]
@@ -465,6 +465,7 @@ def _banner_config_lines(cfg):
         "  [HARDWARE INFO]",
         f"  {'Pipeline target':<{w}}: {cfg['asr_display']}",
         f"  {'ASR Runtime':<{w}}: {asr_runtime_val}",
+        *([f"  {'Compute Type Source':<{w}}: {config.COMPUTE_TYPE_SOURCE}"] if config.ASR_ENGINE_DEVICE == "cuda" else []),
         f"  {'Preprocess Device':<{w}}: {cfg['prep_display']}",
         f"  {'Resource Pool':<{w}}: {cfg['resource_pool']}",
         "",

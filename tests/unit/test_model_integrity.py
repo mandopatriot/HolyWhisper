@@ -8,7 +8,15 @@ import hashlib
 from pathlib import Path
 from unittest import mock
 
+import pytest
+
 from modules.core import model_integrity
+
+
+@pytest.fixture(autouse=True)
+def _every_path_is_our_own_download(monkeypatch):
+    """What may be deleted at all is test_model_ownership.py's subject."""
+    monkeypatch.setattr(model_integrity.model_ownership, "is_own_download", lambda _path: True)
 
 
 def test_compute_file_sha256(tmp_path: Path):
@@ -57,15 +65,11 @@ def test_verify_ct2_model_dir(tmp_path: Path):
     bin_file.write_bytes(b"x" * 200)
     assert model_integrity.verify_ct2_model_dir(model_dir, min_bin_bytes=100) is False
 
-    # Add valid config.json but missing preprocessor_config.json
+    # Add valid config.json but missing tokenizer.json
     (model_dir / "config.json").write_text('{"model_type": "whisper"}')
     assert model_integrity.verify_ct2_model_dir(model_dir, min_bin_bytes=100) is False
 
-    # Add preprocessor_config.json but missing tokenizer.json
-    (model_dir / "preprocessor_config.json").write_text('{"feature_extractor_type": "WhisperFeatureExtractor"}')
-    assert model_integrity.verify_ct2_model_dir(model_dir, min_bin_bytes=100) is False
-
-    # Add tokenizer.json
+    # Add tokenizer.json: complete, as faster-whisper loads without preprocessor_config.json
     (model_dir / "tokenizer.json").write_text('{"version": "1.0"}')
     assert model_integrity.verify_ct2_model_dir(model_dir, min_bin_bytes=100) is True
 
