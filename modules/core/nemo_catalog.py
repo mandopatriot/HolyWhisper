@@ -1,4 +1,4 @@
-"""The NVIDIA NeMo models the PARAKEET and CANARY engines can load, as plain data.
+"""The NVIDIA NeMo models the PARAKEET engine can load, as plain data.
 
 Every entry is an ONNX export served by onnx-asr, pinned to one Hugging Face revision. The
 pin is the supply-chain guard: weights are fetched by this project's provisioning, never by
@@ -15,10 +15,10 @@ from dataclasses import dataclass
 
 from modules.core import engine_registry
 
-#: The 25 European languages both Parakeet-TDT-0.6B-v3 and Canary-1B-v2 were trained on, as
+#: The 25 European languages Parakeet-TDT-0.6B-v3 was trained on, as
 #: the ISO 639-1 codes the rest of the pipeline uses. Anything outside this set is routed to
-#: the Whisper companion: these models do not fail on an unknown language, they transcribe
-#: it into the nearest one they know, which no caller could tell from a real transcript.
+#: the Whisper companion: the model does not fail on an unknown language, it transcribes
+#: it into the nearest one it knows, which no caller could tell from a real transcript.
 EU25 = frozenset(
     {
         "bg",
@@ -51,21 +51,14 @@ EU25 = frozenset(
 
 #: Model families by ONNX graph layout, which decides the decoder file onnx-asr opens.
 ARCH_TDT = "tdt"  # Parakeet: FastConformer encoder + token-and-duration transducer
-ARCH_AED = "aed"  # Canary: FastConformer encoder + attention encoder-decoder
 
 
 @dataclass(frozen=True)
 class NemoModelSpec:
-    """One loadable model and what it can do.
+    """One loadable model and the languages it knows.
 
-    ``needs_language`` is the Canary contract: its decoder is prompted with a source
-    language and defaults to English, so German audio sent without one comes back as an
-    English *translation* (measured, 2026-10-09). Parakeet is the opposite -- it takes no
-    language at all and decides internally, without reporting what it decided.
-
-    ``word_timestamps`` is whether onnx-asr returns token timings for this architecture.
-    The transducer does; the encoder-decoder export returns None, so Canary segments are
-    timed from the chunk they came from.
+    Parakeet takes no language at all and decides internally, without reporting what it
+    decided, and it cannot translate. onnx-asr returns a start time for every token.
     """
 
     name: str
@@ -73,9 +66,6 @@ class NemoModelSpec:
     revision: str
     architecture: str
     languages: frozenset
-    translates_to_english: bool
-    word_timestamps: bool
-    needs_language: bool
 
 
 _PARAKEET_V3 = NemoModelSpec(
@@ -84,9 +74,6 @@ _PARAKEET_V3 = NemoModelSpec(
     revision="52f237ef8ceb35228717b31a9f689eec2b5d704b",
     architecture=ARCH_TDT,
     languages=EU25,
-    translates_to_english=False,
-    word_timestamps=True,
-    needs_language=False,
 )
 
 _PARAKEET_V2 = NemoModelSpec(
@@ -95,39 +82,22 @@ _PARAKEET_V2 = NemoModelSpec(
     revision="b76cc1dba0b71f95e3d41ef702a2be425461af83",
     architecture=ARCH_TDT,
     languages=frozenset({"en"}),
-    translates_to_english=False,
-    word_timestamps=True,
-    needs_language=False,
-)
-
-_CANARY_V2 = NemoModelSpec(
-    name="nemo-canary-1b-v2",
-    repo_id="istupakov/canary-1b-v2-onnx",
-    revision="dde2d9c2f15edb274b8751790c1437e361594838",
-    architecture=ARCH_AED,
-    languages=EU25,
-    translates_to_english=True,
-    word_timestamps=False,
-    needs_language=True,
 )
 
 #: Every model, by its onnx-asr name.
-CATALOG: dict[str, NemoModelSpec] = {spec.name: spec for spec in (_PARAKEET_V3, _PARAKEET_V2, _CANARY_V2)}
+CATALOG: dict[str, NemoModelSpec] = {spec.name: spec for spec in (_PARAKEET_V3, _PARAKEET_V2)}
 
-#: Which catalog entries each engine may load. A Canary name under ASR_ENGINE=PARAKEET would
-#: load an encoder-decoder into the transducer path; the families are kept apart here.
+#: Which catalog entries each engine may load.
 FAMILY_MODELS: dict[str, tuple[str, ...]] = {
     engine_registry.ENGINE_PARAKEET: (_PARAKEET_V3.name, _PARAKEET_V2.name),
-    engine_registry.ENGINE_CANARY: (_CANARY_V2.name,),
 }
 
 #: The model an engine loads when NEMO_MODEL is unset.
 FAMILY_DEFAULT: dict[str, str] = {
     engine_registry.ENGINE_PARAKEET: _PARAKEET_V3.name,
-    engine_registry.ENGINE_CANARY: _CANARY_V2.name,
 }
 
-_DECODER_STEM = {ARCH_TDT: "decoder_joint-model", ARCH_AED: "decoder-model"}
+_DECODER_STEM = {ARCH_TDT: "decoder_joint-model"}
 
 
 def _suffix(quantization: str | None) -> str:
@@ -137,7 +107,7 @@ def _suffix(quantization: str | None) -> str:
 def required_files(spec: NemoModelSpec, quantization: str | None) -> list[str]:
     """The files onnx-asr opens for ``spec`` at ``quantization`` (None meaning fp32).
 
-    The fp32 encoders of both families exceed protobuf's 2 GB limit and keep their weights
+    The fp32 encoders exceed protobuf's 2 GB limit and keep their weights
     in an external ``encoder-model.onnx.data`` file beside the graph; the int8 ones do not.
     """
     suffix = _suffix(quantization)

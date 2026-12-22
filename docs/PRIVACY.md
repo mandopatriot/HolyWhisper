@@ -8,7 +8,7 @@ The server makes outside requests to fetch model weights it doesn't have yet. Th
 
 | Host | What it fetches | Images |
 | --- | --- | --- |
-| huggingface.co | The Whisper weights (CTranslate2 and OpenVINO), Parakeet and Canary, and the speaker model | all |
+| huggingface.co | The Whisper weights (CTranslate2 and OpenVINO), Parakeet, and the speaker model | all |
 | huggingface.co | WhisperX's alignment models for languages other than the five below, and pyannote's diarization pipeline | nvidia-whisperx, full |
 | download.pytorch.org | WhisperX's alignment models for English, French, German, Spanish and Italian | nvidia-whisperx, full |
 | github.com, raw.githubusercontent.com | The vocal isolation (UVR) models, and audio-separator's model list | all |

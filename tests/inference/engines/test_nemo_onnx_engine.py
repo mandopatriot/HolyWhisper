@@ -1,4 +1,4 @@
-"""The PARAKEET / CANARY composite engine (modules/inference/engines/nemo_onnx_engine.py)."""
+"""The PARAKEET composite engine (modules/inference/engines/nemo_onnx_engine.py)."""
 
 from unittest import mock
 
@@ -75,15 +75,25 @@ def test_segments_are_produced_lazily_and_stop_when_closed(monkeypatch):
     assert len(model.calls) == 1
 
 
-def test_canary_is_told_the_source_and_target_language():
-    """Canary translates natively and reports the source language."""
-    engine, model, _ = _engine(engine_registry.ENGINE_CANARY, model=FakeModel(result="Guten Tag."))
-    with mock.patch.object(nemo_chunking, "decode", return_value=speech(4.0)):
-        segments, info = engine.transcribe("f.wav", language="de", task="translate", clip_timestamps=[0.0, 4.0], vad_filter=False)
+def test_translating_english_stays_on_parakeet_as_a_transcription():
+    """English asked for as a translation is transcribed by Parakeet, with no language keywords."""
+    whisper = companion()
+    engine, model, _ = _engine(whisper=whisper)
+    with mock.patch.object(nemo_chunking, "decode", return_value=speech(3.0)):
+        segments, info = engine.transcribe("f.wav", language="en", task="translate", clip_timestamps=[0.0, 2.0], vad_filter=False)
         [segment] = list(segments)
-    assert model.calls[0]["language"] == "de"
-    assert model.calls[0]["target_language"] == "en"
-    assert info.language == "de", "a translation reports its source language, as Whisper does"
+    whisper.transcribe.assert_not_called()
+    assert set(model.calls[0]) == {"waveform"}
+    assert info.language == "en"
+    assert segment.text == " The quick brown fox."
+
+
+def test_an_untimed_result_spans_its_chunk():
+    """A result without token times falls back to the chunk's span."""
+    engine, _, _ = _engine(model=FakeModel("CUDAExecutionProvider", result="Guten Tag."))
+    with mock.patch.object(nemo_chunking, "decode", return_value=speech(4.0)):
+        segments, _ = engine.transcribe("f.wav", language="de", clip_timestamps=[0.0, 4.0], vad_filter=False)
+        [segment] = list(segments)
     assert (segment.start, segment.end) == (0.0, 4.0)
 
 

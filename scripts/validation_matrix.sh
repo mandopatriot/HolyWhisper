@@ -18,8 +18,8 @@
 #   FASTER-WHISPER  CTranslate2  -> CUDA or CPU only; no OpenVINO backend exists
 #   INTEL-WHISPER   OpenVINO     -> Intel GPU (the NPU cannot execute Whisper's dynamic IR)
 #   WHISPERX        torch        -> CUDA
-#   PARAKEET/CANARY ONNX Runtime -> CUDA, or Intel GPU via OpenVINO; NPU/AMD units run them on
-#                                   the CPU. Their Whisper companion follows FASTER-WHISPER.
+#   PARAKEET        ONNX Runtime -> CUDA, or Intel GPU via OpenVINO; NPU/AMD units run it on
+#                                   the CPU. Its Whisper companion follows FASTER-WHISPER.
 # A combination outside that table would silently run on the CPU and report a clean pass.
 #
 # Usage:
@@ -159,7 +159,7 @@ PLAN="$(printf '%s\n' "$PLAN" | awk -F'|' 'NF {
 # device is reachable from the image the row builds.
 engine_is_known() {
 	case "$1" in
-	FASTER-WHISPER | INTEL-WHISPER | WHISPERX | PARAKEET | CANARY) return 0 ;;
+	FASTER-WHISPER | INTEL-WHISPER | WHISPERX | PARAKEET) return 0 ;;
 	*) ;; # Anything else falls through to the rejection below.
 	esac
 	return 1

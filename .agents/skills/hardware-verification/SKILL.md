@@ -284,9 +284,9 @@ back. Confirm against a clean worktree before attributing a failure to your work
 git worktree add --detach /tmp/pristine HEAD
 ```
 
-## The NeMo engines (PARAKEET / CANARY)
+## The NeMo engine (PARAKEET)
 
-A green accuracy suite proves least here, because these engines fall back on purpose: a
+A green accuracy suite proves least here, because this engine falls back on purpose: a
 provider that cannot run the graph, or a card that runs out of memory, moves the NeMo model
 to the CPU and every request still succeeds. On the 3080 laptop the accuracy suite passed
 9/9 while `/status` read `ASR=CPU measured=True`. So, per run:

@@ -478,7 +478,7 @@ class TestTheUvrDownloadRecoveryPath:
 
 
 class TestNemoProvisioning:
-    """PARAKEET / CANARY need the Whisper companion's weights *and* the NeMo export."""
+    """PARAKEET needs the Whisper companion's weights *and* the NeMo export."""
 
     UNITS = [{"type": "CUDA", "id": "cuda:0"}, {"type": "CPU", "id": "CPU"}]
 

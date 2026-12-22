@@ -1,4 +1,4 @@
-"""Registry, catalog and settings for the PARAKEET / CANARY engines.
+"""Registry, catalog and settings for the PARAKEET engine.
 
 Covers modules/core/engine_registry.py (the NeMo additions), modules/core/nemo_catalog.py
 and modules/core/config_nemo.py, which together decide what a NeMo engine loads and where.
@@ -12,30 +12,41 @@ import pytest
 from modules.core import config_nemo, engine_registry, nemo_catalog
 
 PARAKEET = engine_registry.ENGINE_PARAKEET
-CANARY = engine_registry.ENGINE_CANARY
 
 
-def test_nemo_engines_come_last_so_a_missing_onnx_asr_still_falls_back_to_faster_whisper():
+def test_the_nemo_engine_comes_last_so_a_missing_onnx_asr_still_falls_back_to_faster_whisper():
     """Fallback picks the first installed engine in order."""
     engines = engine_registry.supported_engines()
     assert engines[0] == engine_registry.ENGINE_FASTER_WHISPER
-    assert engines[-2:] == [PARAKEET, CANARY]
+    assert engines[-1] == PARAKEET
+
+
+def test_canary_is_no_longer_an_engine():
+    """CANARY is not listed as an engine, and is not a NeMo engine by itself."""
+    assert "CANARY" not in engine_registry.supported_engines()
+    assert not engine_registry.is_nemo_engine("CANARY")
+
+
+@pytest.mark.parametrize("name", ["CANARY", "canary", " Canary "])
+def test_the_removed_canary_engine_maps_to_parakeet(name):
+    """ASR_ENGINE=CANARY, in any case, is served by PARAKEET for one release."""
+    assert engine_registry.normalize_and_validate_engine(name) == PARAKEET
 
 
 def test_auto_is_unchanged():
-    """AUTO still resolves to FASTER-WHISPER; the NeMo engines are opt-in."""
+    """AUTO still resolves to FASTER-WHISPER; the NeMo engine is opt-in."""
     assert engine_registry.AUTO_DEFAULT_ENGINE == engine_registry.ENGINE_FASTER_WHISPER
 
 
-@pytest.mark.parametrize("name", ["parakeet", " CANARY "])
+@pytest.mark.parametrize("name", ["parakeet", " PARAKEET "])
 def test_nemo_engine_names_validate(name):
-    """The names validate case- and space-insensitively."""
+    """The name validates case- and space-insensitively."""
     assert engine_registry.is_nemo_engine(engine_registry.normalize_and_validate_engine(name))
 
 
 @pytest.mark.parametrize(
     ("engine", "unit_type", "supported"),
-    [(PARAKEET, "CUDA", True), (PARAKEET, "GPU", True), (CANARY, "CPU", True), (PARAKEET, "NPU", False), (CANARY, "AMD", False)],
+    [(PARAKEET, "CUDA", True), (PARAKEET, "GPU", True), (PARAKEET, "CPU", True), (PARAKEET, "NPU", False), (PARAKEET, "AMD", False)],
 )
 def test_unit_support(engine, unit_type, supported):
     """CUDA and the Intel GPU accelerate; NPU and AMD do not."""
@@ -56,9 +67,9 @@ def test_only_engines_that_decode_clips_are_given_them():
         (PARAKEET, "CUDA", "PARAKEET-CUDA"),
         (PARAKEET, "GPU", "PARAKEET-INTEL"),
         (PARAKEET, "NPU", "PARAKEET-INTEL"),
-        (CANARY, "AMD", "CANARY-AMD"),
-        (CANARY, "CPU", "CANARY-CPU"),
-        (CANARY, "", "CANARY-CPU"),
+        (PARAKEET, "AMD", "PARAKEET-AMD"),
+        (PARAKEET, "CPU", "PARAKEET-CPU"),
+        (PARAKEET, "", "PARAKEET-CPU"),
         # Whisper engines keep one worker per engine, exactly as before.
         (engine_registry.ENGINE_FASTER_WHISPER, "CUDA", "FASTER-WHISPER"),
         (engine_registry.ENGINE_INTEL_WHISPER, "NPU", "INTEL-WHISPER"),
@@ -90,16 +101,10 @@ def test_every_catalog_entry_is_pinned_and_belongs_to_one_family():
         assert default in nemo_catalog.FAMILY_MODELS[engine]
 
 
-def test_canary_needs_a_language_and_has_no_token_times():
-    """The two families' contracts, as measured."""
-    canary = nemo_catalog.CATALOG["nemo-canary-1b-v2"]
-    assert canary.needs_language
-    assert canary.translates_to_english
-    assert not canary.word_timestamps
-    parakeet = nemo_catalog.CATALOG["nemo-parakeet-tdt-0.6b-v3"]
-    assert not parakeet.needs_language
-    assert parakeet.word_timestamps
-    assert not parakeet.translates_to_english
+def test_the_catalog_holds_only_the_parakeet_transducers():
+    """Both entries are Parakeet transducers; the Canary export is gone."""
+    assert sorted(nemo_catalog.CATALOG) == ["nemo-parakeet-tdt-0.6b-v2", "nemo-parakeet-tdt-0.6b-v3"]
+    assert {spec.architecture for spec in nemo_catalog.CATALOG.values()} == {nemo_catalog.ARCH_TDT}
 
 
 def test_eu25_is_twenty_five_two_letter_codes():
@@ -117,17 +122,17 @@ def test_eu25_is_twenty_five_two_letter_codes():
             ["config.json", "vocab.txt", "encoder-model.onnx", "decoder_joint-model.onnx", "encoder-model.onnx.data"],
         ),
         ("nemo-parakeet-tdt-0.6b-v3", "int8", ["config.json", "vocab.txt", "encoder-model.int8.onnx", "decoder_joint-model.int8.onnx"]),
-        ("nemo-canary-1b-v2", "int8", ["config.json", "vocab.txt", "encoder-model.int8.onnx", "decoder-model.int8.onnx"]),
+        ("nemo-parakeet-tdt-0.6b-v2", "int8", ["config.json", "vocab.txt", "encoder-model.int8.onnx", "decoder_joint-model.int8.onnx"]),
     ],
 )
 def test_required_files(name, quantization, expected):
-    """The files onnx-asr opens, per architecture and quantization."""
+    """The files onnx-asr opens, per model and quantization."""
     assert nemo_catalog.required_files(nemo_catalog.CATALOG[name], quantization) == expected
 
 
 def test_required_files_for_several_quantizations_is_a_union_without_repeats():
     """fp32 and int8 together need seven distinct files."""
-    files = nemo_catalog.required_files_for(nemo_catalog.CATALOG["nemo-canary-1b-v2"], [None, "int8"])
+    files = nemo_catalog.required_files_for(nemo_catalog.CATALOG["nemo-parakeet-tdt-0.6b-v3"], [None, "int8"])
     assert len(files) == len(set(files)) == 7
 
 
@@ -157,7 +162,6 @@ def test_defaults(reload_settings):
     assert (settings.NEMO_MAX_CHUNK_SEC, settings.NEMO_BATCH_SIZE) == (20.0, 4)
     assert (settings.NEMO_QUANTIZATION, settings.NEMO_COMPANION_DEVICE) == ("AUTO", "AUTO")
     assert settings.model_spec(PARAKEET).name == "nemo-parakeet-tdt-0.6b-v3"
-    assert settings.model_spec(CANARY).name == "nemo-canary-1b-v2"
 
 
 def test_unusable_values_fall_back_with_a_warning(reload_settings, caplog):
@@ -168,11 +172,10 @@ def test_unusable_values_fall_back_with_a_warning(reload_settings, caplog):
     assert "NEMO_QUANTIZATION" in caplog.text
 
 
-def test_a_model_from_the_other_family_is_refused(reload_settings, caplog):
-    """A Canary name under PARAKEET is refused."""
+def test_the_removed_canary_model_is_refused(reload_settings, caplog):
+    """NEMO_MODEL=nemo-canary-1b-v2 left over from a Canary setup loads the Parakeet default."""
     settings = reload_settings(NEMO_MODEL="nemo-canary-1b-v2")
     assert settings.model_spec(PARAKEET).name == "nemo-parakeet-tdt-0.6b-v3"
-    assert settings.model_spec(CANARY).name == "nemo-canary-1b-v2"
     assert "is not a PARAKEET model" in caplog.text
 
 
@@ -220,14 +223,14 @@ def test_quantizations_for_a_pool_are_distinct_and_never_empty(reload_settings):
 
 def test_model_dir_is_under_the_cache():
     """Weights live under <cache>/nemo/<model>."""
-    spec = nemo_catalog.CATALOG["nemo-canary-1b-v2"]
-    assert config_nemo.model_dir("/app/model_cache", spec) == "/app/model_cache/nemo/nemo-canary-1b-v2"
+    spec = nemo_catalog.CATALOG["nemo-parakeet-tdt-0.6b-v3"]
+    assert config_nemo.model_dir("/app/model_cache", spec) == "/app/model_cache/nemo/nemo-parakeet-tdt-0.6b-v3"
 
 
 def test_banner_lines_name_the_model_and_the_companion(reload_settings):
     """The banner names the model, its revision and the companion."""
     settings = reload_settings(NEMO_COMPANION_DEVICE="cpu")
-    rows = dict(settings.banner_lines(CANARY, "Systran/faster-whisper-large-v3"))
-    assert rows["NeMo Model"].startswith("nemo-canary-1b-v2 (25 languages, ")
+    rows = dict(settings.banner_lines(PARAKEET, "Systran/faster-whisper-large-v3"))
+    assert rows["NeMo Model"].startswith("nemo-parakeet-tdt-0.6b-v3 (25 languages, ")
     assert "on CPU" in rows["Whisper Companion"]
     assert settings.banner_lines(engine_registry.ENGINE_FASTER_WHISPER, "x") == []

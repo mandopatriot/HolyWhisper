@@ -262,9 +262,9 @@ commit the image was built from. Separate "decoding worked" from "the accelerato
 used", and if the remote hardware turned out not to support the path, say that plainly —
 an unsupported device is a result, not a failure to report around.
 
-## Engine evaluation runs (PARAKEET / CANARY)
+## Engine evaluation runs (PARAKEET)
 
-`scripts/remote_validate.sh` takes `--engine PARAKEET|CANARY`, `--suite bench` (report copied
+`scripts/remote_validate.sh` takes `--engine PARAKEET`, `--suite bench` (report copied
 back under `reports/engine_eval/<host>/`), `--no-build` and `--work-dir PATH` (a dedicated subdirectory -- the
 sync is `rsync --delete`, so a path resolving to `/` or the remote home is refused); `.env` is never
 synced. Before a NUC run follow the production runbook in docs/REMOTE_VALIDATION.md (Bazarr

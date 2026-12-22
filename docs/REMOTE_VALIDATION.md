@@ -299,7 +299,7 @@ ssh-copy-id -i ~/.ssh/whisper_remote_validation.pub <user>@<host>
 
 Four runner options exist for the NeMo engine evaluation (`docs/ASR_ENGINE_EVALUATION.md`):
 
-- `--engine PARAKEET` / `--engine CANARY` select the NVIDIA NeMo engines. The banner then
+- `--engine PARAKEET` selects the NVIDIA NeMo engine. The banner then
   shows `NeMo Model`, `NeMo Quantization` and `Whisper Companion`, and `ASR Runtime` names
   both runtimes. In the service log, `[NeMo] ONNX Runtime <ver> from <path> ... requested
   [...]` is the provider evidence and `[NeMo] route=nemo|whisper reason=...` shows which

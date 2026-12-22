@@ -5,15 +5,14 @@ each leans differently:
 
 - ``"dtw"``: Whisper's cross-attention alignment (the DTW method of OpenAI's reference
   Whisper), used by INTEL-WHISPER and FASTER-WHISPER, and by the Whisper companion that serves
-  PARAKEET and CANARY requests their own model can't take (nemo_routing). Its words run early
+  the PARAKEET requests its own model can't take (nemo_routing). Its words run early
   by a steady amount that depends on the model (about 0.17 s for large-v3 and 0.08 s for
   large-v3-turbo against Parakeet). INTEL-WHISPER already moves its words later by its model's
   lead (intel_words.lead_for: INTEL_WORD_LEAD_SEC when that is set, else the model's own) and
   says so in ``word_lead_corrected_sec``: that lead is the most any word moved, since a word
   near the end of its audio moves only as far as that end.
 - ``"asr"``: the model's own token timestamps (PARAKEET on its own model, which tags those
-  segments; base.SegmentWrapper.word_timing). CANARY's export has no token timestamps, so its
-  own segments carry no words, and only its companion's words are ever timed.
+  segments; base.SegmentWrapper.word_timing).
 - ``"align"``: WhisperX's wav2vec2 forced alignment, which replaces the engine's words when
   diarization aligned the transcript.
 - ``"mixed"``: a PARAKEET answer whose language runs went to both its own model and its
@@ -35,12 +34,11 @@ WORD_TIMING = "word_timing"
 MIXED = "mixed"
 
 #: Each engine's method for words that carry no tag of their own. PARAKEET tags the words its
-#: own model times ("asr"), so its untagged words, like all of CANARY's, are the companion's.
+#: own model times ("asr"), so its untagged words are the companion's.
 _BY_ENGINE = {
     engine_registry.ENGINE_INTEL_WHISPER: "dtw",
     engine_registry.ENGINE_FASTER_WHISPER: "dtw",
     engine_registry.ENGINE_PARAKEET: "dtw",
-    engine_registry.ENGINE_CANARY: "dtw",
 }
 
 

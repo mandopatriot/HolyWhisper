@@ -66,7 +66,7 @@ def test_turbo_on_either_engine_refuses(models):
         assert translation_guard.refusal({"task": "translate"})
 
 
-@pytest.mark.parametrize("engine", ["PARAKEET", "CANARY"])
+@pytest.mark.parametrize("engine", ["PARAKEET"])
 @pytest.mark.parametrize(("companion", "refused"), [("large-v3-turbo", True), ("Systran/faster-whisper-large-v3", False)])
 def test_a_nemo_engine_is_judged_by_its_whisper_companion(engine, companion, refused):
     """The companion loads ASR_MODEL and answers the languages the NeMo model doesn't: turbo there refuses too."""
@@ -105,7 +105,7 @@ def test_with_the_swap_on_turbo_translates_instead_of_refusing(monkeypatch, engi
         assert translation_guard.refusal({"task": "translate"}) is None
 
 
-@pytest.mark.parametrize("engine", ["PARAKEET", "CANARY"])
+@pytest.mark.parametrize("engine", ["PARAKEET"])
 def test_with_the_swap_on_a_turbo_companion_still_refuses(monkeypatch, engine):
     """The NeMo engines have no swap, so a turbo companion is still refused."""
     monkeypatch.setenv("TRANSLATE_WITH_LARGE_V3", "true")

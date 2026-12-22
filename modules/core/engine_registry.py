@@ -6,21 +6,19 @@ import os
 ENGINE_FASTER_WHISPER = "FASTER-WHISPER"
 ENGINE_INTEL_WHISPER = "INTEL-WHISPER"
 ENGINE_WHISPERX = "WHISPERX"
-#: NVIDIA NeMo models served through onnx-asr on ONNX Runtime. Opt-in only: they cover 25
-#: European languages and have no language-identification head, so each carries a Whisper
+#: An NVIDIA NeMo model served through onnx-asr on ONNX Runtime. Opt-in only: it covers 25
+#: European languages and has no language-identification head, so it carries a Whisper
 #: companion for detection and for everything outside that set (see nemo_onnx_engine).
 ENGINE_PARAKEET = "PARAKEET"
-ENGINE_CANARY = "CANARY"
 
 #: Order matters beyond display: config_resolution falls back to the first *installed*
-#: engine in this order when the requested one is missing, so the NeMo engines go last and
+#: engine in this order when the requested one is missing, so the NeMo engine goes last and
 #: an image without onnx-asr keeps degrading to Faster-Whisper.
 SUPPORTED_ASR_ENGINES = (
     ENGINE_FASTER_WHISPER,
     ENGINE_INTEL_WHISPER,
     ENGINE_WHISPERX,
     ENGINE_PARAKEET,
-    ENGINE_CANARY,
 )
 
 #: Engines removed from the product, each mapped to the engine that serves its requests for
@@ -28,20 +26,21 @@ SUPPORTED_ASR_ENGINES = (
 #: replacement, and config_resolution says so in one warning at startup.
 REMOVED_ENGINES: dict[str, str] = {
     "OPENAI-WHISPER": ENGINE_FASTER_WHISPER,
+    "CANARY": ENGINE_PARAKEET,
 }
 
 #: The engines built on onnx-asr: one composite engine per unit, NeMo model plus Whisper
 #: companion.
-NEMO_ENGINES = frozenset({ENGINE_PARAKEET, ENGINE_CANARY})
+NEMO_ENGINES = frozenset({ENGINE_PARAKEET})
 
 #: Engines that honour ``clip_timestamps``. The pipeline hands its speech regions to the
 #: decoder as clips only for these: an engine that silently dropped them would decode the
 #: whole file as one span while the pipeline believed otherwise (see speech_clips).
-CLIP_TIMESTAMP_ENGINES = frozenset({ENGINE_FASTER_WHISPER, ENGINE_PARAKEET, ENGINE_CANARY})
+CLIP_TIMESTAMP_ENGINES = frozenset({ENGINE_FASTER_WHISPER, ENGINE_PARAKEET})
 
 #: Engines that execute ASR on an Intel GPU through OpenVINO -- Intel-Whisper natively, the
-#: NeMo engines through ONNX Runtime's OpenVINO execution provider.
-OPENVINO_ASR_ENGINES = frozenset({ENGINE_INTEL_WHISPER, ENGINE_PARAKEET, ENGINE_CANARY})
+#: NeMo engine through ONNX Runtime's OpenVINO execution provider.
+OPENVINO_ASR_ENGINES = frozenset({ENGINE_INTEL_WHISPER, ENGINE_PARAKEET})
 
 # AUTO fallback order requested by product policy.
 #: The engine ASR_ENGINE=AUTO resolves to, on every host.
@@ -158,7 +157,6 @@ ENGINE_UNIT_SUPPORT: dict[str, tuple[str, ...]] = {
     # never been tested on and no host in this fleet can validate. Units of those types stay
     # in the pool for vocal separation and run NeMo on the CPU execution provider.
     ENGINE_PARAKEET: ("CUDA", "GPU", "CPU"),
-    ENGINE_CANARY: ("CUDA", "GPU", "CPU"),
 }
 
 
@@ -213,7 +211,6 @@ ENGINE_REQUIRED_MODULE: dict[str, str] = {
     ENGINE_INTEL_WHISPER: "openvino_genai",
     ENGINE_WHISPERX: "whisperx",
     ENGINE_PARAKEET: "onnx_asr",
-    ENGINE_CANARY: "onnx_asr",
 }
 
 

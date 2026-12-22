@@ -64,7 +64,7 @@ audio-separator = "0.48.0"
 # not declare it as a dependency; it previously came in transitively via
 # librosa, which dropped audioread as of librosa 1.0.0 above.
 audioread = "3.1.0"
-# Backs ASR_ENGINE=PARAKEET and CANARY (NVIDIA NeMo models as ONNX exports). Its only hard
+# Backs ASR_ENGINE=PARAKEET (NVIDIA NeMo models as ONNX exports). Its only hard
 # dependency is numpy; it is deliberately installed WITHOUT its [cpu]/[gpu]/[hub] extras.
 # ONNX Runtime comes from the per-vendor build each image already ships under
 # /app/libs/<vendor> (Dockerfile ort-builder), and huggingface-hub is pinned above. Its own

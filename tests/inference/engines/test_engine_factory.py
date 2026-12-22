@@ -374,7 +374,7 @@ def test_cpu_coercion_covers_every_half_precision_type(device, compute_type, exp
 
 
 class TestNemoEngines:
-    """PARAKEET / CANARY: the companion is built first, on the unit or on the CPU."""
+    """PARAKEET: the companion is built first, on the unit or on the CPU."""
 
     UNIT = {"id": "cuda:0", "type": "CUDA", "name": "NVIDIA GPU"}
 
@@ -426,5 +426,5 @@ class TestNemoEngines:
             mock.patch("importlib.import_module", side_effect=_import),
             pytest.raises(RuntimeError, match="no such file"),
         ):
-            engine_factory.create_engine("CANARY", "/cache/whisper", self.UNIT)
+            engine_factory.create_engine("PARAKEET", "/cache/whisper", self.UNIT)
         companion.unload.assert_called_once()

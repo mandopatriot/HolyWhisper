@@ -1,10 +1,10 @@
-"""Settings for the PARAKEET and CANARY engines (NVIDIA NeMo models on onnx-asr).
+"""Settings for the PARAKEET engine (NVIDIA NeMo models on onnx-asr).
 
 Kept out of config.py, which is at its module-length limit. The engine, provisioning and
 the startup banner read these from here directly, the way config_segmentation is read.
 
-What ``ASR_MODEL`` means does not change. It still names the Whisper weights, which for these
-engines are the *companion's* -- the model that answers language detection and transcribes
+What ``ASR_MODEL`` means does not change. It still names the Whisper weights, which for this
+engine are the *companion's* -- the model that answers language detection and transcribes
 every language the NeMo model does not cover.
 """
 
@@ -23,9 +23,8 @@ logger = logging.getLogger(__name__)
 NEMO_MAX_CHUNK_SEC = float_env("NEMO_MAX_CHUNK_SEC", 20.0, minimum=5.0, maximum=30.0)
 
 #: Chunks per ``recognize`` call. Throughput rises with it (Parakeet on an RTX 3080 laptop:
-#: 82x real time at 1, 123x at 4) and so does device memory: Canary-1B-v2 fp32 measured
-#: 6.6 GB at 1 and 7.8 GB at 2 on the same card. It is also the most work a preemption can
-#: wait for, since the stream is only checked between batches.
+#: 82x real time at 1, 123x at 4) and so does device memory. It is also the most work a
+#: preemption can wait for, since the stream is only checked between batches.
 NEMO_BATCH_SIZE = int(float_env("NEMO_BATCH_SIZE", 4, minimum=1, maximum=32))
 
 #: Ceiling on ONNX Runtime's CUDA arena, in MiB; 0 leaves it unbounded. The arena keeps
@@ -53,8 +52,7 @@ def _choice(name: str, default: str, choices: tuple[str, ...]) -> str:
 NEMO_QUANTIZATION = _choice("NEMO_QUANTIZATION", "AUTO", _QUANTIZATION_CHOICES)
 
 #: Where the Whisper companion runs. AUTO is the unit itself -- the GPU on a CUDA unit. CPU
-#: keeps it off the card, for a card that cannot hold both models: Canary-1B-v2 fp32 alone
-#: takes 6.6 GB, which leaves an 8 GB card no room for large-v3 beside it.
+#: keeps it off the card, for a card that cannot hold both models.
 NEMO_COMPANION_DEVICE = _choice("NEMO_COMPANION_DEVICE", "AUTO", _COMPANION_DEVICE_CHOICES)
 
 #: Unit types whose NeMo engine runs on ONNX Runtime's CPU execution provider by design.
@@ -72,9 +70,8 @@ _REFUSED: set = set()
 def model_spec(engine: str) -> nemo_catalog.NemoModelSpec:
     """The catalog entry ``engine`` loads: ``NEMO_MODEL`` when it names one of its own, else the default.
 
-    A name outside the catalog, or one belonging to the other family, is refused with an
-    error rather than downloaded or loaded: the catalog is the allowlist, and a Canary name
-    under PARAKEET would put an encoder-decoder in the transducer's place.
+    A name outside the engine's catalog entries is refused with an error rather than
+    downloaded or loaded: the catalog is the allowlist.
     """
     default = nemo_catalog.FAMILY_DEFAULT[engine]
     requested = (os.environ.get("NEMO_MODEL") or "").strip()

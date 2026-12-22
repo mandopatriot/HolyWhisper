@@ -76,9 +76,9 @@ class TestWhenRegionsAreChosen:
         assert not speech_clips.regions_for("clip.wav", True)
         vad.get_speech_timestamps_from_path.assert_not_called()
 
-    @pytest.mark.parametrize("engine", ["PARAKEET", "CANARY"])
+    @pytest.mark.parametrize("engine", ["PARAKEET"])
     def test_the_nemo_engines_receive_clips(self, vad, monkeypatch, engine):
-        """They decode clips natively, and their Whisper companion is Faster-Whisper."""
+        """It decodes clips natively, and its Whisper companion is Faster-Whisper."""
         monkeypatch.setattr(speech_clips.config, "ASR_ENGINE", engine)
         assert speech_clips.regions_for("clip.wav", True)
 

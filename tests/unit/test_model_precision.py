@@ -93,7 +93,7 @@ def test_unreadable_ir_falls_back_to_the_name(tmp_path):
 
 @pytest.mark.parametrize(("quantization", "expected"), [("int8", "int8"), (None, "fp32")])
 def test_nemo_engines_report_their_quantization(quantization, expected):
-    """Parakeet and Canary report the onnx-asr export they load."""
+    """Parakeet reports the onnx-asr export it loads."""
     with (
         mock.patch.multiple("modules.core.config", ASR_ENGINE="PARAKEET", DEVICE="GPU", COMPUTE_TYPE="int8"),
         mock.patch("modules.core.config_nemo.quantization_for", return_value=quantization) as quantization_for,

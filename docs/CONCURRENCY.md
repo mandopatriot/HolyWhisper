@@ -52,7 +52,7 @@ Under the queue's own mutex, and with the same bookkeeping `Queue.get` performs,
 
 Only the choice among *idle* units changes; nothing waits longer, no lock is added, and a
 non-drivable or slower unit is still taken when it is the only one free -- the pool keeps
-every unit busy under load. Step 2 exists because PARAKEET/CANARY drive both a CUDA card and
+every unit busy under load. Step 2 exists because PARAKEET drives both a CUDA card and
 an Intel iGPU (123x vs 9x real time measured side by side); for INTEL-WHISPER on a GPU+NPU
 host it prefers an idle GPU to an idle NPU. Regression tests: `tests/inference/scheduler/test_unit_choice.py`.
 
@@ -166,7 +166,7 @@ Whisper Pro implements a **Zero-Wait Detection** system that allows high-priorit
 >   past the last consumed segment, or the VAD's speech after that point for a whole-file
 >   call. Gap-fill slices are consumed whole; their check runs between gaps.
 > - Clips are handed only to engines that decode them (`engine_registry.CLIP_TIMESTAMP_ENGINES`:
->   FASTER-WHISPER, PARAKEET, CANARY). A whole-file decode -- a call that started without
+>   FASTER-WHISPER, PARAKEET). A whole-file decode -- a call that started without
 >   clips -- on any other engine resumes on a slice of the file instead (`resume_tail`); a
 >   call that started with clips keeps the clip resume. Only clip engines should get such a
 >   call, but the check that decides it (`speech_clips._clipping_applies`) still reads
