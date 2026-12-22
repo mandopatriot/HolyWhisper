@@ -277,7 +277,7 @@ def _log_no_space_fallback(out_dir: str, disk_usage_fn=None):
         free_mb = disk_usage_fn(out_dir).free // (1024 * 1024)
     except OSError:
         free_mb = 0
-    logger.error(
+    logger.warning(
         "[UVR] No space left on %s (%d MB free) — trying next fallback.",
         out_dir,
         free_mb,

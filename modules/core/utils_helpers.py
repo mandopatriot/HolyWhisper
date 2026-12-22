@@ -327,8 +327,11 @@ def _execute_ffmpeg_with_watchdog(command, duration, ffmpeg_timeout, format_dura
         logger.warning("[Prep] FFmpeg execution exceeded timeout (%.1fs).", ffmpeg_timeout)
         raise RuntimeError(f"FFmpeg standardization timed out after {ffmpeg_timeout}s") from exc
     except process_exec.CommandExecutionError as exc:
-        logger.exception("[Prep] FFmpeg failed execution: %s (stderr: %s)", exc, getattr(exc, "stderr", ""))
-        space = " (No space left)" if progress_state.get("no_space") else ""
+        # Out of space is the caller's to judge: it converts again on disk, and logs the error if that fails too.
+        no_space = bool(progress_state.get("no_space"))
+        level = logging.WARNING if no_space else logging.ERROR
+        logger.log(level, "[Prep] FFmpeg failed execution: %s (stderr: %s)", exc, getattr(exc, "stderr", ""), exc_info=not no_space)
+        space = " (No space left)" if no_space else ""
         raise RuntimeError(f"FFmpeg failed with return code {exc.returncode}{space}") from exc
 
 

@@ -428,8 +428,9 @@ def _convert_base(
         logger.info("[%s] Normalization sequence completed successfully.", tag)
         return track_file(output_path)
     except _ANY_EXCEPTION as err:
-        _log_and_cleanup_conversion_failure(tag, err, output_path)
-        if getattr(THREAD_CONTEXT, "convert_on_disk", False) or not _out_of_space(err):
+        retried = _out_of_space(err) and not getattr(THREAD_CONTEXT, "convert_on_disk", False)
+        _log_and_cleanup_conversion_failure(tag, err, output_path, retried)
+        if not retried:
             return None
     logger.warning("[%s] The temp folder ran out of space; converting again on persistent storage (disk fallback).", tag)
     prior = getattr(THREAD_CONTEXT, "convert_on_disk", False)
@@ -470,8 +471,8 @@ def _run_optional_yield(yield_cb=None):
         yield_cb()
 
 
-def _log_and_cleanup_conversion_failure(tag: str, err: Exception, output_path: str):
-    logger.error("[%s] Media standardization failed: %s", tag, err)
+def _log_and_cleanup_conversion_failure(tag: str, err: Exception, output_path: str, retried: bool):
+    logger.log(logging.WARNING if retried else logging.ERROR, "[%s] Media standardization failed: %s", tag, err)
     if os.path.exists(output_path):
         try:
             os.remove(output_path)

@@ -135,6 +135,7 @@ class IgnoreSpecificWarnings(logging.Filter):
             "chunk_length_s",  # experimental feature warnings
             "device set to use cpu",  # CPU fallback notices
             "will use cpu instead",  # CPU fallback notices
+            "no hardware acceleration could be configured",  # audio-separator, also on a GPU; "Initializing UVR" names the provider
             "this is a development server",  # Flask dev mode warning
         ]
 
