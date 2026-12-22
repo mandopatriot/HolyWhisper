@@ -308,7 +308,7 @@ if stage_active lint; then
 		run_bg "Bandit (worker pickle files, B403 only)" bandit modules/inference/engines/whisperx_worker.py modules/inference/engines/worker_runtime.py --skip B403
 		# GHSA-rr9w-vmjp-9cg9 (CVE-2026-137940): pillow <= 13.0.0, a crash through ImageMath integer division. HolyWhisper never
 		# uses ImageMath (pillow comes only through dependencies), and no fixed pillow exists yet. Remove this ignore, here and in
-		# security-scan.yml, once pillow ships a fix; the weekly scan reports when a newer pillow is out.
+		# security-scan.yml, once pillow ships a fix; the weekly scan reports when the newest pillow has it.
 		run_bg "pip-audit" pip-audit --ignore-vuln GHSA-rr9w-vmjp-9cg9 --ignore-vuln CVE-2026-137940
 		run_bg "gitleaks" gitleaks detect --config .config/.gitleaks.toml --source=. --no-git --verbose
 		run_bg "npm audit" npm audit --audit-level=low
