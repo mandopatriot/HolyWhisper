@@ -257,7 +257,7 @@ Pushing a semver tag `vMAJOR.MINOR.PATCH` runs `.github/workflows/ci.yml`, which
 
 1. Verifies `docs/releases/vMAJOR.MINOR.PATCH_github_description.md` exists.
 2. Checks the tag version matches `pyproject.toml`, `package.json`, and `modules/core/config.py`.
-3. Points the release's tags (`2.1.0-intel`, `2.1-intel`, `:intel`, `:latest` and so on) at the images `main` already published for that commit as `<target>-<sha7>`. The digests stay the same, so the release is the images that were tested. A target with no image for that commit is built first, and the run carries a warning naming it.
+3. Points the release's tags (`2.1.0-intel`, `2.1-intel`, `:intel`, `:latest` and so on) at the images `main` already published for that commit as `<target>-<sha7>`. The digests stay the same, so the release is the images that were tested. A target with no image for that commit stops the run before any tag moves.
 4. Creates the GitHub Release via `gh release create` with that file as `--notes-file` (title = first `#` heading).
 
 The version is baked into the images, so the version commit comes before the last test round:
@@ -265,6 +265,8 @@ The version is baked into the images, so the version commit comes before the las
 1. Merge the version and release notes to `main`, and wait for that commit's CI run to finish green.
 2. Test that commit's images (`ghcr.io/mandopatriot/holywhisper:intel-<sha7>` and the others). A fix is a new commit on `main`, with new images to test.
 3. Tag that same commit.
+
+If the tag's run says an image isn't published, wait for `main`'s run on that commit, then use "Re-run failed jobs". A newer push can cancel a `main` run that is still waiting for its turn. Re-run that one first. To build the missing images on the tag instead, untested, start a new run: `gh workflow run ci.yml --ref v2.1.0 -f build_missing=true`.
 
 No tag moves until every target has its image. If the "Publish & Release" job fails part-way, re-run it: it sets the same tags to the same digests. A re-run of an older release leaves `:intel`, `:latest` and the other tags a newer release has taken over. To take back a bad release, delete its Git tag and re-run that job in the previous release's run (GitHub allows it for 30 days).
 

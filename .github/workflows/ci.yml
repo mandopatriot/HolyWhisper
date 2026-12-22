@@ -17,6 +17,11 @@ on:
   schedule:
     - cron: "17 4 * * 0"
   workflow_dispatch:
+    inputs:
+      build_missing:
+        description: "On a release tag: build the images main never published, instead of stopping"
+        type: boolean
+        default: false
 
 # Keyed on the event too, so the weekly run never cancels a push to main that is still
 # publishing its images (or the other way round). A newer push cancels an older run, except on
@@ -543,12 +548,14 @@ jobs:
           persist-credentials: false
 
       # A commit's images are built once. A release tag on a commit main has published, or a re-run,
-      # finds them here and builds nothing, so a release ships the images that were tested.
+      # finds them here and builds nothing, so a release ships the images that were tested. A release
+      # tag without them stops here, unless the run was started by hand with build_missing.
       - name: Look for this commit's image
         id: published
         env:
           IMAGE: ghcr.io/mandopatriot/holywhisper
           TARGET: ${{ matrix.target }}
+          BUILD_MISSING: ${{ inputs.build_missing }}
         run: scripts/ci/release_images.sh find "$TARGET"
 
       - name: Free Disk Space (Ubuntu)
