@@ -74,7 +74,7 @@ Resource Pool                 : GPU
 OpenVINO devices              : CPU, GPU
 ```
 
-The last line is the one to check. If it lists only `CPU`, the GPU can't be used, even when the other lines say `GPU`, and transcriptions fail or run on the CPU. Either the graphics are too old, or the container didn't get `/dev/dri`.
+The last line is the one to check. If it lists only `CPU`, the GPU can't be used, whatever the other lines say. Either the graphics are too old, or the container user can't open `/dev/dri`.
 
 Then transcribe a short file, and read `/status` within 5 minutes, before the idle model is unloaded:
 
