@@ -2,6 +2,7 @@
 Utility Helper Functions for HolyWhisper
 """
 
+import errno
 import importlib
 import json
 import logging
@@ -21,6 +22,16 @@ _ANY_EXCEPTION: tuple[type[Exception], ...] = (Exception,)
 #: Mirrors real Bazarr's own encode_audio_stream()/get_audio_delay() threshold: ignore
 #: delays smaller than 20ms (close to 1 frame at 60fps) to avoid unnecessary filtering.
 _STREAM_ALIGNMENT_SYNC_THRESHOLD_MS = 20
+
+#: The read errors of a folder or disk that fails. Damaged and cut-off films gave none of them, in any format tried.
+_FOLDER_ERRORS = "EIO ESTALE ETIMEDOUT ENOTCONN EHOSTDOWN EHOSTUNREACH ENETUNREACH ENETDOWN ECONNRESET ECONNABORTED EACCES ENODEV"
+
+
+class SourceReadError(RuntimeError):
+    """The film's folder gave a read error on the way, so the converted sound stops too early."""
+
+    #: What the client is told, and the status.
+    ANSWER = ("The film couldn't be read to its end: its folder gave a read error", 503)
 
 
 def run_ffmpeg_standardization(
@@ -353,6 +364,7 @@ def _execute_ffmpeg_with_watchdog(command, duration, ffmpeg_timeout, format_dura
 
     def _on_line(line: str):
         progress_state["no_space"] = progress_state.get("no_space") or "No space left" in line
+        stop_on_read_error(line)
         _update_ffmpeg_progress_state(line, duration, format_duration, progress_state, yield_cb=yield_cb)
 
     try:
@@ -368,6 +380,13 @@ def _execute_ffmpeg_with_watchdog(command, duration, ffmpeg_timeout, format_dura
         logger.log(level, "[Prep] FFmpeg failed execution: %s (stderr: %s)", exc, getattr(exc, "stderr", ""), exc_info=not no_space)
         space = " (No space left)" if no_space else ""
         raise RuntimeError(f"FFmpeg failed with return code {exc.returncode}{space}") from exc
+
+
+def stop_on_read_error(line: str):
+    """End the conversion when ffmpeg can't read on: it would take that for the end of the film and exit with 0."""
+    reason = line.partition("Error during demuxing: ")[2].strip()
+    if reason and reason in [os.strerror(getattr(errno, name)) for name in _FOLDER_ERRORS.split()]:
+        raise SourceReadError(f"The film couldn't be read to its end ({reason})")
 
 
 def _update_ffmpeg_progress_state(line, duration, format_duration, state: dict, yield_cb=None):

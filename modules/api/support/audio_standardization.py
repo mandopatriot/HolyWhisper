@@ -11,7 +11,7 @@ import os
 import time
 from typing import Optional
 
-from modules.core import utils
+from modules.core import utils, utils_helpers
 from modules.inference.pipeline import full_band_isolation
 from modules.inference.runtime import model_manager
 from modules.inference.scheduler import abandoned
@@ -40,6 +40,8 @@ def _run_convert_to_wav(
         if not clean_wav:
             return None, ("FFmpeg conversion failed - invalid media format", 400)
         return clean_wav, None
+    except utils_helpers.SourceReadError as exc:
+        return None, exc.ANSWER
     except (RuntimeError, ValueError, OSError) as exc:
         # The path and FFmpeg's message (which quotes the path) stay at DEBUG, out of the INFO log.
         logger.warning("[Prep] FFmpeg conversion failed (%s)", type(exc).__name__)

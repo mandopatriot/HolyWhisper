@@ -17,7 +17,7 @@ from typing import Optional
 
 import numpy as np
 
-from modules.core import config, process_exec, utils
+from modules.core import config, process_exec, utils, utils_helpers
 from modules.inference import scheduler
 
 # Lazy load containers
@@ -143,6 +143,8 @@ def _execute_batch_scan(audio_path, offsets, model_manager, scans, start_time=No
             if res is not None:
                 return res
 
+    except utils_helpers.SourceReadError:
+        raise  # the whole film, read next, is in the same folder
     except (OSError, ValueError, RuntimeError, ImportError, TypeError) as e:
         logger.exception("[LD] Batch consensus scan failed: %s", e)
     finally:
@@ -345,6 +347,8 @@ def _prepare_montage(source_path, offsets):
 
     logger.info("[LD] Extracting montage (%d samples)...", len(offsets))
     result = process_exec.run_capture(cmd)
+    for line in result.stderr.splitlines():
+        utils_helpers.stop_on_read_error(line)
     if result.returncode != 0:
         logger.error("[LD] FFmpeg montage failed (code %d): %s", result.returncode, result.stderr)
         raise RuntimeError(f"FFmpeg montage extraction failed with code {result.returncode}")

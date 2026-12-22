@@ -86,7 +86,39 @@ def test_symlink_from_media_into_a_service_directory_is_refused(layout):
 def test_approved_roots_are_only_the_operators(monkeypatch, tmp_path):
     """The approved roots are the operator's, with none of the service's directories added."""
     monkeypatch.setattr(config, "APPROVED_ROOTS", [str(tmp_path / "movies")])
-    assert get_approved_roots() == [os.path.realpath(tmp_path / "movies")]
+    assert get_approved_roots() == [str(tmp_path / "movies")]
+
+
+def test_a_film_in_a_healthy_folder_asks_no_other_folder(tmp_path, monkeypatch):
+    """A folder that hangs, first in the list, isn't touched for a film in another one."""
+    movie = _file(tmp_path / "disk" / "film.mkv")
+    monkeypatch.setattr(config, "APPROVED_ROOTS", [str(tmp_path / "nas"), str(tmp_path / "disk")])
+    asked, lstat = [], os.lstat
+    monkeypatch.setattr(os, "lstat", lambda path, *args, **kwargs: (asked.append(os.fsdecode(path)), lstat(path, *args, **kwargs))[1])
+    assert source_resolution.resolve_local_path(movie) == os.path.realpath(movie)
+    assert asked and not [path for path in asked if path.startswith(str(tmp_path / "nas"))]
+
+
+@pytest.mark.parametrize("name", ["link", "disk/", "disk/../disk", "link/../disk"])
+def test_a_root_may_be_written_in_any_way(tmp_path, monkeypatch, name):
+    """A root that is a link, ends in a slash or has ".." in it approves the films of the folder it leads to, and no others."""
+    movie, other = _file(tmp_path / "disk" / "film.mkv"), _file(tmp_path / "disk2" / "film.mkv")
+    (tmp_path / "link").symlink_to(tmp_path / "disk")
+    monkeypatch.setattr(config, "APPROVED_ROOTS", [f"{tmp_path}/{name}"])
+    assert source_resolution.resolve_local_path(movie) == os.path.realpath(movie)
+    assert source_resolution.resolve_local_path(other) is None
+
+
+@pytest.mark.parametrize("path", ["disk/../secret.wav", "disk/link.wav", "disk/out/secret.wav"])
+def test_no_way_out_of_a_root(tmp_path, monkeypatch, path):
+    """A path that begins with the root's name but leads out of it, by ".." or a link, is refused. So is all under an empty root."""
+    secret = _file(tmp_path / "secret.wav")
+    (tmp_path / "disk").mkdir()
+    (tmp_path / "disk" / "link.wav").symlink_to(secret)
+    (tmp_path / "disk" / "out").symlink_to(tmp_path)
+    for roots in ([str(tmp_path / "disk")], [""]):
+        monkeypatch.setattr(config, "APPROVED_ROOTS", roots)
+        assert source_resolution.resolve_local_path(f"{tmp_path}/{path}") is None
 
 
 def test_a_materialized_upload_without_a_client_filename_is_still_trusted(layout):
