@@ -14,6 +14,7 @@ from typing import Optional
 from modules.core import utils
 from modules.inference.pipeline import full_band_isolation
 from modules.inference.runtime import model_manager
+from modules.inference.scheduler import abandoned
 
 logger = logging.getLogger(__name__)
 
@@ -34,6 +35,7 @@ def _run_convert_to_wav(
             input_flags=input_flags,
             stream_index=stream_index,
             delay_filter=delay_filter,
+            yield_cb=abandoned.check,
         )
         if not clean_wav:
             return None, ("FFmpeg conversion failed - invalid media format", 400)

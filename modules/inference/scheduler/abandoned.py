@@ -1,4 +1,7 @@
-"""Stops a transcription at its next check once its client has gone, so the client's retry doesn't queue behind it."""
+"""Stops a transcription at its next check once its client has gone, so the client's retry doesn't queue behind it.
+
+A stopping server stops every job there, language detection included.
+"""
 
 import asyncio
 import contextlib
@@ -7,22 +10,27 @@ import threading
 import anyio
 
 from modules.core import utils
+from modules.inference import stopping
+from modules.inference.stopping import JobAbandoned
 
-ERROR = ("Cancelled: the client disconnected before the job finished", 499)
 
-
-class JobAbandoned(BaseException):
-    """Not an Exception: the pipeline's fallbacks would take it for a failure and try another way."""
+def error() -> tuple[str, int]:
+    """Why the job ended, and its HTTP status."""
+    if stopping.REQUESTED.is_set():
+        return "Cancelled: the server stopped before the job finished", 503
+    return "Cancelled: the client disconnected before the job finished", 499
 
 
 def pending() -> bool:
-    """Whether this thread's job has lost its client."""
+    """Whether this thread's job has lost its client, or the server is stopping."""
+    if stopping.REQUESTED.is_set():
+        return True
     gone = getattr(utils.THREAD_CONTEXT, "client_gone", None)
     return isinstance(gone, threading.Event) and gone.is_set()
 
 
 def check() -> None:
-    """Stop the job here if its client has gone. Never call it with a worker's stream open."""
+    """Stop the job here if nobody waits for it any more. Never call it with a worker's stream open."""
     if pending():
         raise JobAbandoned
 
@@ -41,6 +49,6 @@ async def run(request, job, *, limiter=None) -> tuple:
     try:
         return await anyio.to_thread.run_sync(job, limiter=limiter)
     except JobAbandoned:
-        return None, None, ERROR
+        return None, None, error()
     finally:
         watcher.cancel()

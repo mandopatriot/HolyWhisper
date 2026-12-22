@@ -34,7 +34,9 @@ def test_get_clean_wav_or_error_silent_prefix_pcm_not_corruption(tmp_path):
         res, err = routes_utils.get_clean_wav_or_error(str(pcm_path), input_flags=input_flags)
         assert res == "clean.wav"
         assert err is None
-        mock_convert.assert_called_once_with(str(pcm_path), input_flags=input_flags, stream_index=None, delay_filter=None)
+        mock_convert.assert_called_once_with(
+            str(pcm_path), input_flags=input_flags, stream_index=None, delay_filter=None, yield_cb=mock.ANY
+        )
 
 
 def test_get_clean_wav_or_error_apply_stream_alignment_probes_and_forwards_directives(tmp_path):
@@ -52,7 +54,7 @@ def test_get_clean_wav_or_error_apply_stream_alignment_probes_and_forwards_direc
         assert res == "clean.wav"
         assert err is None
         mock_alignment.assert_called_once_with(str(source), "en")
-        mock_convert.assert_called_once_with(str(source), input_flags=[], stream_index=1, delay_filter="adelay=45:all=1")
+        mock_convert.assert_called_once_with(str(source), input_flags=[], stream_index=1, delay_filter="adelay=45:all=1", yield_cb=mock.ANY)
 
 
 def test_get_clean_wav_or_error_default_never_probes_stream_alignment(tmp_path):
@@ -69,7 +71,7 @@ def test_get_clean_wav_or_error_default_never_probes_stream_alignment(tmp_path):
         assert res == "clean.wav"
         assert err is None
         mock_alignment.assert_not_called()
-        mock_convert.assert_called_once_with(str(source), input_flags=[], stream_index=None, delay_filter=None)
+        mock_convert.assert_called_once_with(str(source), input_flags=[], stream_index=None, delay_filter=None, yield_cb=mock.ANY)
 
 
 def test_get_clean_wav_or_error_read_exception():

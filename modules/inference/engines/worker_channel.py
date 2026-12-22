@@ -42,13 +42,15 @@ from multiprocessing.connection import Connection
 from multiprocessing.process import BaseProcess
 from typing import Any, Optional
 
+from modules.inference import stopping
+
 logger = logging.getLogger(__name__)
 
 _CTX = multiprocessing.get_context("spawn")
 
 #: Poll chunk used when no fixed RPC deadline is configured, so an unbounded wait still
 #: re-checks the shutdown flag periodically.
-_SHUTDOWN_POLL_INTERVAL_SEC = 2.0
+_SHUTDOWN_POLL_INTERVAL_SEC = 0.5
 
 
 def _deadline_passed(deadline: Optional[float]) -> bool:
@@ -322,6 +324,7 @@ class WorkerChannel:
         while True:
             if conn.poll(_SHUTDOWN_POLL_INTERVAL_SEC):
                 return True
+            stopping.check()
             if self._shutdown_requested.is_set() or _deadline_passed(deadline):
                 return False
 
@@ -334,6 +337,7 @@ class WorkerChannel:
     def _reject_if_shutdown_requested(self, cmd: str) -> None:
         """Reject a call queued behind shutdown rather than spawning a worker that is
         about to be torn down mid-request."""
+        stopping.check()
         if self._shutdown_requested.is_set():
             raise self._error_cls(f"{self._log_tag} worker shut down during '{cmd}'")
 
@@ -522,7 +526,7 @@ class WorkerChannel:
         if conn is None:
             return False
         deadline = time.monotonic() + _ABANDON_DRAIN_TIMEOUT_SEC
-        while time.monotonic() < deadline:
+        while time.monotonic() < deadline and not stopping.REQUESTED.is_set():
             received, message = _poll_once(conn, deadline)
             outcome = _drain_outcome(received, message)
             if outcome is not None:

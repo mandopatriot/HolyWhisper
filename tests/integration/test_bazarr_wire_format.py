@@ -109,7 +109,7 @@ class TestRealBazarrWireFormat:
         assert resp.status_code == 200
         # convert_to_wav (and therefore the alignment probe) must run against the
         # video_file source, not the uploaded audio bytes.
-        mock_convert.assert_called_once_with(resolved_video_path, input_flags=[], stream_index=None, delay_filter=None)
+        mock_convert.assert_called_once_with(resolved_video_path, input_flags=[], stream_index=None, delay_filter=None, yield_cb=mock.ANY)
         mock_alignment.assert_called_once_with(resolved_video_path, "en")
         assert not Path(materialized_upload["path"]).exists()
 
@@ -198,7 +198,7 @@ def test_asr_local_path_triggers_stream_alignment_probing(bazarr_client: FlaskCo
         resp = bazarr_client.post(f"/asr?local_path={bazarr_wav}&language=en&output=json")
     assert resp.status_code == 200
     mock_alignment.assert_called_once_with(bazarr_wav, "en")
-    mock_convert.assert_called_once_with(bazarr_wav, input_flags=[], stream_index=1, delay_filter="adelay=45:all=1")
+    mock_convert.assert_called_once_with(bazarr_wav, input_flags=[], stream_index=1, delay_filter="adelay=45:all=1", yield_cb=mock.ANY)
 
 
 def test_asr_video_file_only_triggers_stream_alignment_probing(bazarr_client: FlaskCompatibleClient, bazarr_wav: str):
@@ -211,7 +211,7 @@ def test_asr_video_file_only_triggers_stream_alignment_probing(bazarr_client: Fl
         resp = bazarr_client.post(f"/asr?video_file={bazarr_wav}&output=json")
     assert resp.status_code == 200
     mock_alignment.assert_called_once_with(bazarr_wav, None)
-    mock_convert.assert_called_once_with(bazarr_wav, input_flags=[], stream_index=None, delay_filter=None)
+    mock_convert.assert_called_once_with(bazarr_wav, input_flags=[], stream_index=None, delay_filter=None, yield_cb=mock.ANY)
 
 
 def test_asr_uploaded_audio_file_never_triggers_stream_alignment_probing(bazarr_client: FlaskCompatibleClient, bazarr_wav: str):
@@ -242,7 +242,7 @@ def test_asr_local_path_stream_alignment_probe_failure_falls_back_silently(bazar
     ):
         resp = bazarr_client.post(f"/asr?local_path={bazarr_wav}&language=en&output=json")
     assert resp.status_code == 200
-    mock_convert.assert_called_once_with(bazarr_wav, input_flags=[], stream_index=None, delay_filter=None)
+    mock_convert.assert_called_once_with(bazarr_wav, input_flags=[], stream_index=None, delay_filter=None, yield_cb=mock.ANY)
 
 
 def test_asr_unresolvable_video_file_falls_back_to_uploaded_audio(bazarr_client: FlaskCompatibleClient, bazarr_wav: str):
@@ -280,7 +280,7 @@ def test_stream_alignment_probing_applies_identically_across_all_transcription_a
         resp = bazarr_client.post(f"{endpoint}?local_path={bazarr_wav}&language=en&output=json")
     assert resp.status_code == 200
     mock_alignment.assert_called_once_with(bazarr_wav, "en")
-    mock_convert.assert_called_once_with(bazarr_wav, input_flags=[], stream_index=1, delay_filter="adelay=45:all=1")
+    mock_convert.assert_called_once_with(bazarr_wav, input_flags=[], stream_index=1, delay_filter="adelay=45:all=1", yield_cb=mock.ANY)
 
 
 @pytest.mark.parametrize("language", ["EN", "en-US", "eng", "xx"])
