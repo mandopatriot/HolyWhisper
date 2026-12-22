@@ -1,5 +1,8 @@
 """Ordering and priority backlog helpers for scheduler state."""
 
+#: How many short requests go ahead of a waiting film in a row (SHORT_REQUESTS_FIRST).
+_SHORT_IN_A_ROW = 3
+
 
 def has_queued_priority_tasks(state, exclude_task_id=None):
     """Return True if any detect-language task is currently queued."""
@@ -32,10 +35,28 @@ def has_earlier_task(state, current_task_id, is_priority=None):
     if is_priority is None:
         return False
     task_snapshot, arrival_snapshot = _scheduler_snapshot(state)
+    arrival_snapshot = _short_first(state, task_snapshot, arrival_snapshot)
     current_arrival_time = arrival_snapshot.get(current_task_id)
     if current_arrival_time is None:
         return False
     return _has_earlier_waiting_task(arrival_snapshot, task_snapshot, current_task_id, current_arrival_time, is_priority)
+
+
+def _short_first(state, task_snapshot, arrival_snapshot) -> dict:
+    """The places in line, short requests ahead. After three in a row only those that have counted already still go ahead."""
+    candidates = task_snapshot if len(state.short_passed) < _SHORT_IN_A_ROW else state.short_passed
+    ahead = {key for key in candidates if task_snapshot.get(key, {}).get("short")}
+    return {key: (key not in ahead, came) for key, came in arrival_snapshot.items()}
+
+
+def note_start(state, task_id):
+    """This task got a unit. A short request that went ahead of a film counts, and the count ends when a film starts or none waits."""
+    task_snapshot, arrival_snapshot = _scheduler_snapshot(state)
+    task, came = task_snapshot.get(task_id, {}), arrival_snapshot.get(task_id, 0)
+    if task.get("short") and _has_earlier_waiting_task(arrival_snapshot, task_snapshot, task_id, came, False):
+        state.short_passed.add(task_id)
+    elif not task.get("is_priority"):
+        state.short_passed.clear()
 
 
 def _resolve_task_priority(state, current_task_id, is_priority):
@@ -55,6 +76,7 @@ def _scheduler_snapshot(state) -> tuple[dict, dict]:
                 "is_priority": task.get("is_priority", False),
                 "status": task.get("status"),
                 "unit_id": task.get("unit_id"),
+                "short": task.get("short"),
             }
             for task_id, task in state.task_registry.items()
         }
@@ -120,4 +142,6 @@ def _is_matching_priority_task(task, is_priority: bool) -> bool:
 
 
 def _is_waiting_for_hardware(task: dict) -> bool:
-    return task.get("status") in {"initializing", "queued"} and not task.get("unit_id")
+    # A short request without a language takes a unit twice, and it's "post-processing" in between.
+    waiting = {"initializing", "queued", "post-processing"} if task.get("short") else {"initializing", "queued"}
+    return task.get("status") in waiting and not task.get("unit_id")

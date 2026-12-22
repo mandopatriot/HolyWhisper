@@ -384,6 +384,7 @@ def build_scheduler_state(cfg: Any) -> SimpleNamespace:
         task_registry_lock=task_registry_lock,
         cond=cond,
         task_arrival_order={},
+        short_passed=set(),  # the short requests that went ahead of a waiting film (ordering)
         task_order_lock=threading.Lock(),
         unit_ownership={},
         preemptible_units=set(),

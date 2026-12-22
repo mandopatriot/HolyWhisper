@@ -227,6 +227,7 @@ def _acquire_unit_for_task(is_priority):
                 unit, borrowed, queued_added = _loop_step_acquire(task_id, is_priority, queued_added)
         finally:
             _finalize_queued_status(queued_added)
+        scheduler_state_helpers.scheduler_ordering.note_start(scheduler.STATE, task_id)
     return unit, borrowed
 
 
