@@ -401,6 +401,12 @@ def _resolve_uvr_status(tasks: list[dict[str, Any]]) -> str:
     return "loaded" if model_manager.is_uvr_actually_loaded() else "ready"
 
 
+def clear_telemetry() -> None:
+    """Forget the points kept so far, which the dashboard's charts are drawn from."""
+    with _TELEMETRY_LOCK:
+        TELEMETRY_HISTORY.clear()
+
+
 def _get_telemetry_snapshot() -> list[dict[str, Any]]:
     with _TELEMETRY_LOCK:
         return _downsample_telemetry(TELEMETRY_HISTORY)
@@ -419,7 +425,7 @@ def _get_latest_telemetry(telemetry_snap: list[dict[str, Any]]) -> dict[str, Any
 
 def _downsample_telemetry(telemetry_snap: list[dict[str, Any]]) -> list[dict[str, Any]]:
     if len(telemetry_snap) <= 300:
-        return telemetry_snap
+        return list(telemetry_snap)
     sampled = [telemetry_snap[int(i * len(telemetry_snap) / 299.0)] for i in range(299)]
     sampled.append(telemetry_snap[-1])
     return sampled
