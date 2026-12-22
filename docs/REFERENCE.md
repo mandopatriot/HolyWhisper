@@ -326,7 +326,7 @@ Coverage policy for monitored dashboard and analytics JavaScript files (`modules
 | **VAD Verification** | ✅ | ✅ | ✅ | ✅ |
 | **Whisper ASR Inference** | ✅ | ✅ | ✅ *engine-dependent, see below* | ⚠️ (CPU unless the model runs on the NPU, see below) |
 
-✅ measured on real hardware (by upstream; HolyWhisper itself is tested on an Arc A380 and the CPU, and its NPU path isn't tested) &nbsp;·&nbsp; ⚠️ works, but on CPU. AMD GPUs run the `cpu` image.
+✅ measured on real hardware (by upstream; HolyWhisper itself is tested on an Arc A380, an RTX 5080 and the CPU, and its NPU path isn't tested) &nbsp;·&nbsp; ⚠️ works, but on CPU. AMD GPUs run the `cpu` image.
 
 **Intel ASR depends on the engine, not just the device.** Measured on a Core Ultra 255H
 (Arc 140T iGPU + AI Boost NPU) against a 20-minute clip:
