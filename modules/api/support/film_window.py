@@ -3,11 +3,13 @@
 So the centre channel, vocal isolation, language detection and every engine need nothing of their own for a
 window, and a job's length and times are the window's.
 
-The cut is made before the job exists, on a thread that can be left behind: nothing stops a read from a network
-folder that hangs.
+The path goes through the folder check of all path requests. The cut is made before the job exists, on a thread
+that can be left behind: nothing stops a read from a network folder that hangs.
 """
 
+import collections
 import contextvars
+import functools
 import json
 import logging
 import math
@@ -18,7 +20,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from decimal import Decimal
 from pathlib import PurePosixPath
-from typing import Optional
+from typing import Callable, Optional
 
 import anyio
 from fastapi import Response
@@ -27,19 +29,18 @@ from fastapi.responses import JSONResponse
 from modules.api.support import path_window, source_resolution
 from modules.api.support import request_utils as routes_utils
 from modules.api.support.client_errors import ClientError
-from modules.api.support.local_path import is_path_approved
+from modules.api.support.local_path import FolderNotAnsweringError, approved_folder, ask_folder
 from modules.api.support.path_window import PathWindow
-from modules.core import config, process_exec, utils
+from modules.core import process_exec, utils
 
 logger = logging.getLogger(__name__)
 
-#: Reading the film may take this long, and so may every 5% of the cut.
+#: Reading the film may take this long, as in the folder check, and so may every 5% of the cut.
 _PATIENCE_SEC = 30.0
-#: Cuts at the same moment. There are more threads, as some can be stuck in a folder that hangs.
+#: Cuts at the same moment.
 _AT_ONCE = anyio.CapacityLimiter(4)
-_THREADS = ThreadPoolExecutor(12, "film-window")
-#: The folders a read still hangs in, with the reason their windows are refused for.
-_HANGING: dict[str, str] = {}
+#: Each approved folder has threads of its own, so cuts stuck in one that hangs take none from the others.
+_THREADS: dict[str, ThreadPoolExecutor] = collections.defaultdict(lambda: ThreadPoolExecutor(4, "film-window"))
 
 _FACTS = "stream=index,codec_type,channel_layout:format=duration,size"
 
@@ -60,19 +61,32 @@ class WindowCut(routes_utils.MaterializedUploadPath):
     answer: dict
 
 
-@dataclass
-class _Pulse:
-    """Tells the waiting request that its cut still gets on and where it is, and the cut that nobody waits for it any more."""
+@dataclass(eq=False)
+class _Read:
+    """One window's film being read: in which approved folder, where it is, whether it gets on, and whether anybody still waits for it."""
 
+    folder: str
+    place: str
     last: float = field(default_factory=time.monotonic)
     over: bool = False
-    place: str = ""
 
     def beat(self) -> None:
-        """The cut has got further."""
+        """The read has got further."""
         if self.over:
             raise RuntimeError("nobody waits for this window any more")
         self.last = time.monotonic()
+
+    def run(self, step: Callable, *args):
+        """``step`` on a thread of the folder, listed in ``_READS`` until it returns, however long that takes."""
+        _READS.append(self)
+        try:
+            return step(*args, self)
+        finally:
+            _READS.remove(self)
+
+
+#: The reads at work now. One that hangs stays here after its window was refused.
+_READS: list[_Read] = []
 
 
 async def resolve_source(local_path, audio_file, file, form_data, request) -> tuple:
@@ -102,25 +116,66 @@ def subtitle_path(source, path: Optional[str]) -> Optional[str]:
 
 async def _cut_or_give_up(local_path: str, wanted: PathWindow) -> WindowCut:
     """The cut, or a refusal once it hasn't got further for ``_PATIENCE_SEC``. It doesn't wait for a thread or process that hangs."""
-    folder = os.path.dirname(local_path)
+    path = local_path.strip().strip('"').strip("'")
+    read = _Read(approved_folder(path), path)
+    film = await _find(read, path)
+    # Links can lead to another approved folder. When that one is a link itself, only the path's own name tells the folder.
+    read.folder = read.place = approved_folder(film) or read.folder
     async with _AT_ONCE:
-        if folder in _HANGING:
-            raise _unreadable(_HANGING[folder])
-        pulse = _Pulse()
-        job = _THREADS.submit(contextvars.copy_context().run, cut, local_path, wanted, pulse)
+        _refuse_if_hanging(read.folder)
+        read.beat()
+        job = _THREADS[read.folder].submit(contextvars.copy_context().run, read.run, cut, film, wanted)
         try:
             while not job.done():
-                if time.monotonic() - pulse.last > _PATIENCE_SEC:
-                    logger.warning("[Window] The film's folder hasn't answered for %.0f s; the window is refused.", _PATIENCE_SEC)
-                    # Told for the approved folders only, so the answer says nothing about any other.
-                    approved = is_path_approved(pulse.place, config.APPROVED_ROOTS)
-                    _HANGING[folder] = reason = "folder_not_answering" if approved else "not_readable"
-                    job.add_done_callback(lambda _: _HANGING.pop(folder, None))
-                    raise _unreadable(reason)
+                if _hangs(read):
+                    raise _not_answering(read)
                 await anyio.sleep(0.05)
         finally:
-            pulse.over = True
-        return job.result()
+            read.over = True
+    result = job.result()
+    result.original_filename = os.path.basename(path)
+    return result
+
+
+async def _find(read: _Read, path: str) -> str:
+    """The film's real path, from the folder check of all path requests."""
+    _refuse_if_hanging(read.folder)
+    try:
+        film = await ask_folder(functools.partial(read.run, _resolve), path, None)
+    except FolderNotAnsweringError as exc:
+        _refuse_if_hanging(read.folder)
+        raise _not_answering(read) from exc
+    if not film:
+        raise _unreadable()
+    return film
+
+
+def _resolve(path: str, read: _Read) -> Optional[str]:
+    """The folder check itself. Before it, this goes to the film link by link and notes where each step leads: that's where a hang is."""
+    place, rest, links = "/", list(PurePosixPath(path).parts), 0
+    while rest and links < 40:
+        read.place = os.path.normpath(os.path.join(place, *rest))
+        place = os.path.normpath(os.path.join(place, rest.pop(0)))
+        if os.path.islink(place):
+            place, rest, links = os.path.dirname(place), [*PurePosixPath(os.readlink(place)).parts, *rest], links + 1
+    return None if "\0" in path else source_resolution.resolve_local_path(path)
+
+
+def _hangs(read: _Read) -> bool:
+    return time.monotonic() - read.last > _PATIENCE_SEC
+
+
+def _refuse_if_hanging(folder: str) -> None:
+    """Refuse a window at once while another read still hangs in its folder."""
+    for read in tuple(_READS):
+        if read.folder == folder and _hangs(read):
+            raise _not_answering(read)
+
+
+def _not_answering(read: _Read) -> ClientError:
+    """The refusal for a folder that hangs. Only an approved one is called that, so the answer says nothing about any other."""
+    logger.warning("[Window] The film's folder doesn't answer; the window is refused.")
+    return _unreadable("folder_not_answering" if approved_folder(read.place) else "not_readable")
 
 
 def _unreadable(reason: str = "not_readable") -> ClientError:
@@ -128,11 +183,9 @@ def _unreadable(reason: str = "not_readable") -> ClientError:
     return ClientError("The film can't be read.", 404, reason)
 
 
-def cut(local_path: str, wanted: PathWindow, pulse: Optional[_Pulse] = None) -> WindowCut:
+def cut(film: str, wanted: PathWindow, read: Optional[_Read] = None) -> WindowCut:
     """The wanted window of the film as a WAV of exactly that length, with an end past the film's moved back to it."""
-    pulse, local_path = pulse or _Pulse(), local_path.strip().strip('"').strip("'")
-    _follow(local_path, pulse)
-    film, facts = _open(local_path)
+    read, facts = read or _Read("", film), _facts(film)
     track = _track(facts, wanted.audio_stream)
     window = wanted.cut_to(_film_end_ms(film, facts, wanted))
     seek_ms = _seek_ms(film, window.start_ms)
@@ -145,33 +198,22 @@ def cut(local_path: str, wanted: PathWindow, pulse: Optional[_Pulse] = None) -> 
         # Without -seek_timestamp, ffmpeg counts from the file's first timestamp instead of from zero.
         input_flags=["-seek_timestamp", "1", *seek],
         output_flags=["-filter_complex", track_graph, "-filter_complex", clock_graph, "-map", "[window]"],
-        yield_cb=pulse.beat,  # when ffmpeg starts, and after every 5%
+        yield_cb=read.beat,  # when ffmpeg starts, and after every 5%
     )
     if not wav:
         raise ClientError("FFmpeg conversion failed - invalid media format")
     result = WindowCut(wav)
-    result.original_filename = os.path.basename(local_path)
+    result.original_filename = os.path.basename(film)
     result.answer = {**vars(window), "file_size": int(facts["format"]["size"])}
     return result
 
 
-def _follow(local_path: str, pulse: _Pulse) -> None:
-    """Go to the film link by link, as the folder check does, and note each place before touching it: that's where a hang is."""
-    place, rest, links = "/", list(PurePosixPath(local_path).parts), 0
-    while rest and links < 40:
-        place = pulse.place = os.path.normpath(os.path.join(place, rest.pop(0)))
-        if os.path.islink(place):
-            place, rest, links = os.path.dirname(place), [*PurePosixPath(os.readlink(place)).parts, *rest], links + 1
-
-
-def _open(local_path: str) -> tuple[str, dict]:
-    """The film's real path and what ffprobe says about it."""
-    film = "\0" not in local_path and source_resolution.resolve_local_path(local_path)
-    if film and os.path.isfile(film):
-        found = _probe(film, "-show_entries", _FACTS, "-of", "json")
-        if found:
-            return film, json.loads(found)
-    raise _unreadable()
+def _facts(film: str) -> dict:
+    """What ffprobe says about the film."""
+    found = os.path.isfile(film) and _probe(film, "-show_entries", _FACTS, "-of", "json")
+    if not found:
+        raise _unreadable()
+    return json.loads(found)
 
 
 def _probe(film: str, *arguments: str) -> str:

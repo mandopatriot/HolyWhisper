@@ -3,6 +3,7 @@
 import io
 import json
 import os
+import shutil
 import subprocess
 import threading
 import time
@@ -11,7 +12,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from modules.api.support import film_window
+from modules.api.support import film_window, local_path
 from modules.core import config, utils
 from modules.inference import scheduler
 from modules.inference.runtime import model_manager
@@ -173,26 +174,35 @@ def test_a_film_without_sound_has_no_track(server, media):
     assert server.ask(media / "silent.mkv", start_ms=0, end_ms=1000).status_code == 422
 
 
+@pytest.fixture(name="disk")
+def fixture_disk(media, tmp_path, monkeypatch):
+    """A healthy approved folder with a film in it, next to the library and its mount ``nas``, which is approved by itself."""
+    (tmp_path / "disk").mkdir()
+    (media / "nas").mkdir()
+    monkeypatch.setattr(config, "APPROVED_ROOTS", [f"{media}/", str(media / "nas"), str(tmp_path / "disk")])
+    for module in (film_window, local_path):
+        monkeypatch.setattr(module, "_PATIENCE_SEC", 1.0)
+    return shutil.copy(media / "Film é.mkv", tmp_path / "disk")
+
+
 @pytest.fixture(name="hangs")
-def fixture_hangs(tmp_path, monkeypatch):
-    """A folder ``nas`` in the library and one outside that hang: touching them opens a pipe nobody writes to, which blocks for real."""
-    monkeypatch.setattr(film_window, "_PATIENCE_SEC", 1.0)
-    state = SimpleNamespace(touched=[], answer=lambda: opened.append(os.open(pipe, os.O_RDWR | os.O_NONBLOCK)))
+def fixture_hangs(disk, tmp_path, monkeypatch):
+    """The mount ``nas`` and a folder outside hang: touching them opens a pipe nobody writes to, which blocks for real."""
+    state = SimpleNamespace(disk=disk, touched=[], answer=lambda: opened.append(os.open(pipe, os.O_RDWR | os.O_NONBLOCK)))
     opened: list[int] = []
     folders = [tmp_path / "library" / "nas", tmp_path / "outside" / "nas"]
-    for folder in folders:
-        folder.mkdir()
-    pipe, islink = tmp_path / "pipe", os.path.islink
+    folders[1].mkdir()
+    pipe, lstat = tmp_path / "pipe", os.lstat
     os.mkfifo(pipe)
 
-    def _islink(path):
-        if str(path).startswith(tuple(map(str, folders))):
+    def _lstat(path, **kwargs):
+        if os.fsdecode(path).startswith(tuple(map(str, folders))):
             state.touched.append(path)
             with open(pipe, "rb"):
                 pass
-        return islink(path)
+        return lstat(path, **kwargs)
 
-    monkeypatch.setattr(film_window.os.path, "islink", _islink)
+    monkeypatch.setattr(os, "lstat", _lstat)
     yield state
     state.answer()  # so no thread stays behind
     for descriptor in opened:
@@ -200,28 +210,35 @@ def fixture_hangs(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    ("path", "body"),
+    ("folder", "body"),
     [
-        ("library/nas/Film.mkv", NOT_ANSWERING),
-        ("outside/in/Film.mkv", NOT_ANSWERING),
-        ("outside/nas/Film.mkv", UNREADABLE),
-        ("library/out/Film.mkv", UNREADABLE),
-        ("library/../outside/nas/Film.mkv", UNREADABLE),
+        ("library/nas", NOT_ANSWERING),
+        ("outside/in", NOT_ANSWERING),
+        ("outside/nas", UNREADABLE),
+        ("library/out", UNREADABLE),
+        ("library/../outside/nas", UNREADABLE),
     ],
 )
-def test_a_folder_that_hangs_is_given_up(server, media, hangs, path, body):
-    """The answer comes without waiting for the read, and the next one from that folder at once, without another read.
+def test_a_folder_that_hangs_is_given_up(server, media, hangs, folder, body):
+    """The answer comes without waiting for the read, and the next ones from that folder at once, without another read.
 
-    It names the reason for an approved folder only, wherever the path itself starts. Other folders are served.
+    It names the reason for an approved folder only, wherever the path itself starts. Other approved folders are served.
     """
     outside = media.parent / "outside"
     (outside / "in").symlink_to(media / "nas")
     (media / "out").symlink_to(outside / "nas")
-    answers = [server.ask(f"{media.parent}/{path}", **WINDOW) for _ in range(2)]
-    assert [(answer.status_code, answer.json()) for answer in answers] == [(404, body)] * 2
+    answers = [server.ask(f"{media.parent}/{folder}/{film}", **WINDOW) for film in ("Film.mkv", "Film.mkv", "Season 2/Film.mkv")]
+    assert [(answer.status_code, answer.json()) for answer in answers] == [(404, body)] * 3
     assert len(hangs.touched) == 1
-    assert server.ask(media / "Film é.mkv", **WINDOW).status_code == 200
+    assert server.ask(hangs.disk, **WINDOW).status_code == 200
     assert len(server.tasks) == 1
+
+
+def test_a_mount_above_the_approved_folder_hangs(server, media, hangs, monkeypatch):
+    """The read hangs before it gets to the approved folder. It's still that folder that doesn't answer."""
+    monkeypatch.setattr(config, "APPROVED_ROOTS", [f"{media}/nas/films/"])
+    assert server.ask(media / "nas" / "films" / "Film.mkv", **WINDOW).json() == NOT_ANSWERING
+    assert hangs.touched == [str(media / "nas")]
 
 
 def test_a_folder_that_answers_again_is_served(server, media, hangs):
@@ -233,19 +250,21 @@ def test_a_folder_that_answers_again_is_served(server, media, hangs):
     assert poll_until(lambda: server.ask(film, **WINDOW).status_code == 200)
 
 
+@pytest.mark.usefixtures("disk")
 def test_a_probe_that_hangs_is_ended(server, media, monkeypatch):
     """ffprobe itself waits for the pipe. It's stopped, and the answer is the same refusal."""
-    monkeypatch.setattr(film_window, "_PATIENCE_SEC", 1.0)
     monkeypatch.setattr(film_window.os.path, "isfile", lambda _: True)
     os.mkfifo(media / "pipe.mkv")
     answer = server.ask(media / "pipe.mkv", **WINDOW)
     assert (answer.status_code, answer.json()) == (404, NOT_ANSWERING)
 
 
-def test_a_cut_that_gets_on_is_waited_for_and_one_that_stops_is_not(server, media, monkeypatch):
-    """The patience counts from the last progress, not from the start. A cut given up on ends itself, and its file goes."""
-    monkeypatch.setattr(film_window, "_PATIENCE_SEC", 1.0)
-    cut_to_wav, ended, stuck = utils.cut_to_wav, threading.Event(), threading.Event()
+def test_a_cut_that_gets_on_is_waited_for_and_one_that_stops_is_not(server, media, disk, monkeypatch):
+    """The patience counts from the last progress, not from the start. A cut given up on ends itself, and its file goes.
+
+    Until then its folder's windows are refused at once, and those of the other folders are served.
+    """
+    cut_to_wav, ended, stuck, cuts = utils.cut_to_wav, threading.Event(), threading.Event(), []
 
     def _slow(*args, yield_cb, **kwargs):
         for _ in range(6):
@@ -253,16 +272,26 @@ def test_a_cut_that_gets_on_is_waited_for_and_one_that_stops_is_not(server, medi
             yield_cb()
         return cut_to_wav(*args, yield_cb=yield_cb, **kwargs)
 
-    def _stuck(*args, yield_cb, **kwargs):
+    def _stuck(film, *args, yield_cb, **kwargs):
+        if film == disk:
+            return cut_to_wav(film, *args, yield_cb=yield_cb, **kwargs)
+        cuts.append(film)
         stuck.wait(20)
-        assert cut_to_wav(*args, yield_cb=yield_cb, **kwargs) is None
+        assert cut_to_wav(film, *args, yield_cb=yield_cb, **kwargs) is None
         ended.set()
+        return None
 
     monkeypatch.setattr(utils, "cut_to_wav", _slow)
     assert server.ask(media / "Film é.mkv", **WINDOW).status_code == 200
     monkeypatch.setattr(utils, "cut_to_wav", _stuck)
-    answer = server.ask(media / "Film é.mkv", **WINDOW)
-    assert (answer.status_code, answer.json()) == (404, NOT_ANSWERING)
+    films = [media / season / "Film é.mkv" for season in ("Season 1", "Season 2", "Season 3")]
+    for film in films:
+        film.parent.mkdir()
+        shutil.copy(disk, film)
+    answers = [server.ask(film, **WINDOW) for film in films]
+    assert [(answer.status_code, answer.json()) for answer in answers] == [(404, NOT_ANSWERING)] * 3
+    assert len(cuts) == 1
+    assert server.ask(disk, **WINDOW).status_code == 200
     stuck.set()
     assert ended.wait(20)
     assert not list(server.temp.iterdir())
