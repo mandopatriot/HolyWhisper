@@ -88,6 +88,13 @@ class TestConfigEnv:
 
             assert config_module.OV_CACHE_DIR == "./model_cache"
 
+    def test_a_cleared_environment_stays_out_of_the_real_data_folder(self):
+        """A test that clears the environment gets the suite's folder, not /app/data, whether that one exists or not."""
+        with mock.patch.dict(os.environ, {}, clear=True):
+            importlib.reload(config_module)
+
+            assert config_module.PERSISTENT_DIR not in conftest.REAL_LOG_DIRS
+
     def test_ov_cache_dir_from_env(self):
         """Test OV_CACHE_DIR can be set via env."""
         custom_cache = os.path.join(tempfile.gettempdir(), "custom_cache")
