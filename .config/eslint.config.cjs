@@ -28,6 +28,7 @@ module.exports = [
         COLORS: "readonly",
         getHwIconAndLabel: "readonly",
         getAuthHeaders: "readonly",
+        noteKeyAnswer: "readonly",
         persistDashboardApiKeys: "readonly",
         loadDashboardApiKeys: "readonly",
         escapeHtml: "readonly",

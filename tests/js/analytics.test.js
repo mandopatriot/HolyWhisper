@@ -50,9 +50,7 @@ describe("main.js", () => {
         document: dom.window.document,
         fetch: fetchMock,
         ApexCharts: FakeApexCharts,
-        localStorage: {
-          getItem: (key) => (key === "whisper_api_key" ? "analytics-key" : null),
-        },
+        opener: { getAuthHeaders: () => ({ "X-API-Key": "analytics-key" }) },
       }
     );
   });
@@ -105,6 +103,15 @@ describe("main.js", () => {
       headers: { Accept: "application/json", "X-API-Key": "analytics-key" },
     });
     expect(renderSpy).toHaveBeenCalled();
+  });
+
+  it("says the key is missing once the dashboard that opened it no longer has it", async () => {
+    context.opener = null;
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 401 });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await context.fetchAnalytics();
+    expect(fetchMock).toHaveBeenCalledWith("/analytics", { headers: { Accept: "application/json" } });
+    expect(dom.window.document.getElementById("last-update").innerText).toContain("API key");
   });
 
   it("handles fetch analytics failure", async () => {

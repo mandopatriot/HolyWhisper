@@ -54,6 +54,7 @@ describe("runtime.js", () => {
       <div id="hw-pool"></div>
       <div id="last-update"></div>
       <div id="task-list"></div>
+      <div id="key-notice" style="display:none"><strong id="key-notice-name"></strong></div>
     </body></html>`);
 
     // Answers by URL: /status carries no history or task details, which come from /history and
@@ -435,6 +436,17 @@ describe("runtime.js", () => {
       );
       await context.updateStats();
       expect(evalInContext(context, "fullTaskHistory")).toEqual([{ task_id: "kept" }]);
+    });
+
+    it("names the refused key until it is accepted, the API key first", async () => {
+      const notice = async (...refused) => {
+        fetchMock.mockImplementation(async (url) => ({ ok: false, status: refused.includes(url) ? 401 : 503 }));
+        await context.updateStats();
+        return [dom.window.document.getElementById("key-notice").style.display, dom.window.document.getElementById("key-notice-name").textContent];
+      };
+      expect(await notice("/status", "/history")).toEqual(["flex", "API Key"]);
+      expect(await notice("/history")).toEqual(["flex", "Admin API Key"]);
+      expect(await notice()).toEqual(["none", ""]);
     });
 
     it("still renders /status when /history fails at the network level", async () => {

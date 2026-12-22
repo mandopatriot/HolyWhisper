@@ -390,6 +390,7 @@ When configured via environment variables, the service supports API key authenti
 
 - **`API_KEY`**: Secures transcription, language detection and status endpoints, and task history and detail when `ADMIN_API_KEY` isn't set.
 - **`ADMIN_API_KEY`**: Distinct administrative credential that must be set explicitly. Secures `/history`, `/system/history`, `/system/tasks/{task_id}` (in place of `API_KEY`), `/system/settings`, `/system/history/clear`, `/system/telemetry/clear`, `/system/cleanup`, and `/logs/download`. It does not fall back to `API_KEY`.
+- **On the dashboard**, type the keys in Settings. The page keeps them in its memory only, so type them again after a reload. With `API_KEY` set, the analytics report opens in a tab of its own and needs the dashboard's tab kept open.
 
 Pass the key using either standard header:
 

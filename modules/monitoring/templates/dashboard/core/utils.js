@@ -106,6 +106,60 @@ function getAuthHeaders(contentType, admin) {
     return headers;
 }
 
+// The keys the server last refused. The first one is asked for: the admin calls send the API key when no admin key is typed.
+const refusedKeys = { 'API Key': false, 'Admin API Key': false };
+
+function noteKeyAnswer(key, response) {
+    refusedKeys[key] = response.status === 401;
+    const refused = Object.keys(refusedKeys).find((name) => refusedKeys[name]);
+    const notice = document.getElementById('key-notice');
+    if (notice) {
+        notice.style.display = refused ? 'flex' : 'none';
+        document.getElementById('key-notice-name').textContent = refused || '';
+    }
+}
+
+async function _fetchWithKey(url, key, headers) {
+    const response = await fetch(url, { headers });
+    noteKeyAnswer(key, response);
+    if (!response.ok) {
+        throw new Error((await response.json()).error);
+    }
+    return response;
+}
+
+// Not a plain link, which can't carry the key.
+async function downloadLogs(event) {
+    event.preventDefault();
+    try {
+        const response = await _fetchWithKey('/logs/download', 'Admin API Key', getAuthHeaders(null, true));
+        saveBlob(await response.blob(), 'whisper_pro.log');
+    } catch (e) { alert('Could not download the logs: ' + e.message); }
+}
+
+// Without API_KEY the link just opens. With it, the page is fetched with the key and written into a new tab,
+// which asks this one for the key: it stays in this page's memory only.
+async function openAnalytics(event) {
+    const headers = { ...getAuthHeaders(), Accept: 'text/html' };
+    if (!headers['X-API-Key'] && !refusedKeys['API Key']) {
+        return;
+    }
+    event.preventDefault();
+    const tab = window.open('', '_blank'); // before any await, or the browser is likely to block it
+    if (!tab) {
+        alert('The browser blocked the analytics tab. Allow pop-ups for this page.');
+        return;
+    }
+    try {
+        const response = await _fetchWithKey('/analytics', 'API Key', headers);
+        tab.document.write(await response.text());
+        tab.document.close();
+    } catch (e) {
+        tab.close();
+        alert('Could not open the analytics: ' + e.message);
+    }
+}
+
 function escapeHtml(text) {
     if (!text) return "";
     return text.toString()
@@ -117,12 +171,15 @@ function escapeHtml(text) {
 }
 
 function downloadSrt(filename, content) {
-    const blob = new Blob([content], { type: 'text/plain' });
+    saveBlob(new Blob([content], { type: 'text/plain' }), filename.replace(/\.[^/.]+$/, "") + ".srt");
+}
+
+function saveBlob(blob, name) {
     const url = window.URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.style.display = 'none';
     a.href = url;
-    a.download = filename.replace(/\.[^/.]+$/, "") + ".srt";
+    a.download = name;
     document.body.appendChild(a);
     a.click();
     window.URL.revokeObjectURL(url);

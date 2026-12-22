@@ -59,17 +59,14 @@ function getDetectLangStat(source) {
     return source.detectlang || source.isolations || { count: 0, duration: 0.0 };
 }
 
+// The key is only in the memory of the dashboard tab that opened this one.
 function _analyticsAuthHeaders() {
-    const headers = { Accept: "application/json" };
     try {
-        const apiKey = localStorage.getItem("whisper_api_key");
-        if (apiKey) {
-            headers["X-API-Key"] = apiKey;
-        }
+        return { ...globalThis.opener?.getAuthHeaders?.(), Accept: "application/json" };
     } catch (err) {
-        logger.debug("Analytics API key storage is unavailable:", err);
+        logger.debug("Opened by a page of another site:", err);
+        return { Accept: "application/json" };
     }
-    return headers;
 }
 
 async function fetchAnalytics() {
@@ -81,6 +78,9 @@ async function fetchAnalytics() {
         const res = await fetch('/analytics', {
             headers: _analyticsAuthHeaders()
         });
+        if (res.status === 401) {
+            document.getElementById('last-update').innerText = "Not updating: open this page from a dashboard with the API key typed in, and keep that tab open.";
+        }
         if (!res.ok) {
             throw new Error(`Analytics request failed with status ${res.status}`);
         }
