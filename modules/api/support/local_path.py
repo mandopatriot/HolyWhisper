@@ -52,7 +52,7 @@ def _app_owned_dirs() -> list[str]:
 
 
 def get_approved_roots() -> list[str]:
-    """Return the canonical roots a caller-supplied path (``local_path``, ``video_file``) may name.
+    """Return the roots, as they are configured, that a caller-supplied path (``local_path``, ``video_file``) may name.
 
     These are the operator's media roots only: ``WHISPER_APPROVED_ROOTS`` and the bind mounts
     auto-approved at startup. The service's own directories are never among them, see
@@ -60,19 +60,23 @@ def get_approved_roots() -> list[str]:
     ``TEMP_DIR`` or ``PERSISTENT_TEMP_DIR``, don't come through here: they're trusted as
     ``MaterializedUploadPath`` in ``_trust_server_materialized_upload``.
     """
-    return [os.path.realpath(root) for root in config.APPROVED_ROOTS]
+    return list(config.APPROVED_ROOTS)
 
 
 def is_path_approved(normalized_path: str, approved_roots: list[str]) -> bool:
     """Return True when the (realpath-normalized) path is under an approved root and outside
-    every one of the service's own directories, whatever the roots contain."""
+    every one of the service's own directories, whatever the roots contain.
+
+    A real path has no links in it, so one that begins with a root's plain name is under that root. The roots
+    are resolved only when no name fits, as that asks each folder, and one that hangs would hold up the others' films.
+    """
 
     def _within(root: str) -> bool:
         return normalized_path == root or normalized_path.startswith(os.path.join(root, ""))
 
-    if any(_within(own) for own in _app_owned_dirs()):
+    if any(map(_within, _app_owned_dirs())):
         return False
-    return any(_within(root) for root in approved_roots)
+    return any(map(_within, filter(None, approved_roots))) or any(map(_within, map(os.path.realpath, approved_roots)))
 
 
 def log_local_path_optimization(logger: logging.Logger, normalized_path: str):
