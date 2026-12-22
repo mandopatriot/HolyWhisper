@@ -128,9 +128,8 @@ async function _fetchWithKey(url, key, headers) {
     return response;
 }
 
-// Not a plain link, which can't carry the key.
-async function downloadLogs(event) {
-    event.preventDefault();
+// A button and not a link: a link can't carry the key, also not when it opens in a new tab.
+async function downloadLogs() {
     try {
         const response = await _fetchWithKey('/logs/download', 'Admin API Key', getAuthHeaders(null, true));
         saveBlob(await response.blob(), 'whisper_pro.log');

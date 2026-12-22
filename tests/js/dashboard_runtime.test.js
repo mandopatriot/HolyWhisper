@@ -449,6 +449,18 @@ describe("runtime.js", () => {
       expect(await notice()).toEqual(["none", ""]);
     });
 
+    it("doesn't ask for a key again when an older refresh answers late", async () => {
+      const late = [];
+      fetchMock.mockImplementation((url) => new Promise((resolve) => late.push(() => resolve({ ok: false, status: 401, url }))));
+      const older = context.updateStats();
+      fetchMock.mockImplementation(async (url) => ({ ok: true, status: 200, json: async () => (url === "/history" ? [] : buildStatusData()) }));
+      await context.updateStats();
+      late.forEach((answer) => answer());
+      await older;
+      expect(late).toHaveLength(2);
+      expect(dom.window.document.getElementById("key-notice").style.display).toBe("none");
+    });
+
     it("still renders /status when /history fails at the network level", async () => {
       fetchMock.mockImplementation(async (url) => {
         if (url === "/history") throw new Error("network down");

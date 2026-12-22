@@ -58,11 +58,19 @@ async function _fetchAdmin(url) {
     }
 }
 
+// An older refresh that answers late says nothing about the key typed since.
+function _noteKeyAnswerOf(refresh, key, response) {
+    if (refresh === latestStatusRequestSeq) {
+        noteKeyAnswer(key, response);
+    }
+}
+
 // Never throws: a failed /history must not keep a good /status from rendering.
 async function _fetchHistoryData() {
+    const refresh = latestStatusRequestSeq;
     try {
         const response = await _fetchAdmin('/history');
-        noteKeyAnswer('Admin API Key', response);
+        _noteKeyAnswerOf(refresh, 'Admin API Key', response);
         if (!response.ok) {
             console.warn('History fetch failed:', response.status, response.statusText);
             return null;
@@ -115,8 +123,9 @@ function _rememberTaskDetail(taskId, detail) {
 }
 
 async function _fetchStatusData() {
+    const refresh = latestStatusRequestSeq;
     const response = await fetch('/status', { headers: getAuthHeaders() });
-    noteKeyAnswer('API Key', response);
+    _noteKeyAnswerOf(refresh, 'API Key', response);
     if (!response.ok) {
         console.warn('Status fetch failed:', response.status, response.statusText);
         return null;

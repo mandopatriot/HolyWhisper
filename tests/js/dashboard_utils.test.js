@@ -128,7 +128,7 @@ describe("utils.js", () => {
 
     dom.window.document.body.innerHTML = '<input id="api-key-input" value="made-up"><input id="admin-api-key-input" value="made-up-admin">';
     context.fetch = vi.fn(async () => ({ ok: true, status: 200, blob: async () => "log", text: async () => "<html>" }));
-    await context.downloadLogs(event);
+    await context.downloadLogs();
     await context.openAnalytics(event);
     const sent = context.fetch.mock.calls.map(([url, { headers }]) => [url, headers["X-API-Key"], headers.Accept]);
     expect(sent).toEqual([["/logs/download", "made-up-admin", undefined], ["/analytics", "made-up", "text/html"]]);
@@ -136,7 +136,7 @@ describe("utils.js", () => {
     expect(tab.document.write).toHaveBeenCalledWith("<html>");
 
     context.fetch = vi.fn(async () => ({ ok: false, status: 401, json: async () => ({ error: "key required" }) }));
-    await context.downloadLogs(event);
+    await context.downloadLogs();
     await context.openAnalytics(event);
     expect(context.__alertMock.mock.calls.flat().filter((text) => text.endsWith(": key required"))).toHaveLength(2);
     expect(tab.close).toHaveBeenCalledOnce();
