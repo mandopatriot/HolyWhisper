@@ -463,8 +463,6 @@ The UVR preload download stages temporary output inside the build cache (falling
 
 Legacy telemetry fallback remains multi-unit aware: when `hardware_util` is missing, per-unit values are resolved by unit ID/index from legacy NVIDIA arrays and Intel GPU/NPU keyed/indexed telemetry fields.
 
-First build exports model to INT8 (~5-10 min, ~4GB RAM).
-
 ## 3. Configuration & Device Selection
 
 The service utilizes **Autonomous Hardware Sensing**, but the engine and the device are two

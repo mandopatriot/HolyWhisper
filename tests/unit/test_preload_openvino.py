@@ -3,8 +3,7 @@
 The Intel engine loads an OpenVINO IR directory. A previous fallback downloaded the raw
 OpenAI weights into that same directory when the pre-converted download failed, logged
 "source weights ready", and returned normally -- leaving a directory ov_genai cannot open.
-Conversion needs optimum-cli, which the runtime image does not ship, so there was no route
-from those weights to a usable IR: the run only looked like it had succeeded.
+Nothing converts those weights to a usable IR, so the run only looked like it had succeeded.
 """
 
 import importlib.util
@@ -46,7 +45,6 @@ def test_failed_genai_download_makes_preload_fail(preload):
     with (
         mock.patch.object(preload, "_ensure_ct2_whisper"),
         mock.patch.object(preload, "_openvino_model_already_available", return_value=False),
-        mock.patch.object(preload, "_export_openvino_whisper", return_value=False),
         mock.patch.object(preload, "_download_openvino_genai", return_value=False) as genai,
     ):
         with pytest.raises(SystemExit) as exit_info:
@@ -66,7 +64,6 @@ def test_a_successful_genai_download_still_succeeds(preload):
     with (
         mock.patch.object(preload, "_ensure_ct2_whisper"),
         mock.patch.object(preload, "_openvino_model_already_available", return_value=False),
-        mock.patch.object(preload, "_export_openvino_whisper", return_value=False),
         mock.patch.object(preload, "_download_openvino_genai", return_value=True),
     ):
         preload.preload_whisper()  # must not raise
