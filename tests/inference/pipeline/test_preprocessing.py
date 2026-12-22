@@ -1,7 +1,6 @@
 """Core preprocessing manager/cache tests (split suite entry)."""
 
 import os
-import time
 from types import SimpleNamespace
 from unittest import mock
 
@@ -46,39 +45,6 @@ class TestManagerBasics:
             assert prep_manager.separator is None
             mock_clear.assert_called_once()
         prep_manager.offload()
-
-
-class TestCache:
-    """Tests for cache management."""
-
-    def test_purge_cache_success(self, prep_manager):
-        with mock.patch("modules.inference.pipeline.preprocessing.CACHE_DIR") as mock_cache:
-            mock_file_old = mock.MagicMock()
-            mock_file_old.is_file.return_value = True
-            mock_file_old.stat.return_value.st_mtime = time.time() - 4000
-
-            mock_file_new = mock.MagicMock()
-            mock_file_new.is_file.return_value = True
-            mock_file_new.stat.return_value.st_mtime = time.time()
-
-            mock_cache.iterdir.return_value = [mock_file_old, mock_file_new]
-            prep_manager._purge_stale_cache()
-            mock_file_old.unlink.assert_called_once()
-            mock_file_new.unlink.assert_not_called()
-
-    def test_purge_cache_exception(self, prep_manager):
-        with mock.patch("modules.inference.pipeline.preprocessing.CACHE_DIR") as mock_cache:
-            mock_cache.iterdir.side_effect = Exception("Fail")
-            prep_manager._purge_stale_cache()
-
-    def test_purge_cache_unlink_fail(self, prep_manager):
-        with mock.patch("modules.inference.pipeline.preprocessing.CACHE_DIR") as mock_cache:
-            mock_file = mock.MagicMock()
-            mock_file.is_file.return_value = True
-            mock_file.stat.return_value.st_mtime = time.time() - 4000
-            mock_file.unlink.side_effect = OSError("Locked")
-            mock_cache.iterdir.return_value = [mock_file]
-            prep_manager._purge_stale_cache()
 
 
 def test_lazy_import_returns_audio_separators_class(monkeypatch):

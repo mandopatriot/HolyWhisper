@@ -487,6 +487,12 @@ def cleanup_failed_task():
     scheduler_task_helpers.cleanup_failed_task(STATE)
 
 
+def longest_job_sec() -> float:
+    """How long ago the oldest job now queued or running came in, 0 with none."""
+    with STATE.task_registry_lock:
+        return max((time.time() - task.get("start_time", 0) for task in STATE.task_registry.values()), default=0.0)
+
+
 def update_task_metadata(**kwargs):
     """Updates metadata for the current thread's task."""
     scheduler_task_helpers.update_task_metadata(STATE, **kwargs)

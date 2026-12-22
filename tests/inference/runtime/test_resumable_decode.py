@@ -7,6 +7,8 @@ forever. The invariant is that the blocking preemption wait runs only when no st
 open, and that whatever was consumed before the pause is kept.
 """
 
+import os
+import time
 from types import SimpleNamespace
 from unittest import mock
 
@@ -281,3 +283,15 @@ class TestSeparationReleasesTheWorker:
         resumable_decode.separate(prep, "/tmp/clip.wav", force=True, stage="Vocal Separation", preemption_check=wait)
         assert prep.preprocess_audio.call_args.kwargs["yield_cb"] is wait
         assert prep.preprocess_audio.call_args.kwargs["force"] is True
+
+    @pytest.mark.parametrize("running_hours, kept", [(0, False), (3, True)])
+    def test_leftover_stems_go_first_but_not_one_a_job_may_be_decoding(self, monkeypatch, tmp_path, running_hours, kept):
+        """A slow CPU can decode one stem for hours while another request comes in."""
+        stem = tmp_path / "tmpabc12345_(Vocals)_UVR-MDX-NET-Inst_HQ_3.wav"
+        stem.write_bytes(b"RIFF")
+        os.utime(stem, (time.time() - 7 * 3600,) * 2)
+        monkeypatch.setattr(resumable_decode.config, "PREPROCESSING_CACHE_DIR", str(tmp_path))
+        monkeypatch.setattr(resumable_decode.scheduler, "longest_job_sec", lambda: running_hours * 3600)
+        prep = mock.Mock(spec=["preprocess_audio"])
+        resumable_decode.separate(prep, "/tmp/clip.wav", force=True, stage="Vocal Separation", preemption_check=lambda: None)
+        assert stem.exists() is kept

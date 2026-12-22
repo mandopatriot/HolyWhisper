@@ -358,7 +358,7 @@ curl -X POST -H "X-API-Key: <ADMIN_KEY>" http://localhost:9000/system/history/cl
 
 ### `POST /system/cleanup`
 
-Manually triggers removal of old temporary audio files and transient assets.
+Removes leftover temporary audio now instead of at the next start: uploads, converted audio and vocal stems in both temp folders (`WHISPER_TEMP_DIR` and its disk fallback). Only the app's own files older than 6 hours go. While jobs are queued or running, a file must also be 6 hours older than the oldest of them, so a running job never loses one.
 
 ```bash
 curl -X POST -H "X-API-Key: <ADMIN_KEY>" http://localhost:9000/system/cleanup

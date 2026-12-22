@@ -6,11 +6,10 @@ import importlib
 import json
 import logging
 import os
-import shutil
 import time
 from typing import Optional
 
-from modules.core import center_channel, config, process_exec
+from modules.core import center_channel, config, process_exec, temp_sweep
 
 logger = logging.getLogger(__name__)
 
@@ -529,36 +528,10 @@ def _prune_file_if_old(root: str, name: str, cutoff: float):
         logger.warning("[System] Failed to prune %s: %s", name, e)
 
 
-def purge_temporary_assets():
-    """Purge orphaned transcription files from the temp directory."""
-    temp_dir = _resolve_temp_asset_dir()
-    if os.path.exists(temp_dir):
-        try:
-            for name in os.listdir(temp_dir):
-                try:
-                    _remove_temporary_asset_entry(temp_dir, name)
-                except OSError as exc:
-                    logger.exception("[System] Cleanup failed for %s: %s", name, exc)
-            logger.info("[System] Purged temporary asset cache")
-        except OSError as exc:
-            logger.exception("[System] Cleanup failed: %s", exc)
+def purge_temporary_assets(longest_job_sec: float = 0.0):
+    """Remove the app's leftover files from both temp folders, never one a running job may hold.
 
-
-def _resolve_temp_asset_dir() -> str:
-    return os.path.abspath(config.get_temp_dir())
-
-
-def _remove_temporary_asset_entry(temp_dir: str, name: str):
-    path = os.path.join(temp_dir, name)
-    if os.path.isfile(path) and _should_remove_temp_file(name):
-        os.remove(path)
-    elif os.path.isdir(path) and _should_remove_temp_dir(name):
-        shutil.rmtree(path)
-
-
-def _should_remove_temp_file(name: str) -> bool:
-    return name.startswith(("tmp_", "upload_", "whisper_", "processed_")) or name.endswith((".wav", ".mp3", ".tmp", ".json"))
-
-
-def _should_remove_temp_dir(name: str) -> bool:
-    return name.startswith("whisper_") or name in ["preprocessing"]
+    ``longest_job_sec`` is how long the oldest job has been in: a file 6 h older than that is no job's.
+    """
+    folders = temp_sweep.with_stems(config.TEMP_DIR, config.PERSISTENT_TEMP_DIR)
+    temp_sweep.sweep(folders, max_age_sec=temp_sweep.MAX_AGE_SEC + longest_job_sec)

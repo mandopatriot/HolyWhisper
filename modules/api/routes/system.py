@@ -13,6 +13,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from modules.api.support import request_utils as routes_utils
 from modules.api.support import security, status_view
 from modules.core import config, config_nemo, engine_registry, logging_setup, source_offer, utils
+from modules.inference import scheduler
 from modules.inference.runtime import model_manager
 from modules.monitoring import dashboard, history_manager, telemetry, telemetry_manager
 
@@ -221,7 +222,7 @@ def trigger_cleanup(request: Request):
         return JSONResponse(content={"error": auth_err[0]}, status_code=auth_err[1])
 
     security.audit_log_admin_action(request, "trigger_cleanup")
-    utils.purge_temporary_assets()
+    utils.purge_temporary_assets(scheduler.longest_job_sec())
     utils.cleanup_old_files(config.LOG_DIR, days=config.LOG_RETENTION_DAYS)
     return {"status": "success", "message": "Cleanup triggered"}
 

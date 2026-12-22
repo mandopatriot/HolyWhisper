@@ -142,10 +142,13 @@ def test_clear_history(client):
 
 def test_cleanup_trigger(client):
     """Test manual cleanup trigger."""
-    with mock.patch("modules.core.utils.purge_temporary_assets") as mock_cleanup:
+    with (
+        mock.patch("modules.core.utils.purge_temporary_assets") as mock_cleanup,
+        mock.patch("modules.api.routes.system.scheduler.longest_job_sec", return_value=900.0),
+    ):
         response = client.post("/system/cleanup", headers=_admin_headers())
         assert response.status_code == 200
-        mock_cleanup.assert_called_once()
+        mock_cleanup.assert_called_once_with(900.0)
 
 
 def test_system_routes_telemetry_alias(client):

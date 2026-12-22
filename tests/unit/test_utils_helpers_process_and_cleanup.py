@@ -81,17 +81,6 @@ def test_secure_remove_ignores_remove_errors():
         utils_helpers.secure_remove("file.tmp")
 
 
-def test_remove_temporary_asset_entry_removes_directory_branch():
-    """Temporary asset helper should remove target directory entries."""
-    with (
-        mock.patch("os.path.isfile", return_value=False),
-        mock.patch("os.path.isdir", return_value=True),
-        mock.patch("shutil.rmtree") as mock_rmtree,
-    ):
-        getattr(utils_helpers, "_remove_temporary_asset_entry")("/tmp", "preprocessing")
-        mock_rmtree.assert_called_once_with(os.path.normpath("/tmp/preprocessing"))
-
-
 def test_validate_audio_true_for_existing_nonempty_file():
     """validate_audio should return True for existing non-empty files."""
     with tempfile.NamedTemporaryFile(delete=False) as fh:

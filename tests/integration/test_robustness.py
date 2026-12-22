@@ -3,9 +3,7 @@
 import asyncio
 import importlib
 import os
-import shutil
 import sys
-import tempfile
 from collections import namedtuple
 from unittest import mock
 
@@ -197,8 +195,8 @@ def test_media_subtitle_generation_fallbacks():
     ) == (True, True, True, True, True, True, True, True, True, True)
 
 
-def test_media_filesystem_and_purging_resilience():
-    """Target filesystem cleanup and temporary asset purging failures."""
+def test_media_filesystem_cleanup_resilience():
+    """Target filesystem cleanup failures."""
     utils.secure_remove("")
     with mock.patch("os.path.exists", return_value=True):
         with mock.patch("os.remove", side_effect=Exception("Remove Fail")):
@@ -209,17 +207,6 @@ def test_media_filesystem_and_purging_resilience():
             with mock.patch("os.path.getmtime", return_value=0):
                 with mock.patch("os.remove", side_effect=Exception("Prune Fail")):
                     utils.cleanup_old_files("/tmp", days=1)
-
-    temp_dir = tempfile.mkdtemp()
-    try:
-        os.makedirs(os.path.join(temp_dir, "preprocessing"))
-        with mock.patch("modules.core.utils_helpers.config.get_temp_dir", return_value=temp_dir):
-            utils.purge_temporary_assets()
-        with mock.patch("os.listdir", side_effect=OSError("List Fail")):
-            with mock.patch("modules.core.utils_helpers.config.get_temp_dir", return_value=temp_dir):
-                utils.purge_temporary_assets()
-    finally:
-        shutil.rmtree(temp_dir)
 
 
 def test_media_validation_helpers():
