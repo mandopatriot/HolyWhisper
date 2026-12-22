@@ -5,7 +5,8 @@ On an Arc A380 a full-film decode can skip about 30 s of clear dialogue that dec
 of a chunk's output (a gap, or a segment, joined with its neighbours) with at least HOLE_MIN_SEC of
 audio the speech mask kept and under HOLE_MAX_WORDS_PER_SEC words a second is decoded again as its
 own clip. It goes in with at least twice the words and three, no line three times and no echo of
-the style text. Only where the mask is on: without it a gap may rightly be music.
+the style text. Only where the mask is on: without it a gap may rightly be music. Not for languages
+written without spaces, where a whole sentence counts as one word and every line would look sparse.
 """
 
 from typing import Any, List
@@ -17,6 +18,7 @@ from modules.inference.engines import intel_flat_redecode as flat
 
 HOLE_MIN_SEC = 8.0
 HOLE_MAX_WORDS_PER_SEC = 0.4
+UNSPACED = frozenset({"ja", "zh", "yue", "th", "lo", "my", "km"})
 _FRAME = int(0.5 * flat.SAMPLE_RATE)
 
 
@@ -66,9 +68,15 @@ def accepted(new: List[Any], old: List[Any]) -> bool:
     return enough and flat.most_repeats(new) <= flat.MAX_REPEATS and not flat.echoes_style(text, old_text)
 
 
+def _countable(gen_config: Any) -> bool:
+    """A fixed language whose words can be counted (``<|en|>``, not ``<|ja|>``)."""
+    language = str(getattr(gen_config, "language", None) or "").strip("<|>")
+    return bool(language) and language not in UNSPACED
+
+
 def repair(engine: Any, audio: Any, gen_config: Any, result: Any, masked: bool) -> Any:
-    """``result`` with each skipped stretch decoded again where accepted; as it was without the mask or a fixed language."""
-    if not (masked and config_intel.INTEL_HOLE_REDECODE and getattr(gen_config, "language", None)):
+    """``result`` with each skipped stretch decoded again where accepted; as it was without the mask or a fixed, spaced language."""
+    if not (masked and config_intel.INTEL_HOLE_REDECODE and _countable(gen_config)):
         return result
     found = holes(list(getattr(result, "chunks", None) or []), audio)
     return flat.repair_spans((engine, audio, gen_config), result, found, ("skipped stretch", accepted))

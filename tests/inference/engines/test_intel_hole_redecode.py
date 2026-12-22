@@ -113,6 +113,17 @@ def test_nothing_is_decoded_again_without_the_mask_the_setting_or_a_language(mon
     assert not calls
 
 
+@pytest.mark.parametrize("language", sorted(hole.UNSPACED))
+def test_a_language_without_spaces_is_left_alone(monkeypatch, language):
+    """A whole sentence there counts as one word, so forty good lines would be one sparse stretch."""
+    chunks = [_chunk(k * 3.5, k * 3.5 + 3.0, "今日はとてもいい天気ですね") for k in range(40)]
+    assert hole.holes(chunks, _audio(140)) == [(0, 40, 0.0, 140.0)]
+    calls = _engine(monkeypatch, FOUND)
+    result = SimpleNamespace(chunks=chunks, words=None, language=language)
+    assert hole.repair(object(), _audio(140), _config(f"<|{language}|>"), result, masked=True) is result
+    assert not calls
+
+
 def test_redecoded_runs_the_hole_pass_only_on_masked_audio(monkeypatch):
     calls = _engine(monkeypatch, FOUND)
     result = SimpleNamespace(chunks=list(TALK), words=None, language="en")
