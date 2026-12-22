@@ -60,6 +60,31 @@ and live text, logs, caller details, request body and paths aren't in `/status`;
 `GET /history` and `GET /system/tasks/{task_id}`, behind the admin check. `/status` has no
 `history` list either.
 
+### `GET /metrics`
+
+Counters for [Prometheus](https://prometheus.io) in its text format. Off by default and 404 until `METRICS_ENABLED=true`. It asks for `API_KEY` like `/status`, and is open when no key is set.
+
+| Metric | Type | Labels | What it says |
+| --- | --- | --- | --- |
+| `holywhisper_jobs_queued`, `holywhisper_jobs_running` | gauge | | The queued and active counts `/status` shows. Transcriptions past the first 40, and detections past the first 40, aren't in them until they get a thread. |
+| `holywhisper_jobs_total` | counter | `type`, `result` | Jobs ended: `completed`, `failed`, or `cancelled` when the client disconnected first. Jobs a stopping server drops are in the history only, because the counters end with it. |
+| `holywhisper_job_duration_seconds` | summary | `type`, `engine`, `device` | Time completed jobs took without their queue time, as in the history (`_sum` and `_count`). When a job has to load the model first, the history counts that as queue time. |
+| `holywhisper_job_audio_seconds_total` | counter | `type`, `engine`, `device` | Length of the files of completed jobs. Language detection listens to only part of a file, so leave it out of a speed figure. |
+| `holywhisper_unit_busy_seconds_total` | counter | `unit` | Time jobs have held each unit, model loading included. |
+
+`type` is `transcription`, `translation`, `language_detection` or `other`, which is a detection that shared the answer of an identical one still running. `device` is where the unit really decodes. No label holds a file name, path, title or language. Counters start again at 0 when the service restarts, which Prometheus expects.
+
+```yaml
+scrape_configs:
+  - job_name: holywhisper
+    authorization:
+      credentials: <API_KEY>  # leave authorization out when API_KEY isn't set
+    static_configs:
+      - targets: ["holywhisper:9000"]
+```
+
+`rate(holywhisper_unit_busy_seconds_total[5m])` is each unit's busy share, from 0 to 1.
+
 ### `POST /detect-language`
 
 Detect audio language with **High Priority**. All ingested audio is automatically standardized to **16kHz, mono, 16-bit PCM WAV** before entering the voting consensus, ensuring maximum compatibility across Intel iGPU/NPU and NVIDIA backends.
@@ -444,7 +469,7 @@ curl http://localhost:9000/help
 
 When configured via environment variables, the service supports API key authentication:
 
-- **`API_KEY`**: Secures transcription, language detection and status endpoints, and task history and detail when `ADMIN_API_KEY` isn't set.
+- **`API_KEY`**: Secures transcription, language detection, status and `/metrics` endpoints, and task history and detail when `ADMIN_API_KEY` isn't set.
 - **`ADMIN_API_KEY`**: Distinct administrative credential that must be set explicitly. Secures `/history`, `/system/history`, `/system/tasks/{task_id}` (in place of `API_KEY`), `/system/settings`, `/system/history/clear`, `/system/telemetry/clear`, `/system/cleanup`, and `/logs/download`. It does not fall back to `API_KEY`.
 - **On the dashboard**, type the keys in Settings. The page keeps them in its memory only, so type them again after a reload. With `API_KEY` set, the analytics report opens in a tab of its own and needs the dashboard's tab kept open.
 

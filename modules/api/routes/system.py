@@ -12,9 +12,9 @@ from fastapi.responses import HTMLResponse, JSONResponse
 
 from modules.api.support import request_utils as routes_utils
 from modules.api.support import security, status_view
-from modules.core import config, config_nemo, engine_registry, logging_setup, model_provisioning, source_offer, utils
+from modules.core import config, config_metrics, config_nemo, engine_registry, logging_setup, model_provisioning, source_offer, utils
 from modules.inference import scheduler
-from modules.monitoring import dashboard, history_manager, telemetry, telemetry_manager
+from modules.monitoring import dashboard, history_manager, prometheus, telemetry, telemetry_manager
 
 router = APIRouter(tags=["System"])
 logger = logging.getLogger(__name__)
@@ -98,6 +98,18 @@ def status():
 
     logger.debug("[System] Status check: %d active, %d queued", stats.get("active_sessions", 0), stats.get("queued_sessions", 0))
     return stats
+
+
+@router.get("/metrics")
+def metrics():
+    """
+    Prometheus Metrics
+    ---
+    Queue, job and unit counters in Prometheus's text format. 404 unless METRICS_ENABLED is on.
+    """
+    if not config_metrics.METRICS_ENABLED:
+        raise HTTPException(status_code=404)
+    return Response(content=prometheus.render(telemetry.get_minimal_stats()), media_type=prometheus.CONTENT_TYPE)
 
 
 def _normalize_status_aliases(stats: dict):
@@ -463,9 +475,10 @@ def help_endpoint(request: Request):
     """
     API Discovery
     """
+    off = set() if config_metrics.METRICS_ENABLED else {"/metrics"}
     return {
         "app": config.APP_NAME,
         "version": config.VERSION,
-        "endpoints": sorted(security.API_KEY_PROTECTED_PATHS | {"/dashboard", "/logs/download", "/settings"}),
+        "endpoints": sorted((security.API_KEY_PROTECTED_PATHS - off) | {"/dashboard", "/logs/download", "/settings"}),
         "docs": f"{request.base_url}docs",
     }

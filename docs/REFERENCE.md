@@ -473,6 +473,7 @@ The service is highly tunable via environment variables in `docker-compose.yml`.
 | **Security & Access Control** | | |
 | `API_KEY` / `WHISPER_API_KEY` | *(empty)* | Optional API key to authenticate transcription, language-ID, and telemetry API routes. |
 | `ADMIN_API_KEY` | *(empty)* | Distinct admin API key for `/system/settings`, log downloads, and telemetry purge. Must be set explicitly; does not fall back to `API_KEY`. |
+| `METRICS_ENABLED` | `false` | Serves queue, job and unit counters for Prometheus at [`GET /metrics`](API.md#get-metrics), behind `API_KEY` when that's set. |
 | `CORS_ORIGINS` | *(empty)* | Comma-separated list of allowed CORS origins (e.g. `http://localhost:3000`). |
 | `CORS_ALLOW_ALL` | `false` | Enables wildcard CORS (`*`). Defaults to `false` for cross-origin security. |
 
