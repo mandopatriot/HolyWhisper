@@ -193,7 +193,8 @@ def _stream_language_matches(stream: dict, target_language: str) -> bool:
     tag = str(stream.get("language") or "").lower()
     code = languages.supported_code(tag)
     if code:
-        return code == (languages.supported_code(target_language) or target_language[:2].lower())
+        wanted = languages.supported_code(target_language) or target_language[:2].lower()
+        return code == wanted or {code, wanted} == {"no", "nn"}  # two ways to write Norwegian, one spoken language
     return target_language[:2].lower() in tag
 
 

@@ -25,34 +25,21 @@ LANGUAGES = json.loads(
     '"ba": "Bashkir", "jw": "Javanese", "su": "Sundanese"}'
 )
 
-#: ISO 639-2 (three-letter) codes to the two-letter codes the engines accept. Both the
-#: bibliographic and terminological spellings appear in the wild -- Bazarr sends "fre" and
-#: "fra" for the same language -- so both map here.
-ISO_639_2_TO_1 = {
-    "eng": "en",
-    "fra": "fr",
-    "fre": "fr",
-    "deu": "de",
-    "ger": "de",
-    "spa": "es",
-    "por": "pt",
-    "ita": "it",
-    "nld": "nl",
-    "dut": "nl",
-    "rus": "ru",
-    "zho": "zh",
-    "chi": "zh",
-    "jpn": "ja",
-    "kor": "ko",
-}
-#: The other codes that their two letters don't find, or find in another language's code ("en" in "ben").
-ISO_639_2_TO_1.update(
+#: The other codes for a language Whisper has, to Whisper's own: every ISO 639-2 (three-letter) code, in both the
+#: bibliographic and the terminological spelling where they differ (Bazarr sends "fre" and "fra" for the same
+#: language), and "fil" for Tagalog. "nob" and "nb" are Bokmål, the usual written Norwegian, which Whisper calls "no".
+#: Javanese is "jw" in Whisper and "jv" in ISO.
+ISO_639_2_TO_1 = dict(
     pair.split(":")
     for pair in (
-        "tur:tr pol:pl swe:sv ind:id gre:el msa:ms may:ms ces:cs cze:cs rum:ro tam:ta tha:th bul:bg lit:lt mri:mi mao:mi mal:ml "
-        "wel:cy slk:sk slo:sk tel:te fas:fa per:fa lav:lv ben:bn slv:sl kan:kn est:et mac:mk baq:eu isl:is ice:is arm:hy mon:mn "
-        "bos:bs kaz:kk alb:sq mar:mr khm:km afr:af geo:ka bel:be snd:sd yid:yi lao:lo fao:fo hat:ht pus:ps tuk:tk mlt:mt ltz:lb "
-        "bur:my tib:bo tgl:tl fil:tl mlg:mg tat:tt lin:ln jav:jw"
+        "eng:en zho:zh chi:zh deu:de ger:de spa:es rus:ru kor:ko fra:fr fre:fr jpn:ja por:pt tur:tr pol:pl cat:ca nld:nl dut:nl "
+        "ara:ar swe:sv ita:it ind:id hin:hi fin:fi vie:vi heb:he ukr:uk ell:el gre:el msa:ms may:ms ces:cs cze:cs ron:ro rum:ro "
+        "dan:da hun:hu tam:ta nor:no nob:no nb:no tha:th urd:ur hrv:hr bul:bg lit:lt lat:la mri:mi mao:mi mal:ml cym:cy wel:cy "
+        "slk:sk slo:sk tel:te fas:fa per:fa lav:lv ben:bn srp:sr aze:az slv:sl kan:kn est:et mkd:mk mac:mk bre:br eus:eu baq:eu "
+        "isl:is ice:is hye:hy arm:hy nep:ne mon:mn bos:bs kaz:kk sqi:sq alb:sq swa:sw glg:gl mar:mr pan:pa sin:si khm:km sna:sn "
+        "yor:yo som:so afr:af oci:oc kat:ka geo:ka bel:be tgk:tg snd:sd guj:gu amh:am yid:yi lao:lo uzb:uz fao:fo hat:ht pus:ps "
+        "tuk:tk nno:nn mlt:mt san:sa ltz:lb mya:my bur:my bod:bo tib:bo tgl:tl fil:tl mlg:mg asm:as tat:tt lin:ln hau:ha bak:ba "
+        "jav:jw jv:jw sun:su"
     ).split()
 )
 

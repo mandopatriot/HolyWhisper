@@ -323,6 +323,12 @@ def test_select_audio_stream_index_finds_a_language_by_its_code():
     assert [_select_audio_stream_index(streams, lang) for lang in ("bn", "en", "de", "es-MX", "jpn", "tr")] == [0, 1, 2, 3, 4, 5]
 
 
+def test_select_audio_stream_index_takes_either_norwegian():
+    """Bokmål and Nynorsk are two ways to write what is spoken on the track."""
+    for tag, language in (("nob", "nb"), ("nor", "nob"), ("nno", "no"), ("nob", "nn")):
+        assert _select_audio_stream_index([{"index": 1, "language": "eng"}, {"index": 2, "language": tag}], language) == 2, (tag, language)
+
+
 def test_select_audio_stream_index_matches_whole_title_words():
     """A title that only contains one of the words is still the dialogue."""
     for title in ("The Commenters Cut", "Adagio", "Nondescript"):

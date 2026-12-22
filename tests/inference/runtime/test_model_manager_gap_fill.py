@@ -77,7 +77,7 @@ class TestFillLanguageGapsWiring:
             mock.patch.object(gap_filling.vad, "get_speech_timestamps", return_value=[{"start": 0.0, "end": 2.0}]),
             mock.patch.object(gap_filling.vad, "extract_slice_to_file", return_value="/tmp/slice.wav"),
             mock.patch.object(gap_filling.language_detection_core, "find_uncovered_speech_gaps", return_value=gaps),
-            mock.patch.object(gap_filling, "consume_transcription_segments", return_value=[]),
+            mock.patch.object(gap_filling, "segment_dicts", return_value=[]),
             mock.patch.object(gap_filling.os, "remove"),
         ):
             result = gap_filling.fill_language_gaps(

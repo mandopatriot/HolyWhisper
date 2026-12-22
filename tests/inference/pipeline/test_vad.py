@@ -66,7 +66,7 @@ def test_get_speech_timestamps_from_path(mock_vad_components):
 
     # Mock process execution for ffmpeg call when offset is used
     with mock.patch("modules.core.process_exec.run_capture"):
-        results = vad.get_speech_timestamps_from_path("test.wav", start_offset=5.0)
+        results = vad.get_speech_timestamps_from_path("test.wav", start_offset=5.0, duration=10.0)
 
         assert len(results) == 1
         assert results[0]["start"] == 5.0

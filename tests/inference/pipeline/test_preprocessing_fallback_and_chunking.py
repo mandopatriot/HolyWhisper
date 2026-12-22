@@ -42,7 +42,7 @@ class TestSeparateWithFallback:
         import errno as _errno
 
         mock_sep = mock.MagicMock()
-        mock_sep.separate.side_effect = OSError(_errno.ENOSPC, "No space")
+        mock_sep.separate.side_effect = OSError(_errno.ENOSPC, "No space", f"{preprocessing.CACHE_DIR}/vocal.wav")
 
         mock_fallback_sep = mock.MagicMock()
         mock_fallback_sep.separate.return_value = ["/persistent/vocal.wav"]
@@ -79,7 +79,7 @@ class TestSeparateWithFallback:
         import errno as _errno
 
         mock_sep = mock.MagicMock()
-        mock_sep.separate.side_effect = OSError(_errno.ENOSPC, "No space")
+        mock_sep.separate.side_effect = OSError(_errno.ENOSPC, "No space", f"{preprocessing.CACHE_DIR}/vocal.wav")
 
         mock_fallback_sep = mock.MagicMock()
         mock_fallback_sep.separate.return_value = ["/ok/vocal.wav"]
@@ -101,10 +101,10 @@ class TestSeparateWithFallback:
         import errno as _errno
 
         mock_sep = mock.MagicMock()
-        mock_sep.separate.side_effect = OSError(_errno.ENOSPC, "No space")
+        mock_sep.separate.side_effect = OSError(_errno.ENOSPC, "No space", f"{preprocessing.CACHE_DIR}/vocal.wav")
 
         mock_fallback_sep = mock.MagicMock()
-        mock_fallback_sep.separate.side_effect = OSError(_errno.ENOSPC, "No space")
+        mock_fallback_sep.separate.side_effect = OSError(_errno.ENOSPC, "No space", "/another/dir/vocal.wav")
         factory = mock.MagicMock(return_value=mock_fallback_sep)
 
         candidates = [str(preprocessing.CACHE_DIR), "/another/dir"]
@@ -112,10 +112,13 @@ class TestSeparateWithFallback:
             mock.patch("os.makedirs"),
             mock.patch("modules.inference.pipeline.preprocessing._candidate_output_dirs", return_value=candidates),
             mock.patch("modules.inference.pipeline.preprocessing.shutil.disk_usage", side_effect=OSError("stat failed")),
+            mock.patch("modules.inference.pipeline.preprocessing.helpers._with_room", side_effect=lambda dirs, _path: dirs),
         ):
             with pytest.raises(OSError) as exc_info:
                 preprocessing._separate_with_fallback(mock_sep, factory, "audio.wav")
         assert exc_info.value.args[0] == _errno.ENOSPC
+        factory.assert_called_once_with("/another/dir")
+        assert all(folder in str(exc_info.value) for folder in candidates)
 
     def test_preserves_chunk_duration_for_non_priority_preemption(self):
         """Non-priority separation should keep the configured chunk duration intact."""
@@ -255,7 +258,7 @@ def test_preprocess_audio_non_cpu_make_separator(prep_manager):
         mock_sep = mock.MagicMock()
         import errno
 
-        mock_sep.separate.side_effect = OSError(errno.ENOSPC, "No space")
+        mock_sep.separate.side_effect = OSError(errno.ENOSPC, "No space", "/dir1/vocal.wav")
         prep_manager._init_separator = mock.MagicMock(return_value=mock_sep)
 
         mock_ort = mock.MagicMock()

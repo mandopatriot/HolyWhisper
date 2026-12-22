@@ -94,7 +94,7 @@ test.describe("Dashboard user scenarios", () => {
 
     const [download] = await Promise.all([
       page.waitForEvent("download"),
-      page.click("a[href='/logs/download']"),
+      page.getByRole("button", { name: "Download Logs" }).click(),
     ]);
 
     expect(download.suggestedFilename()).toBe("whisper_pro.log");
