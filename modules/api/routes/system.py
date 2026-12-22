@@ -12,7 +12,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 
 from modules.api.support import request_utils as routes_utils
 from modules.api.support import security, status_view
-from modules.core import config, config_nemo, engine_registry, logging_setup, source_offer, utils
+from modules.core import config, config_nemo, engine_registry, logging_setup, model_provisioning, source_offer, utils
 from modules.inference import scheduler
 from modules.inference.runtime import model_manager
 from modules.monitoring import dashboard, history_manager, telemetry, telemetry_manager
@@ -64,6 +64,19 @@ def root(request: Request):
         "licence": source_offer.LICENCE,
         "dashboard": f"{request.base_url}dashboard",
     }
+
+
+@router.get("/health")
+async def health() -> JSONResponse:
+    """
+    Health Check
+    ---
+    200 while the server takes jobs, 503 when the models couldn't be downloaded. Needs no key, so it says nothing else.
+    """
+    # async: a plain def waits for one of the 40 threads that waiting transcriptions hold.
+    if model_provisioning.gave_up():
+        return JSONResponse(content={"status": "models_unavailable"}, status_code=503)
+    return JSONResponse(content={"status": "ok"})
 
 
 @router.get("/status")

@@ -20,6 +20,10 @@ Operationally, `/v1/audio/...` is treated as an OpenAI-compatible surface over t
 
 Health check and dashboard entry point. Returns JSON with service identity when called programmatically, or renders the HTML monitoring dashboard when accessed via browser (`Accept: text/html`).
 
+### `GET /health`
+
+For health checks, such as Docker's. Answers `200` with `{"status": "ok"}` while the server takes jobs, also while it still downloads models at startup. Answers `503` with `{"status": "models_unavailable"}` when that download failed, until a transcription works. Needs no key, starts no model work and isn't logged. The images and `docker-compose.yml` use it.
+
 ### `GET /status`
 
 Returns hardware pool status, active sessions, telemetry history, and version.

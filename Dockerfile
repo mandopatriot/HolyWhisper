@@ -37,6 +37,10 @@ ENV INTEL_OPENVINO_DIR=/opt/intel/openvino
 COPY --from=ffmpeg-bin /usr/local/ /usr/local/
 RUN ldconfig && ffmpeg -version && ffprobe -version
 
+# Every image inherits this. It asks whether the server takes jobs and does no model work.
+HEALTHCHECK --interval=30s --timeout=10s --retries=5 --start-period=60s \
+  CMD ["wget", "-qO", "/dev/null", "http://127.0.0.1:9000/health"]
+
 # The shared runtime tools (wget, gnupg, patchelf, ca-certificates, python3, python3-venv) and
 # /opt/venv are in the base image. build-essential and python3-dev stay out: each deps stage
 # installs and purges them within one RUN, so their bytes never reach a layer.

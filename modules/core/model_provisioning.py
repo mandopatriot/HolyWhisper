@@ -109,6 +109,9 @@ PROVISION_COMPLETE = threading.Event()
 # Set only once startup actually launches provisioning. The scheduler gate stays inert
 # unless this is set, so unit tests and embedded usage keep their existing behaviour.
 PROVISION_STARTED = threading.Event()
+#: Set by the first finished transcription. An engine fetches missing weights again when it loads, so
+#: a server whose startup download gave up can still work.
+TRANSCRIBED = threading.Event()
 _PROVISION_LOCK = threading.Lock()
 _STATE_LOCK = threading.Lock()
 PROGRESS = {"stage": "Idle", "percent": 0, "error": None}
@@ -123,6 +126,11 @@ def get_progress():
 def is_ready():
     """Return True once every required model is present and validated."""
     return MODEL_READY.is_set()
+
+
+def gave_up():
+    """Return True when the startup download failed and no transcription has worked since."""
+    return PROVISION_COMPLETE.is_set() and not MODEL_READY.is_set() and not TRANSCRIBED.is_set()
 
 
 def should_gate_tasks():

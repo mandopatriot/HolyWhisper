@@ -127,7 +127,7 @@ if __name__ != "__mp_main__":
         client_ip = request.headers.get("X-Forwarded-For", request.client.host if request.client else "127.0.0.1")
         body_log, params_log, ct_log = _optional_request_log_suffixes(request)
 
-        log_func = logger.debug if request.url.path in ("/status", "/") else logger.info
+        log_func = logger.debug if request.url.path in ("/status", "/health", "/") else logger.info
         log_func(">>> %s %s [Source: %s]%s%s%s", request.method, request.url.path, client_ip, body_log, params_log, ct_log)
         return log_func
 

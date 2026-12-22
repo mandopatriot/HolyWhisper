@@ -149,13 +149,13 @@ class IgnoreSpecificWarnings(logging.Filter):
 
 class WerkzeugStatusFilter(logging.Filter):
     """
-    Demotes repetitive /status polling access logs to DEBUG level.
+    Demotes repetitive /status and /health polling access logs to DEBUG level.
     """
 
     def filter(self, record):
-        """Change log level for /status requests."""
+        """Change log level for /status and /health requests."""
         msg = record.getMessage()
-        if "GET /status " in msg:
+        if "GET /status " in msg or "GET /health " in msg:
             # If not in debug mode, just drop the record entirely to stop spam
             if logging.getLogger().level > logging.DEBUG:
                 return False
