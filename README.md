@@ -13,6 +13,14 @@ OpenAI `/v1/audio/transcriptions` API.
 HolyWhisper builds on [Whisper Pro ASR](https://github.com/ventura8/Whisper-Pro-ASR) by
 Sergiu Alexandrescu, and the full history of both is kept here.
 
+<p>
+<a href="docs/assets/dashboard-active.png"><img src="docs/assets/dashboard-active.png" width="32%" alt="The dashboard with a film being transcribed: its progress, its speed, the time left and the graphics card it runs on"></a>
+<a href="docs/assets/dashboard-history.png"><img src="docs/assets/dashboard-history.png" width="32%" alt="The history: finished jobs with their length, the time they took and their subtitles to download"></a>
+<a href="docs/assets/dashboard-charts.png"><img src="docs/assets/dashboard-charts.png" width="32%" alt="The charts: the processor's load over the last ten minutes"></a>
+</p>
+
+A running job, the history and the charts. Click one to see it full size.
+
 ## Highlights
 
 - **Subtitles timed from the words.** Each cue starts on its first spoken word, and long lines
