@@ -9,7 +9,7 @@ import importlib
 import logging
 import os
 
-from modules.core import job_temp
+from modules.core import intel_gpu, job_temp
 from modules.core.config_helpers import (
     calculate_cpu_parallel_limit,
     detect_hardware,
@@ -111,17 +111,11 @@ logger.debug("Performing hardware detection...")
 _DETECTED_DEVICE, _DETECTED_PREP_DEVICE, _DETECTED_COMPUTE = detect_hardware(MAX_CUDA, MAX_GPU, MAX_NPU, MAX_AMD, HARDWARE_UNITS)
 
 # --- [DEVICE ASSIGNMENT] ---
-if ASR_DEVICE_ENV == "AUTO":
-    DEVICE = _DETECTED_DEVICE
-else:
-    DEVICE = ASR_DEVICE_ENV
+DEVICE = intel_gpu.usable_device(ASR_DEVICE_ENV, _DETECTED_DEVICE)
 
 ASR_PREPROCESS_DEVICE_ENV = os.environ.get("ASR_PREPROCESS_DEVICE", "AUTO").upper()
 ACCELERATED_PREPROCESS_DEVICES = frozenset({"CUDA", "GPU", "NPU", "OPENVINO", "AMD"})
-if ASR_PREPROCESS_DEVICE_ENV == "AUTO":
-    PREPROCESS_DEVICE = _DETECTED_PREP_DEVICE
-else:
-    PREPROCESS_DEVICE = ASR_PREPROCESS_DEVICE_ENV
+PREPROCESS_DEVICE = intel_gpu.usable_device(ASR_PREPROCESS_DEVICE_ENV, _DETECTED_PREP_DEVICE)
 
 # Initializing an OpenVINO GPU/NPU (Level-Zero/OpenCL) context in the same
 # process as an already-active CUDA context has been observed to crash/hang
