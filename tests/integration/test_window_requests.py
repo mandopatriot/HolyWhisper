@@ -9,6 +9,7 @@ import threading
 import time
 import wave
 from types import SimpleNamespace
+from unittest import mock
 
 import pytest
 
@@ -259,31 +260,47 @@ def test_a_probe_that_hangs_is_ended(server, media, monkeypatch):
     assert (answer.status_code, answer.json()) == (404, NOT_ANSWERING)
 
 
-def test_a_cut_that_gets_on_is_waited_for_and_one_that_stops_is_not(server, media, disk, monkeypatch):
-    """The patience counts from the last progress, not from the start. A cut given up on ends itself, and its file goes.
+@pytest.mark.usefixtures("disk")
+def test_a_slow_folder_that_gets_on_is_waited_for(server, media, monkeypatch):
+    """The patience counts from the last sign of progress: an answer from ffprobe, or any step of the cut, however small."""
+    run_capture, run_stream = process_exec.run_capture, process_exec.run_stream
+
+    def _slow_probe(*args, **kwargs):
+        time.sleep(0.6)
+        return run_capture(*args, **kwargs)
+
+    def _slow_cut(command, timeout, on_line):
+        for step in range(5):
+            time.sleep(0.3)
+            on_line(f"out_time_ms={step}\n")
+        return run_stream(command, timeout, on_line)
+
+    monkeypatch.setattr(process_exec, "run_capture", _slow_probe)
+    assert server.ask(media / "Film é.mkv", **WINDOW).status_code == 200
+    monkeypatch.setattr(process_exec, "run_capture", run_capture)
+    monkeypatch.setattr(process_exec, "run_stream", _slow_cut)
+    assert server.ask(media / "Film é.mkv", **WINDOW).status_code == 200
+
+
+def test_a_cut_that_stops_is_given_up(server, media, disk, monkeypatch):
+    """ffmpeg goes on naming the place it's at. A cut given up on ends itself, and its file goes.
 
     Until then its folder's windows are refused at once, and those of the other folders are served.
     """
-    cut_to_wav, ended, stuck, cuts = utils.cut_to_wav, threading.Event(), threading.Event(), []
+    run_stream, ended, answers_again, cuts = process_exec.run_stream, threading.Event(), threading.Event(), []
 
-    def _slow(*args, yield_cb, **kwargs):
-        for _ in range(6):
-            time.sleep(0.3)
-            yield_cb()
-        return cut_to_wav(*args, yield_cb=yield_cb, **kwargs)
+    def _stuck(command, timeout, on_line):
+        if str(media) not in " ".join(command):
+            return run_stream(command, timeout, on_line)
+        cuts.append(command)
+        try:
+            while not answers_again.wait(0.1):
+                on_line("out_time_ms=5\n")
+            return run_stream(command, timeout, on_line)
+        finally:
+            ended.set()
 
-    def _stuck(film, *args, yield_cb, **kwargs):
-        if film == disk:
-            return cut_to_wav(film, *args, yield_cb=yield_cb, **kwargs)
-        cuts.append(film)
-        stuck.wait(20)
-        assert cut_to_wav(film, *args, yield_cb=yield_cb, **kwargs) is None
-        ended.set()
-        return None
-
-    monkeypatch.setattr(utils, "cut_to_wav", _slow)
-    assert server.ask(media / "Film é.mkv", **WINDOW).status_code == 200
-    monkeypatch.setattr(utils, "cut_to_wav", _stuck)
+    monkeypatch.setattr(process_exec, "run_stream", _stuck)
     films = [media / season / "Film é.mkv" for season in ("Season 1", "Season 2", "Season 3")]
     for film in films:
         film.parent.mkdir()
@@ -292,20 +309,16 @@ def test_a_cut_that_gets_on_is_waited_for_and_one_that_stops_is_not(server, medi
     assert [(answer.status_code, answer.json()) for answer in answers] == [(404, NOT_ANSWERING)] * 3
     assert len(cuts) == 1
     assert server.ask(disk, **WINDOW).status_code == 200
-    stuck.set()
+    answers_again.set()
     assert ended.wait(20)
-    assert not list(server.temp.iterdir())
+    assert poll_until(lambda: not list(server.temp.iterdir()))
 
 
 @pytest.mark.parametrize(
-    ("reason", "status", "body"),
-    [
-        ("Input/output error", 404, NOT_ANSWERING),
-        ("Stale file handle", 404, NOT_ANSWERING),
-        ("Invalid data found when processing input", 200, None),
-    ],
+    ("reason", "refusal"),
+    [("Input/output error", NOT_ANSWERING), ("Stale file handle", NOT_ANSWERING), ("Invalid data found when processing input", None)],
 )
-def test_a_read_error_halfway_refuses_the_window(server, media, monkeypatch, reason, status, body):
+def test_a_read_error_halfway_refuses_the_window(server, media, monkeypatch, reason, refusal):
     """ffmpeg takes it for the film's end, fills the rest with silence and exits with 0. A damaged film is served, as before."""
     run_stream = process_exec.run_stream
 
@@ -316,16 +329,18 @@ def test_a_read_error_halfway_refuses_the_window(server, media, monkeypatch, rea
 
     monkeypatch.setattr(process_exec, "run_stream", _failing)
     answer = server.ask(media / "Film é.mkv", output="json", **WINDOW)
-    assert (answer.status_code, body or answer.json()) == (status, answer.json())
-    assert len(server.heard) == (status == 200)
+    assert answer.status_code == (404 if refusal else 200)
+    assert answer.json() == (refusal or answer.json())
+    assert len(server.heard) == (refusal is None)
     assert not list(server.temp.iterdir())
 
 
 def test_a_film_ffmpeg_cannot_cut_is_refused(server, media, monkeypatch):
-    """With the answer an upload ffmpeg can't convert gets."""
-    monkeypatch.setattr(utils, "cut_to_wav", lambda *_, **__: None)
+    """With the answer an upload ffmpeg can't convert gets, and no file stays."""
+    monkeypatch.setattr(process_exec, "run_stream", mock.Mock(side_effect=process_exec.CommandExecutionError(["ffmpeg"], 1)))
     answer = server.ask(media / "Film é.mkv", **WINDOW)
     assert (answer.status_code, answer.json()) == (400, {"error": "FFmpeg conversion failed - invalid media format"})
+    assert not list(server.temp.iterdir())
 
 
 def test_the_cut_is_full_band_pcm(media):

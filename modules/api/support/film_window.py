@@ -15,11 +15,12 @@ import logging
 import math
 import os
 import re
+import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from decimal import Decimal
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 from typing import Callable, Optional
 
 import anyio
@@ -31,11 +32,11 @@ from modules.api.support import request_utils as routes_utils
 from modules.api.support.client_errors import ClientError
 from modules.api.support.local_path import FolderNotAnsweringError, approved_folder, ask_folder
 from modules.api.support.path_window import PathWindow
-from modules.core import process_exec, utils, utils_helpers
+from modules.core import config, process_exec, utils, utils_helpers
 
 logger = logging.getLogger(__name__)
 
-#: Reading the film may take this long, as in the folder check, and so may every 5% of the cut.
+#: Reading the film may take this long, as in the folder check, for each ffprobe, and for the cut without getting further.
 _PATIENCE_SEC = 30.0
 #: Cuts at the same moment.
 _AT_ONCE = anyio.CapacityLimiter(4)
@@ -185,46 +186,65 @@ def _unreadable(reason: str = "not_readable") -> ClientError:
 
 def cut(film: str, wanted: PathWindow, read: Optional[_Read] = None) -> WindowCut:
     """The wanted window of the film as a WAV of exactly that length, with an end past the film's moved back to it."""
-    read, facts = read or _Read("", film), _facts(film)
+    read = read or _Read("", film)
+    probe = functools.partial(_probe, film, read)
+    facts = _facts(film, probe)
     track = _track(facts, wanted.audio_stream)
-    window = wanted.cut_to(_film_end_ms(film, facts, wanted))
-    seek_ms = _seek_ms(film, window.start_ms)
+    window = wanted.cut_to(_film_end_ms(probe, facts, wanted))
+    seek_ms = _seek_ms(probe, window.start_ms)
     seek = ["-ss", f"{seek_ms / 1000:.3f}"] if seek_ms else []
-    track_graph = _TRACK_GRAPH.format(index=track["index"], layout=_layout(film, track, window))
+    track_graph = _TRACK_GRAPH.format(index=track["index"], layout=_layout(probe, track, window))
     clock_graph = _CLOCK_GRAPH.format(first=(window.start_ms - seek_ms) * 48)
-    try:
-        wav = utils.cut_to_wav(
-            film,
-            (window.end_ms - window.start_ms) / 1000,
-            # Without -seek_timestamp, ffmpeg counts from the file's first timestamp instead of from zero.
-            input_flags=["-seek_timestamp", "1", *seek],
-            output_flags=["-filter_complex", track_graph, "-filter_complex", clock_graph, "-map", "[window]"],
-            yield_cb=read.beat,  # when ffmpeg starts, and after every 5%
-        )
-    except utils_helpers.SourceReadError as exc:  # the rest of the window would be silence
-        raise _unreadable("folder_not_answering") from exc
-    if not wav:
-        raise ClientError("FFmpeg conversion failed - invalid media format")
-    result = WindowCut(wav)
+    # Without -seek_timestamp, ffmpeg counts from the file's first timestamp instead of from zero.
+    arguments = ["-seek_timestamp", "1", *seek, "-i", film, "-filter_complex", track_graph, "-filter_complex", clock_graph]
+    result = WindowCut(_to_wav([*arguments, "-map", "[window]"], (window.end_ms - window.start_ms) / 1000, read))
     result.original_filename = os.path.basename(film)
     result.answer = {**vars(window), "file_size": int(facts["format"]["size"])}
     return result
 
 
-def _facts(film: str) -> dict:
+def _to_wav(arguments: list[str], seconds: float, read: _Read) -> str:
+    """ffmpeg's WAV of that length. A failure leaves no file."""
+    threads, places = str(config.FFMPEG_THREADS), set()
+    command = ["ffmpeg", "-y", "-loglevel", "error", "-progress", "pipe:1", "-threads", threads, "-filter_threads", threads]
+    command += ["-err_detect", "ignore_err", "-fflags", "+genpts+discardcorrupt", *arguments, "-c:a", "pcm_s16le", "-t", f"{seconds:.3f}"]
+
+    def _on_line(line: str) -> None:
+        utils_helpers.stop_on_read_error(line)
+        if line.startswith("out_time_ms=") and line not in places:  # ffmpeg names the same place again and again while it hangs
+            places.add(line)
+            read.beat()
+
+    # Room for eight channels, the most a film's track has.
+    folder = config.get_temp_dir(required_bytes=int(seconds * 48000 * 2 * 8))
+    with tempfile.NamedTemporaryFile(suffix=".wav", delete=False, dir=folder) as file:
+        wav = utils.track_file(file.name)
+    try:
+        process_exec.run_stream([*command, wav], max(300.0, seconds * 5), _on_line)
+        read.beat()
+        return wav
+    except RuntimeError as exc:
+        Path(wav).unlink(missing_ok=True)
+        if isinstance(exc, utils_helpers.SourceReadError):  # the rest of the window would be silence
+            raise _unreadable("folder_not_answering") from exc
+        raise ClientError("FFmpeg conversion failed - invalid media format") from exc
+
+
+def _facts(film: str, probe: Callable[..., str]) -> dict:
     """What ffprobe says about the film."""
-    found = os.path.isfile(film) and _probe(film, "-show_entries", _FACTS, "-of", "json")
+    found = os.path.isfile(film) and probe("-show_entries", _FACTS, "-of", "json")
     if not found:
         raise _unreadable()
     return json.loads(found)
 
 
-def _probe(film: str, *arguments: str) -> str:
+def _probe(film: str, read: _Read, *arguments: str) -> str:
     """ffprobe's answer, empty when it can't read the film."""
     try:
         result = process_exec.run_capture(["ffprobe", "-v", "error", *arguments, film], timeout=_PATIENCE_SEC)
     except process_exec.CommandTimeoutError as exc:
         raise _unreadable("folder_not_answering") from exc
+    read.beat()
     return result.stdout if result.returncode == 0 else ""
 
 
@@ -236,7 +256,7 @@ def _track(facts: dict, audio_stream: int) -> dict:
     return tracks[audio_stream]
 
 
-def _film_end_ms(film: str, facts: dict, wanted: PathWindow) -> int:
+def _film_end_ms(probe: Callable[..., str], facts: dict, wanted: PathWindow) -> int:
     """Where the film ends, rounded up: a client that knows the length rounded down refuses an earlier end.
 
     That's the length in the header, as the client reads it. Some files count it from their first timestamp
@@ -246,7 +266,7 @@ def _film_end_ms(film: str, facts: dict, wanted: PathWindow) -> int:
     if wanted.end_ms <= header_ms:
         return header_ms
     first, last = max(wanted.start_ms, header_ms - 10_000) / 1000, wanted.end_ms / 1000 + 10
-    packets = _probe(film, "-read_intervals", f"{first}%{last}", "-show_entries", "packet=pts_time,duration_time", "-of", "csv=p=0")
+    packets = probe("-read_intervals", f"{first}%{last}", "-show_entries", "packet=pts_time,duration_time", "-of", "csv=p=0")
     return max([header_ms, *(_whole_ms(*re.findall(r"[0-9.]+", packet)[:2]) for packet in packets.splitlines())])
 
 
@@ -255,20 +275,20 @@ def _whole_ms(*seconds: str) -> int:
     return math.ceil(sum(map(Decimal, seconds)) * 1000)
 
 
-def _seek_ms(film: str, start_ms: int) -> int:
+def _seek_ms(probe: Callable[..., str], start_ms: int) -> int:
     """Where ffmpeg jumps to before it decodes. It jumps to a picture, and past the place when the film's first one is later.
 
     Then the decode begins with the file, as sound before the picture would be lost.
     """
     place_ms = max(0, start_ms - _RUN_UP_MS)
-    packet = _probe(film, "-read_intervals", f"{place_ms / 1000}%+#1", "-show_entries", "packet=pts_time,dts_time", "-of", "csv=p=0")
+    packet = probe("-read_intervals", f"{place_ms / 1000}%+#1", "-show_entries", "packet=pts_time,dts_time", "-of", "csv=p=0")
     landed = [float(seconds) * 1000 for seconds in re.findall(r"[0-9.]+", packet)]
     return place_ms if landed and min(landed) <= place_ms else 0
 
 
-def _layout(film: str, track: dict, window: PathWindow) -> str:
+def _layout(probe: Callable[..., str], track: dict, window: PathWindow) -> str:
     """The track's channels at the window's start, as they can change on the way."""
     first, last = max(0, window.start_ms - 1000) / 1000, window.start_ms / 1000 + 1
     place = ["-select_streams", f"a:{window.audio_stream}", "-read_intervals", f"{first}%{last}"]
-    found = _probe(film, *place, "-show_entries", "frame=channel_layout", "-of", "csv=p=0").replace(",", "").split("\n")
+    found = probe(*place, "-show_entries", "frame=channel_layout", "-of", "csv=p=0").replace(",", "").split("\n")
     return [layout for layout in ("stereo", track.get("channel_layout"), *found) if layout and layout != "unknown"][-1]

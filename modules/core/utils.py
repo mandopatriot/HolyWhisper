@@ -388,13 +388,6 @@ def prepare_for_uvr(source_path, yield_cb=None, input_flags=None):
     )
 
 
-def cut_to_wav(source_path, seconds, *, input_flags, output_flags, yield_cb=None):
-    """``seconds`` of ``source_path`` as 48 kHz PCM WAV, not normalized. The flags choose the place, the track and the channels."""
-    flags = [*output_flags, "-vn", "-acodec", "pcm_s16le", "-t", f"{seconds:.3f}"]
-    # Room for eight channels, the most a film's track has.
-    return _convert_base(source_path, flags, 48000, 8, "Window", yield_cb=yield_cb, input_flags=input_flags, normalization_filters="")
-
-
 def _convert_base(
     source_path,
     flags,
@@ -412,7 +405,7 @@ def _convert_base(
     if not _validate_source_path_for_conversion(source_path, tag):
         return None
 
-    duration = _output_seconds(source_path, flags)
+    duration = get_audio_duration(source_path)
     # The file name stays at DEBUG, out of the INFO log.
     logger.debug("[%s] Stream analysis source: %s", tag, os.path.basename(source_path))
     logger.info("[%s] Stream analysis: %s", tag, format_duration(duration))
@@ -447,11 +440,6 @@ def _convert_base(
         return _convert_base(source_path, flags, rate, channels, tag, **kwargs, normalization_filters=normalization_filters)
     finally:
         setattr(THREAD_CONTEXT, "convert_on_disk", prior)
-
-
-def _output_seconds(source_path, flags) -> float:
-    """How long the output gets: as long as the flags' ``-t`` says, else as the source is."""
-    return float(flags[flags.index("-t") + 1]) if "-t" in flags else get_audio_duration(source_path)
 
 
 def _out_of_space(err) -> bool:
@@ -514,7 +502,7 @@ def _run_ffmpeg_standardization(
         "standard_ffmpeg_cond": STANDARD_FFMPEG_COND,
         "standard_ffmpeg_state": STANDARD_FFMPEG_STATE,
         "standard_audio_flags": STANDARD_AUDIO_FLAGS,
-        "standard_normalization_filters": STANDARD_NORMALIZATION_FILTERS if normalization_filters is None else normalization_filters,
+        "standard_normalization_filters": normalization_filters or STANDARD_NORMALIZATION_FILTERS,
         "format_duration": format_duration,
     }
     run_ffmpeg_standardization(
