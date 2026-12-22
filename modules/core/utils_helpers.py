@@ -138,7 +138,8 @@ def _build_ffmpeg_standardization_cmd(
     if stream_index is not None:
         output_args.extend(["-map", f"0:{stream_index}"])
     af_value = _audio_filters(delay_filter, centre, standard_normalization_filters)
-    command.extend(input_args + output_args + flags + ["-af", af_value, output_path])
+    # Without a filter there is no -af: ffmpeg refuses one next to a -filter_complex, which film_window's flags have.
+    command.extend(input_args + output_args + flags + (["-af", af_value] if af_value else []) + [output_path])
     return command
 
 

@@ -401,7 +401,7 @@ def cleanup_files(*args):
 def handle_error(err, context="ASR"):
     """Centralized error handling for routes: ``(message, status)`` for the JSON error body.
 
-    A :class:`ClientError` is the caller's mistake: 400 with its own message, which says what to fix.
+    A :class:`ClientError` is the caller's mistake: its own status, 400 as a rule, and its message, which says what to fix.
     Anything else, a library's ``ValueError`` included, is 404 (``FileNotFoundError``) or 500 with a
     generic message and an error id,
     logged under that id (:func:`generic_error`: a 500 at ERROR with its traceback, a 404 at
@@ -410,7 +410,7 @@ def handle_error(err, context="ASR"):
     """
     if isinstance(err, ClientError):
         logger.warning("[%s] Invalid parameter: %s", context, err)
-        return str(err), 400
+        return str(err), err.status_code
     if isinstance(err, utils_helpers.SourceReadError):
         logger.warning("[%s] %s", context, err)
         return err.ANSWER
