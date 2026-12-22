@@ -254,7 +254,7 @@ function _buildHistoryCardData(h, i) {
         safeFilename: escapeHtml(_resolveHistoryFilename(h)),
         isAsrLike,
         finalSrt,
-        speed: _historySpeedText(h),
+        speedTag: _historySpeedTag(h),
         statusMeta,
         langBadge: _historyLanguageBadge(result),
         typeIcon: isAsrLike ? 'record_voice_over' : 'translate',
@@ -294,6 +294,18 @@ function _warnIfMissingHistoryText(result, id, item) {
     }
 }
 
+// Failed or cancelled: how far the job got isn't known, so the film's whole length says nothing about its speed.
+function _historyEndedEarly(status) {
+    return ['failed', 'cancelled'].includes(normalizeStatus(status));
+}
+
+function _historySpeedTag(h) {
+    if (_historyEndedEarly(h.status)) {
+        return '';
+    }
+    return `<span class="meta-tag" title="Transcription Speed"><span class="material-icons-sharp" style="font-size:12px">speed</span>Speed: ${_historySpeedText(h)}</span>`;
+}
+
 function _historySpeedText(h) {
     const elapsed = h.active_elapsed_sec || h.total_elapsed_sec;
     if (h.video_duration > 0 && elapsed > 0) {
@@ -303,8 +315,7 @@ function _historySpeedText(h) {
 }
 
 function _historyStatusMeta(status) {
-    const isFailed = ['failed', 'cancelled'].includes(normalizeStatus(status));
-    if (isFailed) {
+    if (_historyEndedEarly(status)) {
         return {
             statusClass: 'badge-failed',
             statusLabel: normalizeStatus(status) === 'cancelled' ? 'Cancelled' : 'Failed',
@@ -465,7 +476,7 @@ function _renderHistoryCardHtml(card) {
                         <span class="meta-tag"><span class="material-icons-sharp" style="font-size:12px">movie</span>${formatDur(card.h.video_duration)}</span>
                         <span class="meta-tag" title="Processing Time"><span class="material-icons-sharp" style="font-size:12px">timer</span>Took: ${formatDur(card.processingDuration)}</span>
                         <span class="meta-tag" title="Queue Time"><span class="material-icons-sharp" style="font-size:12px">hourglass_empty</span>Queue: ${formatDur(card.queueDuration)}</span>
-                        <span class="meta-tag" title="Transcription Speed"><span class="material-icons-sharp" style="font-size:12px">speed</span>Speed: ${card.speed}</span>
+                        ${card.speedTag}
                         ${card.hwTag}
                         <span class="meta-tag" title="Processed Segments"><span class="material-icons-sharp" style="font-size:12px">segment</span>Segments: ${card.segmentsCount}</span>
                     </div>

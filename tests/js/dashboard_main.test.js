@@ -707,6 +707,20 @@ describe("main.js", () => {
     expect(html).not.toContain("Unknown Media");
   });
 
+  it("shows no speed for a cancelled or failed job, whose film was never worked through", () => {
+    const job = { type: "Transcription", completed_at: "now", video_duration: 1987, active_elapsed_sec: 7, result: {}, logs: [] };
+    const cardOf = (status) => {
+      evalInContext(context, `fullTaskHistory = ${JSON.stringify([{ ...job, task_id: status, filename: "film.mkv", status }])}`);
+      context.renderHistory();
+      return dom.window.document.getElementById("history-list").textContent;
+    };
+    expect(cardOf("completed")).toContain("Speed: 283.9x");
+    for (const status of ["cancelled", "failed"]) {
+      expect(cardOf(status)).toContain("Took:");
+      expect(cardOf(status)).not.toContain("Speed");
+    }
+  });
+
   it("renders failed history error payload and execution logs", () => {
     evalInContext(
       context,
