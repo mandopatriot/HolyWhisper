@@ -307,7 +307,7 @@ Since 2026-12-15, `404` and `500` bodies carry no exception text: it could name 
 
 ### `GET /analytics`
 
-Returns cumulative and daily breakdown of task counts and durations separated by category (`asr`, `detectlang`, and `audio`). When accessed via browser (`Accept: text/html`), renders a dedicated analytics dashboard with interactive charts and an **Export Data** action that downloads the currently rendered analytics payload as JSON.
+Returns cumulative and daily breakdown of task counts and durations separated by category (`asr`, `detectlang`, and `audio`). Only completed jobs count, not failed or cancelled ones. When accessed via browser (`Accept: text/html`), renders a dedicated analytics dashboard with interactive charts and an **Export Data** action that downloads the currently rendered analytics payload as JSON.
 
 ```bash
 # JSON response

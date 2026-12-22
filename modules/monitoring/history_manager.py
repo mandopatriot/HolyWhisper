@@ -315,8 +315,10 @@ def _ensure_daily_categories(day_data: Dict[str, Any]) -> None:
 
 def update_analytics(task_data: Dict[str, Any]) -> None:
     """
-    Updates the persistent analytics stats with a completed task's duration.
+    Updates the persistent analytics stats with a completed task's duration. A failed or cancelled one isn't counted.
     """
+    if task_data.get("status", "completed") != "completed":
+        return
     try:
         ensure_analytics_loaded()
         module = sys.modules[__name__]
