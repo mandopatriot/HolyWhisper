@@ -121,15 +121,20 @@ jobs:
             cat "$pins.md" >> /tmp/pip-audit.md 2>/dev/null || true
           done
           echo "$rc" > /tmp/pip-audit.rc
-          # The pillow ignore above lasts until a fixed release exists. Once the newest pillow passes the audit without
-          # it, report.sh puts this note in the report and opens the rolling issue, though this audit still passes.
-          latest=$(curl -fsS --max-time 20 https://pypi.org/pypi/pillow/json \
-            | python3 -c 'import json,sys; print(json.load(sys.stdin)["info"]["version"])' || true)
-          echo "pillow==$latest" > /tmp/pillow-latest.txt
-          if [ -n "$latest" ] && /tmp/pip-audit/bin/pip-audit --no-deps --disable-pip --progress-spinner off -r /tmp/pillow-latest.txt; then
-            note="pillow $latest has the fix: drop the GHSA-rr9w-vmjp-9cg9 ignore in tests/run_suite.sh and security-scan.yml."
-            echo "$note" > /tmp/pip-audit-note.md
-          fi
+          # The pillow ignore above lasts until a fixed release exists. The locked pillow is audited again without it:
+          # once this advisory lists a fix, or if that check fails, the note goes in the report (report.sh).
+          grep -h '^pillow==' /tmp/poetry-pins-1.txt > /tmp/pillow.txt || true
+          /tmp/pip-audit/bin/pip-audit --no-deps --disable-pip --progress-spinner off -r /tmp/pillow.txt -f json -o /tmp/pillow.json || true
+          python3 - > /tmp/pip-audit-note.md <<'PY'
+          import json
+          ignored = {"GHSA-rr9w-vmjp-9cg9", "CVE-2026-137940"}
+          try:
+              found = json.load(open("/tmp/pillow.json"))["dependencies"][0]["vulns"]
+              if not any(ignored & {v["id"], *v["aliases"]} and not v["fix_versions"] for v in found):
+                  print("pillow has a fix: drop the GHSA-rr9w-vmjp-9cg9 ignore in tests/run_suite.sh and security-scan.yml.")
+          except (OSError, ValueError, LookupError):
+              print("Could not check whether pillow has a fix for GHSA-rr9w-vmjp-9cg9, which pip-audit ignores.")
+          PY
 
       - name: The tools run (pull requests)
         # The scan steps record each tool's exit code instead of failing, so a tool that can't import (a missing
