@@ -17,20 +17,17 @@ The scheduler uses queued waiting and cooperative yielding under contention. Tun
 | Setting | Value | Reason |
 | --------- | ------- | -------- |
 | Quantization | INT8 | Best accuracy |
-| Batch Size | 1 | Safe for all systems |
 | Beam Size | 5 | Highest accuracy (Max 4 if NPU load fails) |
 
 ## Profiles
 
-| Goal | Batch | Beam | OpenVINO Mode | Notes |
-| ------ | ------- | ------ | --------------- | ------- |
-| **Quality** | 1-2 | 5 | `LATENCY` | Default, ~0.65x realtime |
-| **Speed** | 4-8 | 1 | `THROUGHPUT` | Fastest, lower accuracy |
-| **Low RAM** | 1 | 1 | `LATENCY` | For <16GB systems |
+| Goal | Beam | OpenVINO Mode | Notes |
+| ------ | ------ | --------------- | ------- |
+| **Quality** | 5 | `LATENCY` | Default, ~0.65x realtime |
+| **Speed** | 1 | `THROUGHPUT` | Fastest, lower accuracy |
+| **Low RAM** | 1 | `LATENCY` | For <16GB systems |
 
 > [!NOTE]
-> The OpenVINO mode and stream count are now automatically optimized based on your `ASR_BATCH_SIZE`. You can manually override them using `OV_PERFORMANCE_HINT` and `OV_NUM_STREAMS`.
->
 > UVR preprocessing uses a dedicated OpenVINO configuration for stability under mixed GPU/NPU detect-language bursts:
 >
 > - OpenVINO UVR sessions are pinned to `num_streams=1`.
@@ -62,7 +59,7 @@ Then rebuild: `docker compose up -d --build`
 
 | Issue | Fix |
 | ------- | ----- |
-| NPU preprocessing fails or hangs | Use `ASR_PREPROCESS_DEVICE=CPU`, or reduce `UVR_CHUNK_DURATION` so each separation pass fits the NPU's static-shape memory budget. `ASR_BEAM_SIZE` and `ASR_BATCH_SIZE` are decoder settings and do not affect UVR. The NPU is not an ASR execution target. |
+| NPU preprocessing fails or hangs | Use `ASR_PREPROCESS_DEVICE=CPU`, or reduce `UVR_CHUNK_DURATION` so each separation pass fits the NPU's static-shape memory budget. `ASR_BEAM_SIZE` is a decoder setting and does not affect UVR. The NPU is not an ASR execution target. |
 | Model load fails | Reduce `ASR_BEAM_SIZE` to 4 |
 | Build fails | Check disk space/RAM (~17GB needed) |
 | Slow first run | Normal — OpenVINO compilation for Intel GPU/NPU preprocessing can take 2–5 min |
@@ -115,38 +112,6 @@ When set to a positive value (in seconds), models remain warm in memory after th
 
 When `MODEL_IDLE_TIMEOUT > 0`, it takes precedence over `AGGRESSIVE_OFFLOAD`.
 
-## WhisperX Worker Deadline
-
-WhisperX runs in its own process (it pins an older torch/transformers stack than the rest
-of the app). A call across that boundary has a finite deadline, so a wedged worker cannot
-hold the channel lock forever -- on expiry the channel shuts the worker down and the next
-call respawns it.
-
-| Variable | Default | Purpose |
-| :--- | :--- | :--- |
-| `WHISPERX_WORKER_CALL_TIMEOUT_SEC` | `1800` | Deadline for one worker call (transcription, alignment, or diarization). |
-
-Setting `WHISPERX_WORKER_CALL_TIMEOUT_SEC=0` **disables the deadline entirely**: the channel
-then waits indefinitely for the worker while holding the lock that serialises every WhisperX
-call, so one wedged worker stops all diarization for the life of the process rather than
-being replaced. Keep a non-zero value in production. Raise it instead of clearing it when a
-legitimate call is being cut short -- a multi-hour CPU-only alignment can exceed 1800s, and
-the symptom is a call that dies at exactly the deadline.
-| `WHISPERX_WORKER_LOCK_WARN_SEC` | `5` | Log a warning when a caller blocks this long waiting for serialized worker access. |
-
-**Raise it for long media on a CPU-only image.** 1800s is comfortable for a feature-length
-file on CUDA, where the measured long-form RTF is 0.0134 -- about 16 seconds of compute for
-a 20-minute clip. It is *not* generous on a host with no GPU: WhisperX falls back to CPU
-there, diarization is the slowest stage, and a multi-hour source can exceed the deadline
-and be killed mid-run. If transcription of long files stops with a worker timeout, raise
-this before assuming the model is at fault:
-
-```yaml
-environment:
-  - WHISPERX_WORKER_CALL_TIMEOUT_SEC=7200
-
-```
-
 ## ⚙️ ASR Backend Engines (ASR_ENGINE)
 
 The service supports multiple ASR backend engines to run inference. You can configure this using the `ASR_ENGINE` environment variable. The following options are available:
@@ -157,7 +122,6 @@ The service supports multiple ASR backend engines to run inference. You can conf
   that unit selection, and an explicit engine selects an engine-specific backend.
 - **`FASTER-WHISPER`**: Uses the CTranslate2 engine, and is what `AUTO` resolves to. This is the recommended choice for general CPU and NVIDIA CUDA environments, offering extremely fast processing and low memory footprint.
 - **`INTEL-WHISPER`**: Uses the Intel Whisper engine (`IntelWhisperEngine`) on Intel Integrated/Arc GPUs. Intel NPUs accelerate vocal isolation only. With no Intel GPU or NPU in the host, and on a CPU unit of any host, `ASR_ENGINE=INTEL-WHISPER` decodes with `FASTER-WHISPER` instead (logged at startup); OpenVINO on the CPU cannot be selected, and happens only as the fallback of an NPU unit that cannot execute the model.
-- **`WHISPERX`**: Uses the WhisperX backend, supporting batch inference.
 - **`PARAKEET`**: NVIDIA NeMo models on onnx-asr, with a Whisper companion for language detection and the languages they do not cover (see the README). Tuning knobs:
   - `NEMO_BATCH_SIZE` (default 4): throughput against device memory. Parakeet on an RTX 3080 laptop ran 82x real time at 1 and 123x at 4. It is also the longest a preemption waits, since the stream is checked between batches.
   - `NEMO_MAX_CHUNK_SEC` (default 20): the longest item per call; the exports are not trained past ~30 s.
@@ -702,7 +666,7 @@ With `GAP_RECHECK=true` (off by default) the gaps are checked with guards of the
    Neither engine gives these segments a per-segment confidence (`avg_logprob` doesn't reach them on faster-whisper, and OpenVINO GenAI has none per segment), so the tests are the same on both.
 5. **Merge:** kept segments, clipped to their gap, join the transcript before the gap filler, the speech check, sung lines and post-processing, which treat them like any other. The clips' own decode reports no live text or progress, so the request's status isn't overwritten.
 
-Diarized requests are skipped, as the gap filler skips them, and so is a file decoded per language (several language runs), whose gaps would each need their run's language and task. The log gets counts and each gap's verdict (at DEBUG), never its text. For the threshold sweep, `GAP_RECHECK_DUMP` writes every decoded gap's features, verdict and text to a local file.
+A file decoded per language (several language runs) is skipped, since its gaps would each need their run's language and task. The log gets counts and each gap's verdict (at DEBUG), never its text. For the threshold sweep, `GAP_RECHECK_DUMP` writes every decoded gap's features, verdict and text to a local file.
 
 **Measured on CPU (2026-12-16): it stays off.** On the five CPU titles (turbo, VAD 0.3, SRT), the loose run checked 582 gaps and decoded 547, keeping 44. The other 503 came back with no text (254), with text only in the context pad (183), as an echo of a neighbouring line (48), at an implausible word rate (17), or as a stock phrase with no speech under it (1). An offline sweep of the Silero and tagger floors over that run found no setting that helps:
 
@@ -759,7 +723,7 @@ The decoder often starts a segment at the end of the sound before the speech: cr
   | subgen turbo (reference) | 0.124 | 2268 | 42.5% | 0.247 s | 20 | 73 |
 
   The gain is the layout's, not the decode's. A separate control, at the 1200 ms pad (so not comparable with the table, which is at the default pad: 2197 without words), asked faster-whisper for words but dropped them before the layout: first-word starts, and no more kept lines (2229 with words, against 2230 without). At the default pad, the +49 (2197 → 2246) comes with the words reaching the layout. **Cost: none measurable.** On a quiet dev01 (cores 4-7, one fresh container per run, nothing else running), one clean pair over the five titles took 893.9 s with words against 931.7 s without (−4.1%), per title between −13.5% and +8.7%, which is run-to-run noise. Two more rounds overlapped other work and aren't counted. The word timestamps come from the same decode: the layout run's SRTs were byte-identical to the earlier runs that asked for words by request.
-- `true` asks every engine except WhisperX; it is not measured on faster-whisper on a GPU or on the NeMo engines, and a segment that comes back without words falls back to character-share timing. In `HYBRID_ENGINES` mode `auto` doesn't ask, since the unit, and so the engine, is chosen after the request is read.
+- `true` asks every engine. It is not measured on faster-whisper on a GPU or on the NeMo engines, and a segment that comes back without words falls back to character-share timing. In `HYBRID_ENGINES` mode `auto` doesn't ask, since the unit, and so the engine, is chosen after the request is read.
 
 ### Word Timestamps
 

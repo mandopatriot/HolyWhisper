@@ -886,5 +886,3 @@ was removed in 2.1, and the entries now name WHISPERX alone.
 ### Choosing
 
 - **Multilingual, or unknown content** -> FASTER-WHISPER (the default).
-- **Monolingual, and speed or clean silence matters** -> WHISPERX. Subtitles benefit twice:
-  no invented text in pauses, and diarization is available.

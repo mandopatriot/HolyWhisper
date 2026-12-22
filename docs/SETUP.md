@@ -73,7 +73,7 @@ scripts/audit_hardware.sh --env            # Linux; or scripts/audit_hardware.ps
 # (or set it by hand -- run this INSTEAD of the audit, not after it. .env is read
 #  top-to-bottom with the last assignment winning, so appending a second BUILD_TARGET
 #  line silently overrides whatever the audit just detected:)
-echo "BUILD_TARGET=nvidia" >> .env          # cpu | intel | intel-xpu | nvidia | nvidia-whisperx | full | nvidia-intel
+echo "BUILD_TARGET=nvidia" >> .env          # cpu | intel | intel-xpu | nvidia | full | nvidia-intel
 
 # 2. For Intel (or nvidia-intel) also pin the host render group. `--env` above already
 #    wrote it; do this by hand only if you set BUILD_TARGET yourself. renderD128 is not
@@ -94,7 +94,7 @@ echo "HOST_INTEL_RENDER_GID=$(stat -c '%g' /dev/dri/renderD* | head -n 1)" >> .e
 # override filename interpolates. Compose still reads .env itself for the container.
 BUILD_TARGET="$(sed -n 's/^[[:space:]]*BUILD_TARGET[[:space:]]*=[[:space:]]*//p' .env | tail -n1 | tr -d '\"'\''\r')"
 case "$BUILD_TARGET" in
-  cpu|intel|intel-xpu|nvidia|nvidia-intel|nvidia-whisperx|full) ;;
+  cpu|intel|intel-xpu|nvidia|nvidia-intel|full) ;;
   *) echo "BUILD_TARGET in .env is missing or unsupported: '$BUILD_TARGET'" >&2; exit 1 ;;
 esac
 case "$BUILD_TARGET" in
@@ -127,14 +127,13 @@ compressed number.
 | `intel` | `compose/docker-compose.intel.yml` | ~5.2 GB |
 | `nvidia` | `compose/docker-compose.nvidia.yml` | ~17.5 GB |
 | `nvidia-intel` | `compose/docker-compose.nvidia-intel.yml` | ~17.9 GB |
-| `nvidia-whisperx` | `compose/docker-compose.nvidia-whisperx.yml` | ~18.4 GB (adds speaker diarization) |
-| `full` | `compose/docker-compose.full.yml` | NVIDIA + Intel ONNX Runtime + WhisperX; preferred for diarization |
+| `full` | `compose/docker-compose.full.yml` | NVIDIA and Intel ONNX Runtime in one image |
 | `intel-xpu` | `compose/docker-compose.intel-xpu.yml` | ~11.2 GB (adds openai-whisper on the Intel GPU) |
 | AMD GPUs | — | Not supported for now: use `cpu`. |
 
 The `Dockerfile` also supports direct target builds. Each target starts from a prebuilt
 base image ([BASE_IMAGES.md](BASE_IMAGES.md)), picked with `OS_BASE`: `os-ubuntu` for `cpu`,
-`os-ubuntu-cuda` for `nvidia` and `nvidia-whisperx`, `os-openvino` (the default) for `intel`
+`os-ubuntu-cuda` for `nvidia`, `os-openvino` (the default) for `intel`
 and `intel-xpu`, and `os-openvino-cuda` for `nvidia-intel` and `full`. The Compose overrides
 set it for you:
 
@@ -311,13 +310,13 @@ Every other test mocks the ASR engine, so a broken accelerator path still passes
 
 ```bash
 # 1. Bring up the stack for the target the audit recommended (BUILD_TARGET in .env):
-#    cpu | intel | intel-xpu | nvidia | nvidia-intel | nvidia-whisperx | full
+#    cpu | intel | intel-xpu | nvidia | nvidia-intel | full
 # Same overlay resolution as the Method 2 build above: intel-xpu requires
 # compose/docker-compose.intel.yml as its parent, and Intel targets add compose/docker-compose.intel-npu.yml
 # when the host has an NPU. BUILD_TARGET is read without executing .env, exactly as there.
 BUILD_TARGET="$(sed -n 's/^[[:space:]]*BUILD_TARGET[[:space:]]*=[[:space:]]*//p' .env | tail -n1 | tr -d '"'"'"'\r')"
 case "$BUILD_TARGET" in
-  cpu|intel|intel-xpu|nvidia|nvidia-intel|nvidia-whisperx|full) ;;
+  cpu|intel|intel-xpu|nvidia|nvidia-intel|full) ;;
   *) echo "BUILD_TARGET in .env is missing or unsupported: '$BUILD_TARGET'" >&2; exit 1 ;;
 esac
 case "$BUILD_TARGET" in
@@ -518,30 +517,13 @@ If `ASR_ENGINE` is set explicitly to an unsupported value, startup fails fast wi
   slower (RTF 0.063 -> 0.110). It's on for the GPU images because films carry music and effects
   under the dialogue, where it has non-speech content to strip.
 
-## Speaker Diarization Setup
-
-To enable speaker diarization (identifying who said what), you need a **Hugging Face token** with access to PyAnnote speaker segmentation models:
-
-1. Create a free account at [huggingface.co](https://huggingface.co)
-2. Accept the license terms for [pyannote/speaker-diarization-3.1](https://huggingface.co/pyannote/speaker-diarization-3.1)
-3. Generate an access token at [huggingface.co/settings/tokens](https://huggingface.co/settings/tokens)
-4. Set the diarization token environment variable in your `docker-compose.yml` (`DIARIZATION_HF_TOKEN`):
-
-```yaml
-environment:
-  - DIARIZATION_HF_TOKEN=hf_your_token_here
-```
-
-> [!IMPORTANT]
-> **Without `DIARIZATION_HF_TOKEN`**, diarization requests will fall back to standard transcription (without speaker labels). The token is only required if you use `diarize=true` in API calls.
-
 ## Volume Mapping
 
 Edit `docker-compose.yml`:
 
 ```yaml
 volumes:
-  - ./model_cache:/app/model_cache     # NPU compilation blobs + diarization models (Critical for fast reload)
+  - ./model_cache:/app/model_cache     # NPU compilation blobs and model weights (Critical for fast reload)
   - ./data:/app/data                   # Task history, telemetry, and system logs (upgrade-safe; backward-compatible)
   - /mnt/nas/movies:/movies            # Optional: same paths as Bazarr for zero-copy local_path/video_file
   - /mnt/nas/tv:/tv
@@ -559,10 +541,6 @@ volumes:
 > before a writable fallback accepted the upload (or the selected fallback itself could
 > not accept it). Keep the tmpfs line (or any writable TEMP_DIR) so the preferred path
 > stays on tmpfs.
-
-## Model cache tip
-
-The `model_cache` volume now also stores cached WhisperX alignment and PyAnnote diarization models. Mapping this volume avoids re-downloading these models on container restarts.
 
 ## SSD Protection
 
@@ -632,7 +610,6 @@ This command must produce no output. Any reported block means complexity rank `B
 ## Troubleshooting
 
 - **NPU preprocessing unavailable**: Some NPU versions have memory limits for static shapes. Set `ASR_PREPROCESS_DEVICE=CPU` to bypass NPU preprocessing; Whisper ASR itself uses CPU unless an Intel GPU is selected with `INTEL-WHISPER`.
-- **Diarization not working**: Ensure `DIARIZATION_HF_TOKEN` is set and you have accepted the PyAnnote model license on Hugging Face.
 - **Models consuming too much RAM when idle**: Set `MODEL_IDLE_TIMEOUT=300` to automatically unload models after 5 minutes of inactivity. A deferred cleanup timer starts after the last task completes and is cancelled when new tasks arrive, preventing unnecessary model reloads.
 - **Out of memory or hangs during long movie transcription/vocal separation**: Ensure chunked processing is enabled. Check that `INTEL_ASR_CHUNK_DURATION` (default `300` seconds) and `UVR_CHUNK_DURATION` (default `600` seconds) are configured in your environment.
 - **Optimization**: Check `docs/TUNING.md` for performance profiles.

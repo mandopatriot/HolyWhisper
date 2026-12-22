@@ -23,7 +23,6 @@ The model lock (`STATE.model_lock`, a plain `threading.Semaphore`) is not reentr
 1. **Vocal Separation (UVR)**
 2. **Language Detection (Whisper)**
 3. **ASR Inference (Whisper)**
-4. **Speaker Diarization (PyAnnote/WhisperX)**
 
 This prevents a standard task from being preempted mid-pipeline, avoiding state corruption.
 
@@ -39,7 +38,7 @@ correctly handles aliased imports and ignores string literals/comments.
 - Priority tasks can execute in parallel across multiple available/borrowed hardware units.
 - ASR preprocessing must expose cooperative checkpoints during HQ-prep FFmpeg progress so long preparation windows do not block detect-language preemption.
 - On completion, the targeted unit's `unit_sync[unit_id]["resume_event"]` is fired to resume the paused pipeline exactly where it yielded.
-- A decode resumes from the end of its last kept segment (`resumable_decode`). A call that started **without** clips (a whole-file decode) resumes on clips only on an engine in `engine_registry.CLIP_TIMESTAMP_ENGINES`, judged by the engine serving the unit (the model's `engine_type`), not by `ASR_ENGINE`, which `HYBRID_ENGINES` overrides per unit; on INTEL-WHISPER or WHISPERX it resumes on a slice of the file with its original call and the already-detected language, every segment and word shifted back by the cut point (`resume_tail`). A call that started **with** clips keeps the clip resume whatever the engine: only clip engines should be given such a call (`speech_clips._clipping_applies`), but that check still reads `ASR_ENGINE`, so on a `HYBRID_ENGINES` host the Intel units can be handed clips there -- a known gap, outside the resume. Never add a path that sends clips to an engine outside that set: INTEL ignores them (a whole-file re-decode without VAD) and WHISPERX raises.
+- A decode resumes from the end of its last kept segment (`resumable_decode`). A call that started **without** clips (a whole-file decode) resumes on clips only on an engine in `engine_registry.CLIP_TIMESTAMP_ENGINES`, judged by the engine serving the unit (the model's `engine_type`), not by `ASR_ENGINE`, which `HYBRID_ENGINES` overrides per unit; on INTEL-WHISPER it resumes on a slice of the file with its original call and the already-detected language, every segment and word shifted back by the cut point (`resume_tail`). A call that started **with** clips keeps the clip resume whatever the engine: only clip engines should be given such a call (`speech_clips._clipping_applies`), but that check still reads `ASR_ENGINE`, so on a `HYBRID_ENGINES` host the Intel units can be handed clips there -- a known gap, outside the resume. Never add a path that sends clips to an engine outside that set: INTEL ignores them (a whole-file re-decode without VAD).
 - Execution gates must remain unit-scoped; shared scheduler events are compatibility mirrors only.
 
 ### 3. File Hygiene

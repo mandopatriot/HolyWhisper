@@ -90,7 +90,7 @@ curl -X POST -F "audio_file=@movie.mp4" http://localhost:9000/detectlang
 
 ### `POST /asr`
 
-Transcribe audio to SRT/VTT/JSON with optional speaker diarization. All incoming media is automatically standardized to **16kHz Mono WAV** via an optimized FFmpeg pipeline before inference.
+Transcribe audio to SRT/VTT/JSON. All incoming media is automatically standardized to **16kHz Mono WAV** via an optimized FFmpeg pipeline before inference.
 
 **Concurrency Semantics**:
 
@@ -134,15 +134,11 @@ too. Uploads the service saves itself are handled separately and aren't affected
 | `output` | string | `srt` | `srt`, `vtt`, `txt`, `tsv`, or `json`. `response_format` is accepted as an alias (OpenAI-compatible clients send this name); its `text` and `verbose_json` values map to `txt` and `json` respectively. |
 | `initial_prompt` | string | config | Context prompt to guide transcription. `prompt` is accepted as an alias (the field name OpenAI SDKs send); `initial_prompt` takes precedence if both are provided. |
 | `vad_filter` | bool | `true` | Enable Voice Activity Detection filtering. On `INTEL-WHISPER`, segment times are corrected only when this is on, `INTEL_SEGMENT_TIMING` is on (the default), and VAD succeeded; otherwise they are the decoder's own. |
-| `word_timestamps` | bool | `false` | Include word-level timestamps. On `INTEL-WHISPER` this needs `INTEL_WORD_TIMESTAMPS=true` on the server; without it the response carries segment timings only. A JSON answer that carries words also has a top-level `word_timing` naming how the word times were made: `dtw` (Whisper's cross-attention alignment: `INTEL-WHISPER`, `FASTER-WHISPER`, and the Whisper companion that takes the `PARAKEET` requests its own model can't), `asr` (the model's own token timestamps: `PARAKEET` on its own model), `align` (WhisperX's wav2vec2 forced alignment, which replaces the engine's words when `diarize=true` aligned the transcript) or `mixed` (a `PARAKEET` answer whose language runs went to both its own model and the companion; each segment with words then has its own `word_timing`, `dtw` or `asr`). DTW word times run early by a steady amount (about 0.17 s). An `INTEL-WHISPER` answer whose words are its own DTW words also has `word_lead_corrected_sec`: the lead already added back to its word times (the configured `INTEL_WORD_LEAD_SEC`, the most any word moved, since a word near the end of its audio moves less; `0` when that correction is off), so a client that corrects word times itself doesn't do it twice. A client correcting DTW words adds `max(0, 0.17 - word_lead_corrected_sec)` when `word_timing` is `dtw` or absent (absent means a server without the field; those are DTW), treating a missing `word_lead_corrected_sec` as 0, and nothing for `asr` or `align`; for `mixed` it goes by each segment's `word_timing`. |
+| `word_timestamps` | bool | `false` | Include word-level timestamps. On `INTEL-WHISPER` this needs `INTEL_WORD_TIMESTAMPS=true` on the server; without it the response carries segment timings only. A JSON answer that carries words also has a top-level `word_timing` naming how the word times were made: `dtw` (Whisper's cross-attention alignment: `INTEL-WHISPER`, `FASTER-WHISPER`, and the Whisper companion that takes the `PARAKEET` requests its own model can't), `asr` (the model's own token timestamps: `PARAKEET` on its own model) or `mixed` (a `PARAKEET` answer whose language runs went to both its own model and the companion; each segment with words then has its own `word_timing`, `dtw` or `asr`). DTW word times run early by a steady amount (about 0.17 s). An `INTEL-WHISPER` answer whose words are its own DTW words also has `word_lead_corrected_sec`: the lead already added back to its word times (the configured `INTEL_WORD_LEAD_SEC`, the most any word moved, since a word near the end of its audio moves less; `0` when that correction is off), so a client that corrects word times itself doesn't do it twice. A client correcting DTW words adds `max(0, 0.17 - word_lead_corrected_sec)` when `word_timing` is `dtw` or absent (absent means a server without the field; those are DTW), treating a missing `word_lead_corrected_sec` as 0, and nothing for `asr`; for `mixed` it goes by each segment's `word_timing`. |
 | `subtitle_highlight_words` | bool | `false` | Highlight active word in SRT/VTT (enables `word_timestamps` automatically) |
-| `diarize` | bool | `false` | Enable speaker diarization (WhisperX) |
-| `min_speakers` | int | - | Minimum expected speakers (diarization) |
-| `max_speakers` | int | - | Maximum expected speakers (diarization) |
-| `hf_token` | string | config | Hugging Face token (required for diarization) |
 | `max_line_width` | int | - | Max characters per subtitle line. When omitted, `/asr` lays SRT/VTT out itself (42 characters, 2 lines, see below) |
 | `max_line_count` | int | - | Max lines per subtitle block |
-| `clean_audio` | bool | - | Enable/disable vocal isolation (WhisperX prep). Canonical parameter: overrides `vocal_separation` and `enable_vocal_separation`. If omitted, falls back to `ENABLE_VOCAL_SEPARATION`. |
+| `clean_audio` | bool | - | Enable/disable vocal isolation. Canonical parameter: overrides `vocal_separation` and `enable_vocal_separation`. If omitted, falls back to `ENABLE_VOCAL_SEPARATION`. |
 | `selective_isolation` | float | - | 0–1: on a request that isolates vocals, isolate only the stretches where the sound tagger hears music at or above this probability; `0` isolates the whole file. Overrides `SELECTIVE_ISOLATION_MUSIC` for this request. Unreadable values are ignored. |
 | `sung_lines` | string | - | `auto`, `always` or `never`: this request's handling of sung lines, in place of the server's `SUNG_LINES`. With `auto`, a request that isolates vocals (`clean_audio=true`, or `clean_audio` left out on a server with `ENABLE_VOCAL_SEPARATION=true`) and is at least `SUNG_LINES_MIN_AUDIO_SEC` long gets every sung line flagged (on a server with `SUNG_LINES_DROP_BACKGROUND=true`: scene singing flagged, background songs dropped, and some unmatched lines kept unflagged by the speech and short-run guards), and any other request is left as decoded; `always` flags every sung line and drops nothing. In a JSON answer, a kept sung segment carries `sung: true`, and `scene: true` when its voice matched one of the file's dialogue speakers (only with `SUNG_LINES_DROP_BACKGROUND=true`); the text stays plain. SRT, VTT, TXT and TSV write it between music notes (`♪ … ♪`) unless `SUNG_LINES_MARKS=false`. Any other value is ignored. |
 | `encode` | bool | `true` | When `false`, the input is treated as raw 16 kHz mono s16le PCM (Bazarr compatibility); FFmpeg still runs, using the raw-PCM input flags instead of format auto-detection |
@@ -156,7 +152,7 @@ too. Uploads the service saves itself are handled separately and aren't affected
 
 **Vocal Isolation (`clean_audio`) precedence**:
 
-When using vocal isolation (UVR/WhisperX prep), the request parameter precedence is:
+When using vocal isolation (UVR), the request parameter precedence is:
 
 1. `clean_audio` (canonical, when explicitly provided)
 2. `vocal_separation` (legacy alias)
@@ -164,15 +160,6 @@ When using vocal isolation (UVR/WhisperX prep), the request parameter precedence
 4. `ENABLE_VOCAL_SEPARATION` (runtime default when no request params are provided)
 
 This precedence only controls whether the vocal isolation/prep stage runs; it does not change the `encode` raw-PCM behavior.
-
-**Speaker Diarization**:
-When `diarize=true`, the service runs the WhisperX post-processing pipeline:
-
-1. **Alignment**: Aligns transcription segments to audio using `whisperx.align`.
-2. **Diarization**: Identifies speakers using `whisperx.diarize.DiarizationPipeline` (requires `DIARIZATION_HF_TOKEN` or request `hf_token`).
-3. **Speaker Assignment**: Maps speaker IDs to segments via `whisperx.assign_word_speakers`.
-
-Output formats (SRT, VTT, TXT, TSV) will include speaker labels (e.g., `[SPEAKER_00]: Hello world`).
 
 **Subtitle Customization**:
 Use `max_line_width` and `max_line_count` to control subtitle layout for SRT and VTT formats:
@@ -184,17 +171,16 @@ When a request sets no `max_line_width` and doesn't ask for word highlighting (B
 
 - **Lines:** at most `SUBTITLE_MAX_LINES` (2) of `SUBTITLE_MAX_LINE_WIDTH` (42) characters, or the request's `max_line_count`.
   - A single word longer than the line gets a line of its own.
-  - A speaker label such as `[SPEAKER_00]:` is counted in the width.
   - Text that fits one line stays on one line. A two-line cue is balanced and slightly bottom-heavy.
   - Lines are broken at punctuation or between phrases where possible; breaks right after an article or a preposition are avoided.
 - **Cues:** a segment that doesn't fit is split into more cues at word boundaries, never cut.
   - Breaks are chosen over the whole segment: evenly filled cues, broken at a sentence end, else a clause end, else before a conjunction or preposition. Abbreviations such as "U.S." don't count as sentence ends.
   - When word timings are available, each cue is timed from its words, and a segment whose speech runs past `SUBTITLE_MAX_DURATION` (5 s) is split by time too. Otherwise cues are timed by their share of the characters.
-  - With `SUBTITLE_LAYOUT_WORDS` on (`auto`, the default, means `ASR_ENGINE=INTEL-WHISPER` with `INTEL_WORD_TIMESTAMPS=true`, or `FASTER-WHISPER` on the CPU outside hybrid mode; `true` means every engine except WhisperX), `/asr` asks the engine for word timings itself for a request it lays out, unless the request sets `word_timestamps=false`. The first cue then starts at its first word, never before the decoder's segment, and the last keeps the segment's end. That costs the engine's word pass, about 7% on an Arc A380. WhisperX isn't asked, and engines without word timings fall back to the character share. A request that asks for word timings itself gets word-timed cues either way.
+  - With `SUBTITLE_LAYOUT_WORDS` on (`auto`, the default, means `ASR_ENGINE=INTEL-WHISPER` with `INTEL_WORD_TIMESTAMPS=true`, or `FASTER-WHISPER` on the CPU outside hybrid mode; `true` means every engine), `/asr` asks the engine for word timings itself for a request it lays out, unless the request sets `word_timestamps=false`. The first cue then starts at its first word, never before the decoder's segment, and the last keeps the segment's end. That costs the engine's word pass, about 7% on an Arc A380. Engines without word timings fall back to the character share. A request that asks for word timings itself gets word-timed cues either way.
 - **Times:** cues are sorted by start.
   - A cue targets 1–5 s (`SUBTITLE_MIN_DURATION`, `SUBTITLE_MAX_DURATION`) and at most `SUBTITLE_MAX_CPS` (20) characters per second. It is held longer only as far as the next cue allows, so a cue followed closely by another can stay under 1 s.
   - A cue ends `SUBTITLE_MIN_GAP` (84 ms, two frames at 24 fps) before the next one starts. The only exception is a cue whose successor starts at the same moment.
-- **Merging:** a one-line cue the next cue leaves no time for (under 1 s plus the gap) is joined with that next one-line cue as a two-line cue. That happens only when both have the same speaker and the pair lasts at most 5 s.
+- **Merging:** a one-line cue the next cue leaves no time for (under 1 s plus the gap) is joined with that next one-line cue as a two-line cue. That happens only when the pair lasts at most 5 s.
 - **Promo card:** it lasts `SUBTITLE_PROMO_DURATION` (3 s) but ends no later than the first cue's start, and is left out if that leaves it less than the minimum duration.
 
 A request that sets `max_line_width` gets exactly the old behaviour: one cue per segment, wrapped as asked. Word highlighting (`subtitle_highlight_words`) is never laid out.
@@ -221,9 +207,6 @@ curl -X POST "http://localhost:9000/asr?local_path=/movies/avatar.mkv&language=e
 
 # Upload
 curl -X POST -F "audio_file=@video.mp4" http://localhost:9000/asr
-
-# With speaker diarization
-curl -X POST -F "audio_file=@meeting.mp3" "http://localhost:9000/asr?diarize=true&min_speakers=2&max_speakers=5"
 
 # With custom subtitles
 curl -X POST -F "audio_file=@video.mp4" "http://localhost:9000/asr?output=vtt&max_line_width=42&max_line_count=2"

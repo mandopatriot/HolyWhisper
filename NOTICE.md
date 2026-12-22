@@ -14,7 +14,7 @@ HolyWhisper's history continues from Whisper Pro ASR commit 330e2d4 ("Merge pull
 
 The images include Python packages and system libraries under their own licences. All of them can be distributed with AGPL-3.0 code, with these notes.
 
-- **NVIDIA CUDA libraries.** The nvidia, nvidia-intel, nvidia-whisperx and full images include NVIDIA's CUDA libraries as Python wheels (cuBLAS, cuDNN and others). They're proprietary, redistributed under NVIDIA's licence terms, and not covered by AGPL-3.0. The cpu, intel and intel-xpu images don't include them.
+- **NVIDIA CUDA libraries.** The nvidia, nvidia-intel and full images include NVIDIA's CUDA libraries as Python wheels (cuBLAS, cuDNN and others). They're proprietary, redistributed under NVIDIA's licence terms, and not covered by AGPL-3.0. The cpu, intel and intel-xpu images don't include them.
 - **diffq.** audio-separator depends on diffq (CC BY-NC 4.0) for its Demucs models. The images remove it, because HolyWhisper's vocal isolation uses MDX-Net, which doesn't need it, and every image build checks that.
 
 ## Downloaded models
@@ -30,8 +30,6 @@ HolyWhisper downloads its models at run time. None is part of this repository or
 | Parakeet TDT 0.6B v3 and v2 (ONNX) | The NeMo engine, when chosen | [istupakov](https://huggingface.co/istupakov)'s ONNX exports of NVIDIA's models | CC BY 4.0 |
 | UVR-MDX-NET-Inst_HQ_3 | Vocal isolation | [TRvlvr/model_repo](https://github.com/TRvlvr/model_repo) release files | Not stated by the publisher |
 | PANNs MobileNetV2, WeSpeaker ResNet34 | Sung lines | See the next section | CC BY 4.0 weights |
-| wav2vec2 alignment models | WhisperX images, word alignment per language | Chosen by WhisperX | Each model's own licence |
-| pyannote speaker-diarization-3.1 | WhisperX images, speaker diarization when requested | [pyannote/speaker-diarization-3.1](https://huggingface.co/pyannote/speaker-diarization-3.1) (gated) | MIT |
 
 ## Sung-lines models in detail
 
