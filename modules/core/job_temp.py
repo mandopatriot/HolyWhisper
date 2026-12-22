@@ -161,7 +161,7 @@ def remove_job_dir(persistent_dir: str, task_id) -> None:
 
 def remove_orphan(folder: str | None) -> None:
     """Remove a job's folder that the UVR worker made again after the job had ended: no lock file in it, as a running job's has."""
-    if folder and not os.path.exists(os.path.join(folder, LOCK_NAME)):
+    if folder and _is_job_dir(folder) and not os.path.exists(os.path.join(folder, LOCK_NAME)):
         shutil.rmtree(folder, ignore_errors=True)
 
 

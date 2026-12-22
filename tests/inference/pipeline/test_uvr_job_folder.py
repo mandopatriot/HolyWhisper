@@ -128,3 +128,11 @@ def test_a_cancelled_separation_leaves_no_folder_behind(job, monkeypatch, runnin
     removed.set()
     stream.close()
     assert os.path.isdir(job) is running
+
+
+def test_only_a_job_folder_is_removed_as_an_orphan(tmp_path):
+    """It deletes a whole tree, so any other path stays, whoever asks."""
+    (tmp_path / "library").mkdir()
+    job_temp.remove_orphan(str(tmp_path / "library"))
+    job_temp.remove_orphan(None)
+    assert (tmp_path / "library").is_dir()
