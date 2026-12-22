@@ -48,7 +48,7 @@ def _registry(tmp_path):
     return registry
 
 
-def _run(registry, *args, ref="v2.1.0", releases="v2.0.0 v2.0.1 v2.1.0", latest="full"):
+def _run(registry, *args, ref="v2.1.0", releases="v2.0.0 v2.0.1 v2.1.0", latest="full", build_missing=""):
     """Run the script as the workflow does, and return its exit code, output and GITHUB_OUTPUT."""
     env = {
         **os.environ,
@@ -57,6 +57,7 @@ def _run(registry, *args, ref="v2.1.0", releases="v2.0.0 v2.0.1 v2.1.0", latest=
         "RELEASES": releases,
         "IMAGE": "ghcr.io/mandopatriot/holywhisper",
         "LATEST_TARGET": latest,
+        "BUILD_MISSING": build_missing,
         "GITHUB_SHA": SHA,
         "GITHUB_REF": "refs/heads/main" if ref == "main" else f"refs/tags/{ref}",
         "GITHUB_REF_NAME": ref,
@@ -80,17 +81,24 @@ def test_a_published_commit_is_not_built_again(registry):
     assert _run(registry, "find", "intel")[::2] == (0, "digest=sha256:intel\n")
 
 
+@pytest.mark.parametrize("asked", ["", "false"])
+def test_a_release_without_its_image_stops(registry, asked):
+    """A tag pushed before main's run is done ships nothing untested: the run fails and says what to wait for."""
+    code, text, _ = _run(registry, "find", "cpu", build_missing=asked)
+    assert code == 1 and "::error title=cpu-2241fcc isn't published::Wait for main's run on this commit, then re-run." in text
+
+
 @pytest.mark.parametrize(("ref", "warned"), [("v2.1.0", True), ("main", False)])
-def test_a_missing_image_is_built_with_a_warning_on_a_release(registry, ref, warned):
-    """No image for the commit means a build; on a release tag the run says so."""
-    code, text, output = _run(registry, "find", "cpu", ref=ref)
+def test_a_missing_image_is_built_on_main_or_when_asked_for(registry, ref, warned):
+    """Main builds what isn't there. A release does only in a run started with build_missing, and says so."""
+    code, text, output = _run(registry, "find", "cpu", ref=ref, build_missing="true" if warned else "")
     assert (code, output, "::warning" in text) == (0, "digest=\n", warned)
 
 
 def test_another_commits_image_is_not_reused(registry):
     """Two commits can share their first seven characters, so the image's own commit decides."""
     (registry / "tag-intel-2241fcc").write_text(f"sha256:intel {OTHER_SHA}\n", encoding="utf-8")
-    assert _run(registry, "find", "intel")[::2] == (0, "digest=\n")
+    assert _run(registry, "find", "intel", ref="main")[::2] == (0, "digest=\n")
     assert _run(registry, "promote", "intel")[0] == 1
 
 
@@ -164,6 +172,7 @@ def test_the_workflow_builds_nothing_for_a_published_commit():
     lookup = next(step for step in steps if "release_images.sh find" in step.get("run", ""))
     build = [step for step in steps if step.get("name", "").startswith(("Free Disk", "Finalize & Push"))]
     assert [step.get("if") for step in build] == [f"steps.{lookup['id']}.outputs.digest == ''"] * 2
+    assert lookup["env"]["BUILD_MISSING"] == "${{ inputs.build_missing }}"
     rules = next(step for step in steps if step.get("id") == "meta")["with"]["tags"].splitlines()
     assert [rule.split(",")[0] for rule in rules] == ["type=ref", "type=sha", "type=sha"]
 

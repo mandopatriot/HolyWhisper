@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # One commit, one set of images (ci.yml): a commit's images are built once, as <target>-<sha7>, and a
 # release tag on that commit points at those digests instead of building them again.
-#   release_images.sh find <target>         write the commit's published digest to GITHUB_OUTPUT, empty if none
+#   release_images.sh find <target>         write the commit's published digest to GITHUB_OUTPUT, empty if none.
+#                                           On a release tag, none fails the run unless BUILD_MISSING is true
 #   release_images.sh promote <target>...   point the release's tags at the commit's published digests
 # Reads IMAGE, the GITHUB_* variables and, for promote, LATEST_TARGET (the target behind :latest).
 set -euo pipefail
@@ -27,6 +28,10 @@ find_image() {
 	if [ -n "$digest" ]; then
 		echo "$1-${GITHUB_SHA::7} is already published ($digest), so it isn't built again."
 	elif [[ $GITHUB_REF == refs/tags/* ]]; then
+		if [ "${BUILD_MISSING:-}" != true ]; then
+			echo "::error title=$1-${GITHUB_SHA::7} isn't published::Wait for main's run on this commit, then re-run."
+			return 1
+		fi
 		echo "::warning title=$1 is a new build::main never published an image of ${GITHUB_SHA::7}, so this release's is new."
 	fi
 }
