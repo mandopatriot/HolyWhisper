@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import math
 import re
+from collections.abc import Iterator
 
 from modules.core import config_subtitles, config_sung
 
@@ -410,14 +411,29 @@ def _char_share_times(tokens: list[str], start: float, end: float) -> list[tuple
 
 
 def _word_times(segment: dict, tokens: list[str]) -> list[tuple[float, float]] | None:
-    """Per-token ``(start, end)`` from the segment's words, if they spell the same tokens."""
-    spoken = _spoken_words(segment)
-    if [str(word["word"]).strip() for word in spoken] != tokens:
-        return None
+    """Per-token ``(start, end)`` from the segment's words, if they spell the same tokens.
+
+    Whisper gives "so-called", "50%" and "10:30" as several words, so a token takes as many
+    as it needs, from the first one's start to the last one's end.
+    """
+    pieces = iter(_spoken_words(segment))
     try:
-        return [(float(word["start"]), float(word["end"])) for word in spoken]
+        times = [_token_time(token, pieces) for token in tokens]
     except (KeyError, TypeError, ValueError):
         return None
+    return times if next(pieces, None) is None else None
+
+
+def _token_time(token: str, pieces: Iterator[dict]) -> tuple[float, float]:
+    """The time of the next ``pieces`` that spell ``token``; ``ValueError`` if they don't."""
+    first = last = next(pieces, {"word": ""})
+    spelled = str(first["word"]).strip()
+    while spelled != token:
+        last = next(pieces, None)
+        if last is None or not token.startswith(spelled):
+            raise ValueError(token)
+        spelled += str(last["word"]).strip()
+    return float(first["start"]), float(last["end"])
 
 
 def _spoken_words(segment: dict) -> list[dict]:
