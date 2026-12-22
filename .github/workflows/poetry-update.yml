@@ -7,6 +7,9 @@ name: Weekly poetry update
 # lock in a single resolution, then pushes it to one branch. A maintainer opens the pull request with
 # the command in the run's summary (GitHub Actions may not open any here), and it merges like any
 # other, on a full CI pass with review threads clean and a maintainer's OK.
+# Two jobs, because resolving can build and run a package released the same day (the cooldown covers
+# the direct pins only): the first runs poetry and can only read, the second can write and runs none
+# of it.
 on:
   schedule:
     - cron: "23 6 * * 1"
@@ -27,13 +30,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
-      contents: write  # push the update branch
-    env:
-      BRANCH: deps/weekly-poetry-update
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
-          persist-credentials: false  # only the push needs the token, and it gets it in its own step
+          persist-credentials: false
 
       - name: Install poetry (the version the images use)
         run: |
@@ -56,6 +57,47 @@ jobs:
         run: |
           "$RUNNER_TEMP/poetry/bin/python" scripts/ci/weekly_poetry_update.py check \
             --before "$RUNNER_TEMP/poetry.lock.before" --after poetry.lock --summary "$RUNNER_TEMP/summary.md"
+
+      - name: Collect the files for the push
+        run: |
+          mkdir "$RUNNER_TEMP/update"
+          cp pyproject.toml poetry.lock "$RUNNER_TEMP/summary.md" "$RUNNER_TEMP/update/"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: poetry-update
+          path: ${{ runner.temp }}/update/
+          if-no-files-found: error
+          retention-days: 7
+
+  push:
+    name: Push the branch
+    needs: update
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write  # push the update branch
+    env:
+      BRANCH: deps/weekly-poetry-update
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false  # the push step gets the token itself
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
+        with:
+          name: poetry-update
+          path: ${{ runner.temp }}/update
+
+      - name: Take the three files
+        # Exactly these, as plain files. A link, a folder or any other name ends the run.
+        run: |
+          found=$(cd "$RUNNER_TEMP/update" && find . -mindepth 1 -printf '%y %p\n' | LC_ALL=C sort)
+          if [ "$found" != "$(printf 'f ./%s\n' poetry.lock pyproject.toml summary.md)" ]; then
+            echo "::error::The first job handed over something other than its three files."
+            exit 1
+          fi
+          cp "$RUNNER_TEMP/update/pyproject.toml" "$RUNNER_TEMP/update/poetry.lock" .
 
       - name: Push the branch and write the summary
         env:
@@ -94,8 +136,6 @@ jobs:
           git push --force origin "$BRANCH"
           run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           {
-            cat "$RUNNER_TEMP/summary.md"
-            echo
             echo "## Open the pull request"
             echo
             echo '```'
@@ -104,4 +144,9 @@ jobs:
             echo
             echo "If one is already open for this branch, it has the new commit now. Its text may be older, and"
             echo "this push started no CI on it. Close it first, then open a new one."
+            echo
+            echo "## What changed"
+            echo
+            # The first job's text, shown as it is: indented printable lines are never read as Markdown.
+            tr -cd '\n\40-\176' < "$RUNNER_TEMP/update/summary.md" | head -c 100000 | sed 's/^/    /'
           } >> "$GITHUB_STEP_SUMMARY"
