@@ -96,12 +96,13 @@ def test_no_speech_found_is_logged_and_decodes_nothing(caplog):
 
 
 def test_a_failed_speech_scan_decodes_all_of_the_audio(caplog):
-    """The scan failing is not silence: every sample is decoded, in pieces the model accepts."""
+    """The scan failing is not silence: two hours are all decoded, in pieces no longer than any other request's."""
     broken = mock.Mock(side_effect=RuntimeError("detector down"))
     with mock.patch.object(nemo_chunking.vad, "lazy_import_vad", return_value=(broken, mock.Mock(), None)):
-        spans = nemo_chunking.plan(speech(45.0), clip_timestamps=None, vad_filter=True, vad_parameters=None, max_sec=20.0)
-    assert (spans[0][0], spans[-1][1]) == (0.0, 45.0)
+        spans = nemo_chunking.plan(speech(7200.0), clip_timestamps=None, vad_filter=True, vad_parameters=None, max_sec=20.0)
+    assert (spans[0][0], spans[-1][1]) == (0.0, 7200.0)
     assert all(a[1] == b[0] for a, b in zip(spans, spans[1:])), "no sample is skipped"
+    assert 360 <= len(spans) <= 720 and max(end - start for start, end in spans) <= 20.0, "10 to 20 s each"
     assert "speech scan failed" in caplog.text
 
 
