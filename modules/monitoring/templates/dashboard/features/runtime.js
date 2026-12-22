@@ -16,7 +16,7 @@ function _renderStatusData(data) {
     _renderLastUpdate();
 }
 
-// options.force: one refresh even while Refresh is paused (opening a task's live or log section).
+// options.force: one refresh even while Refresh is paused (opening a task's live section).
 function _refreshAllowed(options) {
     return refreshEnabled || Boolean(options?.force);
 }
@@ -82,7 +82,7 @@ async function _fetchHistoryData() {
     }
 }
 
-// The live text and logs of each active task whose live or log section is open, in the
+// The live text of each active task whose live section is open, in the
 // same order the list renders them in (the sections are keyed by position).
 async function _attachOpenTaskDetails(data) {
     const ordered = _filteredActiveTasks(data.tasks || []).slice().sort(_compareTaskOrder);
@@ -91,7 +91,7 @@ async function _attachOpenTaskDetails(data) {
 }
 
 function _isTaskSectionOpen(domKey) {
-    return expandedElements.has(`${domKey}_live`) || expandedElements.has(`${domKey}_logs`);
+    return expandedElements.has(`${domKey}_live`);
 }
 
 // The last detail seen per task: a failed fetch reuses it, so an open panel isn't blanked.
@@ -116,7 +116,7 @@ async function _attachTaskDetail(task) {
 
 function _rememberTaskDetail(taskId, detail) {
     lastTaskDetails.delete(taskId);
-    lastTaskDetails.set(taskId, { live_text: detail.live_text, logs: detail.logs });
+    lastTaskDetails.set(taskId, { live_text: detail.live_text });
     if (lastTaskDetails.size > LAST_TASK_DETAILS_LIMIT) {
         lastTaskDetails.delete(lastTaskDetails.keys().next().value);
     }
@@ -200,7 +200,7 @@ function _refreshHistoryAndTabs(data) {
 
 function _autoScrollTaskBuffers() {
     setTimeout(() => {
-        document.querySelectorAll('#task-list .live-text-box, #task-list .log-buffer').forEach((box) => {
+        document.querySelectorAll('#task-list .live-text-box').forEach((box) => {
             box.scrollTop = box.scrollHeight;
         });
     }, 100);

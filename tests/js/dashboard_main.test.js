@@ -904,20 +904,23 @@ describe("main.js", () => {
     const card = dom.window.document.createElement("div");
     card.className = "task-card";
     card.dataset.taskId = "a1";
-    const logBuffer = dom.window.document.createElement("div");
-    logBuffer.className = "log-buffer";
-    Object.defineProperty(logBuffer, "scrollHeight", { value: 99, configurable: true });
-    card.appendChild(logBuffer);
+    const liveText = dom.window.document.createElement("div");
+    liveText.className = "live-text-box";
+    Object.defineProperty(liveText, "scrollHeight", { value: 99, configurable: true });
+    card.appendChild(liveText);
     dom.window.document.getElementById("task-list").appendChild(card);
 
-    context.handleToggle("a1_logs", true);
-    expect(evalInContext(context, "expandedElements.has('a1_logs')")).toBe(true);
-    context.handleToggle("a1_logs", false);
-    expect(evalInContext(context, "expandedElements.has('a1_logs')")).toBe(false);
+    const refresh = vi.spyOn(context, "updateStats").mockResolvedValue();
+    context.handleToggle("a1_live", true);
+    context.handleToggle("a1_live", true); // drawn again by the refresh, still open
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(evalInContext(context, "expandedElements.has('a1_live')")).toBe(true);
+    context.handleToggle("a1_live", false);
+    expect(evalInContext(context, "expandedElements.has('a1_live')")).toBe(false);
 
     const details = dom.window.document.createElement("details");
     details.className = "js-toggle";
-    details.dataset.toggleId = "a1_logs";
+    details.dataset.toggleId = "a1_live";
     card.appendChild(details);
     context.bindToggleHandlers(dom.window.document.getElementById("task-list"));
     details.open = true;
@@ -927,7 +930,7 @@ describe("main.js", () => {
     try {
       details.dispatchEvent(new dom.window.Event("toggle"));
       await vi.runAllTimersAsync();
-      expect(logBuffer.scrollTop).toBe(99);
+      expect(liveText.scrollTop).toBe(99);
     } finally {
       vi.useRealTimers();
       context.setTimeout = setTimeout;
@@ -1167,9 +1170,9 @@ describe("main.js", () => {
     const card = dom.window.document.querySelector('[data-task-id="t-adv"]');
     expect(card).toBeTruthy();
 
-    context.handleToggle("t-adv_logs", true);
+    context.handleToggle("t-adv_live", true);
     vi.advanceTimersByTime(60);
-    context.handleToggle("t-adv_logs", false);
+    context.handleToggle("t-adv_live", false);
 
     fetchMock.mockResolvedValueOnce({
       ok: true,
@@ -1395,8 +1398,7 @@ describe("main.js", () => {
     await context.updateStats();
     const card = dom.window.document.querySelector('[data-task-id="no-speed-eta"]');
     expect(card).toBeTruthy();
-    const logBuffer = card.querySelector(".log-buffer");
-    expect(logBuffer.textContent).toContain("log1");
+    expect(card.querySelector(".log-buffer")).toBeNull(); // the job's log is only in the history
 
     vi.useRealTimers();
   });

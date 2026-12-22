@@ -75,10 +75,6 @@ function _renderActiveTaskCard(task, now, historicalSpeeds, domKey) {
             </div>
             ${renderAuditDetails(task)}
             ${vm.liveSectionHtml}
-            <details class="js-toggle" data-toggle-id="${domKey}_logs" ${expandedElements.has(`${domKey}_logs`) ? 'open' : ''}>
-                <summary><span class="material-icons-sharp">terminal</span> Real-time Logs</summary>
-                <div class="log-buffer">${escapeHtml(vm.logContent)}</div>
-            </details>
             <div class="hw-wait-msg" style="font-size:11px; color:var(--md-sys-color-warning); font-style:italic; margin-top:8px; display:${vm.queueHintDisplay}; align-items:center; gap:4px;">
                 <span class="material-icons-sharp" style="font-size:14px">hourglass_empty</span> ${vm.queueHint}
             </div>
@@ -119,8 +115,7 @@ function _activeTaskIdentity(task, normalizedStatus, stageText, now, domKey) {
         hw: getHwIconAndLabel(task.unit_id),
         queueHint: _queueHint(normalizedStatus, stageText),
         queueHintDisplay: _activeTaskQueueHintDisplay(normalizedStatus),
-        liveSectionHtml: _activeTaskLiveSection(isAsr, domKey, id, task.live_text),
-        logContent: (task.logs || []).join('\n')
+        liveSectionHtml: _activeTaskLiveSection(isAsr, domKey, id, task.live_text)
     };
 }
 

@@ -501,12 +501,12 @@ describe("runtime.js", () => {
         if (String(url).startsWith("/system/tasks/")) throw new Error("network down");
         return { ok: true, json: async () => status };
       });
-      evalInContext(context, `expandedElements.add("task-0_logs")`);
+      evalInContext(context, `expandedElements.add("task-0_live")`);
       await context.updateStats();
       expect(context._renderActiveTaskList).toHaveBeenCalled();
     });
 
-    it("fetches live text and logs only for a task whose section is open", async () => {
+    it("fetches the live text only for a task whose section is open", async () => {
       const status = buildStatusData();
       status.tasks = [{ task_id: "open-1" }, { task_id: "closed-2" }];
       fetchMock.mockImplementation(async (url) => {
@@ -520,7 +520,7 @@ describe("runtime.js", () => {
       expect(urls).toContain("/system/tasks/open-1");
       expect(urls).not.toContain("/system/tasks/closed-2");
       const rendered = context._renderActiveTaskList.mock.calls[0][0].tasks;
-      expect(rendered[0]).toMatchObject({ task_id: "open-1", live_text: "words", logs: ["l1"] });
+      expect(rendered[0]).toEqual({ task_id: "open-1", live_text: "words" });
       expect(rendered[1].live_text).toBeUndefined();
     });
 
@@ -547,7 +547,7 @@ describe("runtime.js", () => {
       await context.updateStats();
       await context.updateStats();
       const second = context._renderActiveTaskList.mock.calls[1][0].tasks[0];
-      expect(second).toMatchObject({ live_text: "words", logs: ["l1"] });
+      expect(second).toMatchObject({ live_text: "words" });
     });
 
     it("renders /status when /history stalls, once the admin fetch times out", async () => {

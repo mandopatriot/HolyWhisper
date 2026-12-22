@@ -45,9 +45,12 @@ function showTab(tab) {
 
 function handleToggle(id, isOpen, detailsEl) {
     if (isOpen) {
+        // Each refresh draws the list anew, and the browser reports every section drawn open as opened. A refresh for
+        // those would never end.
+        const justOpened = !expandedElements.has(id);
         expandedElements.add(id);
-        // A task's live text and logs are fetched only while its section is open: refresh now.
-        if (id.endsWith('_live') || id.endsWith('_logs')) {
+        // A task's live text is fetched only while its section is open: refresh now.
+        if (justOpened && id.endsWith('_live')) {
             void updateStats({ force: true });
         }
         setTimeout(() => {
@@ -55,7 +58,7 @@ function handleToggle(id, isOpen, detailsEl) {
             if (!taskCard) {
                 return;
             }
-            const el = taskCard.querySelector('.log-buffer, .live-text-box');
+            const el = taskCard.querySelector('.live-text-box');
             if (el) {
                 el.scrollTop = el.scrollHeight;
             }

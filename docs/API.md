@@ -382,7 +382,7 @@ curl -H "X-API-Key: <ADMIN_KEY>" http://localhost:9000/history
 
 ### `GET /system/tasks/{task_id}`
 
-One active task's `live_text` and `logs`, for the dashboard's live panel. Same key check as
+One active task's `live_text`, which the dashboard's live section shows, and its `logs`. Same key check as
 `/history`. An unknown or finished task answers 404.
 
 ### `POST /system/history/clear`
