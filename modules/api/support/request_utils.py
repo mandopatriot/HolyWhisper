@@ -365,10 +365,13 @@ async def finish_request_cleanup(request, token, log_complete) -> None:
 
     It ran on the event loop, so after a remove hung past that cap (a stalled disk or network
     mount) the middleware retried the same remove there and stalled the whole API.
+
+    A request without files asks for no thread: waiting jobs can hold them all, and /health has to answer then.
     """
     try:
-        with anyio.move_on_after(30, shield=True):
-            await anyio.to_thread.run_sync(utils.cleanup_tracked_files, request, abandon_on_cancel=True)
+        if request.state.tracked_files:
+            with anyio.move_on_after(30, shield=True):
+                await anyio.to_thread.run_sync(utils.cleanup_tracked_files, request, abandon_on_cancel=True)
     finally:
         utils.REQUEST_TRACKED_FILES_VAR.reset(token)
         log_complete()
