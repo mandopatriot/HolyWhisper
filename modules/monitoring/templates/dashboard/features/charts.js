@@ -228,9 +228,11 @@ function _resolveHardwareDatasetStyle(unit, index) {
 
 function _hardwareLegendLabel(unit) {
     const unitType = (unit.type || 'UNKNOWN').toUpperCase();
-    const unitId = unit.id || 'unknown';
+    const unitId = String(unit.id || 'unknown');
     const unitName = unit.name ? ` - ${unit.name}` : '';
-    return `${unitType} ${unitId}${unitName}`;
+    // Most ids start with the type already: GPU, GPU.1, cuda:0.
+    const unitLabel = unitId.toUpperCase().startsWith(unitType) ? unitId : `${unitType} ${unitId}`;
+    return `${unitLabel}${unitName}`;
 }
 
 function _hardwareStatName(unit) {

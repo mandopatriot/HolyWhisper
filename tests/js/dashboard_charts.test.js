@@ -261,10 +261,10 @@ describe("charts.js", () => {
     context.renderCharts();
     const series = chartInstances.hwChart.options.series;
     const values = Object.fromEntries(series.map((s) => [s.name, s.data[0].y]));
-    expect(values["GPU GPU.0 - Intel GPU 0"]).toBe(31);
-    expect(values["GPU GPU.1 - Intel GPU 1"]).toBe(62);
-    expect(values["NPU NPU.0 - Intel NPU 0"]).toBe(44);
-    expect(values["NPU NPU.1 - Intel NPU 1"]).toBe(77);
+    expect(values["GPU.0 - Intel GPU 0"]).toBe(31);
+    expect(values["GPU.1 - Intel GPU 1"]).toBe(62);
+    expect(values["NPU.0 - Intel NPU 0"]).toBe(44);
+    expect(values["NPU.1 - Intel NPU 1"]).toBe(77);
   });
 
   it("parses CUDA unit index for both colon and dot unit id formats", () => {
@@ -292,8 +292,8 @@ describe("charts.js", () => {
     context.renderCharts();
     const series = chartInstances.hwChart.options.series;
     const values = Object.fromEntries(series.map((s) => [s.name, s.data[0].y]));
-    expect(values["CUDA CUDA:1 - NVIDIA Colon 1"]).toBe(78);
-    expect(values["CUDA CUDA.1 - NVIDIA Dot 1"]).toBe(78);
+    expect(values["CUDA:1 - NVIDIA Colon 1"]).toBe(78);
+    expect(values["CUDA.1 - NVIDIA Dot 1"]).toBe(78);
   });
 
   it("covers empty hwDatasets and No Acceleration fallback", () => {
@@ -445,9 +445,17 @@ describe("charts.js", () => {
 
     context.renderCharts();
     const names = chartInstances.hwChart.options.series.map((s) => s.name);
-    expect(names).toContain("CUDA CUDA:0 - NVIDIA RTX");
-    expect(names).toContain("GPU GPU.0 - Intel Graphics");
-    expect(names).toContain("NPU NPU.0 - Intel AI Boost");
+    expect(names).toContain("CUDA:0 - NVIDIA RTX");
+    expect(names).toContain("GPU.0 - Intel Graphics");
+    expect(names).toContain("NPU.0 - Intel AI Boost");
+  });
+
+  it("names a unit's kind once in the legend", () => {
+    const arc = "Intel(R) Arc(TM) A380 Graphics (dGPU)";
+    expect(context._hardwareLegendLabel({ type: "GPU", id: "GPU", name: arc })).toBe(`GPU - ${arc}`);
+    expect(context._hardwareLegendLabel({ type: "CUDA", id: "cuda:0", name: "NVIDIA GPU 0" })).toBe("cuda:0 - NVIDIA GPU 0");
+    expect(context._hardwareLegendLabel({ type: "GPU", id: "card1" })).toBe("GPU card1");
+    expect(context._hardwareLegendLabel({ type: "NPU" })).toBe("NPU unknown");
   });
 
   it("uses hybrid stroke and marker styles to distinguish CUDA, GPU, and NPU", () => {
@@ -531,7 +539,7 @@ describe("charts.js", () => {
 
     const legendItems = dom.window.document.querySelectorAll('#hw-legend .hw-legend-item');
     expect(legendItems).toHaveLength(3);
-    expect(legendItems[0].textContent).toContain('CUDA CUDA:0 - NVIDIA 0');
+    expect(legendItems[0].textContent.trim()).toBe('CUDA:0 - NVIDIA 0');
     expect(legendItems[1].querySelector('.hw-marker-square')).toBeTruthy();
     expect(legendItems[2].querySelector('.hw-marker-triangle')).toBeTruthy();
 
