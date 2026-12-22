@@ -207,9 +207,9 @@ def test_custom_swagger_ui_html_never_uses_a_cdn(holywhisper):
 
 def test_main_entrypoint():
     """Verify uvicorn launch logic inside the entrypoint module."""
-    with mock.patch("uvicorn.run") as mock_run:
+    with mock.patch("modules.api.support.clean_stop.serve") as serve:
         runpy.run_module("holywhisper", run_name="__main__")
-        mock_run.assert_called_once()
+        serve.assert_called_once()
 
 
 def test_warm_up_torch_stack_skips_on_import_error(

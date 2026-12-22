@@ -18,7 +18,6 @@ if __name__ != "__mp_main__":
     from typing import AsyncGenerator, Awaitable, Callable
     from urllib.parse import quote
 
-    import uvicorn
     from fastapi import FastAPI, Request, Response
     from fastapi.middleware.cors import CORSMiddleware
     from fastapi.openapi.docs import get_swagger_ui_html
@@ -29,7 +28,7 @@ if __name__ != "__mp_main__":
     from modules.api.routes import asr as routes_asr
     from modules.api.routes import detect as routes_detect
     from modules.api.routes import system as routes_system
-    from modules.api.support import request_utils, security
+    from modules.api.support import clean_stop, request_utils, security
 
     # CRITICAL: Bootstrap hardware path before ANY other first-party imports
     from modules.core import bootstrap, config, job_temp, logging_setup, model_provisioning, temp_sweep, utils
@@ -254,4 +253,4 @@ if __name__ != "__mp_main__":
     app = create_app()
 
     if __name__ == "__main__":
-        uvicorn.run(app, host=config.HOST, port=9000, log_config=None)
+        clean_stop.serve(app, host=config.HOST, port=9000)

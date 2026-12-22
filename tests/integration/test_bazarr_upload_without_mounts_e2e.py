@@ -167,7 +167,7 @@ def test_bazarr_asr_resolvable_video_file_uses_mapped_path_not_upload(
         resp = _bazarr_asr_post(bazarr_client, video_file=str(mapped))
 
     assert resp.status_code == 200, resp.data
-    mock_convert.assert_called_once_with(resolved, input_flags=[], stream_index=None, delay_filter=None)
+    mock_convert.assert_called_once_with(resolved, input_flags=[], stream_index=None, delay_filter=None, yield_cb=mock.ANY)
     mock_alignment.assert_called_once_with(resolved, "en")
     assert resolve_result.get("local") == resolved
     assert resolve_result.get("upload") is None
@@ -217,4 +217,4 @@ def test_bazarr_local_path_with_mount_skips_upload_and_clears_raw_pcm_flags(
         )
     assert resp.status_code == 200, resp.data
     mock_alignment.assert_called_once_with(resolved, "en")
-    mock_convert.assert_called_once_with(resolved, input_flags=[], stream_index=1, delay_filter="adelay=10:all=1")
+    mock_convert.assert_called_once_with(resolved, input_flags=[], stream_index=1, delay_filter="adelay=10:all=1", yield_cb=mock.ANY)

@@ -350,15 +350,16 @@ FULL_BAND_UVR_SUFFIX = ".uvr-full-band.wav"
 FULL_BAND_UVR_FILTERS = f"aformat=channel_layouts=stereo,aresample=44100,{STANDARD_NORMALIZATION_FILTERS},{STANDARD_NORMALIZATION_FILTERS}"
 
 
-def convert_to_wav(source_path, input_flags=None, *, stream_index=None, delay_filter=None):
+def convert_to_wav(source_path, input_flags=None, *, stream_index=None, delay_filter=None, yield_cb=None):
     """
-    Standardize media into 1-channel, 16kHz PCM WAV.
+    Standardize media into 1-channel, 16kHz PCM WAV. ``yield_cb`` runs every 5% and may raise to stop it.
     """
     return _convert_base(
         source_path,
         STANDARD_AUDIO_FLAGS,
         16000,
         1,
+        yield_cb=yield_cb,
         input_flags=input_flags,
         stream_index=stream_index,
         delay_filter=delay_filter,

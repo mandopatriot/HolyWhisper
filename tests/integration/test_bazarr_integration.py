@@ -239,7 +239,7 @@ class TestBazarrEdgeCases:
         with mock.patch("modules.core.utils.convert_to_wav", return_value=bazarr_wav) as mock_convert:
             resp = bazarr_client.post(f"/asr?local_path={bazarr_wav}&encode=false&output=srt")
             assert resp.status_code == 200
-            mock_convert.assert_called_once_with(bazarr_wav, input_flags=[], stream_index=None, delay_filter=None)
+            mock_convert.assert_called_once_with(bazarr_wav, input_flags=[], stream_index=None, delay_filter=None, yield_cb=mock.ANY)
             assert b"-->" in resp.data
 
     def test_asr_requires_api_key_when_configured(self, bazarr_secured_client: FlaskCompatibleClient, bazarr_wav: str):

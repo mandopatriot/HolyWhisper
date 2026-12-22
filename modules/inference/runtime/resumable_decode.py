@@ -108,6 +108,7 @@ def separate(preprocessor, audio_path: str, *, force: bool, stage: str, preempti
         try:
             return _record_skip(preprocessor.preprocess_audio(audio_path, force=force, yield_cb=_abandon_if_pause_pending, stage=stage))
         except _PausePending:
+            scheduler.abandoned.check()
             logger.info("[UVR] Paused during %s; the preprocessing worker is released for the priority task", stage)
             preemption_check()
             logger.info("[UVR] Resuming %s from the start", stage)
@@ -312,6 +313,7 @@ def _pause(segments, consume: dict, *, spans: list | None, results: list, info, 
     the clips excluded, and decoding it would invent speech into that silence.
     """
     _close(segments)
+    scheduler.abandoned.check()
     logger.info("[ASR] Paused after %d segment(s); the worker is released for the priority task", len(results))
     consume["preemption_check"]()
     remaining = _left(spans, results, info, path, call=call, tail=tail)

@@ -17,6 +17,7 @@ from unittest import mock
 
 import pytest
 
+from modules.inference import stopping
 from modules.inference.engines import worker_channel
 from modules.inference.engines.worker_channel import WorkerChannel, WorkerError
 
@@ -350,6 +351,36 @@ def test_shutdown_interrupts_a_hung_unbounded_call(channel):
     assert len(call_errors) == 1, "shutdown did not interrupt the hung unbounded call"
     assert "shut down" in str(call_errors[0])
     assert (channel._state["process"], channel._state["conn"]) == (None, None)
+
+
+@pytest.fixture(name="stopping_now")
+def _stopping_now():
+    stopping.REQUESTED.set()
+    yield
+    stopping.REQUESTED.clear()
+
+
+def test_a_stopping_server_ends_the_wait_for_a_worker(channel, monkeypatch):
+    """A model load can't be cancelled in the worker, so the job stops waiting and the worker goes. No later call starts one."""
+    monkeypatch.setattr(stopping, "REQUESTED", threading.Event())
+    process, conn = _mock_process(), mock.MagicMock(**{"poll.side_effect": lambda _seconds: stopping.REQUESTED.set()})
+    channel._state.update(process=process, conn=conn)
+    for _ in range(2):
+        with pytest.raises(stopping.JobAbandoned):
+            channel.call("load")
+    conn.send.assert_called_once()
+    process.terminate.assert_called_once()
+    assert channel._state["process"] is None
+
+
+@pytest.mark.usefixtures("stopping_now")
+def test_a_stopping_server_kills_the_worker_of_an_open_stream(channel):
+    """Draining it to a clean pipe takes up to 30 seconds, for a worker nobody uses again."""
+    process, conn = _mock_process(), mock.MagicMock(**{"poll.return_value": False})
+    channel._state.update(process=process, conn=conn)
+    channel._abandon_stream()
+    process.terminate.assert_called_once()
+    conn.poll.assert_not_called()
 
 
 def test_lock_contention_warns_once_beyond_the_threshold(channel):

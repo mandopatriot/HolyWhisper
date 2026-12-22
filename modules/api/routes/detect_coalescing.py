@@ -21,6 +21,7 @@ from fastapi.responses import JSONResponse
 
 from modules.api.support import request_utils as routes_utils
 from modules.inference.runtime import model_manager
+from modules.inference.scheduler import abandoned
 
 logger = logging.getLogger(__name__)
 
@@ -195,8 +196,11 @@ def _finalize_coalesced_follower(
     try:
         if isinstance(result_payload, JSONResponse):
             if result_payload.status_code >= 400:
-                fail_msg, fail_code = _json_response_failure(result_payload)
-                _record_ld_failure(fail_msg, fail_code)
+                failure = _json_response_failure(result_payload)
+                if failure == abandoned.error():
+                    model_manager.update_task_metadata(**abandoned.outcome())
+                else:
+                    _record_ld_failure(*failure)
             return
         model_manager.update_task_metadata(
             status="completed",

@@ -20,6 +20,7 @@ from modules.api.support.local_path import normalize_bazarr_request_params
 from modules.core import config, utils
 from modules.inference.pipeline import language_detection
 from modules.inference.runtime import model_manager
+from modules.inference.scheduler import abandoned
 
 router = APIRouter(tags=["Identification"])
 logger = logging.getLogger(__name__)
@@ -170,6 +171,9 @@ async def _run_detection_internal(
             msg, code = err
             return JSONResponse(content={"error": msg}, status_code=code), (None, err)
         return result, (result, None)
+    except abandoned.JobAbandoned:
+        msg, code = abandoned.error()
+        return JSONResponse(content={"error": msg}, status_code=code), (None, (msg, code))
     except _ANY_EXCEPTION as e:
         msg, code = routes_utils.handle_error(e, "LD")
         return JSONResponse(content={"error": msg}, status_code=code), (None, (msg, code))
