@@ -135,7 +135,7 @@ def test_a_free_unit_wakes_the_next_job_before_the_last_one_has_ended(line, monk
 
 @pytest.mark.parametrize("ahead", ["starts", "fails", "is a detection that needs no unit"])
 def test_the_job_ahead_lets_the_next_one_go(line, ahead):
-    """A unit is free, but an earlier job that is still being prepared comes first. The next one goes as soon as that one is out of its way."""
+    """A unit is free, but an earlier job that is still being prepared comes first. The next one goes once that one is out of its way."""
     prepared, end = threading.Event(), threading.Event()
     detection = ahead.startswith("is a detection")
 
