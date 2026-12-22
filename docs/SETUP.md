@@ -580,21 +580,23 @@ PW_SLOW_MO=300 scripts/quality/run-e2e-headed.sh
 
 ## Concurrency Verification (Required for Scheduler Changes)
 
-When modifying scheduler, preemption, or model lifecycle code, run concurrency-focused tests before merge:
+When modifying scheduler, preemption, or model lifecycle code, run the scheduler tests before merge. Tests and linters run in the test image, which `scripts/ci/build-and-test.sh` builds, never on the host:
 
 ```bash
-pytest -q tests/inference/scheduler/test_scheduler.py tests/inference/scheduler/test_concurrency_coverage_edges.py tests/inference/scheduler/priority/*
+docker run --rm --user "$(id -u):$(id -g)" -v "$(pwd):/app" -w /app whisper-pro-asr-test \
+  python3 -m pytest -q --no-cov tests/inference/scheduler/
 ```
 
-Then run the complete suite in your normal CI/local workflow.
+[CONCURRENCY.md](CONCURRENCY.md#validation-commands) has the end-to-end concurrency suite. Then run the complete suite with `scripts/ci/build-and-test.sh`.
 
-For local parity with CI complexity gates, run:
+The complexity gate alone:
 
 ```bash
-python3 -m radon cc -n B modules holywhisper.py
+docker run --rm --user "$(id -u):$(id -g)" -v "$(pwd):/app" -w /app whisper-pro-asr-test \
+  python3 -m radon cc -n B modules scripts holywhisper.py tests/check_coverage.py
 ```
 
-This command must produce no output. Any reported block means complexity rank `B` or worse and is a build failure condition.
+It must print nothing. Any block it reports has complexity rank `B` or worse and fails the build. The other test files aren't part of this gate.
 
 ## Troubleshooting
 
@@ -602,6 +604,3 @@ This command must produce no output. Any reported block means complexity rank `B
 - **Models consuming too much RAM when idle**: Set `MODEL_IDLE_TIMEOUT=300` to automatically unload models after 5 minutes of inactivity. A deferred cleanup timer starts after the last task completes and is cancelled when new tasks arrive, preventing unnecessary model reloads.
 - **Out of memory or hangs during long movie transcription/vocal separation**: Ensure chunked processing is enabled. Check that `INTEL_ASR_CHUNK_DURATION` (default `300` seconds) and `UVR_CHUNK_DURATION` (default `600` seconds) are configured in your environment.
 - **Optimization**: Check `docs/TUNING.md` for performance profiles.
-
-The Docker Radon gate targets production Python and coverage tooling; test
-orchestration remains enforced by the dedicated test, lint, and security stages.
