@@ -89,8 +89,8 @@ def _should_return_empty_vad_result(kwargs, speech_ts) -> bool:
     return not speech_ts
 
 
-def _empty_vad_result(language):
-    return iter(()), Namespace(language=language or "en", language_probability=0.0, duration=0.0)
+def _empty_vad_result(language, duration):
+    return iter(()), Namespace(language=language or "en", language_probability=0.0, duration=duration)
 
 
 def _gap_midpoints_in_window(gaps: List[tuple], target_end: float, window_half: float) -> List[float]:
@@ -266,7 +266,7 @@ class IntelWhisperEngine:
         extra = extra_speech.take_if_masked(kwargs)  # SUNG_LINES_RECOVER's sung seconds, joined to the VAD's speech
         unpadded, speech_ts = self._get_speech_ts_safe(audio_data, extra, **kwargs)
         speech_ts_for_split = [] if speech_ts is _VAD_FAILURE_SENTINEL else speech_ts
-        empty_result = self._empty_result_if_no_vad_speech(kwargs, speech_ts, language)
+        empty_result = self._empty_result_if_no_vad_speech(kwargs, speech_ts, language, total_duration)
         if empty_result is not None:
             return empty_result
         chunk_sec, vad_filter = float(config.INTEL_ASR_CHUNK_DURATION), kwargs.get("vad_filter", False)
@@ -289,10 +289,10 @@ class IntelWhisperEngine:
         )
         return intel_timing.corrected(decode.to_original(generator), unpadded, vad_filter=vad_filter, padded=speech_ts_for_split), info
 
-    def _empty_result_if_no_vad_speech(self, kwargs, speech_ts, language):
+    def _empty_result_if_no_vad_speech(self, kwargs, speech_ts, language, duration):
         if not _should_return_empty_vad_result(kwargs, speech_ts):
             return None
-        return _empty_vad_result(language)
+        return _empty_vad_result(language, duration)
 
     def _prepare_transcription_audio(self, audio_data: Any):
         if isinstance(audio_data, str):

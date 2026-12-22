@@ -134,9 +134,10 @@ class TestIntelWhisperEngine:
         """Test early return when VAD finds no speech."""
         engine = intel_engine.IntelWhisperEngine("/path/to/model")
         with mock.patch("modules.inference.pipeline.vad.get_speech_timestamps", return_value=[]):
-            segments, info = engine.transcribe(np.zeros(16000), vad_filter=True)
+            segments, info = engine.transcribe(np.zeros(40000), vad_filter=True)
             assert not list(segments)
             assert info.language == "en"
+            assert info.duration == 2.5  # the file's length, not 0
 
     def test_transcribe_language_resolution(self):
         """Test language resolution."""
