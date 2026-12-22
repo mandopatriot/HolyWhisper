@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import threading
 from types import SimpleNamespace
 from unittest import mock
 
@@ -48,6 +49,22 @@ def test_the_temp_folder_itself_and_tasks_outside_a_job_are_unchanged(folders, m
     assert job_temp.choose(folders.tmpfs, folders.persistent_temp, folders.persistent) == folders.tmpfs
     monkeypatch.setattr(utils.THREAD_CONTEXT, "task_id", None, raising=False)
     assert job_temp.choose(folders.persistent_temp, folders.persistent_temp, folders.persistent) == folders.persistent_temp
+
+
+@pytest.mark.skipif(job_temp.fcntl is None, reason="no flock")
+def test_two_threads_of_a_task_making_its_folder_at_once_never_wait_for_each_other(folders, monkeypatch):
+    """Both can find it unlocked. The second must not wait for a lock the task keeps to its end."""
+    folder = f"{folders.persistent}/tmp/job_{T1}"
+    job_temp.os.makedirs(folder)
+    job_temp._hold(T1, folder)
+    with monkeypatch.context() as patched:
+        patched.setattr(job_temp, "_HELD", {})
+        second = threading.Thread(target=job_temp._hold, args=(T1, folder), daemon=True)
+        second.start()
+        second.join(5)
+    assert not second.is_alive()
+    assert job_temp._in_use(folder)
+    job_temp.remove_job_dir(folders.persistent, T1)
 
 
 def test_a_finished_task_s_folder_is_removed_with_its_files(folders, monkeypatch):
@@ -276,7 +293,7 @@ def test_no_task_while_utils_is_still_importing(monkeypatch):
     """config computes TEMP_DIR while utils, which imports it, is half made and has no
     THREAD_CONTEXT yet: that reads as no running task, not an error."""
     monkeypatch.setitem(job_temp.sys.modules, "modules.core.utils", SimpleNamespace())
-    assert job_temp._current_task_id() is None
+    assert job_temp._from_context("task_id") is None
 
 
 def test_on_disk_only_the_job_s_own_files_are_reported(tmp_path, caplog):

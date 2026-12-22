@@ -34,7 +34,6 @@ _TASK_ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]
 # inline suppressions a bare `except Exception` would need.
 _ANY_EXCEPTION: tuple[type[Exception], ...] = (Exception,)
 _LOCK = threading.Lock()
-_ANNOUNCED: set = set()
 _PEAKS: dict = {}
 #: At most one sample per task this often (a burst of progress updates walks the files once); the
 #: end of the job always samples.
@@ -46,15 +45,16 @@ _TMPFS: dict = {}
 #: the lock and leaves the folder alone at its startup; a crashed process drops it.
 _HELD: dict = {}
 LOCK_NAME = ".lock"
+ANNOUNCED_NAME = ".announced"
 #: A task locks its folder right after creating it; a folder younger than this may be one another
 #: instance just made and hasn't locked yet, so the startup sweep leaves it.
 FRESH_SEC = 60
 
 
-def _current_task_id():
-    """The running task's id, or None, also while utils is still importing (it imports config)."""
+def _from_context(name: str):
+    """A value of the running request's context, or None, also while utils is still importing (it imports config)."""
     context = getattr(sys.modules.get("modules.core.utils"), "THREAD_CONTEXT", None)
-    return getattr(context, "task_id", None)
+    return getattr(context, name, None)
 
 
 def parent_dir(persistent_dir: str) -> str:
@@ -71,34 +71,59 @@ def _job_dir(persistent_dir: str, task_id) -> str | None:
 
 def choose(chosen: str, persistent_temp_dir: str, persistent_dir: str) -> str:
     """``chosen``, or the running task's own folder when ``chosen`` is the persistent fallback."""
-    task_id = _current_task_id()
-    folder = _job_dir(persistent_dir, task_id)
-    if folder is None or os.path.abspath(chosen) != os.path.abspath(persistent_temp_dir):
+    if os.path.abspath(chosen) != os.path.abspath(persistent_temp_dir):
         return chosen
+    folder = task_dir(persistent_dir)
+    if folder is None:
+        return chosen
+    _announce(folder)
+    return folder
+
+
+def _announce(folder: str) -> None:
+    """Log once per job that it uses its folder on persistent storage.
+
+    A marker in that folder says it was logged: the UVR worker sees it too, and it goes when the job ends.
+    """
+    try:
+        os.close(os.open(os.path.join(folder, ANNOUNCED_NAME), os.O_CREAT | os.O_EXCL, 0o600))
+    except FileExistsError:
+        return
+    except OSError as exc:  # better said twice than not at all
+        logger.debug("[Temp] Could not mark %s: %s", folder, exc)
+    logger.info("[Temp] The temp folder is short of space for this job; using %s on persistent storage.", folder)
+
+
+def task_dir(persistent_dir: str) -> str | None:
+    """The running task's own folder on persistent storage, made and locked on first use; None outside a task.
+
+    The UVR worker is another process, without the task: the request makes and locks the folder, and sends
+    the path along (``job_temp_dir``).
+    """
+    task_id, sent = _from_context("task_id"), _from_context("job_temp_dir")
+    folder = sent or _job_dir(persistent_dir, task_id)
+    if folder is None:
+        return None
     try:
         os.makedirs(folder, exist_ok=True)
     except OSError as exc:
-        logger.warning("[Temp] Could not create %s (%s); using %s.", folder, exc, chosen)
-        return chosen
-    with _LOCK:
-        first = task_id not in _ANNOUNCED
-        _ANNOUNCED.add(task_id)
-    if first:
+        logger.warning("[Temp] Could not create %s: %s.", folder, exc)
+        return None
+    if not sent:
         _hold(task_id, folder)
-        logger.info("[Temp] The temp folder is short of space for this job; using %s on persistent storage.", folder)
     return folder
 
 
 def _hold(task_id: str, folder: str) -> None:
-    """Lock the task's folder for as long as the task runs (see :data:`_HELD`)."""
-    if fcntl is None:
+    """Lock the task's folder, once, for as long as the task runs (see :data:`_HELD`)."""
+    if fcntl is None or task_id in _HELD:
         return
     try:
         descriptor = os.open(os.path.join(folder, LOCK_NAME), os.O_CREAT | os.O_RDWR, 0o600)
     except OSError:
         return
     try:
-        fcntl.flock(descriptor, fcntl.LOCK_EX)
+        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)  # held already by another thread of the task: enough
     except OSError:
         os.close(descriptor)
         return
@@ -126,7 +151,6 @@ def _in_use(folder: str) -> bool:
 def remove_job_dir(persistent_dir: str, task_id) -> None:
     """Remove a finished task's overflow folder, if it had one, then release its lock."""
     with _LOCK:
-        _ANNOUNCED.discard(task_id)
         descriptor = _HELD.pop(task_id, None)
     folder = _job_dir(persistent_dir, task_id)
     if folder:
