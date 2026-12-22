@@ -31,6 +31,8 @@ Applied by the writers only when the request leaves the layout to the server (no
   sentence, they share one line if both fit it, not a line each.
 - ``hold``: a cue is held to 1.2 times ``SUBTITLE_MIN_DURATION`` where the next cue allows. Which
   cues are joined doesn't change.
+- ``fragments``: a cue the next one leaves under 0.4 s is joined with it also when that one has two
+  lines, if both fit two lines as one text. The next one's text then comes up to 0.5 s early.
 """
 
 from __future__ import annotations
@@ -75,6 +77,8 @@ _CLOSED_PAUSE_SEC = 0.5
 #: ``hold`` holds a cue this many times ``SUBTITLE_MIN_DURATION``. In human subtitles 10% of the cues are
 #: under 1.2 s, and held to the minimum of 1 s it's 27% in this layout.
 _ROOMY_HOLD = 1.2
+#: ``fragments`` joins a cue left with less time than this: it's gone before it can be read.
+_FRAGMENT_SEC = 0.4
 #: Narrowest line the sung notes may leave for the text.
 _MIN_LINE_WIDTH = 10
 #: The note the writers put either side of a cue flagged ``sung`` (config_sung.SUNG_LINES_MARKS).
@@ -124,7 +128,8 @@ def _merge_short(cues: list[dict], max_line_width: int) -> list[dict]:
     A line that starts less than ``SUBTITLE_MIN_DURATION`` (plus the gap) after the one
     before it cannot be held long enough to read; shown together as a two-line cue, both get
     the time. Only one-line cues are joined, and only when the pair lasts at most
-    ``SUBTITLE_MAX_DURATION``, so a joined cue never needs a line split of its own.
+    ``SUBTITLE_MAX_DURATION``, so a joined cue never needs a line split of its own. With
+    ``fragments`` on, a cue left under ``_FRAGMENT_SEC`` is joined with a two-line one as well.
     """
     merged: list[dict] = []
     for cue in cues:
@@ -136,12 +141,22 @@ def _merge_short(cues: list[dict], max_line_width: int) -> list[dict]:
 
 
 def _can_merge(first: dict, second: dict, max_line_width: int) -> bool:
-    """Squeezed, one line each, both sung or both spoken, and short enough together."""
-    room = _start_of(second) - config_subtitles.SUBTITLE_MIN_GAP - _start_of(first)
+    """Squeezed, short enough together, both sung or both spoken, and few enough lines."""
     span = _span(second)[1] - _start_of(first)
-    width = _width_for(first, max_line_width)
-    fits = _both_sung_or_spoken(first, second) and _is_one_line(first, width) and _is_one_line(second, width)
-    return room < config_subtitles.SUBTITLE_MIN_DURATION and fits and span <= config_subtitles.SUBTITLE_MAX_DURATION
+    short = _room(first, second) < config_subtitles.SUBTITLE_MIN_DURATION and span <= config_subtitles.SUBTITLE_MAX_DURATION
+    return short and _both_sung_or_spoken(first, second) and _fit_together(first, second, _width_for(first, max_line_width))
+
+
+def _room(first: dict, second: dict) -> float:
+    """The longest ``first`` can be shown before ``second``."""
+    return _start_of(second) - config_subtitles.SUBTITLE_MIN_GAP - _start_of(first)
+
+
+def _fit_together(first: dict, second: dict, max_line_width: int) -> bool:
+    """One line each, or, with ``fragments``, two lines as one text when ``first`` is gone before it can be read."""
+    if _is_one_line(first, max_line_width) and _is_one_line(second, max_line_width):
+        return True
+    return _is_on("fragments") and _room(first, second) < _FRAGMENT_SEC and _fit_two_lines(first, second, max_line_width)
 
 
 def _both_sung_or_spoken(first: dict, second: dict) -> bool:
@@ -150,19 +165,32 @@ def _both_sung_or_spoken(first: dict, second: dict) -> bool:
 
 
 def _is_one_line(cue: dict, max_line_width: int) -> bool:
-    text = str(cue.get("text") or "")
-    return "\n" not in text and len(text) <= max_line_width
+    return "\n" not in _text(cue) and len(_text(cue)) <= max_line_width
+
+
+def _fit_two_lines(first: dict, second: dict, max_line_width: int) -> bool:
+    lines = _on_lines(_text(first), _text(second), max_line_width).split("\n")
+    return len(lines) <= 2 and all(len(line) <= max_line_width for line in lines)
+
+
+def _text(cue: dict) -> str:
+    return str(cue.get("text") or "")
 
 
 def _joined(first: dict, second: dict, max_line_width: int) -> dict:
     joined = {key: value for key, value in first.items() if key != "words"}
-    text = _on_lines(str(first.get("text") or ""), str(second.get("text") or ""), _width_for(first, max_line_width))
+    text = _on_lines(_text(first), _text(second), _width_for(first, max_line_width))
     joined.update(text=text, end=max(_span(first)[1], _span(second)[1]))
     return joined
 
 
 def _on_lines(top: str, bottom: str, max_line_width: int) -> str:
-    """A line each, or one line for both when ``sentences`` is on, they are one sentence and fit it."""
+    """A line each, or one line for both when ``sentences`` is on, they are one sentence and fit it.
+
+    When one of them has two lines already, the two are broken again as one text.
+    """
+    if "\n" in top + bottom:
+        return _format_lines(f"{top} {bottom}".split(), max_line_width, 2)
     one_line = len(top) + 1 + len(bottom) <= max_line_width
     return f"{top} {bottom}" if one_line and _is_on("sentences") and _goes_on(top, bottom) else f"{top}\n{bottom}"
 

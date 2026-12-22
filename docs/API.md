@@ -196,6 +196,7 @@ When a request sets no `max_line_width` and doesn't ask for word highlighting (B
   - `pauses`: a pause of up to 0.5 s after the gap is closed. The cue stays up until the gap, within `SUBTITLE_MAX_DURATION`, so the text doesn't blink off between two lines. Starts don't move.
   - `sentences`: when two short one-line cues are joined and the second goes on with the first's sentence, they share one line if both fit it, not a line each.
   - `hold`: with room, a short cue is held to 1.2 times `SUBTITLE_MIN_DURATION`, not just to the minimum.
+  - `fragments`: a cue the next one leaves under 0.4 s is joined with it also when that one has two lines, if the two fit two lines together. The next one's text then comes up to half a second early.
 - **Promo card:** it lasts `SUBTITLE_PROMO_DURATION` (3 s) but ends no later than the first cue's start, and is left out if that leaves it less than the minimum duration.
 
 A request that sets `max_line_width` gets exactly the old behaviour: one cue per segment, wrapped as asked. Word highlighting (`subtitle_highlight_words`) is never laid out.

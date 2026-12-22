@@ -301,6 +301,25 @@ class TestMerge:
         cues = _cues([{"start": 0.0, "end": 0.5, "text": "Hey."}, {"start": 1.5, "end": 2.0, "text": "What up?"}])
         assert len(cues) == 2
 
+    @pytest.mark.parametrize(
+        ("start", "text", "expected"),
+        [
+            (0.2, "You guys gotta update your resumes, just like I'm doing.", 1),
+            (0.2, "You guys gotta update your resumes, just like I'm doing this week and the next.", 2),
+            (0.6, "You guys gotta update your resumes, just like I'm doing.", 2),
+            (0.2, "x" * 43, 2),
+        ],
+        ids=["gone before it can be read", "too long together", "readable", "a word longer than a line"],
+    )
+    def test_a_fragment_is_joined_with_a_longer_cue(self, rule, start, text, expected):
+        """With ``fragments``, a cue left under 0.4 s shares the two lines of the next one when both fit."""
+        segments = [{"start": 0.0, "end": 0.1, "text": "Well..."}, {"start": start, "end": 3.0, "text": text}]
+        assert len(_cues(segments)) == 2
+        rule("fragments")
+        cues = _cues(segments)
+        assert len(cues) == expected
+        assert " ".join(cue["text"] for cue in cues).split() == ["Well...", *text.split()]
+
     def test_a_two_line_cue_is_never_joined(self):
         """Only one-line cues are joined, so a joined cue never needs a third line."""
         long = "Was that floating like a Cadillac or was that stinging like a beamer"
