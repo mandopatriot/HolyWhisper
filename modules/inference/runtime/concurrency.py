@@ -366,7 +366,8 @@ def _initialize_unit_model_and_preprocessor(unit: dict):
 
 def _cleanup_unit_after_task(unit: dict, borrowed: bool):
     try:
-        scheduler.update_task_metadata(unit_id=None, status="post-processing")
+        in_line = getattr(utils.THREAD_CONTEXT, "takes_unit_again", False)
+        scheduler.update_task_metadata(unit_id=None, status="initializing" if in_line else "post-processing")
     except (KeyError, RuntimeError, ValueError, TypeError, AttributeError):
         logger.exception("[Engine] Failed to update post-processing metadata during cleanup.")
 

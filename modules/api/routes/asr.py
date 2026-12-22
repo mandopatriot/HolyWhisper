@@ -266,7 +266,8 @@ def _detect_lang_for_transcription(
     if not lang and model_manager.will_isolate_vocals():
         return None
     detection_target = clean_wav if clean_wav else source_path
-    return _detect_lang_if_needed(lang, detection_target)
+    with scheduler.takes_unit_again():
+        return _detect_lang_if_needed(lang, detection_target)
 
 
 def _run_transcription(
