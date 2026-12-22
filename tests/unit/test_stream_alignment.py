@@ -285,3 +285,9 @@ def test_select_audio_stream_index_keeps_a_commentary_when_it_is_the_only_match(
     """With no dialogue track in the language, the first match stays, as before."""
     streams = [{"index": 1, "language": "fra"}, {"index": 2, "language": "eng", "comment": True}]
     assert _select_audio_stream_index(streams, "en") == 2
+
+
+def test_select_audio_stream_index_finds_a_language_by_its_code():
+    """German is tagged "ger", which has no "de" in it, and Bengali ("ben") isn't English."""
+    streams = [{"index": i, "language": tag} for i, tag in enumerate(("ben", "eng", "ger", "spa", "jpn", "tur"))]
+    assert [_select_audio_stream_index(streams, lang) for lang in ("bn", "en", "de", "es-MX", "jpn", "tr")] == [0, 1, 2, 3, 4, 5]

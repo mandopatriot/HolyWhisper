@@ -9,7 +9,7 @@ import os
 import time
 from typing import Optional
 
-from modules.core import center_channel, config, process_exec, temp_sweep
+from modules.core import center_channel, config, languages, process_exec, temp_sweep
 
 logger = logging.getLogger(__name__)
 
@@ -185,9 +185,13 @@ def _probe_streams_and_packets(source_path: str) -> dict:
         return {}
 
 
-def _stream_language_matches(stream: dict, target_short: str) -> bool:
-    language = stream.get("language")
-    return bool(language) and target_short in str(language).lower()
+def _stream_language_matches(stream: dict, target_language: str) -> bool:
+    """Whether the tag names ``target_language``: by code ("ger" is "de"), or by its two letters for a tag not in the table."""
+    tag = str(stream.get("language") or "").lower()
+    code = languages.supported_code(tag)
+    if code:
+        return code == (languages.supported_code(target_language) or target_language[:2].lower())
+    return target_language[:2].lower() in tag
 
 
 #: Words in a track title that mark speech other than the film's dialogue: commentaries and
@@ -203,23 +207,22 @@ def _is_dialogue(stream: dict) -> bool:
     return not any(word in title for word in _NOT_DIALOGUE)
 
 
-def _find_matching_stream(streams: list[dict], target_short: str) -> dict | None:
+def _find_matching_stream(streams: list[dict], target_language: str) -> dict | None:
     """The first language match that carries the film's dialogue, else the first language match."""
-    matches = [stream for stream in streams if _stream_language_matches(stream, target_short)]
+    matches = [stream for stream in streams if _stream_language_matches(stream, target_language)]
     preferred = sorted(matches, key=lambda stream: not _is_dialogue(stream))  # stable: file order within each kind
     return preferred[0] if preferred else None
 
 
 def _select_audio_stream_index(streams: list[dict], target_language: str | None) -> int | None:
-    """Pick the audio stream whose language tag matches the target language (substring
-    match on the first 2 characters, mirroring Bazarr's `target_lang_short in stream_lang`),
+    """Pick the audio stream whose language tag matches the target language (_stream_language_matches),
     skipping a commentary or audio-description track when another track matches.
     Returns None (no -map, ffmpeg's own default stream selection) when there's no target
     language or no match -- deliberately does NOT fall back to streams[0], since that
     changes nothing from ffmpeg's implicit default."""
     if not streams or not target_language:
         return None
-    match = _find_matching_stream(streams, str(target_language)[:2].lower())
+    match = _find_matching_stream(streams, str(target_language))
     return match.get("index") if match else None
 
 
