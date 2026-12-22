@@ -5,7 +5,8 @@ Requests write intermediate WAVs (``tmp<8 chars>.wav``) into ``TEMP_DIR``, or ``
 restarts, so a file a crash or a bug left there stays until someone deletes it: 343 files and
 47 GB on one server over five days, from the UVR worker's prep copies, and request uploads copied
 to disk (``upload_<hex>.<ext>``) that a cancelled request left. At startup, files older
-than :data:`MAX_AGE_SEC` are removed, and the count and size freed are logged.
+than :data:`MAX_AGE_SEC` are removed, and the count and size freed are logged. UVR writes its stems
+in a ``preprocessing`` folder of the same two, so callers name it too (:func:`with_stems`).
 """
 
 from __future__ import annotations
@@ -40,6 +41,11 @@ PATTERNS = (
 )
 #: Folders the app itself makes in the temp folder; never swept, and not reported as foreign.
 APP_SUBDIRS = frozenset({"preprocessing", "temp_uvr_preload"})
+
+
+def with_stems(*directories: str) -> list:
+    """Each temp folder, and the folder in it that holds UVR's stems."""
+    return [path for directory in directories for path in (directory, os.path.join(directory, "preprocessing"))]
 
 
 def is_app_file_name(name: str) -> bool:

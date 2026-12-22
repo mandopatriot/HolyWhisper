@@ -567,30 +567,3 @@ def test_cleanup_old_files_missing_directory():
     with mock.patch("os.path.exists", return_value=False):
         # Should return without exception
         utils.cleanup_old_files("/nonexistent_dir_123")
-
-
-def test_purge_temporary_assets_no_env_and_files(tmp_path):
-    """Verify purge_temporary_assets uses config temp dir and purges only matching files."""
-    fake_temp = tmp_path / "fake_temp"
-    fake_temp.mkdir()
-
-    # Create matching and non-matching temp files
-    target_file = fake_temp / "tmp_123.wav"
-    target_file.write_text("data")
-
-    non_target_file = fake_temp / "keep.txt"
-    non_target_file.write_text("data")
-
-    with mock.patch("modules.core.utils_helpers.config.get_temp_dir", return_value=str(fake_temp)):
-        # We also mock os.path.exists to return True for our fake_temp
-        with (
-            mock.patch("os.path.exists", return_value=True),
-            mock.patch("os.listdir", return_value=["tmp_123.wav", "keep.txt"]),
-            mock.patch("os.path.isfile", return_value=True),
-            mock.patch("os.remove") as mock_remove,
-        ):
-            utils.purge_temporary_assets()
-            # Verify only target_file was removed
-            removed_paths = [call.args[0] for call in mock_remove.call_args_list]
-            assert any("tmp_123.wav" in p for p in removed_paths)
-            assert not any("keep.txt" in p for p in removed_paths)

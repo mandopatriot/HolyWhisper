@@ -161,6 +161,23 @@ async def test_holywhisper_lifespan_testing_false(holywhisper):
             mock_telemetry.assert_called_once()
 
 
+@pytest.mark.anyio
+async def test_startup_clears_a_crashed_runs_stems(holywhisper, tmp_path, monkeypatch):
+    """The sweep looks in preprocessing/ too, where UVR writes its stems, in both temp folders."""
+    leftovers = []
+    for setting in ("TEMP_DIR", "PERSISTENT_TEMP_DIR"):
+        folder = tmp_path / setting / "preprocessing"
+        folder.mkdir(parents=True)
+        monkeypatch.setattr(holywhisper.config, setting, str(folder.parent))
+        leftovers.append(folder / "tmpabc12345_(Vocals)_UVR-MDX-NET-Inst_HQ_3.wav")
+        leftovers[-1].write_bytes(b"RIFF")
+        os.utime(leftovers[-1], (0, 0))
+    with mock.patch("modules.inference.runtime.model_manager.init_pool"):
+        async with holywhisper.lifespan(mock.MagicMock()):
+            pass
+    assert not any(path.exists() for path in leftovers)
+
+
 def test_custom_swagger_ui_html_uses_local_static_assets(holywhisper):
     """Swagger UI should use local static assets when they exist."""
     app = holywhisper.create_app(testing=True)

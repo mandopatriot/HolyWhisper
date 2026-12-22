@@ -5,11 +5,13 @@ import contextvars
 import inspect
 import logging
 import os
+import time
 from types import SimpleNamespace
 
 import pytest
 
-from modules.core import model_provisioning, temp_sweep, utils
+from modules.core import model_provisioning, temp_sweep, utils, utils_helpers
+from modules.inference import scheduler
 
 
 def _file(path, size, age_sec, now):
@@ -224,3 +226,43 @@ def test_a_near_miss_name_survives_an_age_zero_sweep(tmp_path, ours, near_miss):
     (tmp_path / near_miss).write_bytes(b"x")
     assert temp_sweep.sweep([str(tmp_path)], max_age_sec=0)[0] == 1
     assert os.listdir(tmp_path) == [near_miss]
+
+
+@pytest.fixture(name="temp_folders")
+def _temp_folders(tmp_path, monkeypatch):
+    """The service's two temp folders, each with a ``preprocessing`` folder for UVR's stems."""
+    folders = [tmp_path / name for name in ("tmpfs", "tmpfs/preprocessing", "disk", "disk/preprocessing")]
+    for folder in folders:
+        folder.mkdir()
+    monkeypatch.setattr(utils_helpers.config, "TEMP_DIR", str(folders[0]))
+    monkeypatch.setattr(utils_helpers.config, "PERSISTENT_TEMP_DIR", str(folders[2]))
+    return folders
+
+
+def test_the_purge_clears_both_temp_folders_and_their_stems(temp_folders):
+    """It used to clear only the folder new files would go to right then, and left the other."""
+    now = time.time()
+    leftovers = [_file(folder / "tmpabc12345_(Vocals)_UVR.wav", 10, 7 * 3600, now) for folder in temp_folders]
+    foreign = _file(temp_folders[0] / "settings.json", 10, 99 * 3600, now)
+    utils.purge_temporary_assets()
+    assert not any(path.exists() for path in leftovers)
+    assert foreign.exists()
+
+
+def test_the_purge_leaves_the_files_of_a_running_job(temp_folders):
+    """It used to delete a job's audio and the whole stem folder under it, whatever their age."""
+    now = time.time()
+    started = 8 * 3600  # a long film on a slow CPU
+    audio = _file(temp_folders[0] / "tmpabc12345.wav", 10, started + 60, now)
+    stem = _file(temp_folders[1] / "tmpdef45678_(Vocals)_UVR.wav", 10, 60, now)
+    utils.purge_temporary_assets(started)
+    assert audio.exists() and stem.exists()
+
+
+def test_the_longest_job_counts_from_when_it_came_in(monkeypatch):
+    """Queued and running jobs alike, and nothing with none."""
+    monkeypatch.setattr(scheduler.STATE, "task_registry", {})
+    assert scheduler.longest_job_sec() == 0
+    now = time.time()
+    monkeypatch.setattr(scheduler.STATE, "task_registry", {"a": {"start_time": now - 50}, "b": {"start_time": now - 900}})
+    assert scheduler.longest_job_sec() == pytest.approx(900, abs=5)

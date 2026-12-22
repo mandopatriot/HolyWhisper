@@ -39,7 +39,7 @@ import contextlib
 import logging
 import math
 
-from modules.core import config
+from modules.core import config, temp_sweep
 from modules.inference import scheduler
 from modules.inference.engines import extra_speech, worker_channel
 from modules.inference.pipeline import vad
@@ -96,7 +96,10 @@ def separate(preprocessor, audio_path: str, *, force: bool, stage: str, preempti
     the channel). So the yield only asks; when a pause is pending it abandons the stream, the
     ordinary wait runs with the channel free, and the separation is started again. An
     in-process manager has no channel and keeps the blocking yield it always had.
+
+    Leftover stems go first, but none another job may still be decoding.
     """
+    temp_sweep.sweep([config.PREPROCESSING_CACHE_DIR], temp_sweep.MAX_AGE_SEC + scheduler.longest_job_sec())
     if getattr(preprocessor, "yield_may_block", True):
         return _record_skip(preprocessor.preprocess_audio(audio_path, force=force, yield_cb=preemption_check, stage=stage))
     while True:

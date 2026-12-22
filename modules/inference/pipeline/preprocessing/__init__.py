@@ -9,7 +9,6 @@ import sys
 import tempfile
 import threading
 import time
-from contextlib import suppress
 from pathlib import Path
 
 from modules.core import config, utils
@@ -293,7 +292,6 @@ class PreprocessingManager:
 
         # Apply global optimizations once
         apply_onnx_optimizations()
-        self._purge_stale_cache()
 
     @property
     def unit(self):
@@ -513,7 +511,6 @@ class PreprocessingManager:
             return audio_path
 
         try:
-            self._purge_stale_cache()
             return self._run_preprocess_pipeline(audio_path, yield_cb=yield_cb, stage=stage)
         except (AttributeError, ImportError, OSError, RuntimeError, TypeError, ValueError) as e:
             return self._handle_preprocess_error(audio_path, yield_cb, e, stage=stage)
@@ -581,14 +578,6 @@ class PreprocessingManager:
 
     def _resolve_isolation_output_path(self, stems, effective_sep, audio_path):
         return preprocessing_execution.resolve_isolation_output_path(self._resolve_stem_path, stems, effective_sep, audio_path)
-
-    def _purge_stale_cache(self):
-        """Remove old preprocessing artifacts from the tmpfs cache."""
-        with suppress(Exception):
-            # Only purge if cache directory is on a RAM-disk or designated temp area
-            for item in CACHE_DIR.iterdir():
-                if item.is_file() and (time.time() - item.stat().st_mtime) > 3600:
-                    item.unlink()
 
     def offload(self):
         """Purge model from VRAM/RAM when idle."""
