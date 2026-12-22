@@ -11,8 +11,8 @@ each leans differently:
   already move their words later by their model's lead (intel_words.lead_for and
   fw_word_lead.lead_for: the engine's setting when it is set, else the model's own) and say so
   in ``word_lead_corrected_sec``: that lead is the most it moves a word, since a word near the
-  end of its audio moves only as far as that end. FASTER-WHISPER's first words can start later
-  still (fw_first_word), which isn't part of the lead.
+  end of its audio moves only as far as that end. A segment's first word can start later still
+  (first_word), which isn't part of the lead.
 - ``"asr"``: the model's own token timestamps (PARAKEET on its own model, which tags those
   segments; base.SegmentWrapper.word_timing).
 - ``"mixed"``: a PARAKEET answer whose language runs went to both its own model and its

@@ -197,8 +197,8 @@ class TestIntelEngineWiring:
         engine.pipeline = mock.MagicMock()
         engine.pipeline.get_generation_config.return_value = gen_config
         engine.pipeline.generate.return_value = SimpleNamespace(
-            chunks=[SimpleNamespace(start_ts=0.0, end_ts=1.0, text=" Hi there.")],
-            words=[_ov_word(0.1, 0.4, " Hi"), _ov_word(0.5, 0.8, " there.")],
+            chunks=[SimpleNamespace(start_ts=0.0, end_ts=1.0, text=" Hey there.")],
+            words=[_ov_word(0.1, 0.4, " Hey"), _ov_word(0.5, 0.8, " there.")],
             language="<|en|>",
         )
         monkeypatch.setattr(config_intel, "INTEL_WORD_LEAD_SEC", 0.17)
@@ -206,9 +206,9 @@ class TestIntelEngineWiring:
             segments, _ = engine.transcribe(np.zeros(16000, dtype=np.float32), language="en", word_timestamps=True)
             (seg,) = list(segments)
         assert gen_config.word_timestamps is True
-        assert [w.word for w in seg.words] == [" Hi", " there."]
+        assert [w.word for w in seg.words] == [" Hey", " there."]
         assert [t for w in seg.words for t in (w.start, w.end)] == pytest.approx([0.27, 0.57, 0.67, 0.97])
-        assert (seg.start, seg.end, seg.text) == (0.0, 1.0, " Hi there.")
+        assert (seg.start, seg.end, seg.text) == (0.0, 1.0, " Hey there.")
 
     def test_a_plain_request_on_a_word_pipeline_skips_the_dtw_pass(self, engine_module):
         """A plain request on a word pipeline skips the dtw pass."""
@@ -314,8 +314,8 @@ class TestLeadPerModel:
             word_timestamps=True, lang_to_id={"<|en|>": 1}, task_to_id={"transcribe": 1}
         )
         engine.pipeline.generate.return_value = SimpleNamespace(
-            chunks=[SimpleNamespace(start_ts=0.0, end_ts=1.0, text=" Hi there.")],
-            words=[_ov_word(0.1, 0.4, " Hi"), _ov_word(0.5, 0.8, " there.")],
+            chunks=[SimpleNamespace(start_ts=0.0, end_ts=1.0, text=" Hey there.")],
+            words=[_ov_word(0.1, 0.4, " Hey"), _ov_word(0.5, 0.8, " there.")],
             language="<|en|>",
         )
         segments, _ = engine.transcribe(np.zeros(16000, dtype=np.float32), language="en", word_timestamps=True)
