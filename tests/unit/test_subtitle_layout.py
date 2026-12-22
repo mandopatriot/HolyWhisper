@@ -91,6 +91,21 @@ class TestCues:
         assert cues[0]["start"] == pytest.approx(10.0)
         assert all("words" not in cue for cue in cues), "split cues drop the words they no longer match"
 
+    @pytest.mark.parametrize("pieces", [(" so", "-called"), (" 50", "%"), (" 10", ":30"), (" nice",)])
+    def test_a_token_in_several_words_keeps_the_word_times(self, pieces):
+        """Whisper splits "so-called", "50%" and "10:30"; the line after a long silence still starts when it is spoken."""
+        words = [{"word": " Wait", "start": 10.15, "end": 10.5}, {"word": " here.", "start": 10.5, "end": 10.9}]
+        words += [{"word": piece, "start": 32.15 + i * 0.2, "end": 32.35 + i * 0.2} for i, piece in enumerate(pieces)]
+        words.append({"word": " surprise.", "start": 32.8, "end": 33.47})
+        cues = _cues([{"start": 10.15, "end": 33.47, "text": f"Wait here.{''.join(pieces)} surprise.", "words": words}])
+        assert [cue["start"] for cue in cues] == [pytest.approx(10.15), pytest.approx(32.15)]
+
+    @pytest.mark.parametrize("spelled", [(" so", "-called", " more"), (" so",), (" so", " what"), ()])
+    def test_words_that_spell_something_else_are_not_used(self, spelled):
+        """Words that spell more, less or something else than the text leave the segment's own times."""
+        words = [{"word": word, "start": 12.0 + i, "end": 12.5 + i} for i, word in enumerate(spelled)]
+        assert _cues([{"start": 10.0, "end": 14.0, "text": "so-called", "words": words}])[0]["start"] == pytest.approx(10.0)
+
     def test_a_one_cue_segment_starts_at_its_first_word_and_keeps_its_end(self):
         """A segment that starts on noise before the speech (Cars 11:01, speech at 11:06) shows its text when it is spoken."""
         words = [{"word": " Wee,", "start": 666.14, "end": 666.5}, {"word": " finish.", "start": 667.0, "end": 667.6}]
