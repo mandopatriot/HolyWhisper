@@ -118,4 +118,31 @@ describe("utils.js", () => {
     context.downloadSrtById("missing");
     expect(context.__alertMock).toHaveBeenCalled();
   });
+
+  it("sends the key for the logs and the analytics page, and says when it is refused", async () => {
+    const event = { preventDefault: vi.fn() };
+    const tab = { document: { write: vi.fn(), close: vi.fn() }, close: vi.fn() };
+    context.window.open = vi.fn(() => tab);
+    await context.openAnalytics(event);
+    expect(event.preventDefault).not.toHaveBeenCalled(); // no key in use: the plain link opens
+
+    dom.window.document.body.innerHTML = '<input id="api-key-input" value="made-up"><input id="admin-api-key-input" value="made-up-admin">';
+    context.fetch = vi.fn(async () => ({ ok: true, status: 200, blob: async () => "log", text: async () => "<html>" }));
+    await context.downloadLogs(event);
+    await context.openAnalytics(event);
+    const sent = context.fetch.mock.calls.map(([url, { headers }]) => [url, headers["X-API-Key"], headers.Accept]);
+    expect(sent).toEqual([["/logs/download", "made-up-admin", undefined], ["/analytics", "made-up", "text/html"]]);
+    expect(context.window.URL.createObjectURL).toHaveBeenCalledWith("log");
+    expect(tab.document.write).toHaveBeenCalledWith("<html>");
+
+    context.fetch = vi.fn(async () => ({ ok: false, status: 401, json: async () => ({ error: "key required" }) }));
+    await context.downloadLogs(event);
+    await context.openAnalytics(event);
+    expect(context.__alertMock.mock.calls.flat().filter((text) => text.endsWith(": key required"))).toHaveLength(2);
+    expect(tab.close).toHaveBeenCalledOnce();
+
+    context.window.open = () => null;
+    await context.openAnalytics(event);
+    expect(context.__alertMock).toHaveBeenLastCalledWith(expect.stringContaining("blocked the analytics tab"));
+  });
 });

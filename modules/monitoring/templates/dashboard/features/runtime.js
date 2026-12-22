@@ -62,6 +62,7 @@ async function _fetchAdmin(url) {
 async function _fetchHistoryData() {
     try {
         const response = await _fetchAdmin('/history');
+        noteKeyAnswer('Admin API Key', response);
         if (!response.ok) {
             console.warn('History fetch failed:', response.status, response.statusText);
             return null;
@@ -115,6 +116,7 @@ function _rememberTaskDetail(taskId, detail) {
 
 async function _fetchStatusData() {
     const response = await fetch('/status', { headers: getAuthHeaders() });
+    noteKeyAnswer('API Key', response);
     if (!response.ok) {
         console.warn('Status fetch failed:', response.status, response.statusText);
         return null;
