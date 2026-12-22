@@ -145,8 +145,7 @@ CUDA targets intentionally retain Torch's complete CUDA dependency set, includin
 cuSPARSELt, and NVSHMEM, because UVR loads those libraries dynamically, including in
 single-GPU deployments.
 
-Using the base file alone starts the container with **no accelerator passthrough**. WSL2
-hosts additionally merge `compose/docker-compose.wsl.yml`.
+Using the base file alone starts the container with **no accelerator passthrough**.
 
 Models are not baked into the images; the first start downloads them into `./model_cache`
 (see the *Runtime model provisioning note* below) and later starts reuse them.
