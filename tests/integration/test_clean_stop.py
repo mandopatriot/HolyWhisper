@@ -6,6 +6,7 @@ import logging
 import socket
 import threading
 import time
+import uuid
 from types import SimpleNamespace
 
 import pytest
@@ -103,11 +104,15 @@ def test_a_stop_drops_the_running_job_and_closes_its_connection(serving, caplog)
 
 
 @pytest.mark.parametrize("stop_sec", [0.2])
-def test_a_job_that_cannot_be_interrupted_does_not_hold_the_stop(serving, monkeypatch, caplog):
-    """Docker kills the container after 10 seconds, so the process ends itself before that. The job is in the log and the history."""
-    history = []
+def test_a_job_that_cannot_be_interrupted_does_not_hold_the_stop(serving, monkeypatch, caplog, tmp_path):
+    """Docker kills after 10 seconds, so the process ends itself before that. The job is in the log and the history, its files are gone."""
+    history, task_id = [], str(uuid.uuid4())
     monkeypatch.setattr(scheduler.history_manager, "log_completed_task", history.append)
-    scheduler.STATE.task_registry["t"] = {"task_id": "t", "filename": "film.mkv", "stage": "Loading"}
+    monkeypatch.setattr("modules.core.config.PERSISTENT_DIR", str(tmp_path))
+    folder = tmp_path / "tmp" / f"job_{task_id}"
+    folder.mkdir(parents=True)
+    (folder / "chunk_0.wav").write_bytes(b"audio")
+    scheduler.STATE.task_registry[task_id] = {"task_id": task_id, "filename": "film.mkv", "stage": "Loading"}
     running = threading.Event()
     serving.job = lambda: running.set() or serving.exited.wait(5) and (None, None, None)
     threading.Thread(target=_ask, args=(serving.port, [])).start()
@@ -117,6 +122,7 @@ def test_a_job_that_cannot_be_interrupted_does_not_hold_the_stop(serving, monkey
     assert "Jobs dropped: film.mkv (Loading)" in caplog.text
     assert "ending anyway: film.mkv (Loading)" in caplog.text
     assert [(task["filename"], task["status"], task["result"]["status_code"]) for task in history] == [("film.mkv", "cancelled", 503)]
+    assert not folder.exists()
 
 
 def test_a_server_that_never_started_exits_with_uvicorns_code(monkeypatch):

@@ -13,6 +13,7 @@ import threading
 
 import uvicorn
 
+from modules.core import config, job_temp
 from modules.inference import scheduler, stopping
 from modules.inference.scheduler import abandoned
 
@@ -38,19 +39,23 @@ def _end_now() -> None:
     limit.daemon = True
     limit.start()
     message, code = abandoned.error()
-    for task_id, task in tuple(scheduler.STATE.task_registry.items()):
+    jobs = tuple(scheduler.STATE.task_registry.items())
+    for task_id, task in jobs:
         task.update(status="cancelled", stage="Cancelled", result={"error": message, "status_code": code})
         scheduler.finalize_stale_task(task_id)
     for worker in multiprocessing.active_children():
         worker.kill()
+    # Up to 11 GB for a long film, and a start within a minute leaves the folder: it could be a new job's.
+    for task_id, _ in jobs:
+        job_temp.remove_job_dir(config.PERSISTENT_DIR, task_id)
     os._exit(0)
 
 
 class _Server(uvicorn.Server):
     """uvicorn's server with its shutdown made short."""
 
-    def __init__(self, config: uvicorn.Config) -> None:
-        super().__init__(config)
+    def __init__(self, server_config: uvicorn.Config) -> None:
+        super().__init__(server_config)
         #: Started by the stop and never cancelled: leaving Python can hang as well, on a thread still in a library call.
         self.deadline = threading.Timer(_STOP_SEC, _end_now)
         self.deadline.daemon = True
