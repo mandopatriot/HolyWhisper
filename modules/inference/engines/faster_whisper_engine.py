@@ -164,16 +164,16 @@ class FasterWhisperEngine(BaseASREngine):
             return True
         return False
 
-    def _purge_corrupted_local_dir(self, model_id: str, first_err: Exception):
-        if self._is_foreign_model_dir(model_id):
-            return
-        if not model_integrity.verify_ct2_model_dir(model_id):
-            logger.warning(
-                "[FasterWhisper] Corrupted local model dir detected (%s, error: %s). Purging...",
-                model_id,
-                first_err,
-            )
-            model_integrity.purge_corrupted_path(model_id, description=f"Faster-Whisper model path ({model_id})")
+    def _purge_corrupted_local_dir(self, model_id: str, first_err: Exception) -> bool:
+        """Delete a damaged CTranslate2 directory of the server's own. False when it stays."""
+        if self._is_foreign_model_dir(model_id) or model_integrity.verify_ct2_model_dir(model_id):
+            return False
+        logger.warning(
+            "[FasterWhisper] Corrupted local model dir detected (%s, error: %s).",
+            model_id,
+            first_err,
+        )
+        return model_integrity.purge_corrupted_path(model_id, description=f"Faster-Whisper model path ({model_id})")
 
     def _find_latest_snapshot(self, snapshots_dir: str) -> Optional[str]:
         if not os.path.isdir(snapshots_dir):
@@ -193,19 +193,9 @@ class FasterWhisperEngine(BaseASREngine):
 
     def _try_retry_cached_model(self, model_id: str, first_err: Exception, options: LoadOptions) -> bool:
         target_dir = self._resolve_hf_snapshot_dir(model_id, options.download_root)
-        if not (target_dir and os.path.isdir(target_dir) and not model_integrity.verify_ct2_model_dir(target_dir)):
+        if not (target_dir and os.path.isdir(target_dir)):
             return False
-
-        if self._is_foreign_model_dir(target_dir):
-            return False
-
-        logger.warning(
-            "[FasterWhisper] Corrupted cached model dir detected (%s, error: %s). Purging...",
-            target_dir,
-            first_err,
-        )
-        model_integrity.purge_corrupted_path(target_dir, description=f"Faster-Whisper model path ({target_dir})")
-        return self._reload_whisper_model_safe(model_id, options)
+        return self._purge_corrupted_local_dir(target_dir, first_err) and self._reload_whisper_model_safe(model_id, options)
 
     def _reload_whisper_model_safe(self, model_id: str, options: LoadOptions) -> bool:
         try:

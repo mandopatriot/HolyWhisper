@@ -97,41 +97,7 @@ def test_faster_whisper_engine():
         assert not hasattr(engine, "model")
 
 
-def test_faster_whisper_engine_recovery_after_corrupted_cache(tmp_path):
-    mock_faster_whisper = mock.MagicMock()
-    mock_model = mock.MagicMock()
-
-    call_count = 0
-
-    def fake_whisper_model(model_name_or_path, *args, **kwargs):
-        nonlocal call_count
-        call_count += 1
-        if call_count == 1:
-            raise RuntimeError("Model file corrupted: unexpected EOF")
-        return mock_model
-
-    mock_faster_whisper.WhisperModel.side_effect = fake_whisper_model
-
-    fake_model_dir = tmp_path / "tiny.en"
-    fake_model_dir.mkdir()
-    (fake_model_dir / "model.bin").write_bytes(b"corrupted")
-
-    with mock.patch("importlib.import_module", return_value=mock_faster_whisper):
-        engine = engine_factory.FasterWhisperEngine(
-            model_id="tiny.en",
-            device="cpu",
-            device_index=0,
-            compute_type="int8",
-            cpu_threads=4,
-            download_root=str(tmp_path),
-        )
-        assert engine.model is mock_model
-        assert call_count == 2
-        # Corrupt model path was purged
-        assert not fake_model_dir.exists()
-
-
-def test_faster_whisper_engine_recovery_hf_snapshot_cache(tmp_path):
+def test_faster_whisper_engine_recovery_hf_snapshot_cache(tmp_path, monkeypatch):
     mock_faster_whisper = mock.MagicMock()
     mock_model = mock.MagicMock()
 
@@ -147,10 +113,11 @@ def test_faster_whisper_engine_recovery_hf_snapshot_cache(tmp_path):
     mock_faster_whisper.WhisperModel.side_effect = fake_whisper_model
 
     # Create HuggingFace snapshot cache structure: models--org--repo/snapshots/hash
+    monkeypatch.setattr(config, "OV_CACHE_DIR", str(tmp_path))
     repo_dir = tmp_path / "models--Systran--faster-whisper-tiny"
     snap_dir = repo_dir / "snapshots" / "abc12345"
     snap_dir.mkdir(parents=True)
-    (snap_dir / "model.bin").write_bytes(b"corrupted")
+    (snap_dir / "model.bin").symlink_to(repo_dir / "blobs" / "corrupted")
 
     with mock.patch("importlib.import_module", return_value=mock_faster_whisper):
         engine = engine_factory.FasterWhisperEngine(
@@ -166,18 +133,19 @@ def test_faster_whisper_engine_recovery_hf_snapshot_cache(tmp_path):
         assert not snap_dir.exists()
 
 
-def test_faster_whisper_engine_retry_failure_reraises(tmp_path):
+def test_faster_whisper_engine_retry_failure_reraises(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "OV_CACHE_DIR", str(tmp_path))
     mock_faster_whisper = mock.MagicMock()
     mock_faster_whisper.WhisperModel.side_effect = RuntimeError("Persistent network error")
 
-    fake_model_dir = tmp_path / "tiny"
-    fake_model_dir.mkdir()
-    (fake_model_dir / "model.bin").write_bytes(b"corrupted")
+    fake_model_dir = tmp_path / "models--Systran--faster-whisper-tiny" / "snapshots" / "abc12345"
+    fake_model_dir.mkdir(parents=True)
+    (fake_model_dir / "model.bin").symlink_to(tmp_path / "corrupted")
 
     with mock.patch("importlib.import_module", return_value=mock_faster_whisper):
         with pytest.raises(RuntimeError, match="Persistent network error"):
             engine_factory.FasterWhisperEngine(
-                model_id="tiny",
+                model_id="Systran/faster-whisper-tiny",
                 device="cpu",
                 device_index=0,
                 compute_type="int8",
@@ -187,12 +155,13 @@ def test_faster_whisper_engine_retry_failure_reraises(tmp_path):
     assert not fake_model_dir.exists()
 
 
-def test_faster_whisper_engine_local_path_purges_without_retry(tmp_path):
+def test_faster_whisper_engine_local_path_purges_without_retry(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "OV_CACHE_DIR", str(tmp_path))
     mock_faster_whisper = mock.MagicMock()
     mock_faster_whisper.WhisperModel.side_effect = RuntimeError("Local model file corrupted")
 
-    corrupt_local_dir = tmp_path / "corrupt_local_dir"
-    corrupt_local_dir.mkdir()
+    corrupt_local_dir = tmp_path / "whisper"
+    (corrupt_local_dir / ".cache" / "huggingface").mkdir(parents=True)
     (corrupt_local_dir / "model.bin").write_bytes(b"corrupt")
 
     with mock.patch("importlib.import_module", return_value=mock_faster_whisper):
@@ -226,7 +195,6 @@ def test_faster_whisper_engine_recovery_failure_raises(tmp_path):
     model_bin.touch()
     os.truncate(model_bin, 11 * 1024 * 1024)
     (valid_dir / "config.json").write_text("{}")
-    (valid_dir / "preprocessor_config.json").write_text("{}")
     (valid_dir / "tokenizer.json").write_text("{}")
 
     with mock.patch("importlib.import_module", return_value=mock_faster_whisper):

@@ -429,7 +429,7 @@ The service is highly tunable via environment variables in `docker-compose.yml`.
 | `SUNG_LINES_TAGGER_STEP_SEC` | `1.0` | How often the sound tagger reads a 2 s window: `1.0` or `0.5` seconds. At `1.0` the tagger takes about 2 minutes per hour of audio on two CPU cores and the rule kept 573 of 582 scene-singing lines (98%); at `0.5` it takes about 4 minutes and kept 579 (99.5%), both measured with `SUNG_LINES_MIN_RUN_SEC=0`. Any other value is `1.0`. |
 | **Optimization** | | |
 | `OV_PERFORMANCE_HINT` | `LATENCY` | OpenVINO scheduling hint (Latency/Throughput). |
-| `OV_CACHE_DIR` | `./model_cache` | Persistent directory for downloaded models and compiled hardware blobs. |
+| `OV_CACHE_DIR` | `./model_cache` | Persistent directory for downloaded models and compiled hardware blobs. The server deletes a damaged model here only when it downloaded that model itself. |
 | **Parallelism** | | |
 | `ASR_THREADS` | `4` | CPU core allocation for inference (Auto-capped by hardware). |
 | `ASR_PREPROCESS_THREADS` | `4` | CPU core allocation for UVR/ONNX (Auto-capped by hardware). |

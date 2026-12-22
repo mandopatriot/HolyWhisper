@@ -26,6 +26,10 @@ OV_CACHE_SUBDIR = "whisper-openvino-turbo"
 #: The earlier default's directory: where an explicit large-v3 ASR_MODEL resolves on INTEL-WHISPER.
 OV_LARGE_V3_SUBDIR = "whisper-openvino"
 CPU_DEFAULT_CACHE_SUBDIR = "whisper-turbo"
+#: The default (non-CPU) weights' directory.
+CT2_CACHE_SUBDIR = "whisper"
+#: Every directory in the cache that built-in Whisper weights are downloaded into.
+WHISPER_CACHE_SUBDIRS = (CT2_CACHE_SUBDIR, CPU_DEFAULT_CACHE_SUBDIR, OV_CACHE_SUBDIR, OV_LARGE_V3_SUBDIR)
 #: The default (non-CPU) weights' repository, downloaded into the default cache directory.
 DEFAULT_REPO = "Systran/faster-whisper-large-v3"
 #: The revision each built-in repository is downloaded at (each one's latest on 2026-12-21).
@@ -61,7 +65,7 @@ def resolve_model_paths(
     into the image, so the sentinels the engine-selection stage leaves behind ("OpenVINO",
     or the default HuggingFace id) are turned into real directories here.
     """
-    ct2_cache_dir = os.path.join(ov_cache_dir, CPU_DEFAULT_CACHE_SUBDIR if turbo else "whisper")
+    ct2_cache_dir = os.path.join(ov_cache_dir, CPU_DEFAULT_CACHE_SUBDIR if turbo else CT2_CACHE_SUBDIR)
     ov_cache_model_dir, resolved_ov_model_path = _openvino_dirs(ov_cache_dir, ov_model_path, ov_turbo)
 
     model_id = _resolve_model_id(

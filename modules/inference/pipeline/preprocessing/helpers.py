@@ -457,7 +457,7 @@ def _safe_load_model_data_using_hash(orig_load_hash, *args, **kwargs):
 def _verified_local_uvr_model(model_filename, model_path):
     """The audio-separator model tuple for a verified local HQ_3 file, else None.
 
-    A local file that fails verification is purged, so the caller falls through to a
+    A downloaded file that fails verification is purged, so the caller falls through to a
     fresh download instead of serving it.
     """
     if not (os.path.exists(model_path) and model_filename == "UVR-MDX-NET-Inst_HQ_3.onnx"):
@@ -475,7 +475,7 @@ def _verified_local_uvr_model(model_filename, model_path):
             None,
         )
     logger.warning(
-        "[UVR] Local model file %s failed integrity check. Purging...",
+        "[UVR] Local model file %s failed integrity check.",
         model_path,
     )
     model_integrity.purge_corrupted_path(model_path, description="UVR model file")

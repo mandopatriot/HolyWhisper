@@ -55,7 +55,7 @@ def _fake_ct2_download(_model_id, output_dir=None, **_kwargs):
     os.makedirs(output_dir, exist_ok=True)
     with open(os.path.join(output_dir, "model.bin"), "wb") as handle:
         handle.truncate(10 * 1024 * 1024)
-    for name in ("config.json", "preprocessor_config.json", "tokenizer.json"):
+    for name in ("config.json", "tokenizer.json"):
         with open(os.path.join(output_dir, name), "w", encoding="utf-8") as handle:
             handle.write("{}")
     return output_dir
