@@ -64,7 +64,12 @@ def test_every_word_for_on_switches_it_on(module, setting, default):
     assert _read(module, setting, None) is default
 
 
-@pytest.mark.parametrize(("setting", "asked", "expected"), [("1", "", True), ("on", "", True), ("off", "", False), ("1", "false", False)])
+@pytest.mark.parametrize(
+    ("setting", "asked", "expected"),
+    [("1", "", True), ("on", "", True), ("off", "", False), ("1", "false", False)]
+    + [("off", word, True) for word in ("true", "1", "yes", "On")]
+    + [("on", word, False) for word in ("0", "no", "off", "2")],
+)
 def test_word_highlighting_takes_the_same_words_and_a_request_wins(setting, asked, expected):
     """SUBTITLE_HIGHLIGHT_WORDS is read per request, and only when the request doesn't say."""
     request = Request({"type": "http", "path": "/asr", "query_string": f"subtitle_highlight_words={asked}".encode(), "headers": []})

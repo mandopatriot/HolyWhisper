@@ -390,7 +390,7 @@ def _parse_subtitle_highlight(query_params: QueryParams, form_data: FormData) ->
         or form_data.get("subtitle_highlight_words")
         or form_data.get("SUBTITLE_HIGHLIGHT_WORDS")
     )
-    return str(val).lower() == "true" if val else config_paths.bool_env("SUBTITLE_HIGHLIGHT_WORDS", False)
+    return config_paths.switch_word(val) is True if val else config_paths.bool_env("SUBTITLE_HIGHLIGHT_WORDS", False)
 
 
 def _pick_first(
