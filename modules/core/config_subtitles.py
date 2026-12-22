@@ -13,10 +13,6 @@ import os
 from modules.core import config_paths
 
 
-def _flag(name: str, default: str) -> bool:
-    return os.environ.get(name, default).strip().lower() in ("true", "1", "yes")
-
-
 def _layout_words(raw: str):
     """``True`` or ``False`` when set so; ``None`` for ``auto`` (and anything else)."""
     value = str(raw or "").strip().lower()
@@ -28,7 +24,7 @@ def _layout_words(raw: str):
 
 
 #: Lay out SRT/VTT for requests without ``max_line_width``. Off restores one cue per segment.
-SUBTITLE_DEFAULT_LAYOUT = _flag("SUBTITLE_DEFAULT_LAYOUT", "true")
+SUBTITLE_DEFAULT_LAYOUT = config_paths.bool_env("SUBTITLE_DEFAULT_LAYOUT", True)
 #: Characters per line: the common broadcast and streaming limit (Netflix, BBC: 42).
 SUBTITLE_MAX_LINE_WIDTH = int(config_paths.float_env("SUBTITLE_MAX_LINE_WIDTH", 42, minimum=10, maximum=200))
 #: Lines per cue. Text that does not fit is moved to a new cue, never cut off.

@@ -57,7 +57,7 @@ MAX_AMD = get_unit_limit("MAX_AMD_UNITS", 1, min_value=0)
 MAX_CPU = get_unit_limit("MAX_CPU_UNITS", 1, min_value=1)
 
 # Memory reclamation behavior (unloads models when idle if True)
-AGGRESSIVE_OFFLOAD = os.environ.get("AGGRESSIVE_OFFLOAD", "false").lower() == "true"
+AGGRESSIVE_OFFLOAD = config_paths.bool_env("AGGRESSIVE_OFFLOAD", False)
 MODEL_IDLE_TIMEOUT = config_paths.int_env("MODEL_IDLE_TIMEOUT", 300)
 
 # --- [HARDWARE DETECTION & DEVICE MAPPING] ---
@@ -304,7 +304,7 @@ def engines_in_use() -> list[str]:
 # at app startup: the scheduler and the isolated workers read HARDWARE_UNITS when their
 # modules are imported, so a later correction leaves the banner saying GPU while tasks are
 # still dispatched to "hardware unit NPU".
-if os.environ.get("VERIFY_RUNTIME", "true").lower() == "true" and DEVICE == "NPU" and ASR_ENGINE == engine_registry.ENGINE_INTEL_WHISPER:
+if config_paths.bool_env("VERIFY_RUNTIME", True) and DEVICE == "NPU" and ASR_ENGINE == engine_registry.ENGINE_INTEL_WHISPER:
     _npu_ok, _npu_reason = device_probe.npu_can_execute(MODEL_ID)
     if not _npu_ok:
         logger.error("ASR_DEVICE=NPU cannot execute this model: %s", _npu_reason)
@@ -400,7 +400,7 @@ DEFAULT_BEAM_SIZE = config_paths.int_env("ASR_BEAM_SIZE", 5)
 # single-language file (the overwhelming majority of requests) never pays for it. On by
 # default because it fixes a recorded defect (dropped code-switched legs); disable if it
 # ever needs to be rolled back without a code change.
-ASR_MULTILINGUAL_SEGMENTATION = os.environ.get("ASR_MULTILINGUAL_SEGMENTATION", "true").strip().lower() in ("true", "1", "yes")
+ASR_MULTILINGUAL_SEGMENTATION = config_paths.bool_env("ASR_MULTILINGUAL_SEGMENTATION", True)
 
 # Decoding by speech region; grouped in its own module because this file is at its length
 # limit and these values are only meaningful together.
@@ -415,8 +415,8 @@ ASR_SEGMENT_LANGUAGES = config_segmentation.ASR_SEGMENT_LANGUAGES
 ASR_FORCE_TRANSCRIPTION = config_segmentation.ASR_FORCE_TRANSCRIPTION
 
 # Debug and Logging
-DEBUG_MODE = os.environ.get("DEBUG", "false").lower() == "true"
-VERIFY_RUNTIME = os.environ.get("VERIFY_RUNTIME", "true").lower() == "true"
+DEBUG_MODE = config_paths.bool_env("DEBUG", False)
+VERIFY_RUNTIME = config_paths.bool_env("VERIFY_RUNTIME", True)
 
 TELEMETRY_RETENTION_HOURS = config_paths.int_env("TELEMETRY_RETENTION_HOURS", 24)
 LOG_RETENTION_DAYS = config_paths.int_env("LOG_RETENTION_DAYS", 7)
@@ -487,7 +487,7 @@ INITIAL_PROMPT = os.environ.get(
 )
 
 # --- [PREPROCESSING CONFIGURATION] ---
-ENABLE_VOCAL_SEPARATION = os.environ.get("ENABLE_VOCAL_SEPARATION", "false").strip().lower() in ("true", "1", "yes")
+ENABLE_VOCAL_SEPARATION = config_paths.bool_env("ENABLE_VOCAL_SEPARATION", False)
 
 logger.debug("Final Preprocessing Device: %s", PREPROCESS_DEVICE)
 
@@ -556,11 +556,11 @@ def _accelerator_parallel_limit(device) -> int:
 
 # --- [LANGUAGE DETECTION] ---
 # Enable iterative scanning for quiet or long-intro files
-SMART_SAMPLING_SEARCH = os.environ.get("SMART_SAMPLING_SEARCH", "false").lower() == "true"
+SMART_SAMPLING_SEARCH = config_paths.bool_env("SMART_SAMPLING_SEARCH", False)
 # Enable vocal isolation during language detection (improves identification accuracy)
-ENABLE_LD_PREPROCESSING = os.environ.get("ENABLE_LD_PREPROCESSING", "true").lower() == "true"
+ENABLE_LD_PREPROCESSING = config_paths.bool_env("ENABLE_LD_PREPROCESSING", True)
 # Coalesce concurrent identical detect-language requests (same local path) into one leader execution.
-ENABLE_LD_REQUEST_COALESCING = os.environ.get("ENABLE_LD_REQUEST_COALESCING", "true").lower() == "true"
+ENABLE_LD_REQUEST_COALESCING = config_paths.bool_env("ENABLE_LD_REQUEST_COALESCING", True)
 # Aggressiveness of VAD during language detection (0.0 to 1.0)
 LD_VAD_THRESHOLD = config_paths.float_env("LD_VAD_THRESHOLD", 0.3)
 # Minimum confidence threshold to consider a segment's vote in language detection
@@ -574,7 +574,7 @@ HALLUCINATION_REPETITION_THRESHOLD = config_paths.int_env("HALLUCINATION_REPETIT
 
 
 # --- [SUBTITLE PROMO CARD] ---
-SUBTITLE_PROMO_ENABLED = os.environ.get("SUBTITLE_PROMO_ENABLED", "false").lower() == "true"
+SUBTITLE_PROMO_ENABLED = config_paths.bool_env("SUBTITLE_PROMO_ENABLED", False)
 SUBTITLE_PROMO_TEXT = os.environ.get("SUBTITLE_PROMO_TEXT", "Made with HolyWhisper")
 try:
     SUBTITLE_PROMO_DURATION = float(os.environ.get("SUBTITLE_PROMO_DURATION", "3.0"))

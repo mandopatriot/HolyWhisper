@@ -51,7 +51,7 @@ SUNG_LINES_DROP_BACKGROUND = os.environ.get("SUNG_LINES_DROP_BACKGROUND", "false
 #: either way. On eight titles, 84% of the marks the rule would write were on lines a human
 #: subtitle also marks as sung (a children's show whose characters talk in rhythm over music
 #: was the weakest, 75%); off writes sung lines like any other.
-SUNG_LINES_MARKS = os.environ.get("SUNG_LINES_MARKS", "true").strip().lower() in ("true", "1", "yes")
+SUNG_LINES_MARKS = config_paths.bool_env("SUNG_LINES_MARKS", True)
 
 #: A segment is sung when the tagger's Singing stands at or above this against Speech:
 #: log10((singing + 0.001) / (speech + 0.001)). Lower finds more sung lines and flags more

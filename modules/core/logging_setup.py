@@ -12,7 +12,7 @@ import sys
 import threading
 from logging.handlers import TimedRotatingFileHandler
 
-from modules.core import config, config_nemo, engine_registry, model_provisioning, utils
+from modules.core import config, config_nemo, config_paths, engine_registry, model_provisioning, utils
 from modules.core.constants import INTEL_ENV_KEYS
 
 # Thread-safe global log buffer for dashboard visibility
@@ -386,7 +386,7 @@ def _get_openvino_available_devices_line():
 
 
 def _get_openvino_target_probe_lines():
-    if os.environ.get("INTEL_DEEP_OV_PROBE", "false").lower() != "true":
+    if not config_paths.bool_env("INTEL_DEEP_OV_PROBE", False):
         return []
 
     probe_targets = ["GPU", "GPU.0", "NPU", "NPU.0"]

@@ -113,7 +113,7 @@ def test_openvino_device_and_probe_lines_error_paths():
     ov_module.Core.return_value = ov_core
 
     with (
-        mock.patch.dict("os.environ", {"INTEL_DEEP_OV_PROBE": "true"}, clear=False),
+        mock.patch.dict("os.environ", {"INTEL_DEEP_OV_PROBE": "1"}, clear=False),
         mock.patch("modules.core.logging_setup.importlib.import_module", return_value=ov_module),
     ):
         lines = get_openvino_probe_lines()

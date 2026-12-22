@@ -16,7 +16,7 @@ from modules.api.support import job_threads, layout_words, openai_answers
 from modules.api.support import request_utils as routes_utils
 from modules.api.support.local_path import normalize_bazarr_request_params
 from modules.api.support.translation_guard import checked_for_translation
-from modules.core import languages, utils
+from modules.core import config_paths, languages, utils
 from modules.inference import scheduler
 from modules.inference.pipeline import language_detection, selective_isolation
 from modules.inference.runtime import model_manager
@@ -382,9 +382,8 @@ def _parse_subtitle_highlight(query_params: QueryParams, form_data: FormData) ->
         or query_params.get("SUBTITLE_HIGHLIGHT_WORDS")
         or form_data.get("subtitle_highlight_words")
         or form_data.get("SUBTITLE_HIGHLIGHT_WORDS")
-        or os.environ.get("SUBTITLE_HIGHLIGHT_WORDS", "false")
     )
-    return str(val).lower() == "true"
+    return str(val).lower() == "true" if val else config_paths.bool_env("SUBTITLE_HIGHLIGHT_WORDS", False)
 
 
 def _pick_first(

@@ -7,14 +7,7 @@ detected before the decode, grouped into runs of one language with hysteresis, a
 language is then decoded in its own call, told its language outright.
 """
 
-import os
-
 from modules.core import config_paths
-
-
-def _flag(name: str, default: str) -> bool:
-    return os.environ.get(name, default).strip().lower() in ("true", "1", "yes")
-
 
 # Measured on the 20-minute long-form fixture (RTX 3080, large-v3 float16, three identical
 # runs), against the assertions the long-form test makes: `windows` misses 67/118 -> 0/118
@@ -40,7 +33,7 @@ def _flag(name: str, default: str) -> bool:
 # lines of one run closer than 1.0 s into one clip lost 97, 37, 86 and 118 on the film,
 # film_mono, bookends and episode fixtures. Both are line-sized windows' work undone: a
 # window holding several lines drops lines. Do not re-run either expecting a different answer.
-ASR_SEGMENT_FIRST = _flag("ASR_SEGMENT_FIRST", "true")
+ASR_SEGMENT_FIRST = config_paths.bool_env("ASR_SEGMENT_FIRST", True)
 
 # Splitting for the clip scan, deliberately separate from the decode VAD: a clip boundary
 # decides where the language may change, not what gets transcribed. These are the
@@ -130,7 +123,7 @@ SEGMENT_RUN_MIN_SWITCH_SHARE = config_paths.float_env("SEGMENT_RUN_MIN_SWITCH_SH
 # The existing `multilingual_suspected` is worse still for this: it reports False on the
 # 10-language fixture, because its lone-dissenter rule needs a language to hold two votes or a
 # third of them, and nine windows spread over five languages give neither.
-ASR_SEGMENT_LANGUAGES = _flag("ASR_SEGMENT_LANGUAGES", "true")
+ASR_SEGMENT_LANGUAGES = config_paths.bool_env("ASR_SEGMENT_LANGUAGES", True)
 
 # Force transcription: one subtitle in the file's language for a film that switches. The
 # runs in the file's language are transcribed; every run in another language is translated
@@ -139,4 +132,4 @@ ASR_SEGMENT_LANGUAGES = _flag("ASR_SEGMENT_LANGUAGES", "true")
 # Turkish decoded under the Romanian token into noise. Off by default: it changes what a
 # plain transcription request returns. A transcription that names its language follows the
 # switches when this is on, as a translation always does. Per request: `force_transcription`.
-ASR_FORCE_TRANSCRIPTION = _flag("ASR_FORCE_TRANSCRIPTION", "false")
+ASR_FORCE_TRANSCRIPTION = config_paths.bool_env("ASR_FORCE_TRANSCRIPTION", False)

@@ -75,6 +75,12 @@ def _within_range(value: float, minimum: float | None, maximum: float | None) ->
     return maximum is None or value <= maximum
 
 
+def bool_env(name: str, default: bool) -> bool:
+    """Whether a switch is on: ``true``, ``1``, ``yes`` or ``on``, in any case. Any other value it is set to is off."""
+    raw = os.environ.get(name)
+    return default if raw is None else raw.strip().lower() in ("true", "1", "yes", "on")
+
+
 def _temp_min_free_mb() -> int:
     """Megabytes of headroom required in the temp directory, from the environment.
 
