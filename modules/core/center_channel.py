@@ -12,13 +12,18 @@ a probe that fails all keep the downmix. Raw PCM uploads (Bazarr's default ``enc
 are mono already and are never probed; Bazarr with "Pass video filename" sends ``video_file``,
 which the server decodes from the source, so it applies there.
 
+Some concerts have next to nothing in the centre. :func:`_centre_is_empty` finds them, and they
+keep the downmix too.
+
 ``CENTER_CHANNEL=false`` turns it off.
 """
 
 from __future__ import annotations
 
 import logging
+import math
 import os
+import re
 from typing import Optional
 
 from modules.core import process_exec
@@ -56,6 +61,9 @@ def plan(
     index, layout = _qualifying_stream(source_path, input_flags, stream_index)
     if layout is None:
         return None, stream_index
+    if _centre_is_empty(source_path, index, layout):
+        logger.info("[Audio] %s audio with an empty centre channel: using the downmix.", layout)
+        return None, stream_index
     logger.info("[Audio] %s audio: using the centre channel, where the dialogue is.", layout)
     return (PAN_FILTER_STEREO if stereo else PAN_FILTER), index
 
@@ -66,6 +74,41 @@ def _qualifying_stream(source_path: str, input_flags: Optional[list], stream_ind
         return None, None
     index, layout = _stream_to_decode(source_path, stream_index)
     return (index, layout) if layout and has_centre(layout) else (None, None)
+
+
+#: The centre is compared with the front left and right in 12 windows of 10 s spread over the file.
+_WINDOWS, _WINDOW_SEC = 12, 10
+#: Empty is this far (dB) under the louder front, where that front is above the quiet level.
+_EMPTY_GAP_DB, _QUIET_DB = 20.0, -60.0
+#: A shorter source is a clip, and a clip of a scene with only music looks like a mix without a centre.
+_MIN_CHECK_SEC = 600.0
+_RMS = re.compile(r"RMS level dB: (\S+)")
+
+
+def _centre_is_empty(source_path: str, index: Optional[int], layout: str) -> bool:
+    """Whether the centre carries next to nothing in more than half of the file, as in some concerts.
+
+    It stops once half of the windows have a live centre, which takes six short reads for most films. A window
+    that can't be read counts as live.
+    """
+    duration = _duration(source_path)
+    if duration < _MIN_CHECK_SEC:
+        return False
+    live = 0
+    for window in range(_WINDOWS):
+        live += not _window_is_empty(source_path, index, layout, duration * (window + 0.5) / _WINDOWS)
+        if live >= _WINDOWS / 2:
+            return False
+    return True
+
+
+def _window_is_empty(source_path: str, index: Optional[int], layout: str, start: float) -> bool:
+    """Whether the fronts are heard in this window and the centre is far under them."""
+    command = ["ffmpeg", "-hide_banner", "-nostats", "-ss", f"{start:.1f}", "-t", str(_WINDOW_SEC), "-i", source_path]
+    command += ["-map", f"0:{index}", "-af", "astats=measure_perchannel=RMS_level:measure_overall=none", "-f", "null", "-"]
+    levels = dict(zip(_layouts()[layout.strip().lower()], map(float, _RMS.findall("\n".join(_run(command, "stderr"))))))
+    front = max(levels.get("FL", -math.inf), levels.get("FR", -math.inf))
+    return front > _QUIET_DB and levels.get("FC", front) < front - _EMPTY_GAP_DB
 
 
 def has_centre(layout: str) -> bool:
@@ -141,11 +184,20 @@ def _table_start(lines: list[str]) -> int:
     return len(lines)
 
 
-def _run(command: list[str]) -> list[str]:
-    """The command's stdout lines, or [] when it fails or can't run."""
+def _duration(source_path: str) -> float:
+    """The source's length in seconds, 0 when it isn't known."""
+    lines = _run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", source_path])
+    try:
+        return float(lines[0])
+    except (IndexError, ValueError):
+        return 0.0
+
+
+def _run(command: list[str], stream: str = "stdout") -> list[str]:
+    """The lines of the command's stdout (or stderr), or [] when it fails or can't run."""
     try:
         result = process_exec.run_capture(command, timeout=_PROBE_TIMEOUT_SEC)
     except (OSError, RuntimeError) as exc:
         logger.debug("[Audio] %s failed: %s", command[0], exc)
         return []
-    return (result.stdout or "").strip().splitlines() if result.returncode == 0 else []
+    return (getattr(result, stream) or "").strip().splitlines() if result.returncode == 0 else []

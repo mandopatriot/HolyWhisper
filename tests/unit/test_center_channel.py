@@ -240,3 +240,35 @@ def test_the_pan_keeps_only_the_centre(tmp_path, channel, kept):
         check=True,
     )
     assert (_rms(out) > 1000) is kept
+
+
+def _surround(tmp_path, front, centre):
+    """A minute of 5.1 with ``front`` in FL and FR and ``centre`` in FC, both ffmpeg expressions."""
+    out = tmp_path / "surround.wav"
+    source = f"aevalsrc='{front}|{front}|{centre}|0|0|0':c=5.1:s=8000:d=60"
+    subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i", source, "-y", str(out)], check=True)
+    return str(out)
+
+
+_MUSIC = "0.1*sin(880*PI*t)*lt(t,50)"
+_VOICE = "0.1*sin(600*PI*t)"
+
+
+@pytest.mark.parametrize(
+    ("front", "centre", "expected"),
+    [
+        (_MUSIC, "0", None),
+        (_MUSIC, f"0.001*{_VOICE}", None),
+        (_MUSIC, f"{_VOICE}*lt(t,10)", None),
+        (_MUSIC, f"{_VOICE}*lt(t,20)", center_channel.PAN_FILTER),
+        (_MUSIC, _VOICE, center_channel.PAN_FILTER),
+        (f"0.003*{_MUSIC}", f"{_VOICE}*lt(t,10)", center_channel.PAN_FILTER),
+    ],
+    ids=["empty", "far under", "mostly empty", "half empty", "full", "a long quiet stretch"],
+)
+def test_an_empty_centre_keeps_the_downmix(tmp_path, monkeypatch, front, centre, expected):
+    """A concert mixed without a centre isn't decoded from it; a film with music or quiet for long still is."""
+    source = _surround(tmp_path, front, centre)
+    assert center_channel.filter_for(source) == center_channel.PAN_FILTER  # too short to judge
+    monkeypatch.setattr(center_channel, "_MIN_CHECK_SEC", 30)
+    assert center_channel.filter_for(source) == expected
