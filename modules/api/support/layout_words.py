@@ -24,8 +24,7 @@ def layout_words_on() -> bool:
 
 
 def auto_layout_words() -> bool:
-    """INTEL-WHISPER with INTEL_WORD_TIMESTAMPS on, or FASTER-WHISPER on the CPU outside hybrid mode (both measured)."""
+    """INTEL-WHISPER with INTEL_WORD_TIMESTAMPS on, or FASTER-WHISPER outside hybrid mode (both measured)."""
     if config.ASR_ENGINE == engine_registry.ENGINE_INTEL_WHISPER:
         return bool(config_intel.INTEL_WORD_TIMESTAMPS)
-    on_cpu = str(config.DEVICE).upper() == "CPU" and not getattr(config, "HYBRID_ENGINES", False)
-    return config.ASR_ENGINE == engine_registry.ENGINE_FASTER_WHISPER and on_cpu
+    return config.ASR_ENGINE == engine_registry.ENGINE_FASTER_WHISPER and not getattr(config, "HYBRID_ENGINES", False)
