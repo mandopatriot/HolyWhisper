@@ -239,7 +239,7 @@ def trigger_cleanup(request: Request):
         return JSONResponse(content={"error": auth_err[0]}, status_code=auth_err[1])
 
     security.audit_log_admin_action(request, "trigger_cleanup")
-    utils.purge_temporary_assets(scheduler.longest_job_sec())
+    utils.purge_temporary_assets(max(scheduler.longest_job_sec(), utils.oldest_upload_sec()))
     utils.cleanup_old_files(config.LOG_DIR, days=config.LOG_RETENTION_DAYS)
     return {"status": "success", "message": "Cleanup triggered"}
 

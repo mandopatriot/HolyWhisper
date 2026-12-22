@@ -588,7 +588,7 @@ def _prune_file_if_old(root: str, name: str, cutoff: float):
 def purge_temporary_assets(longest_job_sec: float = 0.0):
     """Remove the app's leftover files from both temp folders, never one a running job may hold.
 
-    ``longest_job_sec`` is how long the oldest job has been in: a file 6 h older than that is no job's.
+    ``longest_job_sec`` is how long the oldest job or upload has been in: a file 6 h older than that is no job's.
     """
     folders = temp_sweep.with_stems(config.TEMP_DIR, config.PERSISTENT_TEMP_DIR)
     temp_sweep.sweep(folders, max_age_sec=temp_sweep.MAX_AGE_SEC + longest_job_sec)
