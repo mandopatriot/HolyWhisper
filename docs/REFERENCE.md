@@ -257,7 +257,16 @@ Pushing a semver tag `vMAJOR.MINOR.PATCH` runs `.github/workflows/ci.yml`, which
 
 1. Verifies `docs/releases/vMAJOR.MINOR.PATCH_github_description.md` exists.
 2. Checks the tag version matches `pyproject.toml`, `package.json`, and `modules/core/config.py`.
-3. Publishes the Docker image, then creates the GitHub Release via `gh release create` with that file as `--notes-file` (title = first `#` heading).
+3. Points the release's tags (`2.1.0-intel`, `2.1-intel`, `:intel`, `:latest` and so on) at the images `main` already published for that commit as `<target>-<sha7>`. The digests stay the same, so the release is the images that were tested. A target with no image for that commit is built first, and the run carries a warning naming it.
+4. Creates the GitHub Release via `gh release create` with that file as `--notes-file` (title = first `#` heading).
+
+The version is baked into the images, so the version commit comes before the last test round:
+
+1. Merge the version and release notes to `main`, and wait for that commit's CI run to finish green.
+2. Test that commit's images (`ghcr.io/mandopatriot/holywhisper:intel-<sha7>` and the others). A fix is a new commit on `main`, with new images to test.
+3. Tag that same commit.
+
+No tag moves until every target has its image. If the "Publish & Release" job fails part-way, re-run it: it sets the same tags to the same digests. A re-run of an older release leaves `:intel`, `:latest` and the other tags a newer release has taken over. To take back a bad release, delete its Git tag and re-run that job in the previous release's run (GitHub allows it for 30 days).
 
 Do not rely on auto-generated GitHub release notes; curate the description before tagging.
 

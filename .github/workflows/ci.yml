@@ -25,6 +25,12 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
+env:
+  # `full` claims the unsuffixed tags (latest, X.Y.Z, X.Y), so a bare `docker pull` gets an image that
+  # runs on whatever hardware the host has. It's the largest image, and that cost is accepted: anyone
+  # who knows their hardware picks a specific target from the README's image table.
+  LATEST_TARGET: full
+
 jobs:
   changes:
     name: Changes
@@ -531,16 +537,22 @@ jobs:
     permissions:
       contents: read
       packages: write
-    env:
-      # The plain per-target tags (":intel", ":nvidia" and so on) and `latest` follow releases: they
-      # advance only on a v* tag. A main build is still published as main-<target> and <target>-<sha>.
-      PUBLISH_MOVING_TAG: ${{ startsWith(github.ref, 'refs/tags/v') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
 
+      # A commit's images are built once. A release tag on a commit main has published, or a re-run,
+      # finds them here and builds nothing, so a release ships the images that were tested.
+      - name: Look for this commit's image
+        id: published
+        env:
+          IMAGE: ghcr.io/mandopatriot/holywhisper
+          TARGET: ${{ matrix.target }}
+        run: scripts/ci/release_images.sh find "$TARGET"
+
       - name: Free Disk Space (Ubuntu)
+        if: steps.published.outputs.digest == ''
         run: |
           echo "=== Disk space before cleanup ==="
           df -h
@@ -572,6 +584,7 @@ jobs:
           df -h
 
       - name: Set up Docker Buildx
+        if: steps.published.outputs.digest == ''
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
 
       - name: Login to GHCR
@@ -581,40 +594,23 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ github.token }}
 
-      # `full` claims the unsuffixed tags (latest / {{version}}), so a bare
-      # `docker pull ghcr.io/mandopatriot/holywhisper` resolves to an image that runs on whatever
-      # hardware the host turns out to have: NVIDIA's and Intel's ONNX Runtime plus the CPU's.
-      #
-      # `full` is the largest image, and that cost is accepted deliberately: `latest` should
-      # work on an unknown host rather than be the smallest image for the most likely one.
-      # Anyone who knows their hardware, or who cares about the size, picks a specific target
-      # from the README's image table.
+      # The commit's own tags only: main-<target> and <target>-<sha>. The release tags (:intel, :latest,
+      # X.Y.Z-<target> and so on) are pointed at these images by the publish job, on a v* tag.
       - name: Resolve Docker Metadata & Tags
         id: meta
+        if: steps.published.outputs.digest == ''
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302  # v6.2.0
         with:
           images: ghcr.io/mandopatriot/holywhisper
-          # latest=auto (the action's default) appends `latest` for EVERY matrix target on a
-          # semver tag push, and the `type=raw` rule below can only add tags, never suppress
-          # it. On v1.3.0 all nine targets therefore raced for `latest` and the last to finish
-          # won it: an image that transcribes on the CPU, published as the tag the README tells
-          # people to pull. `latest` is therefore added by the one `type=raw` rule below: `full`
-          # only, and only where the moving tags advance (a release tag only, PUBLISH_MOVING_TAG),
-          # so `latest` is always the latest release's `full` image.
           flavor: latest=false
           tags: |
             type=ref,event=branch,suffix=-${{ matrix.target }}
-            type=semver,pattern={{version}}-${{ matrix.target }}
-            type=semver,pattern={{major}}.{{minor}}-${{ matrix.target }}
-            type=raw,value=${{ matrix.target }},enable=${{ env.PUBLISH_MOVING_TAG }}
-            type=semver,pattern={{version}},enable=${{ matrix.target == 'full' }}
-            type=semver,pattern={{major}}.{{minor}},enable=${{ matrix.target == 'full' }}
-            type=sha,format=long,enable=${{ matrix.target == 'full' }}
+            type=sha,format=long,enable=${{ matrix.target == env.LATEST_TARGET }}
             type=sha,prefix=${{ matrix.target }}-
-            type=raw,value=latest,enable=${{ matrix.target == 'full' && env.PUBLISH_MOVING_TAG == 'true' }}
 
       - name: Resolve Base Image For Target
         id: base
+        if: steps.published.outputs.digest == ''
         env:
           TARGET: ${{ matrix.target }}
         run: |
@@ -628,6 +624,7 @@ jobs:
           esac
 
       - name: Finalize & Push ${{ matrix.target }} Image
+        if: steps.published.outputs.digest == ''
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
         with:
           context: .
@@ -645,7 +642,8 @@ jobs:
 
   publish:
     name: Publish & Release
-    # Creates the GitHub Release on a v* tag; nothing is pushed here.
+    # On a v* tag, points the release's tags at the tested images, then creates the GitHub Release. One
+    # job for every target, so no tag moves until every image exists. Re-running it is safe.
     needs:
       - build-image
       - lint-and-security
@@ -665,12 +663,28 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      packages: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
           persist-credentials: false
 
-      # No disk cleanup, Buildx or registry login here: this job builds and pushes nothing.
+      # No disk cleanup or Buildx setup here: this job builds nothing.
+      - name: Login to GHCR
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550  # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Point the release tags at the tested images
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          IMAGE: ghcr.io/mandopatriot/holywhisper
+        # The same targets as publish-images.
+        run: scripts/ci/release_images.sh promote cpu intel nvidia full nvidia-intel
+
       - name: Create GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
         env:
