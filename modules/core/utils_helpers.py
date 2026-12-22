@@ -548,17 +548,15 @@ def validate_audio(file_path):
     return True
 
 
-def cleanup_old_files(directory, days=7):
-    """Deletes files older than specified days in a directory."""
-    if not os.path.exists(directory):
+def cleanup_old_logs(directory, days=7):
+    """Delete the rotated logs in ``directory`` older than ``days`` days, and nothing else: the job history is in the same folder."""
+    if not os.path.isdir(directory):
         return
 
-    now = time.time()
-    cutoff = now - (days * 86400)
-
-    for root, _, files in os.walk(directory):
-        for name in files:
-            _prune_file_if_old(root, name, cutoff)
+    cutoff = time.time() - (days * 86400)
+    for name in os.listdir(directory):
+        if name.startswith("whisper_pro.log."):
+            _prune_file_if_old(directory, name, cutoff)
 
 
 def _prune_file_if_old(root: str, name: str, cutoff: float):

@@ -208,7 +208,7 @@ if __name__ != "__mp_main__":
         """Enterprise FastAPI Factory."""
         logging_setup.setup_logging()
         logging_setup.log_banner()
-        utils.cleanup_old_files(config.LOG_DIR, days=config.LOG_RETENTION_DAYS)
+        utils.cleanup_old_logs(config.LOG_DIR, days=config.LOG_RETENTION_DAYS)
         logger.debug("Using bootstrap configuration: %s", bootstrap)
 
         if config.VERIFY_RUNTIME:

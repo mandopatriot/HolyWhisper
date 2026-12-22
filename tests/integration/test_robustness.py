@@ -202,11 +202,10 @@ def test_media_filesystem_cleanup_resilience():
         with mock.patch("os.remove", side_effect=Exception("Remove Fail")):
             utils.secure_remove("dummy.path")
 
-    with mock.patch("os.path.exists", return_value=True):
-        with mock.patch("os.walk", return_value=[("/tmp", [], ["old.tmp"])]):
-            with mock.patch("os.path.getmtime", return_value=0):
-                with mock.patch("os.remove", side_effect=Exception("Prune Fail")):
-                    utils.cleanup_old_files("/tmp", days=1)
+    with mock.patch("os.listdir", return_value=["whisper_pro.log.old"]):
+        with mock.patch("os.path.getmtime", return_value=0):
+            with mock.patch("os.remove", side_effect=Exception("Prune Fail")):
+                utils.cleanup_old_logs("/tmp", days=1)
 
 
 def test_media_validation_helpers():
