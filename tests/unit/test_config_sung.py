@@ -143,8 +143,8 @@ def test_a_tagger_step_between_the_two_allowed_values_says_so(caplog):
 
 @pytest.mark.parametrize(
     ("raw", "expected"),
-    [(None, False), ("", False), ("false", False), ("true", True), (" Yes ", True), ("1", True), ("on", False)],
+    [(None, False), ("", False), ("false", False), ("true", True), (" Yes ", True), ("1", True), ("on", True), ("2", False)],
 )
 def test_dropping_background_songs_is_off_unless_asked_for(raw, expected):
-    """SUNG_LINES_DROP_BACKGROUND: true, 1 or yes turn it on; anything else leaves it off."""
+    """SUNG_LINES_DROP_BACKGROUND: true, 1, yes or on turn it on; anything else leaves it off."""
     assert _reloaded("SUNG_LINES_DROP_BACKGROUND", raw) is expected

@@ -44,7 +44,7 @@ SUNG_LINES = mode_from(os.environ.get("SUNG_LINES"))
 #: sung lines dropped, 19 kept as scene singing), while no match bar kept those and still
 #: dropped soundtrack songs (docs/TUNING.md). Off, ``auto`` marks every sung line and drops
 #: none, and the voice model isn't needed.
-SUNG_LINES_DROP_BACKGROUND = os.environ.get("SUNG_LINES_DROP_BACKGROUND", "false").strip().lower() in ("true", "1", "yes")
+SUNG_LINES_DROP_BACKGROUND = config_paths.bool_env("SUNG_LINES_DROP_BACKGROUND", False)
 
 #: Write a segment flagged ``sung`` between music notes in SRT, VTT, TXT and TSV output
 #: ("\u266a La la la \u266a"), as subtitles mark lyrics. JSON keeps the plain text and the flag
