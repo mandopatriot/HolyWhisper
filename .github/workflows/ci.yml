@@ -542,6 +542,8 @@ jobs:
     permissions:
       contents: read
       packages: write
+      # Only for the signature: cosign gets a short-lived certificate for this workflow, so there's no key.
+      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
@@ -631,12 +633,15 @@ jobs:
           esac
 
       - name: Finalize & Push ${{ matrix.target }} Image
+        id: push
         if: steps.published.outputs.digest == ''
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
         with:
           context: .
           target: ${{ matrix.target }}
           push: true
+          # The SLSA provenance (commit, run, base images) is part of the image, so the signature covers it.
+          provenance: mode=max
           build-args: |
             OS_BASE=${{ steps.base.outputs.stage }}
             WHISPER_BUILD=${{ github.sha }}
@@ -646,6 +651,21 @@ jobs:
             org.opencontainers.image.source=${{ github.event.repository.html_url }}
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.licenses=AGPL-3.0-only
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab  # v4.1.4
+
+      # Both are stored beside the image and leave its digest alone. Trivy reads the SBOM's package lists
+      # from the registry; a BuildKit SBOM would unpack the whole image here first. It's the version
+      # security-scan.yml pins.
+      - name: Sign the image and its SBOM
+        env:
+          IMAGE: ghcr.io/mandopatriot/holywhisper@${{ steps.published.outputs.digest || steps.push.outputs.digest }}
+          TRIVY: ghcr.io/aquasecurity/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb
+        run: |
+          cosign sign --yes "$IMAGE"
+          docker run --rm "$TRIVY" image --quiet --image-src remote --format spdx-json "$IMAGE" >"$RUNNER_TEMP/sbom.json"
+          cosign attest --yes --type spdxjson --predicate "$RUNNER_TEMP/sbom.json" "$IMAGE"
 
   publish:
     name: Publish & Release
