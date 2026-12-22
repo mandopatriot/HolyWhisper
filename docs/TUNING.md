@@ -708,6 +708,30 @@ The decoder often starts a segment at the end of the sound before the speech: cr
   The gain is the layout's, not the decode's. A separate control, at the 1200 ms pad (so not comparable with the table, which is at the default pad: 2197 without words), asked faster-whisper for words but dropped them before the layout: first-word starts, and no more kept lines (2229 with words, against 2230 without). At the default pad, the +49 (2197 → 2246) comes with the words reaching the layout. **Cost: none measurable.** On a quiet dev01 (cores 4-7, one fresh container per run, nothing else running), one clean pair over the five titles took 893.9 s with words against 931.7 s without (−4.1%), per title between −13.5% and +8.7%, which is run-to-run noise. Two more rounds overlapped other work and aren't counted. The word timestamps come from the same decode: the layout run's SRTs were byte-identical to the earlier runs that asked for words by request.
 - `true` asks every engine. It is not measured on faster-whisper on a GPU or on the NeMo engines, and a segment that comes back without words falls back to character-share timing. In `HYBRID_ENGINES` mode `auto` doesn't ask, since the unit, and so the engine, is chosen after the request is read.
 
+### Word lead on FASTER-WHISPER (`FW_WORD_LEAD_SEC`)
+
+faster-whisper times words from the decoder's cross-attention, as INTEL-WHISPER does, and they start early by a steady amount that depends on the model. The engine adds that amount back, to the words and to the segment times it takes from them, so cues timed from words start with the speech. Unset, large-v3 gets 0.15 s and large-v3-turbo 0.08 s. A JSON answer reports it as `word_lead_corrected_sec` ([API.md](API.md)), so a client that corrects word times itself doesn't do it twice. A request without words isn't touched.
+
+Measured on the CPU against Parakeet's word times, the same words matched by text (a negative lead is early):
+
+| model | audio | words | start | end |
+| --- | --- | --- | --- | --- |
+| large-v3 | S01E05 and Ted Lasso, every word | 5577 | -0.144 s | -0.162 s |
+| large-v3 | the same, first word of each cue | 774 | -0.161 s | |
+| large-v3 | five minutes each of The Office, Derry Girls and Kim's Convenience, every word | 1786 | -0.152 s | -0.172 s |
+| large-v3 | a 5-minute clip on an RTX 5080, every word | 364 | -0.152 s | |
+| large-v3-turbo | the first 100 segments of five titles, every word | 3144 | -0.068 s | -0.090 s |
+| large-v3-turbo | five titles, first word of each cue | 1845 | -0.079 s | |
+
+Adding it moved cue starts onto the human ones, laid out from words with the same decode:
+
+| | cues starting within 0.2 s of the human cue | median start error |
+| --- | --- | --- |
+| large-v3, S01E05 and Ted Lasso, no lead | 36.3% | 0.265 s |
+| with 0.15 s added | 58.3% | 0.166 s |
+| turbo, five titles, no lead | 52.5% | 0.188 s |
+| with 0.08 s added | 58.1% | 0.165 s |
+
 ### Word Timestamps
 
 Enable `word_timestamps=true` in API calls to get word-level timing information in JSON output. This is useful for precise subtitle alignment and karaoke-style displays.

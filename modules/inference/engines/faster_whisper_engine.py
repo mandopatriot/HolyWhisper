@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typing import Any, Optional
 
 from modules.core import config, config_fw_vad, config_sung, engine_registry, model_integrity, model_provisioning
-from modules.inference.engines import extra_speech, fw_flat_redecode
+from modules.inference.engines import extra_speech, fw_flat_redecode, fw_word_lead
 from modules.inference.engines.base import BaseASREngine
 
 logger = logging.getLogger(__name__)
@@ -128,6 +128,7 @@ class FasterWhisperEngine(BaseASREngine):
         #: report, so with isolation on -- the default -- the dashboard's ASR chip fell back
         #: to predicting from configuration on the most common engine in the project.
         self.device = self._loaded_device(options.device)
+        self.word_lead = fw_word_lead.lead_for(model_id)
         if config_sung.SUNG_LINES_RECOVER > 0 or config_sung.SUNG_LINES_RECOVER_SPEECH > 0:
             extra_speech.faster_whisper_reachable()  # warns at load when a faster-whisper update moved the VAD hook
 
@@ -262,7 +263,8 @@ class FasterWhisperEngine(BaseASREngine):
         uses_vad = bool(params["vad_filter"]) and "clip_timestamps" not in params
         with extra_speech.faster_whisper_vad(extra if uses_vad else []):
             result = self.model.transcribe(audio_path, language=language, task=task, **params)
-        return fw_flat_redecode.wrap(self.model, audio_path, result, {**params, "language": language, "task": task})
+        result = fw_flat_redecode.wrap(self.model, audio_path, result, {**params, "language": language, "task": task})
+        return fw_word_lead.corrected(result, self.word_lead) if params["word_timestamps"] else result
 
     def detect_language(self, audio: Any):
         """Identify the language of audio, given either a path or decoded samples.

@@ -32,6 +32,7 @@ Write switches as `true` or `false`.
 | `FFMPEG_HWACCEL` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `FFMPEG_THREADS` | `1` | Threads each ffmpeg audio decode may use (request audio, the VAD's decode and language-detection clips). |
 | `FW_FLAT_REDECODE` | `true` | On FASTER-WHISPER, decode a lowercase stream again as its own clip; `false` turns it off. Described in [TUNING.md, Lowercase streams on FASTER-WHISPER](TUNING.md#lowercase-streams-on-faster-whisper-fw_flat_redecode). |
+| `FW_WORD_LEAD_SEC` | unset: `0.15` for large-v3, `0.08` for large-v3-turbo | Seconds added to every FASTER-WHISPER word time, never past the end of the audio. `0` turns it off; values outside 0–0.5 fall back to `0.15`. Set, one value applies to every model. Described in [TUNING.md, Word lead on FASTER-WHISPER](TUNING.md#word-lead-on-faster-whisper-fw_word_lead_sec). |
 | `HALLUCINATION_REPETITION_THRESHOLD` | — | Described in [ARCHITECTURE.md, Transcription Flow (/asr)](ARCHITECTURE.md#transcription-flow-asr). |
 | `HALLUCINATION_SILENCE_THRESHOLD` | — | Described in [ARCHITECTURE.md, Transcription Flow (/asr)](ARCHITECTURE.md#transcription-flow-asr). |
 | `HOST` | `0.0.0.0` | Address the HTTP server listens on. The image's health check asks `127.0.0.1`, so with any other single address the container shows as unhealthy. |
