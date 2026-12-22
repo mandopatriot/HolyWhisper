@@ -8,6 +8,8 @@ import os
 import sys
 from typing import Any
 
+from modules.core import intel_gpu
+
 logger = logging.getLogger(__name__)
 
 
@@ -274,20 +276,16 @@ def _detect_intel_hardware(
     try:
         ov = importlib.import_module("openvino")
         core = ov.Core()
-        devices = core.available_devices
+        devices = intel_gpu.listed_devices(core)
         logger.debug("OpenVINO Available Devices: %s", devices)
         gpu_count, npu_count = _append_intel_units(
-            core,
-            devices,
-            max_gpu,
-            max_npu,
-            hardware_units,
-            state=state,
-            is_explicit_prep=is_explicit_prep,
+            core, devices, max_gpu, max_npu, hardware_units, state=state, is_explicit_prep=is_explicit_prep
         )
         if gpu_count <= 0 and npu_count <= 0:
-            logger.debug("OpenVINO did not report usable Intel GPU/NPU units; trying Linux device-node fallbacks")
-            _append_intel_node_fallbacks(max_gpu, max_npu, hardware_units, state=state, is_explicit_prep=is_explicit_prep)
+            _append_npu_node_fallback(max_npu, hardware_units, state=state, is_explicit_prep=is_explicit_prep)
+        # OpenVINO answered, so its list decides, as in bootstrap. The workers get the same list, and a GPU
+        # added from its device node failed every request.
+        intel_gpu.set_unusable(gpu_count <= 0 and _can_use_gpu_node_fallback(max_gpu))
     except (ImportError, AttributeError, ValueError, TypeError, RuntimeError, OSError) as e:
         logger.debug("Intel accelerator detection skipped: %s", e)
         _append_intel_node_fallbacks(max_gpu, max_npu, hardware_units, state=state, is_explicit_prep=is_explicit_prep)
