@@ -187,6 +187,28 @@ def test_verify_auth_token_branches(provided: str, expected: str, result: bool):
     assert security.verify_auth_token(provided, expected) is result
 
 
+@pytest.mark.parametrize(
+    ("expected", "sent", "authorized"),
+    [
+        ("plain", "né".encode(), False),
+        ("clé", b"wrong", False),
+        ("clé", "clé".encode(), True),
+        ("clé", "clé".encode("latin-1"), True),
+        ("voilà", "voilà".encode(), True),  # its last byte is a space in Latin-1
+        ("鍵", "鍵".encode(), True),
+        ("cl\udce9", "clé".encode("latin-1"), False),  # an environment value that isn't UTF-8
+    ],
+)
+@pytest.mark.parametrize("header", [(b"x-api-key", b""), (b"authorization", b"Bearer ")])
+def test_a_non_ascii_key_is_compared_not_an_error(expected: str, sent: bytes, authorized: bool, header: tuple[bytes, bytes]):
+    """compare_digest refuses non-ASCII text: a bad header was a 500, and such a key locked everyone out."""
+    name, prefix = header
+    request = Request({"type": "http", "method": "GET", "path": "/asr", "headers": [(name, prefix + sent)]})
+    for variable, verify in (("API_KEY", security.verify_api_request), ("ADMIN_API_KEY", security.verify_admin_request)):
+        with mock.patch.dict("os.environ", {variable: expected}, clear=True):
+            assert (verify(request) is None) is authorized
+
+
 def test_verify_api_request_no_key():
     """Verify unauthenticated API request succeeds when API_KEY is unset."""
     with mock.patch.dict("os.environ", {}, clear=True):

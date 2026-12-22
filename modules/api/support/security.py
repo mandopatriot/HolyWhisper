@@ -167,13 +167,26 @@ def is_valid_device(device_name: Optional[str]) -> bool:
     return device_name.strip().upper() in SUPPORTED_DEVICES
 
 
+def _header_text(request: Request, name: str) -> str:
+    """A header's stripped text, read as UTF-8 when its bytes are that and as Latin-1 otherwise.
+
+    Starlette reads every header as Latin-1, so a key sent as UTF-8 arrives garbled, and stripping it
+    first could cut its last byte (0xA0 and 0x85 are spaces in Latin-1).
+    """
+    value = request.headers.get(name, "")
+    try:
+        return value.encode("latin-1").decode("utf-8").strip()
+    except UnicodeError:
+        return value.strip()
+
+
 def extract_auth_token(request: Request) -> str:
     """Extract auth token from X-API-Key or Authorization Bearer header."""
-    header_key = request.headers.get("X-API-Key", "").strip()
+    header_key = _header_text(request, "X-API-Key")
     if header_key:
         return header_key
 
-    auth_header = request.headers.get("Authorization", "").strip()
+    auth_header = _header_text(request, "Authorization")
     if auth_header.lower().startswith("bearer "):
         return auth_header[7:].strip()
 
@@ -186,7 +199,9 @@ def verify_auth_token(provided_key: str, expected_key: str) -> bool:
         return True
     if not provided_key:
         return False
-    return secrets.compare_digest(provided_key, expected_key)
+    # As bytes: compare_digest raises TypeError on non-ASCII text. surrogateescape: an environment
+    # value that isn't valid UTF-8 carries surrogates, which a plain encode refuses.
+    return secrets.compare_digest(provided_key.encode("utf-8", "surrogateescape"), expected_key.encode("utf-8", "surrogateescape"))
 
 
 def verify_api_request(request: Request) -> Optional[tuple[str, int]]:

@@ -401,6 +401,8 @@ curl -H "X-API-Key: <KEY>" http://localhost:9000/status
 curl -H "Authorization: Bearer <KEY>" http://localhost:9000/status
 ```
 
+Letters, digits and plain punctuation are safest in a key, because some clients can't send anything else in a header. A key with other characters works when the client sends it as UTF-8 or Latin-1.
+
 ### CORS Configuration (`CORS_ORIGINS` & `CORS_ALLOW_ALL`)
 
 - **`CORS_ORIGINS`**: Comma-separated list of allowed cross-origin URLs (e.g. `http://localhost:3000,https://app.example.com`).
