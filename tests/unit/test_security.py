@@ -43,6 +43,13 @@ def test_cors_origins_allow_all():
         assert origins == ["*"]
 
 
+@pytest.mark.parametrize(("raw", "origins"), [("1", ["*"]), ("yes", ["*"]), (" On ", ["*"]), ("off", []), ("", []), ("2", [])])
+def test_cors_allow_all_takes_every_word_for_on(raw, origins):
+    """An empty or unreadable value leaves other sites blocked."""
+    with mock.patch.dict("os.environ", {"CORS_ALLOW_ALL": raw}, clear=True):
+        assert security.get_cors_origins() == origins
+
+
 def test_cors_origins_explicit_list():
     """Verify parsing of comma-separated CORS origins."""
     with mock.patch.dict(
