@@ -13,7 +13,7 @@ import anyio
 from fastapi import APIRouter, File, Query, Request, Response, UploadFile
 from fastapi.responses import JSONResponse
 
-from modules.api.support import layout_words
+from modules.api.support import job_threads, layout_words
 from modules.api.support import request_utils as routes_utils
 from modules.api.support.local_path import normalize_bazarr_request_params
 from modules.api.support.translation_guard import checked_for_translation
@@ -116,7 +116,8 @@ async def transcribe(
                 filename,
                 video_file=video_file,
                 worker_context=worker_context,
-            )
+            ),
+            limiter=job_threads.TRANSCRIPTIONS,
         )
         if err:
             msg, code = err

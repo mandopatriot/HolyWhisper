@@ -40,6 +40,10 @@ Whisper Pro uses a **Hardware Resource Pool** to balance I/O-bound tasks, CPU-bo
 | `_POOL_LOCK` | `threading.Lock` | Global | Serializes model loading and unloading operations to prevent race conditions during engine state transitions. |
 | `_OPENVINO_INIT_LOCKS[family]` | `threading.Lock` | Accelerator-family or CPU slot | Serializes first-time OpenVINO UVR initialization per accelerator family (`GPU`, `NPU`) while allowing GPU and NPU first-load paths to proceed independently; CPU slots retain independent locks. The isolated-worker test suite also verifies terminal result, formatted error, cancellation, and heartbeat stream contracts deterministically. |
 
+### Threads for Waiting Requests
+
+A transcription or language detection holds a thread from the moment it's accepted, also while it waits for a unit. Up to 40 transcriptions and 40 detections can hold one (`modules/api/support/job_threads.py`). Both limits are separate from the threads that answer the dashboard, `/status` and other quick requests, so a long queue doesn't block those. Later requests wait for a thread and aren't on the dashboard until they get one.
+
 ### Which Idle Unit a Task Takes
 
 `STATE.hw_pool` is a FIFO, but `unit_choice.take_idle_unit` does not take its head blindly.
