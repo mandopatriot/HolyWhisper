@@ -195,8 +195,9 @@ RUN --mount=type=cache,target=/root/.cache \
   python3 /usr/local/build/check_requirements.py --allow-missing diffq 'onnxruntime*' openvino-telemetry \
     --allow-version-mismatch 'nvidia-cublas:==13.1.1.3.*:13.6.1.10' 'nvidia-cuda-nvrtc:==13.0.88.*:13.3.33' && \
   # Required by no installed package and never imported unguarded (transformers only sets its
-  # log level in logging_setup); Cython was diffq's build-time tool. ~93MB, in this same layer.
-  python3 -m pip uninstall -y transformers cuda-bindings cython && \
+  # log level in logging_setup); kernels and tomlkit come only through transformers, and Cython was
+  # diffq's build-time tool. ~93MB, in this same layer.
+  python3 -m pip uninstall -y transformers kernels tomlkit cuda-bindings cython && \
   # pip's openvino wheel (~183MB) is shadowed: the OpenVINO base puts its own copy first on
   # PYTHONPATH. Dropped only there; verify_openvino_versions.py then checks the base's release
   # against the one openvino-tokenizers pins.

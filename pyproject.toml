@@ -57,7 +57,7 @@ librosa = "1.0.1"
 openvino = "2026.5.1"
 openvino-genai = "2026.5.1.0"
 openvino-tokenizers = "2026.5.1.0"
-transformers = "5.23.0"
+transformers = "5.25.0"
 huggingface-hub = "2.4.0"
 audio-separator = "0.48.0"
 # audio-separator's uvr_lib_v5.spec_utils imports audioread directly but does

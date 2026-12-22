@@ -8,7 +8,9 @@ set -euo pipefail
 title="Weekly security scan"
 
 build() {
-	declare -A out=([pip - audit]=/tmp/pip-audit.md [npm - audit]=/tmp/npm-audit.txt [trivy - image]=/tmp/trivy-image.txt [trivy - secrets]=/tmp/trivy-secrets.txt)
+	# Quoted keys: shfmt rewrites a bare [pip-audit] as arithmetic, [pip - audit], and the lookup below then fails.
+	declare -A out=(["pip-audit"]=/tmp/pip-audit.md ["npm-audit"]=/tmp/npm-audit.txt
+		["trivy-image"]=/tmp/trivy-image.txt ["trivy-secrets"]=/tmp/trivy-secrets.txt)
 	local failed=0 scan rc
 	{
 		echo "Scan of $(date -u +%F) ([run]($RUN_URL)), commit \`${SHA::7}\`, image \`$IMAGE\`."
@@ -26,6 +28,12 @@ build() {
 			head -c 20000 "${out[$scan]}" 2>/dev/null || echo "(no output)"
 			echo '```'
 		done
+		# A pip-audit ignore whose fix has shipped (security-scan.yml writes the note): report it even when the audit is clean.
+		if [ -s /tmp/pip-audit-note.md ]; then
+			failed=1
+			echo
+			cat /tmp/pip-audit-note.md
+		fi
 	} >/tmp/issue.md
 	echo "$failed" >/tmp/failed
 }
