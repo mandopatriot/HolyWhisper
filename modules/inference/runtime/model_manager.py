@@ -42,6 +42,7 @@ from modules.inference.runtime.model_lifecycle import (
     _format_reclamation_memory,
     _read_reclamation_memory_snapshot,
     _run_garbage_collection_and_reclamation,
+    _take_models_if_idle,
 )
 
 __all__ = ["run_language_detection_core", "run_language_detection", "run_batch_language_detection", "run_batch_language_detection_direct"]
@@ -503,14 +504,13 @@ def _shutdown_isolated_workers() -> None:
 
 
 def unload_models():
-    """Purge all models from RAM/VRAM with extreme prejudice."""
+    """Purge all models from RAM/VRAM with extreme prejudice, unless a request is active."""
     with _POOL_LOCK:
+        if (models := _take_models_if_idle(MODEL_POOL)) is None:
+            return
         mem_before = _read_reclamation_memory_snapshot()
-        logger.info(
-            "[Engine] Aggressive Offload: Purging models. Current memory: %s",
-            _format_reclamation_memory(mem_before),
-        )
-        whisper_count = _clear_whisper_models(MODEL_POOL)
+        logger.info("[Engine] Aggressive Offload: Purging models. Current memory: %s", _format_reclamation_memory(mem_before))
+        whisper_count = _clear_whisper_models(models)
         uvr_count = _clear_uvr_models(PREPROCESSOR_POOL)
         _run_garbage_collection_and_reclamation(_ENGINES)
         _shutdown_isolated_workers()
