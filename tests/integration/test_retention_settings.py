@@ -1,5 +1,7 @@
 """The two retention settings the dashboard can change, through the real route to where they are used."""
 
+import os
+import time
 from types import SimpleNamespace
 from unittest import mock
 
@@ -56,3 +58,19 @@ def test_a_changed_telemetry_retention_is_applied_by_the_running_loop(client, mo
 
     pauses = [lambda: _change(client, telemetry_retention_hours=2), back_to_one_hour, lambda: None]
     assert _run_telemetry_loop(monkeypatch, pauses) == [_POINTS_PER_HOUR, _POINTS_PER_HOUR + 1, _POINTS_PER_HOUR]
+
+
+def test_changed_log_days_count_for_the_next_cleanup(client, monkeypatch, tmp_path):
+    """POST /system/cleanup keeps rotated logs for the days set on the dashboard, not for those from the start."""
+    old, new = tmp_path / "whisper_pro.log.old", tmp_path / "whisper_pro.log"
+    for path, days in ((old, 5), (new, 0)):
+        path.write_text("line", encoding="utf-8")
+        written = time.time() - days * 86400
+        os.utime(path, (written, written))
+    monkeypatch.setattr(config, "LOG_DIR", str(tmp_path))
+    with mock.patch("modules.core.utils.purge_temporary_assets"):
+        client.post("/system/cleanup", headers=_ADMIN_HEADERS)
+        assert old.exists()
+        _change(client, log_retention_days=3)
+        client.post("/system/cleanup", headers=_ADMIN_HEADERS)
+    assert new.exists() and not old.exists()
