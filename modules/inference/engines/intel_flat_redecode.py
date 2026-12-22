@@ -158,11 +158,24 @@ def _decode(engine: Any, audio: Any, gen_config: Any, start: float, end: float) 
         gen_config.hotwords = previous
 
 
-def _replace(state: dict, span: tuple, new_result: Any, start: float, end: float) -> None:
+def _swap_words(old: List[Any], new: List[Any], start: float, end: float, lead: float) -> List[Any]:
+    """``old`` with those spoken from ``start`` to ``end`` replaced by ``new``, in the order the decoder gave them.
+
+    The decoder times a word up to ``lead`` seconds early, so by its bare time the next line's first word would go and
+    the replaced line's first word stay. Sorting would hide a window's second go at a line from ``drop_redecoded_tails``.
+    """
+    first = max((index + 1 for index, word in enumerate(old) if start_of(word) + lead < start), default=0)
+    return _outside(old[:first], start, end, lead) + new + _outside(old[first:], start, end, lead)
+
+
+def _outside(items: List[Any], start: float, end: float, lead: float) -> List[Any]:
+    return [word for word in items if not start <= start_of(word) + lead < end]
+
+
+def _replace(state: dict, span: tuple, new_result: Any, bounds: tuple, lead: float) -> None:
     first, stop = span[:2]
-    state["chunks"][first:stop] = _shifted(getattr(new_result, "chunks", None), start)
-    kept = [word for word in state["words"] if not start <= start_of(word) < end]
-    state["words"] = sorted(kept + _shifted(getattr(new_result, "words", None), start), key=start_of)
+    state["chunks"][first:stop] = _shifted(getattr(new_result, "chunks", None), bounds[0])
+    state["words"] = _swap_words(state["words"], _shifted(getattr(new_result, "words", None), bounds[0]), *bounds, lead)
 
 
 def _repair_one(context: tuple, state: dict, span: tuple, kind: tuple) -> None:
@@ -177,7 +190,7 @@ def _repair_one(context: tuple, state: dict, span: tuple, kind: tuple) -> None:
         logger.info("[Intel] Kept a %s at %.1f-%.1f s (the re-decode didn't pass).", label, start, end)
         return
     logger.info("[Intel] Re-decoded a %s at %.1f-%.1f s: %d segments -> %d.", label, start, end, len(old), len(new))
-    _replace(state, span, new_result, start, end)
+    _replace(state, span, new_result, (start, end), getattr(engine, "word_lead", 0.0))
 
 
 def _repair_safely(context: tuple, state: dict, span: tuple, kind: tuple) -> None:

@@ -155,6 +155,38 @@ def test_capitals_outside_ascii_count():
     assert flat.is_flat(_chunk(0, 1, "éste es mi hermano"))
 
 
+def test_the_words_around_a_stream_stay_with_their_own_lines(monkeypatch):
+    """Word times run early by the model's lead: the next line's "Why?" at 10.9 s is kept, the stream's "only" at 1.9 s goes."""
+    _engine(monkeypatch, REDECODED, [_word(2.0, 2.4, " Only")])
+    words = [_word(1.9, 2.2, " only"), _word(10.4, 10.7, " called"), _word(10.9, 11.4, " Why?")]
+    result = SimpleNamespace(chunks=[_chunk(0.0, 2.0, "Hm."), *STREAM[1:]], words=words, language="en")
+    monkeypatch.setattr(flat, "streams", lambda chunks: [(1, 4)])
+    out = flat.repair(SimpleNamespace(word_lead=0.17), np.zeros(16000 * 12, dtype=np.float32), _config(), result)
+    assert [w.word for w in out.words] == [" Only", " Why?"]
+
+
+def test_a_line_decoded_twice_elsewhere_keeps_its_order(monkeypatch):
+    """A window's abandoned words before the stream stay before the second go at them, which is how they are told apart."""
+    _engine(monkeypatch, REDECODED, [_word(2.0, 2.4, " Only")])
+    abandoned = [_word(27.0, 27.4, " We"), _word(27.8, 28.2, " leave")]
+    again = [_word(27.1, 27.5, " We"), _word(28.3, 28.6, " leave")]
+    later = [_chunk(27.0, 30.0, "We leave."), *(_chunk(c.start_ts + 40.0, c.end_ts + 40.0, c.text) for c in STREAM)]
+    result = SimpleNamespace(chunks=later, words=[*abandoned, *again, _word(43.0, 43.2, " only")], language="en")
+    out = flat.repair(SimpleNamespace(word_lead=0.0), np.zeros(16000 * 60, dtype=np.float32), _config(), result)
+    assert [(w.start_ts, w.word) for w in out.words] == [(w.start_ts, w.word) for w in abandoned + again] + [(42.0, " Only")]
+
+
+def test_an_abandoned_try_that_runs_into_the_stream_does_not_pull_the_new_words_forward(monkeypatch):
+    """The first go at a line ran on to 42.5 s, past the stream's start: the new words still follow the second go at it."""
+    _engine(monkeypatch, REDECODED, [_word(2.0, 2.4, " Only")])
+    words = [_word(39.0, 39.4, " We"), _word(42.5, 42.9, " leave"), _word(39.1, 39.5, " We"), _word(39.8, 40.2, " leave")]
+    later = [_chunk(39.0, 40.0, "We leave."), *(_chunk(c.start_ts + 40.0, c.end_ts + 40.0, c.text) for c in STREAM)]
+    result = SimpleNamespace(chunks=later, words=words, language="en")
+    monkeypatch.setattr(flat, "streams", lambda chunks: [(1, 5)])
+    out = flat.repair(SimpleNamespace(word_lead=0.0), np.zeros(16000 * 60, dtype=np.float32), _config(), result)
+    assert [w.start_ts for w in out.words] == [39.0, 39.1, 39.8, 42.0]
+
+
 def test_repeated_words_are_counted_once_each():
     """A re-decode that keeps one "the" of four keeps a quarter of those words, not all of them."""
     assert flat._overlap("the cat", "the the the the") == pytest.approx(0.25)
