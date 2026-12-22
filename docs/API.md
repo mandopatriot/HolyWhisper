@@ -88,7 +88,7 @@ Detect audio language with **High Priority**. All ingested audio is automaticall
 
 With no speech found, or a file FFmpeg can't read, the answer is `en` with a confidence of 0.0.
 
-**Observability**: Task status is visible on the dashboard with a `translate` icon and `/detect-language` label.
+**Observability**: Task status is visible on the dashboard with a `translate` icon and `/detect-language` label. The history keeps the request fields this route reads, up to 500 characters of each.
 
 ```bash
 curl -X POST -F "audio_file=@movie.mp4" http://localhost:9000/detect-language
