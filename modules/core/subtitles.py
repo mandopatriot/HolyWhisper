@@ -2,7 +2,7 @@
 Subtitle generation and text wrapping helper utilities.
 """
 
-from modules.core import config, config_subtitles, config_sung, subtitle_layout
+from modules.core import config, config_subtitles, config_sung, subtitle_layout, unspaced_text
 
 SUNG_MARK = subtitle_layout.SUNG_MARK
 
@@ -12,28 +12,14 @@ def wrap_text(text, max_line_width, max_line_count=None):
     if not text or not max_line_width:
         return text
 
-    lines = []
-    current_line = []
-    current_len = 0
-    for word in text.split():
-        current_line, current_len = _append_wrapped_word(word, current_line, current_len, lines, max_line_width)
-    _finalize_wrapped_line(current_line, lines)
+    lines = subtitle_layout.wrap_lines(_wrap_tokens(text, max_line_width), max_line_width, len)
     return "\n".join(_truncate_wrapped_lines(lines, max_line_count))
 
 
-def _append_wrapped_word(word, current_line, current_len, lines, max_line_width):
-    word_len = len(word)
-    needed_space = word_len + (1 if current_line else 0)
-    if current_len + needed_space <= max_line_width:
-        current_line.append(word)
-        return current_line, current_len + needed_space
-    _finalize_wrapped_line(current_line, lines)
-    return [word], word_len
-
-
-def _finalize_wrapped_line(current_line, lines):
-    if current_line:
-        lines.append(" ".join(current_line))
+def _wrap_tokens(text: str, max_line_width: int) -> list[str]:
+    if unspaced_text.applies(text) and "<" not in text:  # highlight tags would be counted as text
+        return unspaced_text.split(text, max_line_width, len)[0]
+    return text.split()
 
 
 def _truncate_wrapped_lines(lines, max_line_count):
