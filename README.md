@@ -131,8 +131,8 @@ or Podman, or Kubernetes with `runAsNonRoot`, use `user:` instead.
 | Older Intel iGPU, such as the UHD 630 | `cpu` | CPU | The `intel` image's driver doesn't support it |
 | Intel NPU | `intel` | CPU; the NPU runs vocal isolation | Not yet tested on HolyWhisper |
 | No GPU | `cpu` | CPU, large-v3-turbo | **Yes** |
-| NVIDIA GPU | `nvidia` | GPU (CUDA) | Not yet tested on HolyWhisper |
-| NVIDIA GPU and Intel iGPU | `nvidia-intel` | either GPU | Not yet tested on HolyWhisper |
+| NVIDIA GPU | `nvidia` | GPU (CUDA), large-v3 | **Yes**, RTX 5080 |
+| NVIDIA GPU and Intel iGPU | `nvidia-intel` | either GPU | Not yet tested on HolyWhisper. Its CUDA part is built like the one in `nvidia` |
 | AMD GPU | `cpu` | CPU | AMD GPUs aren't supported for now |
 
 Each tag above follows releases, so it moves to a new release's image when one comes out. `ghcr.io/mandopatriot/holywhisper:2.1.0-intel` and the like pin one release. `:latest` is the latest release's `full` image, with every engine in one and the largest download. Builds of `main` between releases are `main-intel` and the like.
