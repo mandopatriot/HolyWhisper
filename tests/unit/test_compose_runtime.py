@@ -4,6 +4,8 @@ from pathlib import Path
 
 import yaml
 
+from modules.core import config_short_first
+
 COMPOSE_PATH = Path(__file__).parents[2] / "docker-compose.yml"
 
 
@@ -92,6 +94,15 @@ def test_the_settings_people_change_most_reach_the_container():
     # Empty, so each engine keeps its own default (400 or 500 ms).
     assert env["VAD_SPEECH_PAD_MS"] == "${VAD_SPEECH_PAD_MS:-}"
     assert env["MODEL_IDLE_TIMEOUT"] == "${MODEL_IDLE_TIMEOUT:-300}"
+
+
+def test_the_new_switches_reach_the_container():
+    """A value in .env for one of these does nothing without its line. The defaults are the code's."""
+    env = _env()
+    # Empty, so the code's default applies: all the rules.
+    assert env["SUBTITLE_READABILITY"] == "${SUBTITLE_READABILITY:-}"
+    assert env["SHORT_REQUESTS_FIRST"] == f"${{SHORT_REQUESTS_FIRST:-{config_short_first.SHORT_REQUESTS_FIRST}}}"
+    assert env["SHORT_REQUEST_MAX_SEC"] == f"${{SHORT_REQUEST_MAX_SEC:-{config_short_first.SHORT_REQUEST_MAX_SEC:.0f}}}"
 
 
 def test_the_bundled_thread_counts_do_not_warn_at_startup():
