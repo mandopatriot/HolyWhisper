@@ -47,7 +47,7 @@ IMAGE_BUILD = os.environ.get("WHISPER_BUILD", "").strip()
 HARDWARE_UNITS: list[dict[str, str]] = []  # Global registry for accelerator orchestration
 
 # --- [RESOURCE POOL LIMITS] ---
-CPU_CORE_LIMIT = int(os.environ.get("CPU_CORE_LIMIT", 4))
+CPU_CORE_LIMIT = config_paths.int_env("CPU_CORE_LIMIT", 4)
 
 
 MAX_CUDA = get_unit_limit("MAX_CUDA_UNITS", 1, min_value=0)
@@ -58,7 +58,7 @@ MAX_CPU = get_unit_limit("MAX_CPU_UNITS", 1, min_value=1)
 
 # Memory reclamation behavior (unloads models when idle if True)
 AGGRESSIVE_OFFLOAD = os.environ.get("AGGRESSIVE_OFFLOAD", "false").lower() == "true"
-MODEL_IDLE_TIMEOUT = int(os.environ.get("MODEL_IDLE_TIMEOUT", 300))
+MODEL_IDLE_TIMEOUT = config_paths.int_env("MODEL_IDLE_TIMEOUT", 300)
 
 # --- [HARDWARE DETECTION & DEVICE MAPPING] ---
 # ASR_ENGINE can be: AUTO (default), FASTER-WHISPER, INTEL-WHISPER, .
@@ -392,7 +392,7 @@ else:
 ASR_ENGINE_COMPUTE_TYPE = COMPUTE_TYPE if DEVICE == "CUDA" else "int8"
 
 # --- [ASR PERFORMANCE PARAMETERS] ---
-DEFAULT_BEAM_SIZE = int(os.environ.get("ASR_BEAM_SIZE", 5))
+DEFAULT_BEAM_SIZE = config_paths.int_env("ASR_BEAM_SIZE", 5)
 
 # Re-transcribe per detected-language run for code-switched audio, instead of forcing one
 # language across the whole file. Costs a full-file per-30s-chunk language scan, but only
@@ -418,8 +418,8 @@ ASR_FORCE_TRANSCRIPTION = config_segmentation.ASR_FORCE_TRANSCRIPTION
 DEBUG_MODE = os.environ.get("DEBUG", "false").lower() == "true"
 VERIFY_RUNTIME = os.environ.get("VERIFY_RUNTIME", "true").lower() == "true"
 
-TELEMETRY_RETENTION_HOURS = int(os.environ.get("TELEMETRY_RETENTION_HOURS", 24))
-LOG_RETENTION_DAYS = int(os.environ.get("LOG_RETENTION_DAYS", 7))
+TELEMETRY_RETENTION_HOURS = config_paths.int_env("TELEMETRY_RETENTION_HOURS", 24)
+LOG_RETENTION_DAYS = config_paths.int_env("LOG_RETENTION_DAYS", 7)
 
 # Aliases for API/Test compatibility
 ASR_MODEL = MODEL_ID
@@ -452,14 +452,14 @@ VOCAL_SEPARATION_MODEL = UVR_ENV
 
 # Chunk duration in seconds for UVR stem separation to limit RAM usage / prevent OOM on long files.
 # Default is 600 (10 minutes). Set to 0 to disable chunking.
-UVR_CHUNK_DURATION = int(os.environ.get("UVR_CHUNK_DURATION", 600))
+UVR_CHUNK_DURATION = config_paths.int_env("UVR_CHUNK_DURATION", 600)
 
 # Chunk duration in seconds for Intel Whisper transcription to show periodic progress logs.
 # Default is 300 (5 minutes).
-INTEL_ASR_CHUNK_DURATION = int(os.environ.get("INTEL_ASR_CHUNK_DURATION", 300))
+INTEL_ASR_CHUNK_DURATION = config_paths.int_env("INTEL_ASR_CHUNK_DURATION", 300)
 
 # --- [LANGUAGE PROCESSING & VAD] ---
-VAD_MIN_SILENCE_DURATION_MS = int(os.environ.get("VAD_MIN_SILENCE_DURATION_MS", 500))
+VAD_MIN_SILENCE_DURATION_MS = config_paths.int_env("VAD_MIN_SILENCE_DURATION_MS", 500)
 VAD_SPEECH_PAD_MS = 500 if config_fw_vad.FW_SPEECH_PAD_MS is None else config_fw_vad.FW_SPEECH_PAD_MS
 # How sure Silero must be that a window contains speech before it is decoded.
 #
@@ -491,8 +491,8 @@ ENABLE_VOCAL_SEPARATION = os.environ.get("ENABLE_VOCAL_SEPARATION", "false").str
 
 logger.debug("Final Preprocessing Device: %s", PREPROCESS_DEVICE)
 
-DEFAULT_WHISPER_THREADS = int(os.environ.get("ASR_THREADS", 4))
-PREPROCESS_THREADS_ENV = int(os.environ.get("ASR_PREPROCESS_THREADS", 4))
+DEFAULT_WHISPER_THREADS = config_paths.int_env("ASR_THREADS", 4)
+PREPROCESS_THREADS_ENV = config_paths.int_env("ASR_PREPROCESS_THREADS", 4)
 
 # --- [THREAD & PERFORMANCE TUNING] ---
 
@@ -509,7 +509,7 @@ os.environ["ORT_INTRA_OP_NUM_THREADS"] = str(PREPROCESS_THREADS)
 os.environ["ORT_INTER_OP_NUM_THREADS"] = "1"
 
 # FFmpeg concurrency for audio preparation
-FFMPEG_THREADS = int(os.environ.get("FFMPEG_THREADS", 1))
+FFMPEG_THREADS = config_paths.int_env("FFMPEG_THREADS", 1)
 FFMPEG_HWACCEL = os.environ.get("FFMPEG_HWACCEL", "none")
 FFMPEG_FILTER = os.environ.get("FFMPEG_FILTER", "dynaudnorm")
 
@@ -562,15 +562,15 @@ ENABLE_LD_PREPROCESSING = os.environ.get("ENABLE_LD_PREPROCESSING", "true").lowe
 # Coalesce concurrent identical detect-language requests (same local path) into one leader execution.
 ENABLE_LD_REQUEST_COALESCING = os.environ.get("ENABLE_LD_REQUEST_COALESCING", "true").lower() == "true"
 # Aggressiveness of VAD during language detection (0.0 to 1.0)
-LD_VAD_THRESHOLD = float(os.environ.get("LD_VAD_THRESHOLD", 0.3))
+LD_VAD_THRESHOLD = config_paths.float_env("LD_VAD_THRESHOLD", 0.3)
 # Minimum confidence threshold to consider a segment's vote in language detection
-LD_MIN_CONFIDENCE = float(os.environ.get("LD_MIN_CONFIDENCE", 0.5))
+LD_MIN_CONFIDENCE = config_paths.float_env("LD_MIN_CONFIDENCE", 0.5)
 
 
 # --- [HALLUCINATION FILTERING] ---
 # Known "silence" or "credit" hallucination phrases for removal during post-processing
-HALLUCINATION_SILENCE_THRESHOLD = float(os.environ.get("HALLUCINATION_SILENCE_THRESHOLD", 0.85))
-HALLUCINATION_REPETITION_THRESHOLD = int(os.environ.get("HALLUCINATION_REPETITION_THRESHOLD", 3))
+HALLUCINATION_SILENCE_THRESHOLD = config_paths.float_env("HALLUCINATION_SILENCE_THRESHOLD", 0.85)
+HALLUCINATION_REPETITION_THRESHOLD = config_paths.int_env("HALLUCINATION_REPETITION_THRESHOLD", 3)
 
 
 # --- [SUBTITLE PROMO CARD] ---

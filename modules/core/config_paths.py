@@ -57,6 +57,15 @@ def float_env(name: str, default: float, *, minimum: float | None = None, maximu
     return value
 
 
+def int_env(name: str, default: int, *, minimum: int | None = None, maximum: int | None = None) -> int:
+    """:func:`float_env` for a setting that must be a whole number."""
+    value = float_env(name, default, minimum=minimum, maximum=maximum)
+    if value != int(value):
+        logger.warning("[Config] %s=%s is not a whole number; using the default %s.", name, value, default)
+        return default
+    return int(value)
+
+
 def _within_range(value: float, minimum: float | None, maximum: float | None) -> bool:
     """Whether a parsed number is finite and inside whichever bounds were given."""
     if not math.isfinite(value):

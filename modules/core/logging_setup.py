@@ -204,7 +204,7 @@ def get_file_handler():
     try:
         os.makedirs(config.LOG_DIR, exist_ok=True)
         # Retention is configurable via environment, defaults to 7 days
-        retention_days = int(os.environ.get("LOG_RETENTION_DAYS", 7))
+        retention_days = config.LOG_RETENTION_DAYS
         handler = TimedRotatingFileHandler(log_file, when="D", interval=1, backupCount=retention_days, encoding="utf-8")
         handler.setFormatter(logging.Formatter("%(asctime)s %(task_ctx)s [%(levelname)s] %(message)s"))
         _apply_standard_filters(handler)

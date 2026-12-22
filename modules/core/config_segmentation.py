@@ -9,6 +9,8 @@ language is then decoded in its own call, told its language outright.
 
 import os
 
+from modules.core import config_paths
+
 
 def _flag(name: str, default: str) -> bool:
     return os.environ.get(name, default).strip().lower() in ("true", "1", "yes")
@@ -44,8 +46,8 @@ ASR_SEGMENT_FIRST = _flag("ASR_SEGMENT_FIRST", "true")
 # decides where the language may change, not what gets transcribed. These are the
 # values measured, not a tuned optimum -- Silero splits within an utterance rather than at its
 # edges, so no region spanned a language change anywhere from 150ms to 500ms.
-SEGMENT_SPLIT_MIN_SILENCE_MS = int(os.environ.get("SEGMENT_SPLIT_MIN_SILENCE_MS", 250))
-SEGMENT_SPLIT_PAD_MS = int(os.environ.get("SEGMENT_SPLIT_PAD_MS", 200))
+SEGMENT_SPLIT_MIN_SILENCE_MS = config_paths.int_env("SEGMENT_SPLIT_MIN_SILENCE_MS", 250)
+SEGMENT_SPLIT_PAD_MS = config_paths.int_env("SEGMENT_SPLIT_PAD_MS", 200)
 
 # A file must hold more than one speech region to be worth clipping, and that is the whole
 # requirement -- there is deliberately no minimum duration.
@@ -61,7 +63,7 @@ SEGMENT_SPLIT_PAD_MS = int(os.environ.get("SEGMENT_SPLIT_PAD_MS", 200))
 #               with clips:    both halves
 #
 # Those are the `mix_en_es` and `mix_zh_en` entries the manifest had carried as known defects.
-SEGMENT_FIRST_MIN_REGIONS = int(os.environ.get("SEGMENT_FIRST_MIN_REGIONS", 2))
+SEGMENT_FIRST_MIN_REGIONS = config_paths.int_env("SEGMENT_FIRST_MIN_REGIONS", 2)
 
 # Rejoin regions separated by a pause too short to be a turn boundary. Silero splits at breaths
 # inside an utterance, and the sub-second fragment that produces is where per-window language
@@ -91,7 +93,7 @@ SEGMENT_FIRST_MIN_REGIONS = int(os.environ.get("SEGMENT_FIRST_MIN_REGIONS", 2))
 # place is an open question, because the real-media evidence for it (wrongly-rendered segments
 # having a 1.36s median against 2.40s) was gathered while the padded-gap bug was live and the
 # merge was really acting at 0.7s.
-SEGMENT_CLIP_MERGE_GAP_SEC = float(os.environ.get("SEGMENT_CLIP_MERGE_GAP_SEC", 0.3))
+SEGMENT_CLIP_MERGE_GAP_SEC = config_paths.float_env("SEGMENT_CLIP_MERGE_GAP_SEC", 0.3)
 
 # A block of regions in a different language becomes a decode run of its own only when it
 # holds this much speech, at LD_MIN_CONFIDENCE or better. Below that it is absorbed into the
@@ -102,11 +104,11 @@ SEGMENT_CLIP_MERGE_GAP_SEC = float(os.environ.get("SEGMENT_CLIP_MERGE_GAP_SEC", 
 # each survives as its own run and 0/118 stands; a scene in another language on real film
 # is many seconds long and survives too. A single foreign line under 3s does not, which is
 # the trade: it cannot be told from a mislabel with the audio available.
-SEGMENT_RUN_MIN_SWITCH_SEC = float(os.environ.get("SEGMENT_RUN_MIN_SWITCH_SEC", 3.0))
+SEGMENT_RUN_MIN_SWITCH_SEC = config_paths.float_env("SEGMENT_RUN_MIN_SWITCH_SEC", 3.0)
 # ...unless the block is a fifth of everything labelled: on a five-second clip a two-second
 # leg is not a slip, and the six code-switched fixtures are exactly that shape. The bar is the
 # lesser of the two, so on a film the seconds decide and on a short clip the share does.
-SEGMENT_RUN_MIN_SWITCH_SHARE = float(os.environ.get("SEGMENT_RUN_MIN_SWITCH_SHARE", 0.2))
+SEGMENT_RUN_MIN_SWITCH_SHARE = config_paths.float_env("SEGMENT_RUN_MIN_SWITCH_SHARE", 0.2)
 
 # Report the language of each segment, not just of the file. No engine offers this --
 # faster-whisper picks a language per decode window and never says which -- so it is measured

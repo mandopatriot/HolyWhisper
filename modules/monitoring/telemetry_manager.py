@@ -11,7 +11,7 @@ import threading
 import time
 from typing import Any
 
-from modules.core import config
+from modules.core import config, config_paths
 from modules.monitoring.io_utils import load_json_list_file
 
 logger = logging.getLogger(__name__)
@@ -72,7 +72,7 @@ def _build_snapshot(stats: dict[str, Any]) -> dict[str, Any]:
 
 
 def _prune_history(history: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    retention_hours = int(os.environ.get("TELEMETRY_RETENTION_HOURS", 24))
+    retention_hours = config_paths.int_env("TELEMETRY_RETENTION_HOURS", 24)
     cutoff = int(time.time()) - (retention_hours * 3600)
     kept = [s for s in history if s["timestamp"] > cutoff]
     return kept[-2000:] if len(kept) > 2000 else kept

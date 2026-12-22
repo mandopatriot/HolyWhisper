@@ -1,6 +1,7 @@
 """Branch coverage tests for modules/core/logging_setup.py."""
 
 import logging
+import os
 from unittest import mock
 
 import pytest
@@ -71,6 +72,19 @@ def test_get_file_handler_returns_none_on_initialization_error():
     ):
         assert logging_setup.get_file_handler() is None
     mock_print.assert_called_once()
+
+
+def test_a_retention_that_is_not_a_number_keeps_the_log_file(tmp_path):
+    """The handler takes config's checked value. Reading the environment again left the service without a log file."""
+    with (
+        mock.patch.dict(os.environ, {"LOG_RETENTION_DAYS": "abc"}),
+        mock.patch("modules.core.logging_setup._FILE_HANDLER_HOLDER", [None]),
+        mock.patch.object(logging_setup.config, "LOG_DIR", str(tmp_path)),
+    ):
+        handler = logging_setup.get_file_handler()
+    assert handler is not None
+    handler.close()
+    assert handler.backupCount == logging_setup.config.LOG_RETENTION_DAYS
 
 
 def test_update_log_retention_logs_error_on_invalid_value():

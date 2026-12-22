@@ -13,11 +13,11 @@ torch vs ROCm torch) coexist in one deployment.
 
 import importlib
 import logging
-import os
 import threading
 from collections.abc import Iterator
 from typing import Any, Optional
 
+from modules.core import config_paths
 from modules.inference.engines import inference_worker, worker_channel, worker_recycle, worker_runtime
 from modules.inference.engines.base import BaseASREngine, InferenceInfo, SegmentWrapper
 
@@ -38,7 +38,7 @@ logger = logging.getLogger(__name__)
 #:
 #: On expiry the channel shuts the worker down and the next call respawns it, so a hung
 #: generate() costs one failed request instead of the whole service.
-_CALL_TIMEOUT_SEC = float(os.environ.get("ASR_WORKER_CALL_TIMEOUT_SEC", "1800"))
+_CALL_TIMEOUT_SEC = config_paths.float_env("ASR_WORKER_CALL_TIMEOUT_SEC", 1800.0)
 
 _CHANNELS: dict[str, worker_channel.WorkerChannel] = {}
 
