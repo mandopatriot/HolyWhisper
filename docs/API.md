@@ -98,7 +98,7 @@ Transcribe audio to SRT/VTT/JSON. All incoming media is automatically standardiz
 - ASR can be temporarily paused/resumed to honor queued high-priority detect-language requests.
 - Cooperative preemption checkpoints exist before vocal separation, during HQ-prep FFmpeg progress, and before inference starts.
 - Hardware acquisition waits until a unit is available; scheduler timeouts do not terminate queued work.
-- A transcription whose client disconnects (a timeout, usually) leaves the queue, or stops at its next segment or stage, and shows as Cancelled in the history. Once the transcript is made, it finishes. Language detection always runs to its end. Behind a proxy that keeps its own connection open, the disconnect isn't seen.
+- A transcription whose client disconnects (a timeout, usually) leaves the queue, or stops at its next segment or stage, and shows as Cancelled in the history. Vocal isolation notices it only between pieces, so the unit first finishes the piece it is on (`UVR_CHUNK_DURATION`, 600 s of audio by default). Once the transcript is made, it finishes. Language detection always runs to its end. Behind a proxy that keeps its own connection open, the disconnect isn't seen.
 
 **Input Precedence**:
 
