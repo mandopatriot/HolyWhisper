@@ -70,6 +70,7 @@ _CASES = {
     "always": ({"SUNG_LINES": "always"}, _GPU, _MODEL, None),
     "never": ({"SUNG_LINES": "never"}, _GPU, _MODEL, None),
     "selective-isolation": ({"SUNG_LINES": "auto"}, _GPU, _MODEL, 0.5),
+    "turned-off": ({"SUNG_LINES_TAGGER_DURING_ISOLATION": False}, _GPU, _MODEL, None),
 }
 
 
@@ -80,6 +81,23 @@ def test_nothing_starts_early_where_today_s_order_is_kept(settings, preprocessor
     with mock.patch.multiple(config_sung, **settings), mock.patch.object(early_tagging, "start") as start:
         sung_lines.tag_early(MIX, model, preprocessor, _not_paused)
     start.assert_not_called()
+
+
+def test_turned_off_the_tags_are_made_after_isolation_with_the_same_result(tags):
+    """prepare makes them itself then, on the job's own thread, as before."""
+    threads = []
+
+    def _tag(*_args):
+        threads.append(threading.current_thread())
+        return _STEPS
+
+    tags.side_effect = _tag
+    with mock.patch.object(config_sung, "SUNG_LINES_TAGGER_DURING_ISOLATION", False):
+        sung_lines.tag_early(MIX, _MODEL, _GPU, _not_paused)
+        assert not threads
+        prepared = sung_lines.prepare(MIX, STEM, None, _MODEL)
+    assert threads == [threading.current_thread()]
+    assert prepared.steps is _STEPS and prepared.regions == [{"start": 1.0, "end": 3.0}]
 
 
 def test_a_pause_holds_the_tagger_and_is_answered_on_the_job_s_thread(tags):

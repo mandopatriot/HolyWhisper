@@ -73,9 +73,11 @@ class Prepared:
 def tag_early(mix_path: str, model: Any, preprocessor: Any, pause_pending: Callable[[], bool]) -> None:
     """Start the tagger while ``preprocessor`` isolates ``mix_path``, where :func:`prepare` will want the tags.
 
-    Not when isolation runs on the CPU, where the two would share its cores, and not with
-    selective isolation, which tags the audio itself first.
+    Not when isolation runs on the CPU, where the two would share its cores, not with selective
+    isolation, which tags the audio itself first, and not with the setting off.
     """
+    if not config_sung.SUNG_LINES_TAGGER_DURING_ISOLATION:
+        return
     isolates_elsewhere = str(getattr(preprocessor, "device_type", "CPU")).upper() != "CPU"
     if isolates_elsewhere and _wants_tags(model) and selective_isolation.threshold() <= 0:
         early_tagging.start(mix_path, lambda pause: _tagged(mix_path, True, pause), pause_pending)

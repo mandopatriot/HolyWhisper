@@ -109,3 +109,6 @@ def _tagger_step(name: str) -> float:
 #: cores, against 2) and kept 579 of 582 scene-singing lines where the one-second step kept
 #: 573; it told sung from spoken no better.
 SUNG_LINES_TAGGER_STEP_SEC = _tagger_step("SUNG_LINES_TAGGER_STEP_SEC")
+#: Run the tagger at the same time as vocal isolation, when that runs on a GPU or an NPU. Off, it runs
+#: after it, for a computer that can't take the graphics card and the processor at full load together.
+SUNG_LINES_TAGGER_DURING_ISOLATION = config_paths.bool_env("SUNG_LINES_TAGGER_DURING_ISOLATION", True)

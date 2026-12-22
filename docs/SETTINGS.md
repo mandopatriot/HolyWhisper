@@ -167,6 +167,7 @@ Write switches as `true` or `false`.
 | `SUNG_LINES_RATIO` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `SUNG_LINES_RECOVER` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `SUNG_LINES_RECOVER_SPEECH` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `SUNG_LINES_TAGGER_DURING_ISOLATION` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `SUNG_LINES_TAGGER_STEP_SEC` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 
 ## Vocal separation (UVR)
