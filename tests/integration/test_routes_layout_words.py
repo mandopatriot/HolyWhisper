@@ -89,9 +89,12 @@ def test_layout_words_are_auto_by_default(monkeypatch, engine, intel_words, devi
         importlib.reload(config_subtitles)
 
 
-@pytest.mark.parametrize(("raw", "expected"), [("auto", None), ("", None), ("true", True), ("YES", True), ("false", False), ("0", False)])
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [("auto", None), ("", None), ("2", None), ("true", True), ("YES", True), ("on", True), ("false", False), ("0", False), ("Off", False)],
+)
 def test_layout_words_setting_parses(monkeypatch, raw, expected):
-    """auto (or empty) is None; the usual true and false spellings are kept."""
+    """auto, empty and anything unreadable are None; every word for on and off counts."""
     monkeypatch.setenv("SUBTITLE_LAYOUT_WORDS", raw)
     try:
         assert importlib.reload(config_subtitles).SUBTITLE_LAYOUT_WORDS is expected
