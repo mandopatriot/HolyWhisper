@@ -219,10 +219,11 @@ When a request sets no `max_line_width` and doesn't ask for word highlighting (B
   - A cue targets 1–5 s (`SUBTITLE_MIN_DURATION`, `SUBTITLE_MAX_DURATION`) and at most `SUBTITLE_MAX_CPS` (20) characters per second. It is held longer only as far as the next cue allows, so a cue followed closely by another can stay under 1 s.
   - A cue ends `SUBTITLE_MIN_GAP` (84 ms, two frames at 24 fps) before the next one starts. The only exception is a cue whose successor starts at the same moment.
 - **Merging:** a one-line cue the next cue leaves no time for (under 1 s plus the gap) is joined with that next one-line cue as a two-line cue. That happens only when the pair lasts at most 5 s.
-- **Readability rules:** each one is off until `SUBTITLE_READABILITY` names it.
+- **Readability rules:** three more rules, all on by default. `SUBTITLE_READABILITY=off` switches them off, and a list such as `pauses,hold` switches on just the ones it names.
   - `pauses`: a pause of up to 0.5 s after the gap is closed. The cue stays up until the gap, within `SUBTITLE_MAX_DURATION`, so the text doesn't blink off between two lines. Starts don't move.
   - `hold`: with room, a short cue is held to 1.2 times `SUBTITLE_MIN_DURATION`, not just to the minimum.
   - `fragments`: a cue the next one leaves under 0.4 s is joined with it also when that one has two lines, if the two fit two lines together. The next one's text then comes up to half a second early.
+  - Before 2.2 there were no such rules. After an upgrade the same film's subtitles have fewer short blinks between lines, short lines stay up a little longer, and a few very short lines share a cue with the next one. No text changes. `off` gives the subtitles as they were.
 - **Promo card:** it lasts `SUBTITLE_PROMO_DURATION` (3 s) but ends no later than the first cue's start, and is left out if that leaves it less than the minimum duration.
 
 A request that sets `max_line_width` gets exactly the old behaviour: one cue per segment, wrapped as asked. Word highlighting (`subtitle_highlight_words`) is never laid out.

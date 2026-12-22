@@ -22,10 +22,20 @@ def _layout_words(raw: str):
 
 
 def _readability(raw: str) -> frozenset[str]:
+    """The rules that are on: all of them when nothing is set or for ``on``, none for ``off``, else the ones named."""
+    switch = config_paths.switch_word(raw) if raw.strip(" ,") else True
+    if switch is None:
+        return _named_rules(raw)
+    return frozenset(READABILITY_RULES if switch else ())
+
+
+def _named_rules(raw: str) -> frozenset[str]:
     """The rules a comma-separated list names; a name that isn't one is left out with a warning."""
     names = {name.strip().lower() for name in raw.split(",") if name.strip()}
     if unknown := sorted(names.difference(READABILITY_RULES)):
-        logger.warning("[Subtitles] SUBTITLE_READABILITY has no rule %s. It takes: %s.", ", ".join(unknown), ", ".join(READABILITY_RULES))
+        logger.warning(
+            "[Subtitles] SUBTITLE_READABILITY has no rule %s. It takes: %s, or off.", ", ".join(unknown), ", ".join(READABILITY_RULES)
+        )
     return frozenset(names.intersection(READABILITY_RULES))
 
 
@@ -62,7 +72,7 @@ SUBTITLE_LAYOUT_WORDS = _layout_words(os.environ.get("SUBTITLE_LAYOUT_WORDS", "a
 #: ``hold`` holds a short cue a fifth past ``SUBTITLE_MIN_DURATION`` where there is room;
 #: ``fragments`` joins a cue left under 0.4 s with a longer next one.
 READABILITY_RULES = ("pauses", "hold", "fragments")
-#: Which of those rules are on. None by default.
+#: Which of those rules are on: all of them, unless the setting names some of them or is ``off``.
 SUBTITLE_READABILITY = _readability(os.environ.get("SUBTITLE_READABILITY", ""))
 
 #: A minimum above the maximum would be silently capped by it; keep the pair consistent.

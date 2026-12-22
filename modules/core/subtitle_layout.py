@@ -23,7 +23,7 @@ Applied by the writers only when the request leaves the layout to the server (no
    longer than ``SUBTITLE_MAX_DURATION``, and ends ``SUBTITLE_MIN_GAP`` before the next one
    starts.
 
-``SUBTITLE_READABILITY`` switches on more rules, each by its name:
+Three more rules are on as well. ``SUBTITLE_READABILITY`` names the ones to keep, or is ``off``:
 
 - ``pauses``: a pause of up to 0.5 s before the next cue's gap is closed, so the text doesn't
   blink off between two lines. No start moves.
@@ -127,7 +127,7 @@ def _merge_short(cues: list[dict], max_line_width: int) -> list[dict]:
     before it cannot be held long enough to read; shown together as a two-line cue, both get
     the time. Only one-line cues are joined, and only when the pair lasts at most
     ``SUBTITLE_MAX_DURATION``, so a joined cue never needs a line split of its own. With
-    ``fragments`` on, a cue left under ``_FRAGMENT_SEC`` is joined with a two-line one as well.
+    ``fragments``, a cue left under ``_FRAGMENT_SEC`` is joined with a two-line one as well.
     """
     merged: list[dict] = []
     for cue in cues:
