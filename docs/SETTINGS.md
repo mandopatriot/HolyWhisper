@@ -48,6 +48,8 @@ Write switches as `true` or `false`.
 | `MAX_GPU_UNITS` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `MAX_NPU_UNITS` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `MODEL_IDLE_TIMEOUT` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `SHORT_REQUESTS_FIRST` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `SHORT_REQUEST_MAX_SEC` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `SMART_SAMPLING_SEARCH` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `SUBTITLE_PROMO_DURATION` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `SUBTITLE_PROMO_ENABLED` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |

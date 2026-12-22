@@ -16,7 +16,7 @@ from modules.api.support import job_threads, layout_words, openai_answers
 from modules.api.support import request_utils as routes_utils
 from modules.api.support.local_path import normalize_bazarr_request_params
 from modules.api.support.translation_guard import checked_for_translation
-from modules.core import config_paths, languages, utils
+from modules.core import config_paths, config_short_first, languages, utils
 from modules.inference import scheduler
 from modules.inference.pipeline import language_detection, selective_isolation
 from modules.inference.runtime import model_manager
@@ -198,6 +198,7 @@ def _perform_transcription_task(
                 msg, code = err
                 model_manager.record_task_failure(msg, code, context="ASR")
                 return None, source_path, err
+            _mark_short(clean_wav)
 
             # Normalize only here, not in params: stream alignment must keep the caller's
             # exact spelling ("eng", "en-US") because _select_audio_stream_index does its
@@ -215,6 +216,12 @@ def _perform_transcription_task(
         except Exception as e:
             model_manager.record_task_failure(str(e), 500, context="ASR")
             raise e
+
+
+def _mark_short(clean_wav: str) -> None:
+    """Let this job go ahead of waiting films if its audio is short, measured here and not taken from the client."""
+    if config_short_first.SHORT_REQUESTS_FIRST == "queue":
+        scheduler.update_task_metadata(short=0 < utils.get_audio_duration(clean_wav) <= config_short_first.SHORT_REQUEST_MAX_SEC)
 
 
 def _get_transcription_source(
