@@ -401,7 +401,7 @@ class IntelWhisperEngine:
         self.requested_tokens = kwargs.get("max_new_tokens")
         intel_tokens.apply(gen_config, language, self.requested_tokens, self.device)
         intel_words.apply_word_timestamps(gen_config, kwargs.get("word_timestamps", False))
-        self._apply_initial_prompt(gen_config, kwargs.get("initial_prompt", config.INITIAL_PROMPT))
+        self._apply_initial_prompt(gen_config, kwargs.get("initial_prompt"))
         return gen_config
 
     def _load_generation_config(self) -> Any:

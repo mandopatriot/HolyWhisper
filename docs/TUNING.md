@@ -153,15 +153,16 @@ Lines in silence stay at 6 and orphan text falls from 20 to 13. Deletions fall b
 
 ### Initial Prompt
 
-Use `INITIAL_PROMPT` to provide context that guides the transcription model:
+`INITIAL_PROMPT` gives the decoder context, such as names it would otherwise misspell. It is empty by default:
 
 ```yaml
 environment:
-  - INITIAL_PROMPT=This video contains speech in English with technical terminology.
+  - INITIAL_PROMPT=Aoife, Siobhan, Niamh, Taoiseach.
 
 ```
 
-This can also be overridden per-request using the `initial_prompt` query parameter.
+It applies to every request that brings no prompt of its own, on every film, so keep it to what fits all of them and write it in the
+language of your films. A request's own `initial_prompt` replaces it. Speech in a language other than the file's is decoded without it.
 
 ### VAD Filter
 

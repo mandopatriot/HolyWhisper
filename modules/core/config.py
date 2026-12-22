@@ -481,10 +481,8 @@ VAD_SPEECH_PAD_MS = 500 if config_fw_vad.FW_SPEECH_PAD_MS is None else config_fw
 # language rather than deciding what gets transcribed.
 VAD_THRESHOLD = config_paths.float_env("VAD_THRESHOLD", 0.5, minimum=0.0, maximum=1.0)
 
-INITIAL_PROMPT = os.environ.get(
-    "INITIAL_PROMPT",
-    "This video contains speech in multiple languages including Romanian, English, French, Italian, German, and Spanish.",
-)
+#: The prompt for a request that brings none of its own (decode_options.for_decode). Empty: no prompt.
+INITIAL_PROMPT = os.environ.get("INITIAL_PROMPT", "").strip()
 
 # --- [PREPROCESSING CONFIGURATION] ---
 ENABLE_VOCAL_SEPARATION = config_paths.bool_env("ENABLE_VOCAL_SEPARATION", False)

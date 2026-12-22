@@ -15,7 +15,7 @@ def for_decode(params: dict, was_auto_detect: bool) -> dict:
         "language": params.get("language"),
         "task": params.get("task"),
         "beam_size": config.DEFAULT_BEAM_SIZE,
-        "initial_prompt": params.get("initial_prompt"),
+        "initial_prompt": params.get("initial_prompt") or config.INITIAL_PROMPT or None,
         "word_timestamps": params.get("word_timestamps"),
         "vad_parameters": config_fw_vad.with_speech_pad(
             {"min_silence_duration_ms": config.VAD_MIN_SILENCE_DURATION_MS, "threshold": vad_threshold.current()}
