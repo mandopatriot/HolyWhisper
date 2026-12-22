@@ -123,7 +123,7 @@ async def _cut_or_give_up(request, wanted: PathWindow) -> WindowCut:
     film = await _find(read, path)
     # Links can lead to another approved folder. When that one is a link itself, only the path's own name tells the folder.
     read.folder = read.place = approved_folder(film) or read.folder
-    async with _AT_ONCE:
+    async with _AT_ONCE, abandoned.watching(request) as gone:
         _refuse_if_hanging(read.folder)
         read.beat()
         job = _THREADS[read.folder].submit(contextvars.copy_context().run, read.run, cut, film, wanted)
@@ -131,7 +131,7 @@ async def _cut_or_give_up(request, wanted: PathWindow) -> WindowCut:
             while not job.done():
                 if _hangs(read):
                     raise _not_answering(read)
-                if await request.is_disconnected():
+                if gone.is_set():
                     raise ClientError(*abandoned.error())
                 await anyio.sleep(0.05)
         finally:

@@ -1,5 +1,6 @@
 """Requests for one window of a library file, through the real routes: the server cuts the film, only the engine is a stand-in."""
 
+import asyncio
 import io
 import json
 import os
@@ -10,14 +11,15 @@ import time
 import wave
 from types import SimpleNamespace
 from unittest import mock
+from urllib.parse import urlencode
 
 import pytest
-from fastapi import Request
 
 from modules.api.support import film_window, local_path
 from modules.core import config, process_exec, utils
 from modules.inference import scheduler
 from modules.inference.runtime import model_manager
+from tests.conftest import create_app
 from tests.polling_helpers import poll_until
 
 WINDOW = {"start_ms": 1500, "end_ms": 4000, "audio_stream": 1}
@@ -322,12 +324,14 @@ def test_a_cut_that_stops_is_given_up(server, media, disk, monkeypatch):
     assert poll_until(lambda: not list(server.temp.iterdir()))
 
 
-def test_a_client_that_leaves_ends_the_cut(server, media, monkeypatch):
-    """Its next step is the last, so its place is free for another window. The test client can't leave, so the request says it did."""
-    steps = []
+@pytest.mark.usefixtures("server")
+def test_a_client_that_leaves_ends_the_cut(media, monkeypatch):
+    """Its next step is the last, so its place is free for another window.
 
-    async def _has_left(_):
-        return bool(steps)
+    The app is called as the web server calls it, with the middleware, which loses the client's leaving for whoever only peeks for it.
+    """
+    steps, answer, query = [], [], urlencode({"local_path": media / "Film é.mkv", "start_ms": 0, "end_ms": 4000})
+    arrived = [{"type": "http.request", "body": b"", "more_body": False}]
 
     def _long(_command, _timeout, on_line):
         for step in range(50):
@@ -335,12 +339,21 @@ def test_a_client_that_leaves_ends_the_cut(server, media, monkeypatch):
             on_line(f"out_time_ms={step}\n")
             time.sleep(0.1)
 
-    monkeypatch.setattr(Request, "is_disconnected", _has_left)
+    async def _receive():
+        while not arrived and not steps:
+            await asyncio.sleep(0.01)
+        return arrived.pop() if arrived else {"type": "http.disconnect"}
+
+    async def _send(message):
+        answer.append(message)
+
     monkeypatch.setattr(process_exec, "run_stream", _long)
-    assert server.ask(media / "Film é.mkv", **WINDOW).status_code == 499
+    scope = {"type": "http", "method": "POST", "path": "/asr", "query_string": query.encode(), "headers": [(b"host", b"testserver")]}
+    asyncio.run(create_app(testing=True)(scope | {"client": ("127.0.0.1", 1), "server": ("testserver", 80), "scheme": "http"}, _receive, _send))
+    assert answer[0]["status"] == 499
     time.sleep(0.3)
     assert len(steps) < 5
-    assert not list(server.temp.iterdir())
+    assert not os.listdir(config.TEMP_DIR)
 
 
 @pytest.mark.parametrize(
