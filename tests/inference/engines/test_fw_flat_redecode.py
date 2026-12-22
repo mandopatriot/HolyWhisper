@@ -78,13 +78,32 @@ def test_a_worse_redecode_keeps_the_original(new):
     assert out == STREAM
 
 
-def test_a_failed_redecode_keeps_the_original():
-    """A re-decode that raises leaves the stream as it was."""
+@pytest.mark.parametrize(
+    ("new", "reason"),
+    [
+        ([s.text.lower().rstrip(".") for s in GOOD[:3]], "no capitals or no punctuation, only 70.6% of the words kept"),
+        (["Scandinavian cemetery. Only dead men keep secrets."], "only 41.2% of the words kept"),
+        ([*(s.text for s in GOOD), "Why?", "Why?", "Why?"], "a line more than 2 times"),
+        ([*(s.text for s in GOOD), "What's that?", "I don't."], "the style text repeated, 23.5% more words"),
+        ([*(s.text for s in GOOD), "And then a whole lot more."], "35.3% more words"),
+        ([], "nothing came back"),
+    ],
+)
+def test_the_log_names_the_test_that_refused_a_redecode(new, reason, caplog):
+    """The stretch's time and each failed test are logged, and no word of the old or the new lines."""
+    with caplog.at_level("INFO"):
+        list(fw.repaired(iter(STREAM), _redecoder([Segment(0.0, 1.0, text) for text in new], [])))
+    assert caplog.messages == [f"[FW] Kept a lowercase stream at 0.0-11.0 s (the re-decode didn't pass: {reason})."]
+
+
+def test_a_failed_redecode_keeps_the_original(caplog):
+    """A re-decode that raises leaves the stream as it was, and the log says where."""
 
     def broken(_start, _end):
         raise RuntimeError("model gone")
 
     assert list(fw.repaired(iter(STREAM), broken)) == STREAM
+    assert caplog.messages == ["[FW] Kept a lowercase stream at 0.0-11.0 s (the re-decode failed: model gone)."]
 
 
 @pytest.mark.parametrize("error", [OSError("ffmpeg failed"), ImportError("no vad module")])
