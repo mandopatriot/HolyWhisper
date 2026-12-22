@@ -111,12 +111,6 @@ echo "history survived the restart with status $after"
 curl -X POST -F "audio_file=@test.mp3" "http://localhost:9000/asr?initial_prompt=Technical%20discussion&vad_filter=true&word_timestamps=true&max_line_width=42&max_line_count=2"
 ```
 
-1. Transcribe with speaker diarization:
-
-```bash
-curl -X POST -F "audio_file=@test.mp3" "http://localhost:9000/asr?diarize=true&min_speakers=2&max_speakers=5"
-```
-
 1. Detect language:
 
 ```bash

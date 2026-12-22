@@ -29,8 +29,8 @@
 
 | Document | Description |
 | ---------- | ------------- |
-| [docs/SETUP.md](docs/SETUP.md) | Installation & configuration (includes diarization setup) |
-| [docs/API.md](docs/API.md) | API endpoint reference (diarization, ASR params, subtitle layout) |
+| [docs/SETUP.md](docs/SETUP.md) | Installation & configuration |
+| [docs/API.md](docs/API.md) | API endpoint reference (ASR params, subtitle layout) |
 | [docs/TUNING.md](docs/TUNING.md) | Performance optimization guide (idle timeout, initial prompt) |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Technical module documentation (pipelines, caching, lifecycle) |
 | [docs/releases/](releases/) | Curated GitHub Release bodies (`vX.Y.Z_github_description.md`); tag-push CI publishes them |
@@ -38,14 +38,12 @@
 ## Key Features
 
 - **Industrial Hardware Acceleration**: Native support for **Intel NPU**, **Intel iGPU**, and **NVIDIA CUDA**.
-- **Speaker Diarization**: Identify who said what using WhisperX alignment and PyAnnote speaker segmentation. Requires `DIARIZATION_HF_TOKEN` for PyAnnote model access.
 - **Hardware Compatibility Matrix**:
 
     | Engine | CPU | NVIDIA (CUDA) | Intel GPU | Intel NPU |
     | :--- | :---: | :---: | :---: | :---: |
     | **Vocal Separation** | ✅ | ✅ | ✅ | ✅ |
     | **Whisper ASR** | ✅ | ✅ | ❌ (CPU Fallback) | ❌ (CPU Fallback) |
-    | **Speaker Diarization** | ✅ | ✅ | ✅ | ✅ |
 
 - **Hybrid Device Support**: Simultaneously utilize multiple accelerators via per-task assignment (e.g., different Intel NPU/iGPU units run UVR vocal isolation for separate tasks in parallel). Intel units accelerate preprocessing only; Whisper ASR falls back to CPU on Intel and AMD units. Exception: when ASR runs on NVIDIA CUDA, preprocessing is forced onto CUDA too instead of an independent Intel OpenVINO context — mixing a CUDA context with an OpenVINO GPU/NPU context in the same process crashes on the observed driver stack (see `modules/core/config.py`), so Intel-preprocessing-alongside-NVIDIA-ASR concurrency does not apply in that specific combination.
 - **Advanced Preprocessing Stack**: Integrated **UVR/MDX-NET** (Vocal Isolation) with hardware acceleration and dedicated thread pooling (`PREPROCESS_THREADS`).

@@ -36,10 +36,10 @@ Run the main build and test script:
 The published variants carry vendor runtimes that dwarf the application, so size work lives
 in `scripts/docker/` and is enforced in-layer:
 
-- `strip_build_artifacts.sh` runs inside the dependency layer and after the isolated WhisperX
-  install (compiler toolchain, static archives, Python bytecode caches, torch's `test/` and
-  `include/` trees, bundled wheel test suites). It scans all filesystem prefixes so vendor and
-  WhisperX wheels cannot retain build artifacts outside `/opt/venv`.
+- `strip_build_artifacts.sh` runs inside the dependency layer (compiler toolchain, static
+  archives, Python bytecode caches, torch's `test/` and `include/` trees, bundled wheel test
+  suites). It scans all filesystem prefixes so vendor wheels cannot retain build artifacts
+  outside `/opt/venv`.
 - `prune_os_docs.sh` runs as the **last** step of every vendor install. It cannot live in the
   dependency layer: each vendor `apt` transaction re-creates `/usr/share/doc`, so cleaning
   early ships the bytes anyway plus a useless whiteout layer.
@@ -104,7 +104,6 @@ Once the system is stable and covered by tests:
 
 After implementing changes, verify the following areas have test coverage:
 
-- **Speaker Diarization**: `tests/inference/pipeline/test_diarization.py` — WhisperX orchestration, caching, fallbacks.
 - **ASR Improvements**: `tests/inference/test_improvements.py` — parameter forwarding, idle timeout, subtitle wrapping.
 - **Speech Check**: `tests/inference/pipeline/test_speech_check.py` — stock-phrase segments with no Silero speech near them are dropped (`SPEECH_CHECK`); real lines and phrases with speech under them stay.
 - **Priority Concurrency**: `tests/inference/scheduler/priority/test_priority_concurrency.py`, `tests/inference/scheduler/priority/test_priority_concurrency_core_tests.py`, `tests/inference/scheduler/priority/test_priority_concurrency_extended_tests.py` — hardware pool configurations, yielding, and targeted preemption regressions.
@@ -200,7 +199,6 @@ acceptable as acceleration evidence.
 tests/
 ├── inference/
 │   ├── pipeline/
-│   │   ├── test_diarization.py      # Speaker diarization pipeline tests
 │   │   └── ...
 │   ├── scheduler/
 │   │   ├── priority/

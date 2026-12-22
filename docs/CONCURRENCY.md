@@ -35,7 +35,7 @@ Whisper Pro uses a **Hardware Resource Pool** to balance I/O-bound tasks, CPU-bo
 | :--- | :--- | :--- | :--- |
 | `STATE.model_lock` | `threading.Semaphore` | Global | Governs total parallel tasks based on physical hardware units. |
 | `STATE.hw_pool` | `queue.Queue` | Global | Holds specific hardware IDs (e.g. `GPU.0`, `NPU.0`) for task assignment. |
-| `model_lock_ctx` | Semaphore-backed claim + non-locking "_direct" sub-stage entry points | Per-Task | Allows nested sub-tasks (UVR → ASR → Diarization) to share the same hardware claim without re-acquiring the lock. |
+| `model_lock_ctx` | Semaphore-backed claim + non-locking "_direct" sub-stage entry points | Per-Task | Allows nested sub-tasks (UVR → language detection → ASR) to share the same hardware claim without re-acquiring the lock. |
 | `STATE.priority_lock` | `threading.Lock` | Global | Protects priority counters and pre-emption signals. |
 | `_POOL_LOCK` | `threading.Lock` | Global | Serializes model loading and unloading operations to prevent race conditions during engine state transitions. |
 | `_OPENVINO_INIT_LOCKS[family]` | `threading.Lock` | Accelerator-family or CPU slot | Serializes first-time OpenVINO UVR initialization per accelerator family (`GPU`, `NPU`) while allowing GPU and NPU first-load paths to proceed independently; CPU slots retain independent locks. The isolated-worker test suite also verifies terminal result, formatted error, cancellation, and heartbeat stream contracts deterministically. |
@@ -85,7 +85,7 @@ graph TD
     subgraph TRANS_FLOW ["Unit-Pinned Processing"]
     TYPE -->|ASR| ALOCK["model_lock_ctx (Claim, then Direct Sub-stages)"]
     ALOCK --> CLAIM1["Claim Unit from Pool"]
-    CLAIM1 --> AEXEC["Inference + Diarization (Sub-tasks share Unit)"]
+    CLAIM1 --> AEXEC["Inference (Sub-tasks share Unit)"]
     AEXEC --> REL1["Return Unit to Pool"]
     end
  
@@ -252,17 +252,6 @@ On hardware with very limited resources (e.g., 1-CPU systems), the service autom
 
 > [!IMPORTANT]
 > **Hardware Enforcement**: The service automatically resolves and enforces thread limits based on your host's physical silicon. User-provided `ASR_THREADS` in `docker-compose.yml` are treated as maximums, not guarantees.
-
----
-
-## 🗣 Speaker Diarization Concurrency
-
-When `diarize=true` is passed to `/asr`, the diarization pipeline runs **within the same claimed hardware unit** as the main transcription, via a non-locking "_direct" sub-stage entry point rather than re-acquiring the lock. This ensures:
-
-- **No additional hardware claims**: Alignment and diarization share the unit already claimed for transcription.
-- **Cache isolation**: Each hardware unit maintains its own `ALIGN_POOL` and `DIARIZE_POOL` entries, preventing cross-unit cache collisions.
-- **Preemption safety**: Diarization stages respect the same `_check_preemption()` cooperative yielding checks as transcription.
-- **Diarization fallback contract**: If diarization fails or `DIARIZATION_HF_TOKEN` is missing, the request still completes using standard transcription (no speaker labels). The diarization stage must not abort the overall `/asr` response.
 
 ---
 

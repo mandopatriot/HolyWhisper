@@ -42,7 +42,7 @@ BUILD_TARGET=nvidia   # the target you are actually validating
 docker compose -f docker-compose.yml -f "compose/docker-compose.${BUILD_TARGET}.yml" up -d
 ```
 
-Overrides available: `nvidia`, `nvidia-whisperx`, `intel`, `nvidia-intel`, `cpu`, `full`, `wsl`.
+Overrides available: `nvidia`, `intel`, `nvidia-intel`, `cpu`, `full`, `wsl`.
 One target needs a second overlay (`intel-xpu`) -- see `docs/SETUP.md`.
 Wait for health before testing — the container reports healthy immediately while the model
 downloads in the background, and tasks submitted meanwhile queue at stage

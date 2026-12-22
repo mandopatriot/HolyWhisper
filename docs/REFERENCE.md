@@ -2,7 +2,7 @@
 
 The full reference from the original Whisper Pro ASR README: features, configuration, the complete `docker-compose.yml`, the API, Bazarr setup and project structure. For a short start, see the [README](../README.md).
 
-Engineered for seamless integration with **Bazarr** and the broader media automation stack, it offloads computationally intensive AI tasks from your primary system resources, providing industrial-strength transcription with speaker identification and rapid hardware context switching.
+Engineered for seamless integration with **Bazarr** and the broader media automation stack, it offloads computationally intensive AI tasks from your primary system resources, providing industrial-strength transcription and rapid hardware context switching.
 
 ## Concurrency-First Priority
 
@@ -25,7 +25,7 @@ services:
     # Choose the edition matching your hardware (the README's Hardware table) and uncomment
     # its devices below; latest is `full`. Models are downloaded on first start into
     # ./model_cache, so images ship without weights:
-    #   cpu | intel | intel-xpu | nvidia | nvidia-whisperx | full
+    #   cpu | intel | intel-xpu | nvidia | full
     #   nvidia-intel      (see the image table below)
     image: ghcr.io/mandopatriot/holywhisper:latest
     container_name: whisper-pro-asr
@@ -156,13 +156,13 @@ all. **When testing on a local machine, always run the real-engine accuracy test
 
 ```bash
 # 1. Bring up the stack for the target the audit recommended (BUILD_TARGET in .env):
-#    cpu | intel | intel-xpu | nvidia | nvidia-intel | nvidia-whisperx | full
+#    cpu | intel | intel-xpu | nvidia | nvidia-intel | full
 #    Read only BUILD_TARGET, without executing .env. `. ./.env` runs the whole file as
 #    shell and exports every variable in it; the one value needed here is the target the
 #    override filename interpolates. Compose still reads .env itself for the container.
 BUILD_TARGET="$(sed -n 's/^[[:space:]]*BUILD_TARGET[[:space:]]*=[[:space:]]*//p' .env | tail -n1 | tr -d '\"'\''\r')"
 case "$BUILD_TARGET" in
-  cpu|intel|intel-xpu|nvidia|nvidia-intel|nvidia-whisperx|full) ;;
+  cpu|intel|intel-xpu|nvidia|nvidia-intel|full) ;;
   *) echo "BUILD_TARGET in .env is missing or unsupported: '$BUILD_TARGET'" >&2; exit 1 ;;
 esac
 docker compose -f docker-compose.yml -f "compose/docker-compose.${BUILD_TARGET}.yml" up -d
@@ -272,17 +272,10 @@ Coverage policy for monitored dashboard and analytics JavaScript files (`modules
 
 ## 🚀 Key Features
 
-### 🗣 Speaker Diarization
-
-- **WhisperX Integration**: Identify who said what with automatic speaker diarization powered by WhisperX alignment and PyAnnote speaker segmentation.
-- **Speaker Labels**: Output formats (SRT, VTT, TXT, TSV) include speaker identification labels (e.g., `[SPEAKER_00]: Hello world`).
-- **Configurable Speakers**: Control diarization with `min_speakers` and `max_speakers` parameters for optimal speaker count estimation.
-- **Graceful Fallback**: If diarization fails or no token is configured (`DIARIZATION_HF_TOKEN`), the system seamlessly falls back to standard transcription.
-
 ### Precision Architecture
 
 - **Multi-Backend Support**: Specialized optimization profiles for **NVIDIA CUDA**, **Intel OpenVINO**, and **Generic CPU** runtimes. AMD GPUs have no HolyWhisper image for now and run the `cpu` image.
-- **Nesting-Safe Hardware Orchestration**: Complex pipelines (UVR → ASR → Diarization) share a single hardware claim without deadlocking, via dedicated non-locking "_direct" entry points for internal sub-stages. Top-level task dispatch is gated by the global `STATE.model_lock` semaphore (`model_lock_ctx` in `modules/inference/runtime/model_manager.py`), while which specific hardware unit gets assigned is tracked separately via `STATE.hw_pool`.
+- **Nesting-Safe Hardware Orchestration**: Complex pipelines (UVR → ASR → post-processing) share a single hardware claim without deadlocking, via dedicated non-locking "_direct" entry points for internal sub-stages. Top-level task dispatch is gated by the global `STATE.model_lock` semaphore (`model_lock_ctx` in `modules/inference/runtime/model_manager.py`), while which specific hardware unit gets assigned is tracked separately via `STATE.hw_pool`.
 - **FFmpeg 9.0.3 Integration**: The production and Docker test images compile the signed upstream FFmpeg 9.0.3 release, with optimized hardware-accelerated decoding. All media (MKV, AVI, MP4, etc.) is automatically standardized to **16kHz Mono WAV** using the `utils.py` core before entering the AI pipeline for maximum accuracy.
 
 ### Advanced Intelligence
@@ -336,7 +329,6 @@ Coverage policy for monitored dashboard and analytics JavaScript files (`modules
 | **Vocal Isolation (UVR)** | ✅ | ✅ | ✅ (OpenVINO) | ✅ (OpenVINO) |
 | **VAD Verification** | ✅ | ✅ | ✅ | ✅ |
 | **Whisper ASR Inference** | ✅ | ✅ | ✅ *engine-dependent, see below* | ⚠️ (CPU unless the model runs on the NPU, see below) |
-| **Speaker Diarization** | ✅ `full` image | ✅ `full`, `nvidia-whisperx` | ✅ `full` image | ✅ `full` image |
 
 ✅ measured on real hardware (by upstream; HolyWhisper itself is tested on an Arc A380 and the CPU) &nbsp;·&nbsp; ⚠️ works, but on CPU. AMD GPUs run the `cpu` image.
 
@@ -359,7 +351,7 @@ UVR runs on `Intel(R) AI Boost` while ASR goes to the iGPU or CPU per the table 
 
 ### System Architecture
 
-The service utilizes a **Heterogeneous Model Pool** to orchestrate tasks across NVIDIA GPUs, Intel GPUs and NPUs, and CPUs simultaneously (AMD GPUs run the `cpu` image), with integrated WhisperX diarization and configurable model lifecycle management. For a deep dive into the processing pipelines, resource locking, and hardware acceleration logic, see the [Technical Architecture](ARCHITECTURE.md) documentation.
+The service utilizes a **Heterogeneous Model Pool** to orchestrate tasks across NVIDIA GPUs, Intel GPUs and NPUs, and CPUs simultaneously (AMD GPUs run the `cpu` image), with configurable model lifecycle management. For a deep dive into the processing pipelines, resource locking, and hardware acceleration logic, see the [Technical Architecture](ARCHITECTURE.md) documentation.
 
 > [!TIP]
 > View the [Concurrency & Resource Orchestration](CONCURRENCY.md) guide for details on parallel preprocessing and pre-emption.
@@ -384,7 +376,7 @@ The service is highly tunable via environment variables in `docker-compose.yml`.
 | `ASR_DEVICE` | `AUTO` | Inference target: `AUTO`, `CUDA`, `GPU` (an Intel GPU), `NPU` (an Intel NPU) or `CPU`. `AMD` is accepted too, but no HolyWhisper image drives an AMD GPU. The settings API refuses any other value. |
 | `ASR_PREPROCESS_DEVICE` | `AUTO` | Inference target: `AUTO`, `NPU`, `GPU`, or `CPU`. AUTO uses the next available accelerator (CUDA, then an Intel NPU or GPU reported by OpenVINO) and falls back to CPU when needed. |
 | `ASR_MODEL` | `Systran/faster-whisper-large-v3`; `large-v3-turbo` when it's unset (or empty) and `FASTER-WHISPER` runs on the CPU; `OpenVINO/whisper-large-v3-turbo-fp16-ov` for `INTEL-WHISPER` when unset | Model ID (HuggingFace) or local path. Left unset or empty on a host whose ASR runs with `FASTER-WHISPER` on the CPU, the default is large-v3-turbo. Two `INTEL-WHISPER` cases differ: (1) on a host with no Intel GPU or NPU, `INTEL-WHISPER` falls back to `FASTER-WHISPER` on the CPU and gets turbo; (2) `INTEL-WHISPER` itself uses OpenVINO weights: by default large-v3-turbo's fp16 export (`OpenVINO/whisper-large-v3-turbo-fp16-ov`, pinned to one revision, cached in `whisper-openvino-turbo`), on an Intel GPU, an NPU, or the CPU after an NPU that can't run the model. Setting `ASR_MODEL=Systran/faster-whisper-large-v3` keeps `INTEL-WHISPER` on the earlier default, large-v3 (`OpenVINO/whisper-large-v3-fp16-ov`, pinned, in `whisper-openvino`, where an existing cache already has it). On the Arc A380, turbo decoded nine titles about 3.2× faster than large-v3 with its worker at about 2 GB instead of 5–6.7 GB, at WER 0.187 against 0.178 ([docs/TUNING.md](TUNING.md#large-v3-turbo-on-an-intel-gpu)). The `PARAKEET` Whisper companion keeps large-v3. **Turbo can't translate**: it was trained to transcribe only, and asked to translate it returns the source language. So a translate request (`task=translate`, `/v1/audio/translations`) on a unit running turbo, the CPU or INTEL default, runs on large-v3 instead: the unit swaps to large-v3 for the request and back afterwards (`TRANSLATE_WITH_LARGE_V3`, on by default). With the swap off, it's refused with HTTP 400 and a message saying so, never answered in the wrong language. On `FASTER-WHISPER` (CPU), turbo is kept in its own CTranslate2 cache directory (`whisper-turbo`) and runs with a 0.3 speech threshold unless `VAD_THRESHOLD` is set: on five CPU titles, 2189 spoken lines of 2400 kept against large-v3's 2153 at WER 0.142 against 0.148. Turbo was about 3x faster than large-v3 (measured at 0.5; 0.3 decodes more speech) ([docs/TUNING.md](TUNING.md#large-v3-turbo-on-the-cpu)). Set `ASR_MODEL` to any value, `Systran/faster-whisper-large-v3` included, to choose the weights yourself. With `PARAKEET` this is the **Whisper companion** that answers language detection and every language the NeMo model does not cover. |
-| `ASR_ENGINE` | `INTEL-WHISPER` in the `intel` images, else `AUTO` | Selects ASR backend engine. Options: `AUTO`, `FASTER-WHISPER`, `INTEL-WHISPER`, `WHISPERX`, `PARAKEET`. `AUTO` resolves to `FASTER-WHISPER` on every host. `OPENAI-WHISPER` and `CANARY` were removed in 2.1. For one release they are accepted as `FASTER-WHISPER` and `PARAKEET`, with a warning at startup. Invalid values fail startup. |
+| `ASR_ENGINE` | `INTEL-WHISPER` in the `intel` images, else `AUTO` | Selects ASR backend engine. Options: `AUTO`, `FASTER-WHISPER`, `INTEL-WHISPER`, `PARAKEET`. `AUTO` resolves to `FASTER-WHISPER` on every host. `OPENAI-WHISPER`, `WHISPERX` and `CANARY` were removed in 2.1. For one release the first two are accepted as `FASTER-WHISPER` and `CANARY` as `PARAKEET`, with a warning at startup. Invalid values fail startup. |
 | **NVIDIA NeMo engine** (`PARAKEET` only) | | |
 | `NEMO_MODEL` | `nemo-parakeet-tdt-0.6b-v3` | `nemo-parakeet-tdt-0.6b-v3` (default, 25 languages) or `nemo-parakeet-tdt-0.6b-v2` (English only). Anything outside this pinned catalog is refused and the default loads. |
 | `NEMO_QUANTIZATION` | `AUTO` | `AUTO` = fp32 on CUDA and Intel GPU, int8 on the CPU (accelerators are slower at int8, not faster: Parakeet int8 ran 7.6x real time on CUDA against 123x fp32, and the OpenVINO GPU plugin cannot execute the int8 graph). `INT8` / `FP32` force one everywhere. |
@@ -394,11 +386,8 @@ The service is highly tunable via environment variables in `docker-compose.yml`.
 | `NEMO_GPU_MEM_LIMIT_MB` | `0` | Cap on ONNX Runtime's CUDA arena (0 = unbounded). On an 8 GB card set e.g. `3072` together with `NEMO_COMPANION_DEVICE=CPU`. |
 | `HYBRID_ENGINES` | `false` | Off by default. On a host with both an NVIDIA GPU **and** an Intel GPU/NPU, `true` lets each unit run its native engine in its own worker so both accelerators stay busy -- at the cost of the engine depending on which unit serves a request. Ignored on single-vendor hosts. |
 | `VOCAL_SEPARATION_MODEL` | `UVR-MDX-NET-Inst_HQ_3.onnx` | audio-separator model filename. A name the library doesn't list loads as an MDX model from a `.onnx` of that name in the UVR model folder (`<model cache>/preprocessing_models`), for example an INT8 copy of HQ_3. Such a file has no checksum to verify against, and a name containing `UVR-MDX-NET-Inst_HQ_3` gets HQ_3's parameters. |
-| `ASR_BATCH_SIZE` | `1` | Number of segments processed per pass. |
 | `ASR_BEAM_SIZE` | `5` | Decoding beam width (Search depth). |
 | `DEBUG` | `false` | Enables verbose stack traces and debug logging. |
-| **Diarization** | | |
-| `DIARIZATION_HF_TOKEN` | *(empty)* | Hugging Face token for speaker diarization (PyAnnote models). |
 | **Transcription Tuning** | | |
 | `INITIAL_PROMPT` | *(multilingual)* | Default context prompt to guide Whisper transcription. |
 | `VERIFY_RUNTIME` | `true` | Prove the NPU can execute before reporting it. It builds a Whisper pipeline happily and then fails every request, so this runs one warmup inference at startup and falls ASR back to the CPU when it fails. Set `false` only to skip that check -- an `ASR_DEVICE=NPU` host then serves 500s while the banner names a device nothing ran on. |
@@ -406,7 +395,7 @@ The service is highly tunable via environment variables in `docker-compose.yml`.
 | `INTEL_ASR_CHUNK_DURATION` | `300` | Chunk duration in seconds for Intel Whisper transcription. |
 | `INTEL_HOLE_REDECODE` | `true` | `INTEL-WHISPER` only, where the speech mask is on. After each chunk's decode, a stretch with at least 8 s of audio the mask kept and fewer than 0.4 words a second (a gap, or a segment with the gaps around it) is decoded again as its own clip, and the re-decode goes in when it has at least twice the words and three, repeats no line three times and doesn't echo the style text. On an Arc A380, full-film decodes skipped about 30 s of clear dialogue that decodes in full alone (10 Cloverfield Lane 0:20:18, 3 Men and a Baby 1:03:52). `false` turns it off. Not for languages written without spaces (Japanese, Chinese, Cantonese, Thai, Lao, Burmese, Khmer), which it can't count words in. |
 | `INTEL_WORD_TIMESTAMPS` | `true` in the `intel` images, else `false` | `INTEL-WHISPER` only. Builds the OpenVINO pipeline with word-level timestamps, so `word_timestamps=true` (and `subtitle_highlight_words`) return a `words` list per segment, as the other engines do. Off outside the `intel` images: the word-timing pipeline runs a decomposed decoder cross-attention on every request, including ones that ask for no words. Requires `alignment_heads` in the model's `generation_config.json` (the default `OpenVINO/whisper-large-v3-turbo-fp16-ov` export has them, as does `OpenVINO/whisper-large-v3-fp16-ov`); without them, or if the device cannot build that pipeline, it is logged at ERROR and the engine starts without word timings. |
-| `INTEL_WORD_LEAD_SEC` | unset: 0.17 for large-v3, 0.08 for large-v3-turbo | `INTEL-WHISPER` with `INTEL_WORD_TIMESTAMPS` only. Up to this many seconds added to every word time; a word near the end of its audio moves only as far as that end. OpenVINO's word timings (the openai-whisper DTW method) run early by a steady amount, about 0.17 s at the start and 0.19 s at the end against Parakeet on a full film, inside phrases as well as after pauses; adding 0.17 s roughly halved the mean start error (0.20 s to 0.12 s). `0` turns it off; values outside 0–0.5 fall back to 0.17. A JSON answer with the engine's own words reports the value applied as `word_lead_corrected_sec`, next to `word_timing: "dtw"` (see [docs/API.md](API.md)); words re-aligned by diarization report `word_timing: "align"` and no lead. Turbo leads by less: on 20 plugin-style windows its words, with 0.17 s added, sat 0.09 s after Parakeet's where large-v3's sat 0.02 s after, so unset, turbo gets 0.08 s. Set, one value applies to every model. |
+| `INTEL_WORD_LEAD_SEC` | unset: 0.17 for large-v3, 0.08 for large-v3-turbo | `INTEL-WHISPER` with `INTEL_WORD_TIMESTAMPS` only. Up to this many seconds added to every word time; a word near the end of its audio moves only as far as that end. OpenVINO's word timings (the openai-whisper DTW method) run early by a steady amount, about 0.17 s at the start and 0.19 s at the end against Parakeet on a full film, inside phrases as well as after pauses; adding 0.17 s roughly halved the mean start error (0.20 s to 0.12 s). `0` turns it off; values outside 0–0.5 fall back to 0.17. A JSON answer with the engine's own words reports the value applied as `word_lead_corrected_sec`, next to `word_timing: "dtw"` (see [docs/API.md](API.md)). Turbo leads by less: on 20 plugin-style windows its words, with 0.17 s added, sat 0.09 s after Parakeet's where large-v3's sat 0.02 s after, so unset, turbo gets 0.08 s. Set, one value applies to every model. |
 | `INTEL_KEEP_DRIFTED_GRID_WORDS` | `false` | `INTEL-WHISPER` with `INTEL_WORD_TIMESTAMPS` only. Decoding greedily, Whisper can slide a run of whole-second grid segments seconds away from its speech. Its words then sit more than 2 s outside their segments and are taken off as if the run were a hallucination, so `INTEL_SEGMENT_TIMING` can't move it back. On, a run of two or more such segments keeps its words when every segment is the same distance from them (within 1 s) and they lie over no other segment's words; a lone far-off segment still loses its words. Off by default until confirmed on GPU output; every run found is logged at INFO either way. |
 | `INTEL_WORKER_GPU_MEM_LIMIT_MB` | *(sized from the card)* | `INTEL-WHISPER` in an isolated worker (the default). With word timestamps, OpenVINO GenAI keeps the GPU memory it needed for the longest token run decoded in one 30 s window and never releases it ([openvino.genai#5263](https://github.com/openvinotoolkit/openvino.genai/issues/5263)): on an Arc A380 (6 GB) one clip with a 511-token repetition loop added 1.6 GB, and once a long-running worker spilled past the card's memory, decoding slowed from about 0.1x to over 2x real time until a restart. The worker reads the GPU memory it holds from its DRM fdinfo after every request (logged at INFO) and is recycled, between requests, once that reaches the limit and has grown at least 256 MiB above the lowest reading since load (so a limit below what the model alone needs does not recycle it after every request). Unset or empty, the limit is the memory OpenVINO reports for the worker's GPU (`GPU_DEVICE_TOTAL_MEM_SIZE`) minus `INTEL_WORKER_GPU_MEM_HEADROOM_MB`, or 5500 MiB when that can't be read (and never more than the card's own memory, if the headroom is as large as the card). On an integrated GPU (UHD, Iris Xe, Meteor Lake Arc), whose reported memory is a share of system RAM, it is also 5500 MiB; set this yourself to fit how much RAM you can spare. The log names the limit and where it came from once per worker. A number here wins over all of these. A recycle costs one pipeline rebuild (about 5 s), and each is logged with how many happened in the last hour; several an hour mean the limit is too tight for the card's working set. `0` turns it off. |
 | `INTEL_WORKER_GPU_MEM_HEADROOM_MB` | `284` | With `INTEL_WORKER_GPU_MEM_LIMIT_MB` unset, the MiB of the card's reported memory kept free of the worker, for the driver and a video transcode sharing the card. The limit is the reported memory minus this, rounded: an Arc A380 (6 GB) reports 5783.6 MiB, so it gets 5500 MiB, the limit measured on that card; a card reporting 7800 MiB gets 7516, one reporting 15500 MiB gets 15216. Raise it to leave more room for other GPU work. |
@@ -431,7 +420,7 @@ The service is highly tunable via environment variables in `docker-compose.yml`.
 | `SUBTITLE_DEFAULT_LAYOUT` | `true` | Lay out SRT/VTT from `/asr` when the request sets no `max_line_width` and no word highlighting, targeting professional subtitle rules: at most 2 balanced lines of 42 characters, broken at punctuation or between phrases where possible; long segments split at word boundaries and timed from word timings when available; cues targeting 1–5 s at up to 20 characters per second, as cue spacing allows, with an 84 ms gap; squeezed one-line cues joined. See docs/API.md. `false` restores one cue per segment. |
 | `SUBTITLE_MAX_LINE_WIDTH` / `SUBTITLE_MAX_LINES` | `42` / `2` | Line width and lines per cue for the default layout. |
 | `SUBTITLE_MIN_DURATION` / `SUBTITLE_MAX_CPS` / `SUBTITLE_MAX_DURATION` / `SUBTITLE_MIN_GAP` | `1.0` / `20` / `5.0` / `0.084` | Cue hold, reading-speed, length and between-cue gap limits for the default layout. |
-| `SUBTITLE_LAYOUT_WORDS` | `auto` | Ask the engine for word timings when the server lays subtitles out and the request leaves `word_timestamps` unset, so cues are timed from the words. The first cue starts at its first word, never before the decoder's segment, the last keeps the segment's end, and split cues follow their words. `auto` asks on `INTEL-WHISPER` with `INTEL_WORD_TIMESTAMPS=true` and on `FASTER-WHISPER` on the CPU. Those were measured with the defaults: INTEL with large-v3, and the CPU with large-v3-turbo at a 0.3 speech threshold (image all-fixes-8949fbe, 2026-12-16: 2197 spoken lines kept without words, 2246 with; the 2189 in the `ASR_MODEL` row is an earlier build). Another model on the CPU gets word timings too, unmeasured; `SUBTITLE_LAYOUT_WORDS=false` turns them off. On four Arc A380 titles, cue starts more than 1 s off the human subtitle fell from 6.8% to 3.9%, and starts within 0.2 s rose from 58.4% to 60.6%, with the words unchanged, for about 7% more decode time. On five CPU titles with faster-whisper, spoken lines kept rose from 2197 to 2246 of 2400, starts within 0.2 s from 50.0% to 51.7%, and lines in silence fell from 6 to 3 ([docs/TUNING.md](TUNING.md#cue-timing-from-word-times-subtitle_layout_words)). In `HYBRID_ENGINES` mode `auto` doesn't ask, since a request may be decoded by another engine; set `true` to have it. `true` asks every engine except WhisperX (not measured there); a segment that comes back without words falls back to character-share timing. `false` never asks. |
+| `SUBTITLE_LAYOUT_WORDS` | `auto` | Ask the engine for word timings when the server lays subtitles out and the request leaves `word_timestamps` unset, so cues are timed from the words. The first cue starts at its first word, never before the decoder's segment, the last keeps the segment's end, and split cues follow their words. `auto` asks on `INTEL-WHISPER` with `INTEL_WORD_TIMESTAMPS=true` and on `FASTER-WHISPER` on the CPU. Those were measured with the defaults: INTEL with large-v3, and the CPU with large-v3-turbo at a 0.3 speech threshold (image all-fixes-8949fbe, 2026-12-16: 2197 spoken lines kept without words, 2246 with; the 2189 in the `ASR_MODEL` row is an earlier build). Another model on the CPU gets word timings too, unmeasured; `SUBTITLE_LAYOUT_WORDS=false` turns them off. On four Arc A380 titles, cue starts more than 1 s off the human subtitle fell from 6.8% to 3.9%, and starts within 0.2 s rose from 58.4% to 60.6%, with the words unchanged, for about 7% more decode time. On five CPU titles with faster-whisper, spoken lines kept rose from 2197 to 2246 of 2400, starts within 0.2 s from 50.0% to 51.7%, and lines in silence fell from 6 to 3 ([docs/TUNING.md](TUNING.md#cue-timing-from-word-times-subtitle_layout_words)). In `HYBRID_ENGINES` mode `auto` doesn't ask, since a request may be decoded by another engine; set `true` to have it. `true` asks every engine. A segment that comes back without words falls back to character-share timing. `false` never asks. |
 | `SUNG_LINES` | `auto` | What happens to sung lines. `auto`: on a request that isolates vocals (`clean_audio=true`, or `clean_audio` left out with `ENABLE_VOCAL_SEPARATION=true`) and is at least `SUNG_LINES_MIN_AUDIO_SEC` long, every sung line is flagged `sung`. With `SUNG_LINES_DROP_BACKGROUND=true`, a sung run in a voice that also speaks in the file is kept as scene singing, a run in a voice that never speaks is dropped as a background song, and the speech and short-run guards keep some unmatched lines as ordinary, unflagged lines. Any other request is left as decoded, with no model loaded. `always`: every sung line is kept and flagged, on any request. `never`: off. A request can name its own with `sung_lines=`. Measured on eight titles against human subtitles: 88% of sung lines found; with the drop on, 99% of scene singing kept, 62% of background-song lines dropped and 0.2% of spoken lines lost on those titles, but most songs dropped on held-out musicals ([docs/TUNING.md](TUNING.md#sung-lines-sung_lines)). It uses two small models ([NOTICE.md](../NOTICE.md)): a sound tagger (21 MB), needed by `auto` and `always`, and a voice model (26 MB), needed only to drop background songs (`SUNG_LINES_DROP_BACKGROUND`). They are downloaded at startup when every request would use them: the tagger under `SUNG_LINES=always` or under `auto` on a server with `ENABLE_VOCAL_SEPARATION=true`, and the voice model there too when the drop is on; otherwise each is downloaded by the first request that needs it. If a download fails, that request's lines are returned as decoded, and requests in the next 10 minutes go without the model before it is tried again. |
 | `SUNG_LINES_MARKS` | `true` | Write a segment flagged `sung` between music notes in SRT, VTT, TXT and TSV output (`♪ La la la ♪`), as subtitles mark lyrics; every cue split from the segment gets its own pair, and a sung and a spoken line never share a cue. The JSON answer keeps the plain text and the `sung` flag either way. On the eight titles, 84% of the marks were on lines a human subtitle also marks as sung (75% on a children's show whose characters talk in rhythm over music). `false` writes sung lines like any other. |
 | `SUNG_LINES_RATIO` | `-0.75` | A segment is sung when the tagger's Singing probability stands at or above this against Speech: log10((singing + 0.001) / (speech + 0.001)). Lower finds more sung lines and flags more spoken ones. Accepted range −3 to 3. |
@@ -499,7 +488,6 @@ on first start into `./model_cache`.
 | No GPU | **`cpu`** |
 | Intel iGPU / Arc / NPU | **`intel`** |
 | NVIDIA GPU | **`nvidia`** |
-| NVIDIA GPU + you need **speaker diarization** | **`nvidia-whisperx`** |
 | NVIDIA GPU **and** an Intel iGPU in the same box | **`nvidia-intel`** |
 | AMD Radeon | not supported for now: **`cpu`** |
 
@@ -516,25 +504,21 @@ has been available to validate one, so AMD GPUs run the `cpu` image for now.
 
 Sizes are uncompressed on disk; the registry reports a smaller compressed number.
 
-| Image | Size | Transcription runs on | Vocal isolation (UVR) runs on | Engines available | Speaker diarization |
-| :--- | ---: | :--- | :--- | :--- | :---: |
-| **`cpu`** | 4.9 GB | CPU | CPU | Faster-Whisper | — |
-| **`intel`** | 5.2 GB | **Intel GPU** (OpenVINO); CPU fallback on NPU | **Intel GPU / NPU** (OpenVINO) | + Intel-Whisper | — |
-| **`intel-xpu`** | 11.2 GB | **Intel GPU** (OpenVINO); CPU fallback on NPU | **Intel GPU / NPU** (OpenVINO) | + Intel-Whisper<br>OpenAI-Whisper also on **Intel GPU** **Requires Intel Arc (Alchemist) or newer** -- torch's XPU backend does not execute Whisper on older iGPUs (verified: UHD Graphics selects XPU but fails with a Level Zero error even for the `tiny` model). | — |
-| **`nvidia`** | 17.5 GB | **NVIDIA GPU** (CUDA) | **NVIDIA GPU** (CUDA) | Faster-Whisper | — |
-| **`full`** | ~29.8 GB | **NVIDIA GPU** *and* **Intel GPU** (CUDA / OpenVINO); CPU fallback on NPU | either GPU or the Intel NPU | Faster-Whisper, Intel-Whisper, WhisperX | ✅ |
-| **`nvidia-whisperx`** | ~18.4 GB | **NVIDIA GPU** (CUDA) | **NVIDIA GPU** (CUDA) | + WhisperX | ✅ |
-| **`nvidia-intel`** | 17.9 GB | **NVIDIA GPU** *and* **Intel GPU** at the same time | either GPU | Faster-Whisper, Intel-Whisper | — |
+| Image | Size | Transcription runs on | Vocal isolation (UVR) runs on | Engines available |
+| :--- | ---: | :--- | :--- | :--- |
+| **`cpu`** | 4.9 GB | CPU | CPU | Faster-Whisper |
+| **`intel`** | 5.2 GB | **Intel GPU** (OpenVINO); CPU fallback on NPU | **Intel GPU / NPU** (OpenVINO) | + Intel-Whisper |
+| **`intel-xpu`** | 11.2 GB | **Intel GPU** (OpenVINO); CPU fallback on NPU | **Intel GPU / NPU** (OpenVINO) | + Intel-Whisper<br>OpenAI-Whisper also on **Intel GPU** **Requires Intel Arc (Alchemist) or newer** -- torch's XPU backend does not execute Whisper on older iGPUs (verified: UHD Graphics selects XPU but fails with a Level Zero error even for the `tiny` model). |
+| **`nvidia`** | 17.5 GB | **NVIDIA GPU** (CUDA) | **NVIDIA GPU** (CUDA) | Faster-Whisper |
+| **`full`** | under 29.8 GB, not re-measured | **NVIDIA GPU** *and* **Intel GPU** (CUDA / OpenVINO); CPU fallback on NPU | either GPU or the Intel NPU | Faster-Whisper, Intel-Whisper |
+| **`nvidia-intel`** | 17.9 GB | **NVIDIA GPU** *and* **Intel GPU** at the same time | either GPU | Faster-Whisper, Intel-Whisper |
 
 > **On the rows that name two ASR accelerators.** `full` and `nvidia-intel` can drive an
 > NVIDIA and an Intel unit for ASR in the same deployment, but not by default: `ASR_ENGINE=AUTO`
 > resolves to a single engine on every host, so one accelerator serves ASR unless
 > `HYBRID_ENGINES=true` is set (and an explicit `ASR_ENGINE` overrides hybrid entirely).
 
-**Speaker diarization** needs WhisperX, which ships in **`full`** and in `nvidia-whisperx`.
-
-**Prefer the purpose-built target for your hardware.** `nvidia-whisperx` is the supported
-choice for diarization on an NVIDIA host: same capability, ~11 GB smaller. `full` exists for
+**Prefer the purpose-built target for your hardware.** `full` exists for
 one case -- a host whose hardware is not known ahead of time, or one image serving a mixed
 fleet -- because it carries every shipped vendor's ONNX Runtime (CPU, NVIDIA, Intel) so
 `ASR_ENGINE`/`ASR_DEVICE` are the only things to change. That is also why `full` claims the
@@ -554,7 +538,6 @@ The service supports multiple ASR backend engines to run inference. You can conf
     Intel hardware is visible to the container.
 - **`FASTER-WHISPER`**: Uses the CTranslate2 engine, and is what `AUTO` resolves to everywhere. Extremely fast with a low memory footprint on NVIDIA CUDA and CPU. CTranslate2 has no ROCm or OpenVINO backend, so on AMD or Intel hosts it decodes on the CPU -- the startup banner says so rather than naming a device it cannot address.
 - **`INTEL-WHISPER`**: Uses the OpenVINO-based Intel Whisper engine (`IntelWhisperEngine`) on Intel Integrated/Arc GPUs, and is **the only engine that accelerates ASR on Intel** -- set `ASR_ENGINE=INTEL-WHISPER` to use it, as `AUTO` will not select it for you. Intel NPU is a vocal-isolation target, not an ASR target. On a host with no Intel GPU or NPU, and on a CPU unit of any host, `ASR_ENGINE=INTEL-WHISPER` decodes with `FASTER-WHISPER` instead, and says so in the log: OpenVINO on the CPU cannot be selected. The engine itself runs on a CPU only as the fallback of an NPU unit that cannot execute the model. Word-level timestamps are opt-in on this engine (`INTEL_WORD_TIMESTAMPS=true`); without it, `word_timestamps=true` returns segment timings only and logs a warning once.
-- **`WHISPERX`**: Uses the WhisperX backend, supporting batch inference.
 - **`PARAKEET`** (opt-in): the NVIDIA NeMo model Parakeet-TDT-0.6B-v3 runs through [onnx-asr](https://github.com/istupakov/onnx-asr) on the ONNX Runtime build every image already ships. It covers **25 European languages** (bg, cs, da, de, el, en, es, et, fi, fr, hr, hu, it, lt, lv, mt, nl, pl, pt, ro, ru, sk, sl, sv, uk); the optional `NEMO_MODEL=nemo-parakeet-tdt-0.6b-v2` covers English only, and routing follows the selected model's set. Neither has a language-identification head, so the engine carries a **Whisper companion** (`ASR_MODEL`, on Faster-Whisper) that:
   - answers every language detection -- `/detect-language`, gap filling and per-region detection behave exactly as on `FASTER-WHISPER`;
   - transcribes every language outside the 25, and every request whose language could not be determined;
@@ -647,8 +630,6 @@ services:
       # --- [INFERENCE PARAMETERS] ---
       # Generation Search Breadth (Higher = more accurate, lower = faster)
       - ASR_BEAM_SIZE=5
-      # Parallel segment batching (1 is recommended for single-GPU/NPU stability)
-      - ASR_BATCH_SIZE=1
  
       # --- [PREPROCESSING (UVR / MDX-NET)] ---
       # Target Device: AUTO, CPU, CUDA (NVIDIA), GPU (Intel), NPU (Intel)
@@ -705,10 +686,9 @@ Performs multi-zone analysis to identify source language metadata. Returns full 
 
 **POST** `/asr`  
 **POST** `/v1/audio/transcriptions`  
-Main entry point for generating subtitles with optional speaker diarization.
+Main entry point for generating subtitles.
 
 - **Formats**: `srt` (default), `vtt`, `txt`, `tsv`, `json` (with segments).
-- **Diarization**: Add `diarize=true` to enable speaker identification (requires `DIARIZATION_HF_TOKEN` or request `hf_token`).
 - **ASR Tuning**: `initial_prompt`, `vad_filter`, `word_timestamps` for fine-grained control.
 - **Subtitle Layout**: `max_line_width` and `max_line_count` for custom subtitle formatting.
 - **Word Highlighting**: `subtitle_highlight_words=true` highlights the active spoken word in SRT/VTT output.

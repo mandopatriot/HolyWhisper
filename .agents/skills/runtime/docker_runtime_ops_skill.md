@@ -39,7 +39,7 @@ Ensure stable containerized operation across CPU, Intel and NVIDIA hosts (AMD ho
    - Streaming HTTP responses are deterministically closed (preload scripts use `requests.get(..., stream=True)` inside a context manager).
    - Models are **not** baked into images. `modules/core/model_provisioning.py` downloads them at startup into `/app/model_cache`; `scripts/preload_model.py` remains only for optional pre-baking and delegates its download bodies to that module so the two cannot drift.
    - UVR download staging uses the preload cache directory (falling back to `PERSISTENT_TEMP_DIR`), never the removed `config.CACHE_DIR` setting.
-   - Runtime `patchelf --clear-execstack` sweeps over Python `*.so*` trees (and `/app/libs/whisperx/`) track per-file failures and enforce a post-sweep check: the image build fails if any required object remains unpatched. Only an explicitly identified set of known-safe files (e.g. stub `.so` wrappers that carry no executable stack) may produce non-fatal failures; all other failures must abort the build.
+   - Runtime `patchelf --clear-execstack` sweeps over Python `*.so*` trees track per-file failures and enforce a post-sweep check: the image build fails if any required object remains unpatched. Only an explicitly identified set of known-safe files (e.g. stub `.so` wrappers that carry no executable stack) may produce non-fatal failures; all other failures must abort the build.
    - No build-only artifacts may ship: the compiler toolchain, `__pycache__`, static `.a`
      archives and build temp files are removed by `scripts/docker/strip_build_artifacts.sh`
      **inside the same RUN that created them** (a later `rm` only whites files out; the bytes
@@ -62,7 +62,7 @@ Ensure stable containerized operation across CPU, Intel and NVIDIA hosts (AMD ho
      ```
 
      `OS_BASE` names the prebuilt base stage: `os-ubuntu` for `cpu`, `os-ubuntu-cuda` for
-     `nvidia` and `nvidia-whisperx`, `os-openvino` for `intel` and `intel-xpu`, and
+     `nvidia`, `os-openvino` for `intel` and `intel-xpu`, and
      `os-openvino-cuda` for `nvidia-intel` and `full` -- the same split
      `.github/workflows/ci.yml` makes in its `build-targets` matrix.
      - Per-vendor image targets, selected by `BUILD_TARGET` and tagged `whisper-pro-asr:${BUILD_TARGET}`.
@@ -78,13 +78,9 @@ Ensure stable containerized operation across CPU, Intel and NVIDIA hosts (AMD ho
      - `intel-xpu` (~11.2 GB): `intel` plus the XPU PyTorch build, so OPENAI-WHISPER runs on
        the Intel GPU. **Requires Arc (Alchemist) or newer** -- on older iGPUs torch reports
        XPU as available and then fails to execute, so those fall back to CPU.
-     - `nvidia-whisperx` (~18.4 GB): `nvidia` plus WhisperX, i.e. speaker diarization
-       without `full`'s Intel stack. Needs an NVIDIA GPU; degrades to CPU without one.
-     - `full` (`target: full`, default; size not yet measured without ROCm): NVIDIA + Intel + CPU-optimized WhisperX diarization stack.
-       The isolated WhisperX runtime is installed during the image build as root, then the
-       final image returns to the non-root `nobody` runtime user. Its installation layer
-       runs the shared artifact stripper, as do the vendor layers, so `__pycache__` and
-       static archives are not shipped.
+     - `full` (`target: full`, default; size not yet measured without ROCm or WhisperX): NVIDIA
+       and Intel in one image. Its vendor layers run the shared artifact stripper, so
+       `__pycache__` and static archives are not shipped.
      - CUDA targets retain Torch's complete CUDA dependency set, including NCCL, cuSPARSELt,
        and NVSHMEM: UVR dynamically loads those libraries even for a single-GPU session.
    - `LD_LIBRARY_PATH` is composed per target in the image (`ENV ...:${LD_LIBRARY_PATH}`) and

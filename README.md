@@ -107,7 +107,7 @@ or Podman, or Kubernetes with `runAsNonRoot`, use `user:` instead.
 | Intel iGPU | `intel` | GPU (OpenVINO), large-v3-turbo | Not yet tested on HolyWhisper |
 | Intel NPU | `intel` | CPU; the NPU runs vocal isolation | Not yet tested on HolyWhisper |
 | No GPU | `cpu` | CPU, large-v3-turbo | **Yes** |
-| NVIDIA GPU | `nvidia`; `nvidia-whisperx` for speaker labels | GPU (CUDA) | Not yet tested on HolyWhisper |
+| NVIDIA GPU | `nvidia` | GPU (CUDA) | Not yet tested on HolyWhisper |
 | NVIDIA GPU and Intel iGPU | `nvidia-intel` | either GPU | Not yet tested on HolyWhisper |
 | AMD GPU | `cpu` | CPU | AMD GPUs aren't supported for now |
 

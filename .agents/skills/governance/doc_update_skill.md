@@ -82,4 +82,4 @@ Create or update the corresponding file under `docs/releases/` whenever behavior
 
 ### 10. Hardware Compatibility Matrix
 
-Ensure a **Hardware Compatibility Matrix** is present and updated in `README.md`, `docs/ARCHITECTURE.md`, and `docs/DOCKERHUB_DESCRIPTION.md`. The matrix must accurately reflect current backend support for Vocal Separation, ASR Inference, and Speaker Diarization across CPU, NVIDIA, and Intel architectures.
+Ensure a **Hardware Compatibility Matrix** is present and updated in `README.md`, `docs/ARCHITECTURE.md`, and `docs/DOCKERHUB_DESCRIPTION.md`. The matrix must accurately reflect current backend support for Vocal Separation and ASR Inference across CPU, NVIDIA, and Intel architectures.
