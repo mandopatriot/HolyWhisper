@@ -372,8 +372,8 @@ curl -X POST -H "Content-Type: application/json" -H "X-API-Key: <ADMIN_KEY>" \
 Returns the 60 most recent finished tasks (up to 1000 are kept on disk), with their
 transcripts, logs and caller details. `/system/history` is an alias. It needs the admin key when
 `ADMIN_API_KEY` is set, otherwise the `API_KEY` when that's set, and with neither it answers only a
-request whose `Origin` or `Referer` is the request's own host or an origin listed in
-`CORS_ORIGINS`. Those headers can be forged by any client that isn't a browser, so set
+request whose `Origin` or `Referer` is [one of the server's own pages](#requests-from-web-pages-trusted_hosts).
+Those headers can be forged by any client that isn't a browser, so set
 `ADMIN_API_KEY` to keep the history private.
 
 ```bash
@@ -466,7 +466,20 @@ Letters, digits and plain punctuation are safest in a key, because some clients 
   - This controls what browsers are allowed to read (i.e. it affects CORS response headers such as `Access-Control-Allow-Origin` via CORSMiddleware).
 - **`CORS_ALLOW_ALL`**: Set to `true` to enable wildcard CORS (`*`). `CORS_ORIGINS=*` does the same. Defaults to `false` for defense-in-depth against cross-origin data exfiltration.
   - Wildcard CORS does **not** disable administrative anti-CSRF protection.
-- **Admin endpoints without a key**: If neither `ADMIN_API_KEY` nor `API_KEY` is configured, all admin endpoints, reading the settings and the log included, require an `Origin` or `Referer` header and validate it against the request host / trusted origins; missing both returns `403`.
+
+### Requests from web pages (`TRUSTED_HOSTS`)
+
+Where no key protects a route, the server looks at the page a request comes from, which browsers name in `Origin` or `Referer`:
+
+- **New jobs** (`POST` to `/asr`, `/v1/audio/*`, `/detect-language`, `/detectlang`): a request that names a page needs one of the server's own pages. Programs such as Bazarr and the HolyArrs plugin name none, and need no setting. With wildcard CORS any page may start jobs.
+- **Everything listed for `ADMIN_API_KEY`**: the request has to name a page, and it has to be one of the server's own.
+
+A page is the server's own when one of these is true. Anything else gets a `403` that names the setting to change.
+
+- It was opened at the address the request goes to, by an IP address, a name without a dot (`nas`), or a name ending in `.local`, `.lan`, `.home`, `.internal`, `.localdomain`, `.localhost`, `.home.arpa` or `.fritz.box`.
+- It was opened at that address by https.
+- `TRUSTED_HOSTS` lists its name, for example `TRUSTED_HOSTS=whisper.example.org`. That's needed for a real domain name over plain http, and behind a proxy that doesn't pass the name on. Write whole names with commas between them. An entry with a `*`, a port or `http://` is left out, and the log says so at startup.
+- `CORS_ORIGINS` lists its address.
 
 ---
 

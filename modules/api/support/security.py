@@ -6,10 +6,11 @@ import logging
 import os
 import secrets
 from typing import Optional
-from urllib.parse import urlparse
 
 from fastapi import Request
 from fastapi.responses import JSONResponse
+
+from modules.api.support import web_pages
 
 logger = logging.getLogger(__name__)
 
@@ -18,6 +19,11 @@ def _is_wildcard_cors_enabled() -> bool:
     allow_all = os.environ.get("CORS_ALLOW_ALL", "false").strip().lower() in ("true", "1", "yes")
     cors_env = os.environ.get("CORS_ORIGINS", os.environ.get("CORS_ALLOWED_ORIGINS", "")).strip()
     return allow_all or cors_env == "*"
+
+
+def _listed_cors_origins() -> list[str]:
+    cors_env = os.environ.get("CORS_ORIGINS", os.environ.get("CORS_ALLOWED_ORIGINS", ""))
+    return [origin.strip() for origin in cors_env.split(",") if origin.strip()]
 
 
 def get_cors_origins() -> list[str]:
@@ -29,12 +35,9 @@ def get_cors_origins() -> list[str]:
         logger.warning("[Security] CORS wildcard (*) is enabled. Sensitive endpoints may be accessible cross-origin.")
         return ["*"]
 
-    cors_env = os.environ.get("CORS_ORIGINS", os.environ.get("CORS_ALLOWED_ORIGINS", "")).strip()
-    if not cors_env:
-        return []
-
-    origins = [origin.strip() for origin in cors_env.split(",") if origin.strip()]
-    logger.info("[Security] CORS allowed origins configured: %s", origins)
+    origins = _listed_cors_origins()
+    if origins:
+        logger.info("[Security] CORS allowed origins configured: %s", origins)
     return origins
 
 
@@ -121,10 +124,12 @@ MISSING_ADMIN_KEY_WARNING = (
 
 def log_unauthenticated_exposure_warning() -> None:
     """Warn at startup about the routes that no key guards, naming the key to set."""
+    web_pages.log_unusable_hosts()
     if not get_api_key():
         logger.warning(MISSING_API_KEY_WARNING)
     if not get_api_key() and not get_admin_api_key():
         logger.warning(MISSING_ADMIN_KEY_WARNING)
+        web_pages.log_names()
 
 
 API_KEY_PROTECTED_PATHS = frozenset(
@@ -143,15 +148,29 @@ API_KEY_PROTECTED_PATHS = frozenset(
 )
 
 
+#: The ones that start a job when they get a POST.
+JOB_PATHS = frozenset({"/asr", "/v1/audio/transcriptions", "/v1/audio/translations", "/detect-language", "/detectlang"})
+
+
 def verify_api_path_request(request: Request) -> Optional[tuple[str, int]]:
-    """Apply API_KEY checks only to documented general API surfaces."""
+    """Apply API_KEY checks only to documented general API surfaces, and without that key the page check to new jobs."""
     if request.method == "OPTIONS" or request.url.path not in API_KEY_PROTECTED_PATHS:
         return None
-    return verify_api_request(request)
+    if get_api_key():
+        return verify_api_request(request)
+    return _verify_job_page(request)
+
+
+def _verify_job_page(request: Request) -> Optional[tuple[str, int]]:
+    """A web page has to be one of ours to start a job. A program names no page and isn't asked."""
+    if request.method != "POST" or request.url.path not in JOB_PATHS or _is_wildcard_cors_enabled():
+        return None
+    refused = web_pages.refusal(request, _listed_cors_origins())
+    return (refused, 403) if refused else None
 
 
 def api_key_rejection_response(request: Request) -> Optional[JSONResponse]:
-    """Return a 401 JSON response when a protected API path is unauthorized."""
+    """Return a 401 or 403 JSON response when a protected API path is unauthorized."""
     auth_err = verify_api_path_request(request)
     if not auth_err:
         return None
@@ -162,7 +181,7 @@ def api_key_rejection_response(request: Request) -> Optional[JSONResponse]:
 def verify_admin_request(request: Request) -> Optional[tuple[str, int]]:
     """Verify a request for the settings, the log download, the clearing routes, or task history and detail.
 
-    ADMIN_API_KEY when that is set, otherwise API_KEY when that is set, otherwise the same-origin check.
+    ADMIN_API_KEY when that is set, otherwise API_KEY when that is set, otherwise one of our own pages has to ask.
     """
     admin_key = get_admin_api_key()
     if admin_key:
@@ -177,61 +196,10 @@ def verify_admin_request(request: Request) -> Optional[tuple[str, int]]:
     return _verify_csrf_origin(request)
 
 
-def _is_untrusted_header(header_val: str, req_host: str, allowed_origins: list[str], is_origin: bool) -> bool:
-    if not header_val:
-        return False
-    checker = _is_origin_trusted if is_origin else _is_referer_trusted
-    return not checker(header_val, req_host, allowed_origins)
-
-
-def _check_csrf_header(header_val: str, header_type: str, req_host: str, allowed_origins: list[str]) -> Optional[tuple[str, int]]:
-    is_origin = header_type == "origin"
-    if _is_untrusted_header(header_val, req_host, allowed_origins, is_origin):
-        logger.warning("[Security] Rejected cross-origin admin request from %s: %s", header_type, header_val)
-        return ("Forbidden: Untrusted cross-origin request", 403)
-    return None
-
-
 def _verify_csrf_origin(request: Request) -> Optional[tuple[str, int]]:
-    """
-    Anti-CSRF origin verification for unauthenticated administrative endpoints.
-    Protects against cross-origin state modification from untrusted websites.
-    """
-    origin = request.headers.get("origin", "").strip()
-    referer = request.headers.get("referer", "").strip()
-
-    if not origin and not referer:
-        logger.warning("[Security] Rejected admin request with no Origin or Referer")
-        return ("Forbidden: Origin or Referer header required", 403)
-
-    allowed_origins = get_cors_origins()
-    req_host = request.headers.get("host", "").strip().lower()
-    return _check_csrf_header(origin, "origin", req_host, allowed_origins) or _check_csrf_header(
-        referer, "referer", req_host, allowed_origins
-    )
-
-
-def _is_origin_trusted(origin: str, req_host: str, allowed_origins: list[str]) -> bool:
-    """Check if origin matches request host or explicit CORS allowlist."""
-    if origin in allowed_origins:
-        return True
-    try:
-        parsed = urlparse(origin)
-        return bool(parsed.netloc.lower() == req_host.lower())
-    except (ValueError, AttributeError):
-        return False
-
-
-def _is_referer_trusted(referer: str, req_host: str, allowed_origins: list[str]) -> bool:
-    """Check if referer matches request host or explicit CORS allowlist."""
-    try:
-        parsed = urlparse(referer)
-        origin_from_ref = f"{parsed.scheme}://{parsed.netloc}"
-        if origin_from_ref in allowed_origins:
-            return True
-        return bool(parsed.netloc.lower() == req_host.lower())
-    except (ValueError, AttributeError):
-        return False
+    """Without a key, these routes answer only to a page of ours (:mod:`modules.api.support.web_pages`)."""
+    refused = web_pages.refusal(request, _listed_cors_origins(), page_required=True, key="ADMIN_API_KEY")
+    return (refused, 403) if refused else None
 
 
 def audit_log_admin_action(request: Request, action: str, details: str = "") -> None:

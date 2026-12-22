@@ -213,6 +213,7 @@ Write switches as `true` or `false`. An empty value turns most of them off, even
 | `CORS_ALLOWED_ORIGINS` | *(empty)* | Older name for `CORS_ORIGINS`, read only when `CORS_ORIGINS` is unset. |
 | `CORS_ALLOW_ALL` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `CORS_ORIGINS` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `TRUSTED_HOSTS` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `WHISPER_API_KEY` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 
 ## Paths and state

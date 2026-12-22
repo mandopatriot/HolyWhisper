@@ -30,6 +30,7 @@ module.exports = [
         getAuthHeaders: "readonly",
         noteKeyAnswer: "readonly",
         refusedKey: "readonly",
+        noteRefusal: "readonly",
         persistDashboardApiKeys: "readonly",
         loadDashboardApiKeys: "readonly",
         escapeHtml: "readonly",

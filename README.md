@@ -80,7 +80,8 @@ services:
 `ADMIN_API_KEY` guards the settings, log and purge routes, and the task history and live text
 (the dashboard's History tab and live panel need it typed into Settings when it's set). Set it.
 Without it, all of these need `API_KEY` when that's set, and otherwise only an
-`Origin` or `Referer` matching the server's host or `CORS_ORIGINS`, headers any client can send, so
+`Origin` or `Referer` of the dashboard's own address (a real domain name over plain http also has to be
+in `TRUSTED_HOSTS`) or of `CORS_ORIGINS`, headers any client can send, so
 set `ADMIN_API_KEY` to keep them private. `API_KEY` also guards
 transcription, but neither Bazarr's Whisper provider nor the Whisper Subtitles plugin can send a
 key yet. So with either of them leave `API_KEY` empty and keep port 9000 on your own network,

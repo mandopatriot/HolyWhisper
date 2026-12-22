@@ -472,7 +472,8 @@ The service is highly tunable via environment variables in `docker-compose.yml`.
 | **Security & Access Control** | | |
 | `API_KEY` / `WHISPER_API_KEY` | *(empty)* | Optional API key to authenticate transcription, language-ID, and telemetry API routes, and everything `ADMIN_API_KEY` covers when that one isn't set. Leave it empty when Bazarr uses the server, since Bazarr can't send a key. |
 | `ADMIN_API_KEY` | *(empty)* | Distinct admin API key for task history and detail, `/system/settings`, log downloads, and the clearing routes. With it set, `API_KEY` doesn't open them. |
-| `CORS_ORIGINS` | *(empty)* | Comma-separated list of allowed CORS origins (e.g. `http://localhost:3000`). |
+| `TRUSTED_HOSTS` | *(empty)* | Comma-separated host names of this server, such as `whisper.example.org`, whole names without a port and without wildcards. Needed when no key is set and the dashboard is opened by a real domain name over plain http. See [API.md](API.md#requests-from-web-pages-trusted_hosts). |
+| `CORS_ORIGINS` | *(empty)* | Comma-separated list of allowed CORS origins (e.g. `http://localhost:3000`). Without a key, these pages may also start jobs and use the settings. |
 | `CORS_ALLOW_ALL` | `false` | Enables wildcard CORS (`*`). Defaults to `false` for cross-origin security. |
 
 ### 📦 Which Image Should I Pick?
