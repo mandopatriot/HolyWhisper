@@ -8,15 +8,15 @@ package-mode = false
 
 [tool.poetry.dependencies]
 python = ">=3.12,<3.14"
-fastapi = "0.168.0"
-uvicorn = { version = "0.56.0", extras = ["standard"] }
-python-multipart = "0.0.34"
+fastapi = "0.168.3"
+uvicorn = { version = "0.58.0", extras = ["standard"] }
+python-multipart = "0.0.36"
 colorlog = "6.12.0"
-pyyaml = "6.0.4"
+pyyaml = "6.0.5"
 requests = "2.34.2"
 pydub = "0.25.1"
 psutil = "7.2.2"
-tqdm = "4.70.1"
+tqdm = "4.70.2"
 soundfile = "0.14.0"
 ffmpeg-python = "0.2.0"
 # OpenVINO 2026.5.1 declares numpy<2.6.0,>=1.16.6 -- checked against its published metadata
@@ -57,7 +57,7 @@ openvino = "2026.5.1"
 openvino-genai = "2026.5.1.0"
 openvino-tokenizers = "2026.5.1.0"
 huggingface-hub = "2.4.0"
-audio-separator = "0.48.0"
+audio-separator = "0.49.1"
 # audio-separator's uvr_lib_v5.spec_utils imports audioread directly but does
 # not declare it as a dependency; it previously came in transitively via
 # librosa, which dropped audioread as of librosa 1.0.0 above.
@@ -68,7 +68,7 @@ audioread = "3.1.0"
 # /app/libs/<vendor> (Dockerfile ort-builder), and huggingface-hub is pinned above. Its own
 # extras exclude onnxruntime 1.24.1 (hub-cache symlinks) -- irrelevant here, because
 # provisioning downloads into a plain directory of real files (model_provisioning).
-onnx-asr = "0.12.0"
+onnx-asr = "0.13.0"
 
 [tool.poetry.group.dev.dependencies]
 pytest = "9.2.0"
@@ -78,7 +78,7 @@ httpx2 = "2.18.1"
 genbadge = { version = "1.1.3", extras = ["coverage"] }
 requests-mock = "1.12.1"
 yamllint = "1.38.0"
-ruff = "0.17.7"
+ruff = "0.17.8"
 flake8 = "7.5.0"
 pylint = "4.2.0"
 black = "26.12.0"
@@ -101,7 +101,7 @@ optional = true
 [tool.poetry.group.tools.dependencies]
 # The ja/zh extras carry the Japanese and Chinese phonemizers (pyopenjtalk-plus, g2pW);
 # without them those two voices synthesize an empty waveform rather than failing loudly.
-piper-tts = { version = "1.8.0", extras = ["ja", "zh"] }
+piper-tts = { version = "1.9.2", extras = ["ja", "zh"] }
 # Meta MMS-TTS supplies the nine languages Piper has no voice for (am, gu, km, my, pa,
 # ta, th, tl, yo). Like Piper it is a VITS model, so this widens coverage without
 # dropping fidelity.
