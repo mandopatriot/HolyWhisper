@@ -34,7 +34,6 @@ _TASK_ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]
 # inline suppressions a bare `except Exception` would need.
 _ANY_EXCEPTION: tuple[type[Exception], ...] = (Exception,)
 _LOCK = threading.Lock()
-_ANNOUNCED: set = set()
 _PEAKS: dict = {}
 #: At most one sample per task this often (a burst of progress updates walks the files once); the
 #: end of the job always samples.
@@ -46,6 +45,7 @@ _TMPFS: dict = {}
 #: the lock and leaves the folder alone at its startup; a crashed process drops it.
 _HELD: dict = {}
 LOCK_NAME = ".lock"
+ANNOUNCED_NAME = ".announced"
 #: A task locks its folder right after creating it; a folder younger than this may be one another
 #: instance just made and hasn't locked yet, so the startup sweep leaves it.
 FRESH_SEC = 60
@@ -76,13 +76,22 @@ def choose(chosen: str, persistent_temp_dir: str, persistent_dir: str) -> str:
     folder = task_dir(persistent_dir)
     if folder is None:
         return chosen
-    task_id = _from_context("task_id")
-    with _LOCK:
-        first = task_id not in _ANNOUNCED
-        _ANNOUNCED.add(task_id)
-    if first:
-        logger.info("[Temp] The temp folder is short of space for this job; using %s on persistent storage.", folder)
+    _announce(folder)
     return folder
+
+
+def _announce(folder: str) -> None:
+    """Log once per job that it uses its folder on persistent storage.
+
+    A marker in that folder says it was logged: the UVR worker sees it too, and it goes when the job ends.
+    """
+    try:
+        os.close(os.open(os.path.join(folder, ANNOUNCED_NAME), os.O_CREAT | os.O_EXCL, 0o600))
+    except FileExistsError:
+        return
+    except OSError as exc:  # better said twice than not at all
+        logger.debug("[Temp] Could not mark %s: %s", folder, exc)
+    logger.info("[Temp] The temp folder is short of space for this job; using %s on persistent storage.", folder)
 
 
 def task_dir(persistent_dir: str) -> str | None:
@@ -142,7 +151,6 @@ def _in_use(folder: str) -> bool:
 def remove_job_dir(persistent_dir: str, task_id) -> None:
     """Remove a finished task's overflow folder, if it had one, then release its lock."""
     with _LOCK:
-        _ANNOUNCED.discard(task_id)
         descriptor = _HELD.pop(task_id, None)
     folder = _job_dir(persistent_dir, task_id)
     if folder:
