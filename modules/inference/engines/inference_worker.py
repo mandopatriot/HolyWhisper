@@ -42,6 +42,7 @@ _REGION_AUDIO: dict[str, Any] = {}
 #: Files kept at once: one per unit a worker is likely to serve, plus one being released.
 _REGION_AUDIO_LIMIT = 4
 _VAD_MODULE = "modules.inference.pipeline.vad"
+_SPEECH_STARTS_MODULE = "modules.inference.pipeline.speech_starts"
 
 
 def _apply_env(env: Optional[dict[str, str]]) -> None:
@@ -184,9 +185,11 @@ def _transcribe(handle: str, audio_path: str, params: Optional[dict] = None) -> 
     starts consuming segments, exactly as the in-process contract provides it.
     """
     engine = _get_engine(handle)
+    speech_starts = importlib.import_module(_SPEECH_STARTS_MODULE)
+    speech_starts.begin()
     segments, info = engine.transcribe(audio_path, **(params or {}))
     sent = _info_to_dict(info)
-    yield {"event": "info", "info": sent}
+    yield {"event": "info", "info": sent, "speech_starts": speech_starts.heard()}
     for segment in segments:
         # An engine such as INTEL-WHISPER reports a placeholder language up front and settles
         # it while decoding: forward the settled language BEFORE the segment that settled it,
