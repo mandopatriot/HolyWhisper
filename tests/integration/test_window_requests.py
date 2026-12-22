@@ -12,6 +12,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 import pytest
+from fastapi import Request
 
 from modules.api.support import film_window, local_path
 from modules.core import config, process_exec, utils
@@ -312,6 +313,27 @@ def test_a_cut_that_stops_is_given_up(server, media, disk, monkeypatch):
     answers_again.set()
     assert ended.wait(20)
     assert poll_until(lambda: not list(server.temp.iterdir()))
+
+
+def test_a_client_that_leaves_ends_the_cut(server, media, monkeypatch):
+    """Its next step is the last, so its place is free for another window. The test client can't leave, so the request says it did."""
+    steps = []
+
+    async def _has_left(_):
+        return bool(steps)
+
+    def _long(_command, _timeout, on_line):
+        for step in range(50):
+            steps.append(step)
+            on_line(f"out_time_ms={step}\n")
+            time.sleep(0.1)
+
+    monkeypatch.setattr(Request, "is_disconnected", _has_left)
+    monkeypatch.setattr(process_exec, "run_stream", _long)
+    assert server.ask(media / "Film é.mkv", **WINDOW).status_code == 499
+    time.sleep(0.3)
+    assert len(steps) < 5
+    assert not list(server.temp.iterdir())
 
 
 @pytest.mark.parametrize(

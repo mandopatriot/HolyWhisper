@@ -33,6 +33,7 @@ from modules.api.support.client_errors import ClientError
 from modules.api.support.local_path import FolderNotAnsweringError, approved_folder, ask_folder
 from modules.api.support.path_window import PathWindow
 from modules.core import config, process_exec, utils, utils_helpers
+from modules.inference.scheduler import abandoned
 
 logger = logging.getLogger(__name__)
 
@@ -95,7 +96,7 @@ async def resolve_source(local_path, audio_file, file, form_data, request) -> tu
     wanted = path_window.from_query(request.query_params)
     if wanted is None:
         return await routes_utils.resolve_and_materialize_upload(local_path, audio_file, file, form_data, request)
-    source = await _cut_or_give_up(request.query_params["local_path"], wanted)
+    source = await _cut_or_give_up(request, wanted)
     utils.THREAD_CONTEXT.audio_source_mode = f"Audio source: WINDOW {source.answer} of {source.original_filename}"
     return None, source
 
@@ -115,9 +116,9 @@ def subtitle_path(source, path: Optional[str]) -> Optional[str]:
     return source.original_filename if isinstance(source, WindowCut) else path
 
 
-async def _cut_or_give_up(local_path: str, wanted: PathWindow) -> WindowCut:
+async def _cut_or_give_up(request, wanted: PathWindow) -> WindowCut:
     """The cut, or a refusal once it hasn't got further for ``_PATIENCE_SEC``. It doesn't wait for a thread or process that hangs."""
-    path = local_path.strip().strip('"').strip("'")
+    path = request.query_params["local_path"].strip().strip('"').strip("'")
     read = _Read(approved_folder(path), path)
     film = await _find(read, path)
     # Links can lead to another approved folder. When that one is a link itself, only the path's own name tells the folder.
@@ -130,6 +131,8 @@ async def _cut_or_give_up(local_path: str, wanted: PathWindow) -> WindowCut:
             while not job.done():
                 if _hangs(read):
                     raise _not_answering(read)
+                if await request.is_disconnected():
+                    raise ClientError(*abandoned.error())
                 await anyio.sleep(0.05)
         finally:
             read.over = True
