@@ -242,6 +242,7 @@ def run_transcription(
         # The montage's "multilingual suspected" flag is discarded on purpose: computed from a
         # handful of windows, it reads a code-switching film as monolingual (config_segmentation).
         try:
+            check_preemption()  # inside the try: the job may stop here, and the stem must go
             language, _suspected = _detect_language_after_isolation(language, processed_path, model)
             # A translation is English whatever was spoken, so a named language there is the main
             # audio, not the output: every language in the file is translated from itself. Only a
@@ -317,7 +318,6 @@ def _isolate_vocals_if_needed(audio_path, unit_id, perf):
         # checks ENABLE_VOCAL_SEPARATION again, and with that off (the default) it returned
         # the original audio, so a per-request clean_audio=true did nothing.
         processed_path = isolate_vocals(audio_path, unit_id, run_vocal_isolation_direct, check_preemption)
-        check_preemption()
         perf["dur_iso"] = time.time() - perf["start_iso"]
     return processed_path
 
@@ -378,6 +378,7 @@ def _execute_transcription_pipeline(model, processed_path, *, params, unit_id, p
     # Inside the timed span: the speech check's VAD pass is part of producing the transcript.
     results = speech_check.drop_unspoken_stock_phrases(results, processed_path)
     results = sung_lines.apply(results, params.get("mix_path"), processed_path, check_preemption, sung)
+    utils.THREAD_CONTEXT.client_gone = None  # the transcript is made: finish it, for the history, even if the client leaves now
     perf["dur_inf"] = time.time() - perf["start_inf"]
     perf["dur_queue"] = _get_queue_duration_from_registry()
 

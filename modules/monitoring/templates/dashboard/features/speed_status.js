@@ -293,6 +293,7 @@ function getDefaultStageFromStatus(status) {
         'post-processing': 'Post-Processing',
         completed: 'Completed',
         failed: 'Failed',
+        cancelled: 'Cancelled',
         initializing: 'Initializing'
     };
     return defaultStages[key] || 'Initializing';
@@ -305,6 +306,7 @@ const DISPLAYABLE_STATUSES = new Set([
     'post-processing',
     'completed',
     'failed',
+    'cancelled',
 ]);
 
 function normalizeStatus(status) {

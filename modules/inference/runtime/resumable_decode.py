@@ -71,6 +71,8 @@ def preemption_pending() -> bool:
     The blocking check (:func:`concurrency._check_preemption`) is what a task calls once it
     holds no worker channel; this is what it asks while it still does.
     """
+    if scheduler.abandoned.pending():
+        return True  # the stream is closed first, then the blocking check stops the job
     _, _, unit_id, _, is_priority, _ = _get_current_task_info()
     if is_priority or not unit_id:
         return False

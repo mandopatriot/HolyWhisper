@@ -303,11 +303,11 @@ function _historySpeedText(h) {
 }
 
 function _historyStatusMeta(status) {
-    const isFailed = normalizeStatus(status) === 'failed';
+    const isFailed = ['failed', 'cancelled'].includes(normalizeStatus(status));
     if (isFailed) {
         return {
             statusClass: 'badge-failed',
-            statusLabel: 'Failed',
+            statusLabel: normalizeStatus(status) === 'cancelled' ? 'Cancelled' : 'Failed',
             metaBg: 'rgba(186, 26, 26, 0.15)',
             metaColor: 'var(--md-sys-color-error)',
             metaIcon: 'close'

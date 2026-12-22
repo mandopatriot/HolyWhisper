@@ -227,6 +227,7 @@ def _acquire_unit_for_task(is_priority):
     with scheduler.STATE.cond:
         try:
             while unit is None:
+                scheduler.abandoned.check()
                 unit, borrowed, queued_added = _loop_step_acquire(task_id, is_priority, queued_added)
         finally:
             _finalize_queued_status(queued_added)
@@ -549,6 +550,7 @@ def _resolve_restored_stage(current_stage: Optional[str], old_stage: Optional[st
 
 def _check_preemption():
     """Yields execution if a priority task is waiting."""
+    scheduler.abandoned.check()
     task_id, thread_id, unit_id, old_status, is_priority, task = _get_current_task_info()
 
     if is_priority:
