@@ -9,6 +9,7 @@ import subprocess
 import threading
 import time
 import wave
+from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 from urllib.parse import urlencode
@@ -414,6 +415,20 @@ def test_a_film_ffmpeg_cannot_cut_is_refused(server, media, monkeypatch):
     answer = server.ask(media / "Film é.mkv", **WINDOW)
     assert (answer.status_code, answer.json()) == (400, {"error": "FFmpeg conversion failed - invalid media format"})
     assert not list(server.temp.iterdir())
+
+
+def test_a_full_temp_folder_is_not_the_films_fault(server, media, monkeypatch):
+    """ffmpeg writes to a device that is always full. A 400 would tell the client to give the film up."""
+
+    def _full(path):
+        Path(path).unlink()
+        Path(path).symlink_to("/dev/full")
+        return path
+
+    monkeypatch.setattr(film_window.utils, "track_file", _full)
+    answer = server.ask(media / "Film é.mkv", **WINDOW)
+    assert (answer.status_code, answer.json()) == (503, {"error": "The server's temp folder is full.", "reason": "no_temp_space"})
+    assert (server.heard, list(server.temp.iterdir())) == ([], [])
 
 
 def test_the_cut_is_full_band_pcm(media):

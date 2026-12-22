@@ -115,7 +115,6 @@ Transcribe audio to SRT/VTT/JSON. All incoming media is automatically standardiz
 - Media volume mounts are optional. When neither mapped path resolves, the uploaded `audio_file` is materialized under a writable temp dir (`TEMP_DIR`, falling back to `PERSISTENT_TEMP_DIR` if needed).
 - If neither path is usable, the service falls back to the uploaded payload (`audio_file`/`file`) when present.
 - A window of a film (`start_ms` and `end_ms` next to `local_path` in the query) is cut into a WAV in the temp dir before its job waits for its turn, about 70 MB for two minutes of 5.1 sound, and there is no limit on how many of them wait.
-- When the temp dir fills up while a window is cut, the answer is the 400 `FFmpeg conversion failed - invalid media format`, although nothing is wrong with the film.
 
 **Approved roots**. A `local_path` or `video_file` is only read when it resolves under an
 approved root, so this is what a request may ask the service to open on its behalf. Client paths

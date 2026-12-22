@@ -9,6 +9,7 @@ that can be left behind: nothing stops a read from a network folder that hangs.
 
 import collections
 import contextvars
+import errno
 import functools
 import json
 import logging
@@ -41,6 +42,8 @@ logger = logging.getLogger(__name__)
 _PATIENCE_SEC = 30.0
 #: Cuts at the same moment.
 _AT_ONCE = anyio.CapacityLimiter(4)
+#: How ffmpeg's line ends when the disk or the quota is full.
+_FULL = (os.strerror(errno.ENOSPC), os.strerror(errno.EDQUOT))
 #: Each approved folder has threads of its own, so cuts stuck in one that hangs take none from the others.
 _THREADS: dict[str, ThreadPoolExecutor] = collections.defaultdict(lambda: ThreadPoolExecutor(4, "film-window"))
 
@@ -211,12 +214,14 @@ def _look(film: str) -> tuple[int, int]:
 
 def _to_wav(arguments: list[str], seconds: float, read: _Read) -> str:
     """ffmpeg's WAV of that length. A failure leaves no file."""
-    threads, places = str(config.FFMPEG_THREADS), set()
+    threads, places, full = str(config.FFMPEG_THREADS), set(), []
     command = ["ffmpeg", "-y", "-loglevel", "error", "-progress", "pipe:1", "-threads", threads, "-filter_threads", threads]
     command += ["-err_detect", "ignore_err", "-fflags", "+genpts+discardcorrupt", *arguments, "-c:a", "pcm_s16le", "-t", f"{seconds:.3f}"]
 
     def _on_line(line: str) -> None:
         utils_helpers.stop_on_read_error(line)
+        if line.rstrip().endswith(_FULL):
+            full.append(line)
         if line.startswith("out_time_ms=") and line not in places:  # ffmpeg names the same place again and again while it hangs
             places.add(line)
             read.beat()
@@ -233,6 +238,8 @@ def _to_wav(arguments: list[str], seconds: float, read: _Read) -> str:
         Path(wav).unlink(missing_ok=True)
         if isinstance(exc, utils_helpers.SourceReadError):  # the rest of the window would be silence
             raise _unreadable("folder_not_answering") from exc
+        if full:  # a later try can work, so the film isn't blamed
+            raise ClientError("The server's temp folder is full.", 503, "no_temp_space") from exc
         raise ClientError("FFmpeg conversion failed - invalid media format") from exc
 
 
