@@ -69,7 +69,7 @@ SUBTITLE_LAYOUT_WORDS = _layout_words(os.environ.get("SUBTITLE_LAYOUT_WORDS", "a
 
 #: The names ``SUBTITLE_READABILITY`` takes, each one rule of the default layout:
 #: ``pauses`` keeps a cue up over a pause of at most 0.5 s before the next one;
-#: ``hold`` holds a short cue a fifth past ``SUBTITLE_MIN_DURATION`` where there is room;
+#: ``hold`` holds a short cue a fifth past ``SUBTITLE_MIN_DURATION``, and every cue 0.3 s past its last word, where there is room;
 #: ``fragments`` joins a cue left under 0.4 s with a longer next one.
 READABILITY_RULES = ("pauses", "hold", "fragments")
 #: Which of those rules are on: all of them, unless the setting names some of them or is ``off``.

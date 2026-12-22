@@ -17,7 +17,7 @@ Applied by the writers only when the request leaves the layout to the server (no
    keeps the segment's start as well.
 2. **Lines.** A cue that does not fit one line is broken into two of balanced length, at the
    best break available, slightly bottom-heavy (:func:`_line_break`).
-3. **Times.** Cues are sorted by start, and a cue that repeats the one before it within
+3. **Times** (``subtitle_times``). Cues are sorted by start, and a cue that repeats the one before it within
    0.1 s (a split decoder loop) is dropped. A cue is held to ``SUBTITLE_MIN_DURATION``
    and to ``SUBTITLE_MAX_CPS`` characters per second where the next cue allows, never lasts
    longer than ``SUBTITLE_MAX_DURATION``, and ends ``SUBTITLE_MIN_GAP`` before the next one
@@ -27,19 +27,22 @@ Three more rules are on as well. ``SUBTITLE_READABILITY`` names the ones to keep
 
 - ``pauses``: a pause of up to 0.5 s before the next cue's gap is closed, so the text doesn't
   blink off between two lines. No start moves.
-- ``hold``: a cue is held to 1.2 times ``SUBTITLE_MIN_DURATION`` where the next cue allows. Which
-  cues are joined doesn't change.
+- ``hold``: a cue is held to 1.2 times ``SUBTITLE_MIN_DURATION`` and to 0.3 s after its last word, where
+  the next cue allows. Which cues are joined doesn't change.
 - ``fragments``: a cue the next one leaves under 0.4 s is joined with it also when that one has two
   lines, if both fit two lines as one text. The next one's text then comes up to 0.5 s early.
+
+What ``pauses`` and ``hold`` add stops before the next speech the detector heard (``speech_starts``).
 """
 
 from __future__ import annotations
 
 import math
 import re
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 
 from modules.core import config_subtitles, config_sung
+from modules.core.subtitle_times import LAST_WORD_END, MIN_CUE_SEC, is_on, settle, span, start_of
 
 _SENTENCE_END = (".", "?", "!", "…", '."', '?"', '!"')
 _CLAUSE_END = (",", ";", ":", "—", "–", '",')
@@ -67,14 +70,6 @@ _OVERLONG_WEIGHT = 10.0
 _LINE_BALANCE_WEIGHT = 6.0
 #: A top-heavy two-line cue costs this much more than the bottom-heavy one.
 _TOP_HEAVY_COST = 0.5
-#: Shortest cue a gap or a cap may leave, so a cue never collapses to nothing.
-_MIN_CUE_SEC = 0.1
-#: ``pauses`` closes a pause of at most this long. In human subtitles 4% of the cues are followed by a
-#: pause of 0.12-0.5 s, and in this layout 27%.
-_CLOSED_PAUSE_SEC = 0.5
-#: ``hold`` holds a cue this many times ``SUBTITLE_MIN_DURATION``. In human subtitles 10% of the cues are
-#: under 1.2 s, and held to the minimum of 1 s it's 27% in this layout.
-_ROOMY_HOLD = 1.2
 #: ``fragments`` joins a cue left with less time than this: it's gone before it can be read.
 _FRAGMENT_SEC = 0.4
 #: Narrowest line the sung notes may leave for the text.
@@ -86,14 +81,17 @@ _PER_CUE_KEYS = ("words", "text", "start", "end")
 _STRIP = "\"'.,;:!?…—–()[]"
 
 
-def lay_out(segments: list[dict], *, max_line_width: int, max_lines: int) -> list[dict]:
-    """The segments as cues: split to fit, broken into lines, readable, in order, never touching."""
-    ordered = sorted(segments, key=_start_of)
+def lay_out(segments: list[dict], *, max_line_width: int, max_lines: int, speech_starts: Sequence[float] = ()) -> list[dict]:
+    """The segments as cues: split to fit, broken into lines, readable, in order, never touching.
+
+    ``speech_starts`` are the seconds, in order, at which the speech detector heard somebody start to speak.
+    """
+    ordered = sorted(segments, key=start_of)
     cues = [cue for segment in ordered for cue in _split(segment, max_line_width, max_lines)]
-    cues = _without_stacked_repeats(sorted(cues, key=_start_of))
+    cues = _without_stacked_repeats(sorted(cues, key=start_of))
     if max_lines >= 2:
         cues = _merge_short(cues, max_line_width)
-    _settle_times(cues)
+    settle(cues, speech_starts)
     return cues
 
 
@@ -107,7 +105,7 @@ def _without_stacked_repeats(cues: list[dict]) -> list[dict]:
     """
     kept: list[dict] = []
     for cue in cues:
-        if kept and _start_of(cue) - _start_of(kept[-1]) < _MIN_CUE_SEC and _cue_key(cue) == _cue_key(kept[-1]):
+        if kept and start_of(cue) - start_of(kept[-1]) < MIN_CUE_SEC and _cue_key(cue) == _cue_key(kept[-1]):
             continue
         kept.append(cue)
     return kept
@@ -140,21 +138,21 @@ def _merge_short(cues: list[dict], max_line_width: int) -> list[dict]:
 
 def _can_merge(first: dict, second: dict, max_line_width: int) -> bool:
     """Squeezed, short enough together, both sung or both spoken, and few enough lines."""
-    span = _span(second)[1] - _start_of(first)
-    short = _room(first, second) < config_subtitles.SUBTITLE_MIN_DURATION and span <= config_subtitles.SUBTITLE_MAX_DURATION
+    together = span(second)[1] - start_of(first)
+    short = _room(first, second) < config_subtitles.SUBTITLE_MIN_DURATION and together <= config_subtitles.SUBTITLE_MAX_DURATION
     return short and _both_sung_or_spoken(first, second) and _fit_together(first, second, _width_for(first, max_line_width))
 
 
 def _room(first: dict, second: dict) -> float:
     """The longest ``first`` can be shown before ``second``."""
-    return _start_of(second) - config_subtitles.SUBTITLE_MIN_GAP - _start_of(first)
+    return start_of(second) - config_subtitles.SUBTITLE_MIN_GAP - start_of(first)
 
 
 def _fit_together(first: dict, second: dict, max_line_width: int) -> bool:
     """One line each, or, with ``fragments``, two lines as one text when ``first`` is gone before it can be read."""
     if _is_one_line(first, max_line_width) and _is_one_line(second, max_line_width):
         return True
-    return _is_on("fragments") and _room(first, second) < _FRAGMENT_SEC and _fit_two_lines(first, second, max_line_width)
+    return is_on("fragments") and _room(first, second) < _FRAGMENT_SEC and _fit_two_lines(first, second, max_line_width)
 
 
 def _both_sung_or_spoken(first: dict, second: dict) -> bool:
@@ -178,7 +176,8 @@ def _text(cue: dict) -> str:
 def _joined(first: dict, second: dict, max_line_width: int) -> dict:
     joined = {key: value for key, value in first.items() if key != "words"}
     text = _on_lines(_text(first), _text(second), _width_for(first, max_line_width))
-    joined.update(text=text, end=max(_span(first)[1], _span(second)[1]))
+    joined.update({"text": text, "end": max(span(first)[1], span(second)[1])})
+    joined[LAST_WORD_END] = second.get(LAST_WORD_END, span(second)[1])
     return joined
 
 
@@ -204,10 +203,6 @@ def _fits(words: list[str], max_line_width: int, max_lines: int) -> bool:
     return len(wrap_lines(words, max_line_width)) <= max_lines
 
 
-def _start_of(item: dict) -> float:
-    return float(item.get("start") or 0.0)
-
-
 # --- cues ---------------------------------------------------------------------------------
 
 
@@ -222,10 +217,12 @@ def _split(segment: dict, max_line_width: int, max_lines: int) -> list[dict]:
         return [{**segment, **_word_span(segment, word_times), "text": _format_lines(tokens, max_line_width, max_lines)}]
     shared = _shared_fields(segment)
     bounds = _chunk_times(segment, tokens, chunks, word_times)
-    return [
+    cues = [
         {**shared, "start": start, "end": end, "text": _format_lines(_through(tokens, first, last), max_line_width, max_lines)}
         for (first, last), (start, end) in zip(chunks, bounds)
     ]
+    cues[-1].update(_last_word_end(word_times))
+    return cues
 
 
 def _width_for(cue: dict, max_line_width: int) -> int:
@@ -410,7 +407,7 @@ def _line_cost(words: list[str], index: int, max_line_width: int) -> float | Non
 
 
 def _chunk_times(segment: dict, tokens: list[str], chunks: list[tuple[int, int]], word_times) -> list[tuple[float, float]]:
-    start, end = _span(segment)
+    start, end = span(segment)
     token_times = word_times or _char_share_times(tokens, start, end)
     bounds = [[token_times[first][0], token_times[last][1]] for first, last in chunks]
     if word_times:  # every cue inside the segment; the last keeps its end
@@ -425,14 +422,14 @@ def _word_span(segment: dict, word_times) -> dict:
     """A one-cue segment's times: from its first word (never before the segment) to the segment's end."""
     if not word_times:
         return {}
-    start, end = _span(segment)
+    start, end = span(segment)
     first = min(max(start, word_times[0][0]), end)
-    return {"start": first, "end": end}
+    return {"start": first, "end": end, **_last_word_end(word_times)}
 
 
-def _span(segment: dict) -> tuple[float, float]:
-    start = _start_of(segment)
-    return start, max(float(segment.get("end") or start), start)
+def _last_word_end(word_times) -> dict:
+    """The end of the segment's last word, for the cue that has it. That cue ends with the segment."""
+    return {LAST_WORD_END: word_times[-1][1]} if word_times else {}
 
 
 def _in_order(bounds: list[list[float]]) -> list[tuple[float, float]]:
@@ -484,38 +481,7 @@ def _spoken_words(segment: dict) -> list[dict]:
     return [word for word in segment.get("words") or [] if str(word.get("word") or "").strip()]
 
 
-def _settle_times(cues: list[dict]) -> None:
-    gap = config_subtitles.SUBTITLE_MIN_GAP
-    for index, cue in enumerate(cues):
-        limit = _start_of(cues[index + 1]) - gap if index + 1 < len(cues) else math.inf
-        cue["end"] = round(_settled_end(cue, limit), 3)
-
-
-def _settled_end(cue: dict, limit: float) -> float:
-    """The cue's end: held to its readable length, capped, and ``SUBTITLE_MIN_GAP`` before the next cue."""
-    start, end = _span(cue)
-    chars = len(str(cue.get("text") or "").replace("\n", " "))
-    wanted = max(_shortest_hold(), chars / config_subtitles.SUBTITLE_MAX_CPS)
-    longest = start + config_subtitles.SUBTITLE_MAX_DURATION
-    held = min(max(end, start + wanted), longest)
-    closed = _CLOSED_PAUSE_SEC if _is_on("pauses") else 0.0
-    if limit <= min(held + closed, longest):
-        held = limit
-    # The gap wins over any minimum length; only a cue whose successor starts with it (or
-    # within the gap) cannot keep both, and gets a token length instead of none.
-    return min(held, limit) if limit > start else start + _MIN_CUE_SEC
-
-
-def _shortest_hold() -> float:
-    """``SUBTITLE_MIN_DURATION``, and a fifth more with ``hold``."""
-    return config_subtitles.SUBTITLE_MIN_DURATION * (_ROOMY_HOLD if _is_on("hold") else 1.0)
-
-
 # --- helpers ------------------------------------------------------------------------------
-
-
-def _is_on(rule: str) -> bool:
-    return rule in config_subtitles.SUBTITLE_READABILITY
 
 
 def _through(tokens: list[str], first: int, last: int) -> list[str]:
