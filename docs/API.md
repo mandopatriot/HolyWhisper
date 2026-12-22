@@ -68,7 +68,7 @@ Counters for [Prometheus](https://prometheus.io) in its text format. Off by defa
 | --- | --- | --- | --- |
 | `holywhisper_jobs_queued`, `holywhisper_jobs_running` | gauge | | The queued and active counts `/status` shows. Transcriptions past the first 40, and detections past the first 40, aren't in them until they get a thread. |
 | `holywhisper_jobs_total` | counter | `type`, `result` | Jobs ended: `completed`, `failed`, or `cancelled` when the client disconnected first. Jobs a stopping server drops are in the history only, because the counters end with it. |
-| `holywhisper_job_duration_seconds` | summary | `type`, `engine`, `device` | Time completed jobs took without their queue time, as in the history (`_sum` and `_count`). When a job has to load the model first, the history counts that as queue time. |
+| `holywhisper_job_duration_seconds` | summary | `type`, `engine`, `device` | Time completed jobs took without their queue time, as in the history (`_sum` and `_count`). A job that has to load the model first takes longer by that. |
 | `holywhisper_job_audio_seconds_total` | counter | `type`, `engine`, `device` | Length of the files of completed jobs. Language detection listens to only part of a file, so leave it out of a speed figure. |
 | `holywhisper_unit_busy_seconds_total` | counter | `unit` | Time jobs have held each unit, model loading included. |
 
