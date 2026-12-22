@@ -1,7 +1,8 @@
 """Default cue layout for SRT/VTT, following common professional subtitle rules.
 
 Applied by the writers only when the request leaves the layout to the server (no
-``max_line_width``; see ``config_subtitles``). Text is never changed, only distributed:
+``max_line_width``; see ``config_subtitles``). Text is never changed, only distributed.
+Scripts written without spaces are broken and measured by ``unspaced_text``:
 
 1. **Cues.** A segment becomes as few cues as fit ``SUBTITLE_MAX_LINES`` lines of
    ``SUBTITLE_MAX_LINE_WIDTH`` characters and, when it carries word timings, as many as keep
@@ -41,15 +42,16 @@ What ``pauses`` and ``hold`` add stops before the next speech the detector heard
 
 from __future__ import annotations
 
+import functools
 import math
 import re
 from collections.abc import Iterator, Sequence
 
-from modules.core import config_subtitles, config_sung
+from modules.core import config_subtitles, config_sung, unspaced_text
 from modules.core.subtitle_times import CLOSED_PAUSE_SEC, LAST_WORD_END, MIN_CUE_SEC, is_on, settle, span, start_of
 
-_SENTENCE_END = (".", "?", "!", "…", '."', '?"', '!"')
-_CLAUSE_END = (",", ";", ":", "—", "–", '",')
+_SENTENCE_END = (".", "?", "!", "…", '."', '?"', '!"', "。", "？", "！", "。」", "？」", "！」", "。』", "។", "။")
+_CLAUSE_END = (",", ";", ":", "—", "–", '",', "、", "，", "；", "：", "၊")
 #: Words a new phrase usually starts with; breaking just before one keeps the phrase whole.
 _PHRASE_STARTERS = frozenset(
     "and but or nor so because although though while when whenever where if unless until "
@@ -65,7 +67,7 @@ _WEAK_ENDINGS = frozenset(
 )
 #: A full stop that ends an abbreviation, not a sentence: "U.S.", "Mr.", "Dr.", "etc.".
 _ABBREVIATION = re.compile(r"^(?:[A-Za-z]\.){2,}$|^(?:mr|mrs|ms|dr|st|jr|sr|vs|etc|mt|lt|sgt|capt|gen|col)\.$", re.IGNORECASE)
-_BREAK_COST = {"sentence": 0.0, "clause": 1.0, "phrase": 2.0, "other": 4.0}
+_BREAK_COST = {"sentence": 0.0, "clause": 1.0, "phrase": 2.0, "other": 4.0, "inside": 8.0}
 _WEAK_ENDING_COST = 4.0
 #: How much uneven cue lengths cost against a poorer break: a squared relative deviation.
 _FILL_WEIGHT = 6.0
@@ -199,12 +201,12 @@ def _both_sung_or_spoken(first: dict, second: dict) -> bool:
 
 
 def _is_one_line(cue: dict, max_line_width: int) -> bool:
-    return "\n" not in _text(cue) and len(_text(cue)) <= max_line_width
+    return "\n" not in _text(cue) and unspaced_text.width(_text(cue)) <= max_line_width
 
 
 def _fit_two_lines(first: dict, second: dict, max_line_width: int) -> bool:
     lines = _on_lines(_text(first), _text(second), max_line_width).split("\n")
-    return len(lines) <= 2 and all(len(line) <= max_line_width for line in lines)
+    return len(lines) <= 2 and all(unspaced_text.width(line) <= max_line_width for line in lines)
 
 
 def _text(cue: dict) -> str:
@@ -226,30 +228,38 @@ def _on_lines(top: str, bottom: str, max_line_width: int) -> str:
     return f"{top}\n{bottom}"
 
 
-def wrap_lines(words: list[str], max_line_width: int) -> list[str]:
-    """Greedy word wrap, the same rule as ``subtitles.wrap_text``; a long word gets its own line."""
-    lines: list[str] = []
+def wrap_lines(words: list[str], max_line_width: int, measure=unspaced_text.width) -> list[str]:
+    """Greedy word wrap, also behind ``subtitles.wrap_text``; a long word gets its own line."""
+    return [unspaced_text.join(line) for line in _wrapped(words, max_line_width, measure)]
+
+
+def _wrapped(words: list[str], max_line_width: int, measure) -> list[list[str]]:
+    lines: list[list[str]] = []
+    used = 0.0
     for word in words:
-        if lines and len(lines[-1]) + 1 + len(word) <= max_line_width:
-            lines[-1] += " " + word
+        needed = unspaced_text.gap(word) + measure(word)
+        if lines and used + needed <= max_line_width:
+            lines[-1].append(word)
+            used += needed
         else:
-            lines.append(word)
+            lines.append([word])
+            used = measure(word)
     return lines
 
 
 def _fits(words: list[str], max_line_width: int, max_lines: int) -> bool:
-    return len(wrap_lines(words, max_line_width)) <= max_lines
+    return len(_wrapped(words, max_line_width, unspaced_text.width)) <= max_lines
 
 
 # --- cues ---------------------------------------------------------------------------------
 
 
 def _split(segment: dict, max_line_width: int, max_lines: int) -> list[dict]:
-    tokens = str(segment.get("text") or "").split()
-    if not tokens:
+    text = str(segment.get("text") or "")
+    if not text.strip():
         return [dict(segment)]
     max_line_width = _width_for(segment, max_line_width)
-    word_times = _word_times(segment, tokens)
+    tokens, word_times = _tokens(segment, text, max_line_width)
     chunks = _best_chunks(tokens, word_times, max_line_width, max_lines)
     if len(chunks) == 1:
         return [{**segment, **_word_span(segment, word_times), "text": _format_lines(tokens, max_line_width, max_lines)}]
@@ -262,6 +272,13 @@ def _split(segment: dict, max_line_width: int, max_lines: int) -> list[dict]:
     cues[-1].update(_last_word_end(word_times))
     _mark_going_on(cues, chunks, tokens, word_times)
     return cues
+
+
+def _tokens(segment: dict, text: str, max_line_width: int) -> tuple[list[str], list[tuple[float, float]] | None]:
+    """What the text may be broken between, and the times of each where the segment's words give them."""
+    if unspaced_text.applies(text):
+        return unspaced_text.split(text, max_line_width, words=_spoken_words(segment))
+    return text.split(), _word_times(segment, text.split())
 
 
 def _mark_going_on(cues: list[dict], chunks: list[tuple[int, int]], tokens: list[str], word_times) -> None:
@@ -352,17 +369,18 @@ class _ChunkContext:
         # The joined text also holds a space where each line break will go. A word longer
         # than a line takes a line of its own and can push a fitting cue past that count, so
         # a segment with one is searched without the bound.
-        longest = max((len(token) for token in tokens), default=0)
+        longest = max((unspaced_text.width(token) for token in tokens), default=0)
         self.capacity = max_line_width * max_lines + max_lines - 1 if longest <= max_line_width else math.inf
+        self.cost = functools.cache(self._cost)  # a cue costs the same whatever its place
         self.offsets = [0]
         for token in tokens:
-            self.offsets.append(self.offsets[-1] + len(token) + 1)
+            self.offsets.append(self.offsets[-1] + unspaced_text.width(token) + unspaced_text.gap(token))
 
     def too_long(self, first: int, last: int) -> bool:
         """Whether tokens ``first``..``last`` hold more characters than any cue can, a long word aside."""
         return first < last and self.offsets[last + 1] - self.offsets[first] - 1 > self.capacity
 
-    def cost(self, first: int, last: int) -> float | None:
+    def _cost(self, first: int, last: int) -> float | None:
         """Cost of a cue holding tokens ``first``..``last``, or ``None`` if it does not fit."""
         words = _through(self.tokens, first, last)
         if not _fits(words, self.max_line_width, self.max_lines):
@@ -384,7 +402,7 @@ def _search(context: _ChunkContext, count: int) -> list[tuple[int, int]] | None:
     # best[(end, cues)] = (cost, start of the last cue) for tokens[:end] split into ``cues``.
     best: dict[tuple[int, int], tuple[float, int]] = {(0, 0): (0.0, 0)}
     for cues in range(1, count + 1):
-        for end in range(cues, size + 1):
+        for end in range(cues if cues < count else size, size + 1):  # the last cue ends the segment
             _relax(context, best, cues, end)
     return _backtrack(best, size, count)
 
@@ -437,7 +455,7 @@ def _break_kind(word: str, following: str) -> str:
         return "clause"
     if following.lower().strip(_STRIP) in _PHRASE_STARTERS:
         return "phrase"
-    return "other"
+    return unspaced_text.break_kind(word, following)
 
 
 # --- lines --------------------------------------------------------------------------------
@@ -445,13 +463,13 @@ def _break_kind(word: str, following: str) -> str:
 
 def _format_lines(words: list[str], max_line_width: int, max_lines: int) -> str:
     """The cue's text with its line breaks: one line if it fits, else balanced lines."""
-    text = " ".join(words)
-    if len(text) <= max_line_width or len(words) < 2:
+    text = unspaced_text.join(words)
+    if unspaced_text.width(text) <= max_line_width or len(words) < 2:
         return text
     split = _line_break(words, max_line_width) if max_lines == 2 else None
     if split is None:
         return "\n".join(wrap_lines(words, max_line_width))
-    return " ".join(words[:split]) + "\n" + " ".join(words[split:])
+    return unspaced_text.join(words[:split]) + "\n" + unspaced_text.join(words[split:])
 
 
 def _line_break(words: list[str], max_line_width: int) -> int | None:
@@ -509,12 +527,12 @@ def _in_order(bounds: list[list[float]]) -> list[tuple[float, float]]:
 
 def _char_share_times(tokens: list[str], start: float, end: float) -> list[tuple[float, float]]:
     """Per-token times spread over the segment by character count, for segments without words."""
-    total = sum(len(token) + 1 for token in tokens)
+    total = sum(len(token) + unspaced_text.gap(token) for token in tokens)
     times = []
     elapsed = 0
     for token in tokens:
         token_start = start + (end - start) * elapsed / total
-        elapsed += len(token) + 1
+        elapsed += len(token) + unspaced_text.gap(token)
         times.append((token_start, start + (end - start) * elapsed / total))
     return times
 
@@ -559,4 +577,4 @@ def _through(tokens: list[str], first: int, last: int) -> list[str]:
 
 
 def _text_len(tokens: list[str]) -> int:
-    return len(" ".join(tokens))
+    return sum(map(unspaced_text.width, tokens)) + sum(map(unspaced_text.gap, tokens[1:]))

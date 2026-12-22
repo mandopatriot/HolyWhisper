@@ -14,7 +14,7 @@ import math
 from bisect import bisect_right
 from collections.abc import Sequence
 
-from modules.core import config_subtitles
+from modules.core import config_subtitles, unspaced_text
 
 #: Shortest cue a gap or a cap may leave, so a cue never collapses to nothing.
 MIN_CUE_SEC = 0.1
@@ -54,7 +54,7 @@ def _settled_end(cue: dict, spoken: float, quiet: float, limit: float) -> float:
         # within the gap) cannot keep both, and gets a token length instead of none.
         return start + MIN_CUE_SEC
     longest = start + config_subtitles.SUBTITLE_MAX_DURATION
-    chars = len(str(cue.get("text") or "").replace("\n", " "))
+    chars = unspaced_text.width(str(cue.get("text") or "").replace("\n", " "))
     readable = min(max(end, start + config_subtitles.SUBTITLE_MIN_DURATION, start + chars / config_subtitles.SUBTITLE_MAX_CPS), longest)
     held = min(_roomy(readable, start, spoken), longest)
     if limit <= min(held + _closed_pause(), longest):
