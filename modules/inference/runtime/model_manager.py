@@ -205,6 +205,7 @@ def init_unit(unit):
             init_failures.record_init_failure(engine_type, unit, e)
 
 
+@sung_lines.early_tags()
 def run_transcription(
     audio_path,
     language,
@@ -230,7 +231,7 @@ def run_transcription(
     with model_lock_ctx() as (model, unit_id), translation_swap.for_unit(model, unit_id, task, _build_engine) as model:
         _update_audio_duration_metadata(audio_path)
 
-        processed_path = _isolate_vocals_if_needed(audio_path, unit_id, perf)
+        processed_path = _isolate_vocals_if_needed(audio_path, unit_id, perf, model)
         # Whether the *caller* named a language, which is not the same as whether one has
         # arrived here. The route resolves an auto-detected language up front unless vocal
         # separation is going to run, so on the default configuration `language` is already
@@ -309,14 +310,14 @@ def _detect_language_after_isolation(language, processed_path, model):
     return detected, bool((res or {}).get("multilingual_suspected"))
 
 
-def _isolate_vocals_if_needed(audio_path, unit_id, perf):
+def _isolate_vocals_if_needed(audio_path, unit_id, perf, model=None):
     processed_path = audio_path
     if will_isolate_vocals():
         perf["start_iso"] = time.time()
         check_preemption()
-        # force: the request asked for it (clean_audio=true). Without it the preprocessor
-        # checks ENABLE_VOCAL_SEPARATION again, and with that off (the default) it returned
-        # the original audio, so a per-request clean_audio=true did nothing.
+        sung_lines.tag_early(audio_path, model, _resolve_preprocessor_for_unit(unit_id), resumable_decode.preemption_pending)
+        # force: the request asked for it (clean_audio=true). Without it the preprocessor checks
+        # ENABLE_VOCAL_SEPARATION again (off by default) and returned the original audio.
         processed_path = isolate_vocals(audio_path, unit_id, run_vocal_isolation_direct, check_preemption)
         perf["dur_iso"] = time.time() - perf["start_iso"]
     return processed_path

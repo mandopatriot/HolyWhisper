@@ -251,6 +251,8 @@ services:
       # Tagger step: 1.0 (about 2 min per hour of audio on two cores) or 0.5 (about 4 min; keeps
       # a few more sung lines).
       - SUNG_LINES_TAGGER_STEP_SEC=${SUNG_LINES_TAGGER_STEP_SEC:-1.0}
+      # false: the tagger waits for a GPU's vocal isolation, for a computer that freezes in the first minutes of a job.
+      - SUNG_LINES_TAGGER_DURING_ISOLATION=${SUNG_LINES_TAGGER_DURING_ISOLATION:-true}
       # In a marked run with less sung time than this (s), a line keeps its notes only at or above
       # the ratio (log10 Singing/Speech; 0 = at least as much Singing as Speech). 0 s = off.
       - SUNG_LINES_MARK_SHORT_RUN_SEC=${SUNG_LINES_MARK_SHORT_RUN_SEC:-10}

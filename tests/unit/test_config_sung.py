@@ -117,6 +117,7 @@ def test_thresholds_parse_with_their_defaults(name, raw, expected):
         ("SUNG_LINES_RECOVER_SPEECH", "0"),
         ("SUNG_LINES_MIN_AUDIO_SEC", "600"),
         ("SUNG_LINES_TAGGER_STEP_SEC", "1.0"),
+        ("SUNG_LINES_TAGGER_DURING_ISOLATION", "true"),
         ("SUNG_LINES_MARK_SHORT_RUN_SEC", "10"),
         ("SUNG_LINES_MARK_SHORT_RATIO", "0"),
     ],
@@ -125,6 +126,12 @@ def test_compose_forwards_every_setting_with_the_codes_default(name, default):
     """The whisper-pro-asr service's environment passes each one through with the same default."""
     compose = yaml.safe_load((Path(__file__).resolve().parents[2] / "docker-compose.yml").read_text(encoding="utf-8"))
     assert f"{name}=${{{name}:-{default}}}" in compose["services"]["whisper-pro-asr"]["environment"]
+
+
+@pytest.mark.parametrize(("raw", "expected"), [(None, True), ("true", True), ("on", True), ("false", False), ("0", False)])
+def test_the_tagger_runs_during_isolation_unless_turned_off(raw, expected):
+    """SUNG_LINES_TAGGER_DURING_ISOLATION is on by default."""
+    assert _reloaded("SUNG_LINES_TAGGER_DURING_ISOLATION", raw) is expected
 
 
 def test_a_tagger_step_between_the_two_allowed_values_says_so(caplog):

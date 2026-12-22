@@ -33,7 +33,7 @@ import numpy as np
 
 from modules.core import config_sung, engine_registry, utils
 from modules.inference.engines import extra_speech
-from modules.inference.pipeline import selective_isolation, sound_tagger, sung_models, sung_rule, vad, voice_embedder
+from modules.inference.pipeline import early_tagging, selective_isolation, sound_tagger, sung_models, sung_rule, vad, voice_embedder
 
 logger = logging.getLogger(__name__)
 
@@ -45,6 +45,10 @@ _SPEECH_PAD_SEC = 0.5  # each side: whole shouted lines, not 1 s fragments the d
 
 #: Engines whose speech mask takes extra regions (extra_speech).
 _RECOVERING_ENGINES = frozenset({engine_registry.ENGINE_INTEL_WHISPER, engine_registry.ENGINE_FASTER_WHISPER})
+
+
+#: Around a whole request: stops a tagger :func:`tag_early` started if the request ends without its tags.
+early_tags = early_tagging.scope
 
 
 @dataclass
@@ -66,6 +70,23 @@ class Prepared:
         return {extra_speech.KEY: self.regions}
 
 
+def tag_early(mix_path: str, model: Any, preprocessor: Any, pause_pending: Callable[[], bool]) -> None:
+    """Start the tagger while ``preprocessor`` isolates ``mix_path``, where :func:`prepare` will want the tags.
+
+    Not when isolation runs on the CPU, where the two would share its cores, not with selective
+    isolation, which tags the audio itself first, and not with the setting off.
+    """
+    if not config_sung.SUNG_LINES_TAGGER_DURING_ISOLATION:
+        return
+    isolates_elsewhere = str(getattr(preprocessor, "device_type", "CPU")).upper() != "CPU"
+    if isolates_elsewhere and _wants_tags(model) and selective_isolation.threshold() <= 0:
+        early_tagging.start(mix_path, lambda pause: _tagged(mix_path, True, pause), pause_pending)
+
+
+def _wants_tags(model: Any) -> bool:
+    return _recovering() and _takes_regions(model) and requested_mode() == config_sung.AUTO
+
+
 def prepare(mix_path: Optional[str], stem_path: Optional[str], pause: Optional[Callable[[], Any]] = None, model: Any = None) -> Prepared:
     """Before the decode: the tagger's steps and the sung seconds, where ``auto`` acts and recovery is on.
 
@@ -75,6 +96,7 @@ def prepare(mix_path: Optional[str], stem_path: Optional[str], pause: Optional[C
     delays the start of decoding there.
     """
     if not _recovering() or not _voices_from(mix_path, stem_path) or not _takes_regions(model):
+        early_tagging.stop()  # isolation failed or was skipped: nothing here wants the tags
         return Prepared()
     try:
         return _prepared(mix_path, pause)
@@ -218,6 +240,12 @@ def _steps(mix_path: str, checked: bool, pause: Optional[Callable[[], Any]]) -> 
     cached = selective_isolation.cached_steps(mix_path, config_sung.SUNG_LINES_TAGGER_STEP_SEC)
     if cached is not None:
         return _long_enough(cached, checked, selective_isolation.cached_seconds(mix_path))
+    early = early_tagging.take(mix_path)
+    return _tagged(mix_path, checked, pause) if early is None else early.result(pause)
+
+
+def _tagged(mix_path: str, checked: bool, pause: Optional[Callable[[], Any]]) -> Any:
+    """The tagger over the request's audio now; None when ``auto`` (``checked``) leaves it alone."""
     mix = _audio_to_judge(mix_path, checked)
     if mix is None:
         return None
