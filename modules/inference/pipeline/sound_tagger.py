@@ -12,8 +12,10 @@ by default (SUNG_LINES_TAGGER_STEP_SEC). A window every half second told sung fr
 cues no better (AUC within 0.004 on every title) and kept six more scene lines of 582, at
 twice the work. The forward pass is written out here in numpy from the checkpoint's own
 arrays -- the network is a short stack of 1x1 and 3x3 depthwise convolutions -- and matches
-the PyTorch model to 1e-6 on real audio at about the same speed, without building a torch
-module in the server process.
+the PyTorch model to 1e-6 on real audio, without building a torch module in the server process.
+It reads a few windows at a time, so the arrays stay in the CPU's cache, on one BLAS thread: the
+matrix products are small, and OpenBLAS's threads spend longer waiting for each other than
+working, the more so when other work wants the cores.
 
 Audio comes in at 16 kHz, as the pipeline decodes it, and is doubled to the model's 32 kHz
 with a half-band filter; against librosa's resampler the Singing/Speech ratio moved 0.02-0.03
@@ -22,7 +24,9 @@ on average (the rule's threshold sits at -0.75).
 
 from __future__ import annotations
 
+import contextlib
 import importlib
+import threading
 from typing import Any, Callable, Iterator, Optional, Sequence
 
 import numpy as np
@@ -33,6 +37,8 @@ _RATE = 32000
 _WINDOW = 2 * _RATE
 _N_FFT, _HOP = 1024, 320
 _BATCH = 64
+#: Clips per forward pass: small enough for the arrays to stay in the CPU's cache.
+_PASS = 4
 #: AudioSet class indexes: Speech; Singing, Choir, Male/Female/Child singing, Rapping.
 _SPEECH, _SINGING = 0, (27, 28, 32, 33, 34, 36)
 #: AudioSet's Music class, which selective isolation reads (selective_isolation.py).
@@ -70,10 +76,46 @@ def tags(
     steps = int(np.ceil(len(audio) / (step // 2)))
     rows = []
     for clips in _clip_batches(np.asarray(audio, dtype=np.float32), steps, step):
-        rows.append(pick(weights, clips))
+        with _ONE_BLAS_THREAD:
+            rows.append(pick(weights, clips))
         if pause is not None:
             pause()
     return np.concatenate(rows) if rows else np.zeros((0, width), dtype=np.float32)
+
+
+class _OneBlasThread:
+    """While any thread is inside, numpy's BLAS runs on one thread; the last one out restores the limit.
+
+    The limit belongs to the process, so two requests tagging at once must not restore each other's.
+    Without threadpoolctl (it comes with scikit-learn) nothing is limited.
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._inside = 0
+        self._limit: Any = None
+
+    def __enter__(self) -> None:
+        with self._lock:
+            if self._inside == 0:
+                self._limit = _blas_limit()
+            self._inside += 1
+
+    def __exit__(self, *_exc: Any) -> None:
+        with self._lock:
+            self._inside -= 1
+            if self._inside == 0:
+                self._limit.__exit__(None, None, None)
+
+
+def _blas_limit() -> Any:
+    try:
+        return importlib.import_module("threadpoolctl").threadpool_limits(limits=1, user_api="blas")
+    except ImportError:
+        return contextlib.nullcontext()
+
+
+_ONE_BLAS_THREAD = _OneBlasThread()
 
 
 def segment_tags(step_tags: np.ndarray, segments: Sequence[Any], step_sec: float = STEP_SEC) -> np.ndarray:
@@ -150,6 +192,10 @@ _PICKS = {False: (_clip_tags, 2), True: (_clip_tags_with_music, 3)}
 
 def _forward(weights: dict, clips: np.ndarray) -> np.ndarray:
     """``(clips, 527)`` AudioSet probabilities for ``(clips, samples)`` of 32 kHz audio."""
+    return np.concatenate([_forward_few(weights, few) for few in np.split(clips, range(_PASS, len(clips), _PASS))])
+
+
+def _forward_few(weights: dict, clips: np.ndarray) -> np.ndarray:
     x = _normalised(weights, "bn0", _logmel(weights, clips))[..., None]  # (clips, frames, mel, 1)
     x = _relu6(_normalised(weights, "features.0.2", _pool(_conv3x3(x, weights["features.0.0.weight"]), 2)))
     index = 1
@@ -208,16 +254,21 @@ def _pool(x: np.ndarray, stride: int) -> np.ndarray:
 
 def _conv3x3(x: np.ndarray, kernel: np.ndarray) -> np.ndarray:
     """3x3 convolution, zero-padded, of ``(C, 1, 3, 3)`` kernels: depthwise, or one input channel into C."""
-    padded = np.pad(x, ((0, 0), (1, 1), (1, 1), (0, 0)))
-    height, width = x.shape[1], x.shape[2]
-    out = np.zeros(x.shape[:3] + (kernel.shape[0],), dtype=np.float32)
+    clips, height, width = x.shape[:3]
+    channels = kernel.shape[0]
+    padded = np.zeros((clips, height + 2, width + 2, channels), dtype=np.float32)
+    padded[:, 1:-1, 1:-1] = x
+    # Width and channels as one long axis: numpy is several times slower over many short ones.
+    lines = padded.reshape((clips, height + 2, -1))
+    out = np.zeros((clips, height, width * channels), dtype=np.float32)
     for row in range(3):
         for column in range(3):
-            below, right = row + height, column + width
-            out += padded[:, row:below, column:right] * kernel[:, 0, row, column]
-    return out
+            below, first = row + height, column * channels
+            last = first + width * channels
+            out += lines[:, row:below, first:last] * np.tile(kernel[:, 0, row, column], width)
+    return out.reshape((clips, height, width, channels))
 
 
 def _conv1x1(x: np.ndarray, kernel: np.ndarray) -> np.ndarray:
     """1x1 convolution of ``(C_out, C_in, 1, 1)`` kernels on the last axis."""
-    return x @ kernel[:, :, 0, 0].T
+    return (x.reshape(-1, x.shape[-1]) @ kernel[:, :, 0, 0].T).reshape(x.shape[:-1] + (kernel.shape[0],))

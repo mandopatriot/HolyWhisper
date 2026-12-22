@@ -397,7 +397,7 @@ def _execute_transcription_pipeline(model, processed_path, *, params, unit_id, p
     }
 
     res = post_processing.post_process_results(res)
-    res.update(word_timing.markers(getattr(model, "engine_type", ""), res["segments"]))
+    res.update(word_timing.markers(getattr(model, "engine_type", ""), res["segments"], getattr(model, "model_id", None)))
     res["text"] = utils.generate_srt(res)
     check_preemption()
     scheduler.update_task_metadata(result=res, status="completed", progress=100)

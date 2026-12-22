@@ -26,6 +26,17 @@ def reset_mocks(monkeypatch):
     mock_genai.WhisperPipeline.return_value = mock.MagicMock()
 
 
+@pytest.mark.parametrize("chunk_sec", [30.0, 60.0])
+def test_find_split_points_never_goes_back_to_a_split(chunk_sec):
+    """A short chunk length: the pause just split at is within reach of the next target, and used to be taken again for ever."""
+    speech = [{"start": 0.0, "end": 59.0}, {"start": 61.0, "end": 400.0}]
+    split_at, at_most = "_resolve_next_split_point", [mock.DEFAULT] * 50  # so a loop fails here instead of hanging
+    with mock.patch.object(intel_engine, split_at, wraps=getattr(intel_engine, split_at), side_effect=at_most):
+        points = intel_engine.find_split_points(400.0, speech, chunk_sec)
+    assert points[0] == 0.0 and points[-1] == 400.0 and 60.0 in points
+    assert all(a < b for a, b in zip(points, points[1:]))
+
+
 def test_find_split_points():
     """Test find_split_points helper."""
     # Test empty speech timestamps

@@ -308,7 +308,7 @@ class TestLeadPerModel:
         module = importlib.reload(importlib.import_module("modules.inference.engines.intel_engine"))
         monkeypatch.setattr(module.config, "INTEL_ASR_CHUNK_DURATION", 300)
         engine = module.IntelWhisperEngine(model, device="GPU")
-        assert engine.word_lead == lead
+        assert (engine.word_lead, engine.model_id) == (lead, model)
         engine.pipeline = mock.MagicMock()
         engine.pipeline.get_generation_config.return_value = SimpleNamespace(
             word_timestamps=True, lang_to_id={"<|en|>": 1}, task_to_id={"transcribe": 1}

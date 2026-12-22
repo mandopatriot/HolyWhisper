@@ -516,7 +516,7 @@ At 0.25 Reacher already keeps most of its soundtrack while Descendants keeps a t
 - These are cue-level figures on six titles with songs; the server judges its own transcribed segments.
 - **First A380 pass** (2026-12-13, three episodes with `clean_audio=true`, before the short-run guard). Secret Invasion S01E05, with no songs: nothing marked, nothing dropped. Derry Girls: one soundtrack lyric dropped, rightly. Bubble Guppies: 6 of 376 segments dropped, among them four short spoken lines and one line the characters sing; those five are the wrong drops the short-run guard is for. Music notes: 40 of the 54 cues marked were on a line the human subtitle also marks as sung (74%), 42 counting two lyrics it does not caption there; 51 of the 54 were in Bubble Guppies.
 
-**Cost.** Both models run on the CPU after decoding, so this adds to every request `auto` acts on (and, for the tagger, every request under `always`). Measured with the server's modules on two cores of dev01 while its other six were busy, on a 54-minute episode (Reacher, 671–752 transcribed segments):
+**Cost.** These are the first version's numbers; the tagger is faster since 2.1 (below). Both models run on the CPU after decoding, so this adds to every request `auto` acts on (and, for the tagger, every request under `always`). Measured with the server's modules on two cores of dev01 while its other six were busy, on a 54-minute episode (Reacher, 671–752 transcribed segments):
 
 | step | time | per hour of audio |
 | --- | --- | --- |
@@ -534,6 +534,7 @@ At 0.25 Reacher already keeps most of its soundtrack while Descendants keeps a t
 
   Both rows were measured without the short-run guard (`SUNG_LINES_MIN_RUN_SEC=0`). The two tell sung from spoken cues equally well (AUC within 0.004 on every title); the difference is single runs whose verdict flips, the largest a seven-line run in Bubble Guppies.
 - Both steps yield to priority requests: the tagger calls the request's preemption check after every batch of 64 windows (64 s of audio at the default step, 32 s at `0.5`), and the voice model every 50 segments.
+- **Faster since 2.1.** The tagger reads 4 windows per pass, so its arrays stay in the CPU's cache, lays width and channels out as one axis for the 3x3 convolutions, and holds numpy's BLAS to one thread. On dev01, with other work on the same four cores, a 23-minute episode went from 81 s to 12 s at the server's four threads (31 s for the old code on one thread), and a 117-minute film from 127 s to 59 s against the old code on one thread. Peak memory on the episode fell by about 320 MB. On five titles (17,392 windows) no probability moved by more than 0.0000013, and every sung or tagged-speech stretch, every window's side of the sung thresholds and of a 0.5 Music level stayed the same.
 - A long isolated file with nothing sung costs the tagger only: the stem is not decoded and the voice model is not loaded.
 - **On the A380 host** (2026-12-13, three isolated episodes of 23–37 minutes, from the server's `[Sung]` log lines): the tagger took 35–58 s, 92–97 s per hour of audio; the voice model 21 s and 30 s on the two episodes with sung segments, 55–78 s per hour, and nothing on the one without. Under `auto` the whole step took 56–65 s, 15–21% of those requests.
 
@@ -706,6 +707,30 @@ The decoder often starts a segment at the end of the sound before the speech: cr
 
   The gain is the layout's, not the decode's. A separate control, at the 1200 ms pad (so not comparable with the table, which is at the default pad: 2197 without words), asked faster-whisper for words but dropped them before the layout: first-word starts, and no more kept lines (2229 with words, against 2230 without). At the default pad, the +49 (2197 → 2246) comes with the words reaching the layout. **Cost: none measurable.** On a quiet dev01 (cores 4-7, one fresh container per run, nothing else running), one clean pair over the five titles took 893.9 s with words against 931.7 s without (−4.1%), per title between −13.5% and +8.7%, which is run-to-run noise. Two more rounds overlapped other work and aren't counted. The word timestamps come from the same decode: the layout run's SRTs were byte-identical to the earlier runs that asked for words by request.
 - `true` asks every engine. It is not measured on faster-whisper on a GPU or on the NeMo engines, and a segment that comes back without words falls back to character-share timing. In `HYBRID_ENGINES` mode `auto` doesn't ask, since the unit, and so the engine, is chosen after the request is read.
+
+### Word lead on FASTER-WHISPER (`FW_WORD_LEAD_SEC`)
+
+faster-whisper times words from the decoder's cross-attention, as INTEL-WHISPER does, and they start early by a steady amount that depends on the model. The engine adds that amount back, to the words and to the segment times it takes from them, so cues timed from words start with the speech. Unset, large-v3 gets 0.15 s and large-v3-turbo 0.08 s. A JSON answer reports it as `word_lead_corrected_sec` ([API.md](API.md)), so a client that corrects word times itself doesn't do it twice. A request without words isn't touched.
+
+Measured on the CPU against Parakeet's word times, the same words matched by text (a negative lead is early):
+
+| model | audio | words | start | end |
+| --- | --- | --- | --- | --- |
+| large-v3 | S01E05 and Ted Lasso, every word | 5577 | -0.144 s | -0.162 s |
+| large-v3 | the same, first word of each cue | 774 | -0.161 s | |
+| large-v3 | five minutes each of The Office, Derry Girls and Kim's Convenience, every word | 1786 | -0.152 s | -0.172 s |
+| large-v3 | a 5-minute clip on an RTX 5080, every word | 364 | -0.152 s | |
+| large-v3-turbo | the first 100 segments of five titles, every word | 3144 | -0.068 s | -0.090 s |
+| large-v3-turbo | five titles, first word of each cue | 1845 | -0.079 s | |
+
+Adding it moved cue starts onto the human ones, laid out from words with the same decode:
+
+| | cues starting within 0.2 s of the human cue | median start error |
+| --- | --- | --- |
+| large-v3, S01E05 and Ted Lasso, no lead | 36.3% | 0.265 s |
+| with 0.15 s added | 58.3% | 0.166 s |
+| turbo, five titles, no lead | 52.5% | 0.188 s |
+| with 0.08 s added | 58.1% | 0.165 s |
 
 ### Word Timestamps
 

@@ -457,8 +457,8 @@ VOCAL_SEPARATION_MODEL = UVR_ENV
 UVR_CHUNK_DURATION = config_paths.int_env("UVR_CHUNK_DURATION", 600)
 
 # Chunk duration in seconds for Intel Whisper transcription to show periodic progress logs.
-# Default is 300 (5 minutes).
-INTEL_ASR_CHUNK_DURATION = config_paths.int_env("INTEL_ASR_CHUNK_DURATION", 300)
+# Default is 300 (5 minutes). A chunk of 0 s would never reach the end of the file, so 0 falls back to it too.
+INTEL_ASR_CHUNK_DURATION = config_paths.int_env("INTEL_ASR_CHUNK_DURATION", 300, minimum=1)
 
 # --- [LANGUAGE PROCESSING & VAD] ---
 VAD_MIN_SILENCE_DURATION_MS = config_paths.int_env("VAD_MIN_SILENCE_DURATION_MS", 500)

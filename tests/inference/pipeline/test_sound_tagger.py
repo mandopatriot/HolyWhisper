@@ -67,6 +67,40 @@ def test_long_audio_is_read_in_batches_of_64_windows(weights):
     assert sizes == [(64, 64000), (36, 64000)]
 
 
+def test_the_clips_per_pass_do_not_move_the_tags(weights):
+    """Every window is read alone: the same tags a few at a time or all together."""
+    audio = np.random.default_rng(5).normal(0.0, 0.1, 6 * 16000).astype(np.float32)
+    tags = sound_tagger.tags(audio, weights)
+    with mock.patch.object(sound_tagger, "_PASS", 64):
+        assert np.abs(sound_tagger.tags(audio, weights) - tags).max() < 1e-5
+
+
+def test_the_tagger_runs_on_one_blas_thread_and_two_requests_share_the_limit(weights):
+    """The limit is set before the first forward pass, and restored once, by the last request out."""
+    limits = mock.Mock()
+    limits.return_value.__exit__ = mock.Mock()
+
+    def _forward(_weights, clips):
+        limits.assert_called_once_with(limits=1, user_api="blas")
+        with sound_tagger._ONE_BLAS_THREAD:  # a second request, in and out while the first works
+            pass
+        limits.return_value.__exit__.assert_not_called()
+        return np.zeros((len(clips), 527), dtype=np.float32)
+
+    with (
+        mock.patch.object(sound_tagger, "_forward", side_effect=_forward),
+        mock.patch.object(sound_tagger.importlib, "import_module", return_value=mock.Mock(threadpool_limits=limits)),
+    ):
+        assert len(sound_tagger.tags(np.zeros(16000, dtype=np.float32), weights)) == 1
+    limits.return_value.__exit__.assert_called_once()
+
+
+def test_without_threadpoolctl_the_tagger_still_runs(weights):
+    """No limit, no failure."""
+    with mock.patch.object(sound_tagger.importlib, "import_module", side_effect=ImportError):
+        assert sound_tagger.tags(np.zeros(16000, dtype=np.float32), weights).shape == (1, 2)
+
+
 def test_each_window_is_two_seconds_centred_on_its_second():
     """A click at 5.5 s sits in the middle of window 5, and at the edges of windows 4 and 7."""
     audio = np.zeros(10 * 16000, dtype=np.float32)

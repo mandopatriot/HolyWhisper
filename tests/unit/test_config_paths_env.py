@@ -147,6 +147,15 @@ def test_config_reads_vad_threshold_through_the_guarded_parser():
         assert config_module.VAD_THRESHOLD == 0.5
 
 
+@pytest.mark.usefixtures("restore_config_after_reload")
+@pytest.mark.parametrize(("raw", "expected"), [("0", 300), ("-60", 300), ("five", 300), ("", 300), ("60", 60), ("180", 180)])
+def test_config_never_takes_an_intel_chunk_of_no_length(raw, expected):
+    """A chunk of 0 s made the split loop for ever; anything unusable is the default, and a short chunk stays."""
+    with mock.patch.dict(os.environ, {"INTEL_ASR_CHUNK_DURATION": raw}):
+        importlib.reload(config_module)
+        assert config_module.INTEL_ASR_CHUNK_DURATION == expected
+
+
 def test_the_default_minimum_leaves_room_on_a_2g_tmpfs():
     """256 MB, not 2048: with the shipped size=2G tmpfs, 2048 MB of required headroom sent every
     file after the first to disk. Large writers pass their own estimate on top."""

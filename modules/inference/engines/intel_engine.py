@@ -36,7 +36,8 @@ def find_split_points(audio_len_sec: float, speech_ts: List[dict], target_chunk_
         if target_end >= audio_len_sec - 10.0:
             split_points.append(audio_len_sec)
             break
-        split_points.append(_resolve_next_split_point(gaps, target_end))
+        ahead = [gap for gap in gaps if sum(gap) / 2.0 > split_points[-1]]  # never back to a split already made
+        split_points.append(_resolve_next_split_point(ahead, target_end))
 
     return split_points
 
@@ -134,6 +135,7 @@ class IntelWhisperEngine:
     def __init__(self, model_path: str, device: str = "NPU"):
         self.device = device
         self.model_path = model_path
+        self.model_id = model_path
         self.word_lead = intel_words.lead_for(model_path)  # turbo's DTW leads by less than large-v3's
         self.pipeline = None
         self.greedy_penalty = config_intel.INTEL_REPETITION_PENALTY  # the request's, set per decode
