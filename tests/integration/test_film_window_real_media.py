@@ -229,12 +229,3 @@ def test_a_length_counted_from_the_first_timestamp(library):
     film = _with_length(_film(library, "first timestamp not zero", FILMS["first timestamp not zero"][0]), 24000)
     assert 29290 <= film_window.cut(film, PathWindow(26000, 60000)).answer["end_ms"] <= 29360
     assert film_window.cut(film, PathWindow(20000, 28000)).answer["end_ms"] == 28000
-
-
-def test_the_cut_is_named_after_the_film(library):
-    """The name the client asked for, not the temporary one, and not a link's target."""
-    link = library / "Link.mkv"
-    link.symlink_to(_film(library, "plain", FILMS["plain"][0]))
-    cut = film_window.cut(str(link), PathWindow(0, 1000))
-    assert cut.original_filename == "Link.mkv"
-    assert os.path.dirname(cut) != str(library)

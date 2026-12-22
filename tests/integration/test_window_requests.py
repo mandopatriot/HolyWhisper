@@ -335,6 +335,36 @@ def test_a_read_error_halfway_refuses_the_window(server, media, monkeypatch, rea
     assert not list(server.temp.iterdir())
 
 
+@pytest.mark.parametrize("swap", ["a better copy", "a link out of the library"])
+def test_a_film_replaced_during_the_cut_is_refused(server, media, monkeypatch, swap):
+    """The sound may be the new file's, and the answer would name the old one's size. A link's target has the film's size and time."""
+    run_stream, film, other = process_exec.run_stream, media / "Film é.mkv", media.parent / "outside" / "other.mkv"
+    shutil.copy2(film, other)
+
+    def _swapped(command, timeout, on_line):
+        run_stream(command, timeout, on_line)
+        if swap == "a better copy":
+            other.write_bytes(film.read_bytes() + b"more")
+            other.replace(film)
+        else:
+            film.unlink()
+            film.symlink_to(other)
+        return 0
+
+    monkeypatch.setattr(process_exec, "run_stream", _swapped)
+    answer = server.ask(film, **WINDOW)
+    assert (answer.status_code, answer.json(), server.heard) == (404, UNREADABLE, [])
+    assert not list(server.temp.iterdir())
+
+
+def test_a_window_is_named_as_the_client_asked(server, media):
+    """After the link, not after the film it leads to."""
+    (media / "Link.mkv").symlink_to(media / "Film é.mkv")
+    answer = server.ask(media / "Link.mkv", **WINDOW)
+    assert "Link.de-ai" in answer.headers["content-disposition"]
+    assert [task["filename"] for task in server.tasks] == ["Link.mkv"]
+
+
 def test_a_film_ffmpeg_cannot_cut_is_refused(server, media, monkeypatch):
     """With the answer an upload ffmpeg can't convert gets, and no file stays."""
     monkeypatch.setattr(process_exec, "run_stream", mock.Mock(side_effect=process_exec.CommandExecutionError(["ffmpeg"], 1)))

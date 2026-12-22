@@ -43,7 +43,7 @@ _AT_ONCE = anyio.CapacityLimiter(4)
 #: Each approved folder has threads of its own, so cuts stuck in one that hangs take none from the others.
 _THREADS: dict[str, ThreadPoolExecutor] = collections.defaultdict(lambda: ThreadPoolExecutor(4, "film-window"))
 
-_FACTS = "stream=index,codec_type,channel_layout:format=duration,size"
+_FACTS = "stream=index,codec_type,channel_layout:format=duration"
 
 #: The decode starts this much earlier: near the place ffmpeg jumps to, sound can be missing, and some codecs need a run-up.
 _RUN_UP_MS = 5000
@@ -57,7 +57,7 @@ _CLOCK_GRAPH = "[track]aresample=48000:async=1:min_hard_comp=0.02:first_pts={fir
 
 
 class WindowCut(routes_utils.MaterializedUploadPath):
-    """The cut's path. ``original_filename`` is the film's name, and ``answer`` what the client is told about the window."""
+    """The cut's path. ``original_filename`` is the name the client asked for, and ``answer`` what it's told about the window."""
 
     answer: dict
 
@@ -187,8 +187,9 @@ def _unreadable(reason: str = "not_readable") -> ClientError:
 def cut(film: str, wanted: PathWindow, read: Optional[_Read] = None) -> WindowCut:
     """The wanted window of the film as a WAV of exactly that length, with an end past the film's moved back to it."""
     read = read or _Read("", film)
+    before = _look(film)
     probe = functools.partial(_probe, film, read)
-    facts = _facts(film, probe)
+    facts = _facts(probe)
     track = _track(facts, wanted.audio_stream)
     window = wanted.cut_to(_film_end_ms(probe, facts, wanted))
     seek_ms = _seek_ms(probe, window.start_ms)
@@ -198,9 +199,18 @@ def cut(film: str, wanted: PathWindow, read: Optional[_Read] = None) -> WindowCu
     # Without -seek_timestamp, ffmpeg counts from the file's first timestamp instead of from zero.
     arguments = ["-seek_timestamp", "1", *seek, "-i", film, "-filter_complex", track_graph, "-filter_complex", clock_graph]
     result = WindowCut(_to_wav([*arguments, "-map", "[window]"], (window.end_ms - window.start_ms) / 1000, read))
-    result.original_filename = os.path.basename(film)
-    result.answer = {**vars(window), "file_size": int(facts["format"]["size"])}
+    if _look(film) != before:
+        raise _unreadable()
+    result.answer = {**vars(window), "file_size": before[0]}
     return result
+
+
+def _look(film: str) -> tuple[int, int]:
+    """The film's size and time, to tell it from another file put in its place. Not its inode, as some network folders change that."""
+    found = os.path.realpath(film) == film and os.path.isfile(film) and os.stat(film)
+    if not found:
+        raise _unreadable()
+    return found.st_size, found.st_mtime_ns
 
 
 def _to_wav(arguments: list[str], seconds: float, read: _Read) -> str:
@@ -230,9 +240,9 @@ def _to_wav(arguments: list[str], seconds: float, read: _Read) -> str:
         raise ClientError("FFmpeg conversion failed - invalid media format") from exc
 
 
-def _facts(film: str, probe: Callable[..., str]) -> dict:
+def _facts(probe: Callable[..., str]) -> dict:
     """What ffprobe says about the film."""
-    found = os.path.isfile(film) and probe("-show_entries", _FACTS, "-of", "json")
+    found = probe("-show_entries", _FACTS, "-of", "json")
     if not found:
         raise _unreadable()
     return json.loads(found)
