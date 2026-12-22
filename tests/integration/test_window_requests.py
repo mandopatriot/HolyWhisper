@@ -13,7 +13,7 @@ from types import SimpleNamespace
 import pytest
 
 from modules.api.support import film_window, local_path
-from modules.core import config, utils
+from modules.core import config, process_exec, utils
 from modules.inference import scheduler
 from modules.inference.runtime import model_manager
 from tests.polling_helpers import poll_until
@@ -294,6 +294,30 @@ def test_a_cut_that_gets_on_is_waited_for_and_one_that_stops_is_not(server, medi
     assert server.ask(disk, **WINDOW).status_code == 200
     stuck.set()
     assert ended.wait(20)
+    assert not list(server.temp.iterdir())
+
+
+@pytest.mark.parametrize(
+    ("reason", "status", "body"),
+    [
+        ("Input/output error", 404, NOT_ANSWERING),
+        ("Stale file handle", 404, NOT_ANSWERING),
+        ("Invalid data found when processing input", 200, None),
+    ],
+)
+def test_a_read_error_halfway_refuses_the_window(server, media, monkeypatch, reason, status, body):
+    """ffmpeg takes it for the film's end, fills the rest with silence and exits with 0. A damaged film is served, as before."""
+    run_stream = process_exec.run_stream
+
+    def _failing(command, timeout, on_line):
+        run_stream(command, timeout, on_line)
+        on_line(f"[in#0/matroska,webm @ 0x5566a09b8c80] Error during demuxing: {reason}\n")
+        return 0
+
+    monkeypatch.setattr(process_exec, "run_stream", _failing)
+    answer = server.ask(media / "Film é.mkv", output="json", **WINDOW)
+    assert (answer.status_code, body or answer.json()) == (status, answer.json())
+    assert len(server.heard) == (status == 200)
     assert not list(server.temp.iterdir())
 
 

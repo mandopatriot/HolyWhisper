@@ -31,7 +31,7 @@ from modules.api.support import request_utils as routes_utils
 from modules.api.support.client_errors import ClientError
 from modules.api.support.local_path import FolderNotAnsweringError, approved_folder, ask_folder
 from modules.api.support.path_window import PathWindow
-from modules.core import process_exec, utils
+from modules.core import process_exec, utils, utils_helpers
 
 logger = logging.getLogger(__name__)
 
@@ -192,14 +192,17 @@ def cut(film: str, wanted: PathWindow, read: Optional[_Read] = None) -> WindowCu
     seek = ["-ss", f"{seek_ms / 1000:.3f}"] if seek_ms else []
     track_graph = _TRACK_GRAPH.format(index=track["index"], layout=_layout(film, track, window))
     clock_graph = _CLOCK_GRAPH.format(first=(window.start_ms - seek_ms) * 48)
-    wav = utils.cut_to_wav(
-        film,
-        (window.end_ms - window.start_ms) / 1000,
-        # Without -seek_timestamp, ffmpeg counts from the file's first timestamp instead of from zero.
-        input_flags=["-seek_timestamp", "1", *seek],
-        output_flags=["-filter_complex", track_graph, "-filter_complex", clock_graph, "-map", "[window]"],
-        yield_cb=read.beat,  # when ffmpeg starts, and after every 5%
-    )
+    try:
+        wav = utils.cut_to_wav(
+            film,
+            (window.end_ms - window.start_ms) / 1000,
+            # Without -seek_timestamp, ffmpeg counts from the file's first timestamp instead of from zero.
+            input_flags=["-seek_timestamp", "1", *seek],
+            output_flags=["-filter_complex", track_graph, "-filter_complex", clock_graph, "-map", "[window]"],
+            yield_cb=read.beat,  # when ffmpeg starts, and after every 5%
+        )
+    except utils_helpers.SourceReadError as exc:  # the rest of the window would be silence
+        raise _unreadable("folder_not_answering") from exc
     if not wav:
         raise ClientError("FFmpeg conversion failed - invalid media format")
     result = WindowCut(wav)
