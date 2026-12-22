@@ -158,15 +158,24 @@ def task_progress(state: Any) -> int | float:
         return state.task_registry.get(_find_target_key(state, task_id, thread_id), {}).get("progress") or 0
 
 
-@contextlib.contextmanager
-def stage_only() -> Iterator[None]:
+def stage_only() -> contextlib.AbstractContextManager[None]:
     """A step inside a bigger job, with a 0-95 count of its own: its updates change the stage, not the job's percentage."""
-    before = getattr(utils.THREAD_CONTEXT, "stage_only", False)
-    utils.THREAD_CONTEXT.stage_only = True
+    return _marked("stage_only")
+
+
+def takes_unit_again() -> contextlib.AbstractContextManager[None]:
+    """The language detection ahead of a job's own transcription: a unit given back in here leaves the job in line, at its place."""
+    return _marked("takes_unit_again")
+
+
+@contextlib.contextmanager
+def _marked(name: str) -> Iterator[None]:
+    before = getattr(utils.THREAD_CONTEXT, name, False)
+    setattr(utils.THREAD_CONTEXT, name, True)
     try:
         yield
     finally:
-        utils.THREAD_CONTEXT.stage_only = before
+        setattr(utils.THREAD_CONTEXT, name, before)
 
 
 def _find_target_key(state: Any, task_id: str | None, thread_id: int) -> str | int | None:
