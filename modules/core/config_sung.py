@@ -105,8 +105,8 @@ def _tagger_step(name: str) -> float:
 
 
 #: How often the sound tagger reads a 2 s window: every second, or every half second. The
-#: half-second step doubles the tagger's time (about 4 minutes per hour of audio on two
-#: cores, against 2) and kept 579 of 582 scene-singing lines where the one-second step kept
+#: half-second step doubles the tagger's time (about 70 seconds per hour of audio on one
+#: core, against 35) and kept 579 of 582 scene-singing lines where the one-second step kept
 #: 573; it told sung from spoken no better.
 SUNG_LINES_TAGGER_STEP_SEC = _tagger_step("SUNG_LINES_TAGGER_STEP_SEC")
 #: Run the tagger at the same time as vocal isolation, when that runs on a GPU or an NPU. Off, it runs
