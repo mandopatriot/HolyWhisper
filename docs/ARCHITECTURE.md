@@ -294,6 +294,7 @@ graph TD
 │   │   ├── process_exec.py  # Subprocess execution helpers
 │   │   ├── subtitles.py     # Subtitle formatting (SRT/VTT wrapping, promo card)
 │   │   ├── subtitle_layout.py  # Default SRT/VTT cue layout (no max_line_width)
+│   │   ├── subtitle_times.py   # How long each of its cues stays up
 │   │   ├── config_subtitles.py # SUBTITLE_DEFAULT_LAYOUT and its limits
 │   │   ├── config_sung.py      # SUNG_LINES, its thresholds and tagger step; SUNG_LINES_MARKS
 │   │   ├── config_loop_guards.py # HALLUCINATION_COMPRESSION_RATIO
@@ -334,6 +335,7 @@ graph TD
 │   │   │   ├── language_detection.py
 │   │   │   ├── language_detection_core.py
 │   │   │   ├── speech_check.py
+│   │   │   ├── speech_starts.py # When speech starts again, for the subtitle layout
 │   │   │   ├── sung_lines.py    # SUNG_LINES: flags sung segments, drops background songs on isolated requests
 │   │   │   ├── sung_rule.py     # The rule: sung by tagger ratio, runs matched to the file's dialogue speakers
 │   │   │   ├── sound_tagger.py  # Speech/Singing per second (PANNs MobileNetV2, numpy)

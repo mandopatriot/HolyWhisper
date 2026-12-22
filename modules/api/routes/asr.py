@@ -18,7 +18,7 @@ from modules.api.support.local_path import normalize_bazarr_request_params
 from modules.api.support.translation_guard import checked_for_translation
 from modules.core import config_paths, config_short_first, languages, utils
 from modules.inference import scheduler
-from modules.inference.pipeline import language_detection, selective_isolation
+from modules.inference.pipeline import language_detection, selective_isolation, speech_starts
 from modules.inference.runtime import model_manager
 from modules.inference.runtime.concurrency import _check_preemption
 from modules.inference.scheduler import abandoned
@@ -555,6 +555,7 @@ def _generate_formatted_content(result: dict[str, Any], params: RequestParams, f
             max_line_count=params.get("max_line_count"),
             highlight_words=params.get("subtitle_highlight_words", False),
             default_layout=True,
+            speech_starts=speech_starts.times(),
         )
     if fmt == "txt":
         return utils.generate_txt(result)
@@ -566,6 +567,7 @@ def _generate_formatted_content(result: dict[str, Any], params: RequestParams, f
         max_line_count=params.get("max_line_count"),
         highlight_words=params.get("subtitle_highlight_words", False),
         default_layout=True,
+        speech_starts=speech_starts.times(),
     )
 
 

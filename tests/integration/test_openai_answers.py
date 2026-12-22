@@ -50,6 +50,7 @@ def fixture_post(bazarr_client: FlaskCompatibleClient):
     def _post(path: str, result: dict[str, Any] | None = None, **form: str):
         with (
             mock.patch("modules.core.utils.convert_to_wav", return_value="/tmp/converted.wav"),
+            mock.patch("modules.core.config_subtitles.SUBTITLE_READABILITY", frozenset()),  # the cues keep the result's times
             mock.patch("modules.api.routes.asr.model_manager") as manager,
         ):
             mock_asr_manager_for_transcription(manager, result=_result() if result is None else result)

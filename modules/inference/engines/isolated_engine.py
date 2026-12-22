@@ -20,6 +20,7 @@ from typing import Any, Optional
 from modules.core import config_paths
 from modules.inference.engines import inference_worker, worker_channel, worker_recycle, worker_runtime
 from modules.inference.engines.base import BaseASREngine, InferenceInfo, SegmentWrapper
+from modules.inference.pipeline import speech_starts
 
 logger = logging.getLogger(__name__)
 
@@ -288,6 +289,7 @@ class IsolatedEngine(BaseASREngine):
     def _read_leading_info(self, stream: Iterator[dict]) -> InferenceInfo:
         for event in stream:
             if event.get("event") == "info":
+                speech_starts.note(event.get("speech_starts"))
                 return _info_from_dict(event["info"])
             break
         stream.close()
