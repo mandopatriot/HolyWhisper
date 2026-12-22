@@ -12,6 +12,7 @@ from modules.core import config_short_first, utils
 from modules.inference import scheduler
 from modules.inference.runtime import concurrency, model_manager
 from modules.inference.scheduler import ordering
+from tests.polling_helpers import poll_until
 
 
 @pytest.fixture(name="line")
@@ -77,7 +78,7 @@ def test_exactly_one_job_is_next_whatever_is_in_line(line):
 def test_a_short_request_without_a_language_keeps_its_place(line):
     """It takes a unit to detect the language and again to transcribe. No film gets in between."""
     line.add("film")
-    line.add("short", "post-processing", short=True)
+    line.add("short", "initializing", short=True)  # what giving the unit back leaves inside takes_unit_again
     assert ordering.has_earlier_task(line.state, "film", False)
     line.state.short_passed.update({"short", "gone 1", "gone 2"})  # also as the third in a row, when it has counted already
     assert ordering.has_earlier_task(line.state, "film", False)
@@ -100,13 +101,13 @@ def test_jobs_that_wait_for_a_real_unit_take_it_in_this_order(monkeypatch):
             with concurrency.model_lock_ctx():
                 order.append(name)
 
-    with ThreadPoolExecutor() as pool, scheduler.STATE.cond:
+    with ThreadPoolExecutor() as pool:
         scheduler.STATE.model_lock.acquire()  # the unit is taken until all of them wait
         for number, name in enumerate(["film", "short 1", "short 2", "short 3", "short 4"], 1):
             pool.submit(_job, name)
-            assert scheduler.STATE.cond.wait_for(lambda waiting=number: scheduler.STATE.queued_sessions == waiting, timeout=20)
+            assert poll_until(lambda waiting=number: scheduler.STATE.queued_sessions == waiting, timeout=20)
         scheduler.STATE.model_lock.release()
-        assert scheduler.STATE.cond.wait_for(lambda: len(order) == 5, timeout=20)
+        assert poll_until(lambda: len(order) == 5, timeout=20)
     assert order == ["short 1", "short 2", "short 3", "film", "short 4"]
 
 

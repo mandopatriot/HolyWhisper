@@ -520,6 +520,7 @@ def task_progress():
 
 
 stage_only = scheduler_task_helpers.stage_only
+takes_unit_again = scheduler_task_helpers.takes_unit_again
 
 
 def increment_active_session():
