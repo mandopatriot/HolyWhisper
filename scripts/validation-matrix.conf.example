@@ -35,8 +35,8 @@
 #   FASTER-WHISPER  CTranslate2  -> CUDA or CPU only; no OpenVINO or ROCm backend exists
 #   INTEL-WHISPER   OpenVINO     -> Intel GPU (the NPU cannot execute Whisper's dynamic IR)
 #   WHISPERX        torch        -> CUDA
-#   PARAKEET/CANARY ONNX Runtime -> CUDA, or Intel GPU via OpenVINO; NPU/AMD units run them on
-#                                   the CPU. Their Whisper companion follows FASTER-WHISPER.
+#   PARAKEET        ONNX Runtime -> CUDA, or Intel GPU via OpenVINO; NPU/AMD units run it on
+#                                   the CPU. Its Whisper companion follows FASTER-WHISPER.
 # A combination outside that table would silently run on the CPU and report a clean pass.
 
 # nuc|user@10.0.0.5|intel|INTEL-WHISPER|NPU|full

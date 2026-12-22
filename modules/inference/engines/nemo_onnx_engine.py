@@ -1,11 +1,11 @@
-"""PARAKEET and CANARY: an NVIDIA NeMo model on onnx-asr, with a Whisper companion.
+"""PARAKEET: an NVIDIA NeMo model on onnx-asr, with a Whisper companion.
 
 One object per hardware unit, like every other engine, so the scheduler, the model pool and
 the pipeline need nothing new. Inside it are two models:
 
-* the NeMo model (Parakeet-TDT-0.6B-v3 or Canary-1B-v2 by default), which transcribes the
-  25 European languages it was trained on -- several times faster than Whisper large-v3 and,
-  for Parakeet, without the autoregressive decoder that invents text into silence;
+* the NeMo model (Parakeet-TDT-0.6B-v3 by default), which transcribes the 25 European
+  languages it was trained on -- several times faster than Whisper large-v3 and without the
+  autoregressive decoder that invents text into silence;
 * a Whisper companion (a FasterWhisperEngine on ``ASR_MODEL``), because the NeMo models have
   no language-identification head and cover a quarter of what Bazarr sends. It answers every
   ``detect_language`` call -- so ``/detect-language``, gap filling and per-region detection
@@ -106,17 +106,16 @@ class NemoOnnxEngine(BaseASREngine):
             duration=len(audio) / nemo_chunking.SAMPLE_RATE,
             all_language_probs=None,
         )
-        return self._segments(audio, spans, route, keep_words=word_timestamps), info
+        return self._segments(audio, spans, keep_words=word_timestamps), info
 
-    def _segments(self, audio: np.ndarray, spans: list, route: nemo_routing.Route, *, keep_words: bool) -> Iterator[SegmentWrapper]:
+    def _segments(self, audio: np.ndarray, spans: list, *, keep_words: bool) -> Iterator[SegmentWrapper]:
         """Decode ``spans`` a batch at a time, yielding each batch's segments in time order."""
-        recognize_kwargs = route.recognize_kwargs(self.spec)
         for batch in nemo_chunking.batches(spans, config_nemo.NEMO_BATCH_SIZE):
-            results = self._recognize([nemo_chunking.samples(audio, span) for span in batch], recognize_kwargs)
+            results = self._recognize([nemo_chunking.samples(audio, span) for span in batch])
             for span, result in zip(batch, results):
-                yield from nemo_segments.to_segments(result, span, timed=self.spec.word_timestamps, keep_words=keep_words)
+                yield from nemo_segments.to_segments(result, span, keep_words=keep_words)
 
-    def _recognize(self, chunks: list, recognize_kwargs: dict) -> list:
+    def _recognize(self, chunks: list) -> list:
         """One batch, degrading step by step rather than failing the request.
 
         1. The batch as given.
@@ -132,32 +131,32 @@ class NemoOnnxEngine(BaseASREngine):
            warm-up never exercised -- moves the engine to the CPU for good, and it reports so.
         """
         try:
-            return list(self.model.recognize(chunks, **recognize_kwargs))
+            return list(self.model.recognize(chunks))
         except _ANY_EXCEPTION as exc:
             if self.device == "cpu":
                 raise
-            return self._recover(exc, chunks, recognize_kwargs)
+            return self._recover(exc, chunks)
 
-    def _recover(self, exc: Exception, chunks: list, recognize_kwargs: dict) -> list:
+    def _recover(self, exc: Exception, chunks: list) -> list:
         """Steps 2 and 3 of :meth:`_recognize`, for a batch that failed on an accelerator."""
         if _is_out_of_memory(exc):
-            return self._recover_out_of_memory(chunks, recognize_kwargs)
+            return self._recover_out_of_memory(chunks)
         logger.error("[NeMo] %s failed on %s mid-decode (%s); continuing on the CPU.", self.spec.name, self.device, exc)
         # The spare a one-off OOM chunk loaded becomes the engine's model: never two CPU copies.
         self.model = self._cpu_model()
         self._cpu_spare = None
         self.device = "cpu"
-        return list(self.model.recognize(chunks, **recognize_kwargs))
+        return list(self.model.recognize(chunks))
 
-    def _recover_out_of_memory(self, chunks: list, recognize_kwargs: dict) -> list:
+    def _recover_out_of_memory(self, chunks: list) -> list:
         """Step 2 of :meth:`_recognize`: a device-memory shortage never leaves the accelerator."""
         if len(chunks) > 1:
             logger.warning("[NeMo] %s ran out of memory on %s; retrying %d chunks one at a time.", self.spec.name, self.device, len(chunks))
-            return [result for chunk in chunks for result in self._recognize([chunk], recognize_kwargs)]
+            return [result for chunk in chunks for result in self._recognize([chunk])]
         # A single chunk that still does not fit is a momentary shortage, not a graph the
         # device cannot run: decode just this chunk on the CPU and keep the accelerator.
         logger.warning("[NeMo] %s ran out of memory on %s for one chunk; decoding it on the CPU.", self.spec.name, self.device)
-        return list(self._cpu_model().recognize(chunks, **recognize_kwargs))
+        return list(self._cpu_model().recognize(chunks))
 
     def _cpu_model(self) -> Any:
         """A CPU copy of the model for one-off chunks, loaded on first use and then reused."""

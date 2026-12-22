@@ -5,10 +5,10 @@ boundaries, no durations. A token whose text begins with a space starts a word (
 SentencePiece word marker, which onnx-asr has already rendered as a space), so words are
 rebuilt from that, and segments -- subtitle lines -- from the words.
 
-Canary's encoder-decoder export reports no times at all. Its segments take the span of the
-chunk they were decoded from, divided between sentences in proportion to their length. That
-is an approximation and is documented as one: a chunk is at most NEMO_MAX_CHUNK_SEC, so a
-line can be off by a few seconds inside it, never by more.
+A result that comes back without usable token times falls back to the span of the chunk it
+was decoded from, divided between sentences in proportion to their length. That is an
+approximation and is documented as one: a chunk is at most NEMO_MAX_CHUNK_SEC, so a line can
+be off by a few seconds inside it, never by more.
 """
 
 from __future__ import annotations
@@ -184,7 +184,7 @@ def _wrapped(sentence: str) -> list[str]:
     """``sentence`` cut at word boundaries into lines of at most MAX_SEGMENT_CHARS.
 
     A long unpunctuated sentence would otherwise be one line spanning the whole chunk (up to
-    NEMO_MAX_CHUNK_SEC); the Parakeet path caps the same lines by characters, so this does too.
+    NEMO_MAX_CHUNK_SEC); the timed path caps the same lines by characters, so this does too.
     A single word longer than the limit stays whole rather than being cut mid-word.
     """
     lines: list[str] = []
@@ -196,11 +196,10 @@ def _wrapped(sentence: str) -> list[str]:
     return lines
 
 
-def to_segments(result: Any, span: tuple, *, timed: bool, keep_words: bool) -> list[SegmentWrapper]:
-    """The segments of one chunk's result. ``timed`` is whether the model reported token times."""
+def to_segments(result: Any, span: tuple, *, keep_words: bool) -> list[SegmentWrapper]:
+    """The segments of one chunk's result, timed by its tokens where it reported them."""
     start, end = span
-    if timed:
-        words = words_from_result(result, start, end)
-        if words:
-            return segments_from_words(words, keep_words=keep_words)
+    words = words_from_result(result, start, end)
+    if words:
+        return segments_from_words(words, keep_words=keep_words)
     return segments_from_text(getattr(result, "text", result if isinstance(result, str) else ""), start, end)

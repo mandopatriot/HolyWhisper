@@ -13,8 +13,7 @@ no language                     Whisper -- detection failed upstream, or this is
                                 model that can identify the language may answer
 language outside the model's    Whisper
 translate, language ``en``      NeMo, as a transcription (it is English already)
-translate, Canary               NeMo, ``target_language="en"`` (native X->en)
-translate, Parakeet             Whisper -- Parakeet has no translation
+translate, any other language   Whisper -- Parakeet has no translation
 anything else                   NeMo
 ==============================  ======================================================
 
@@ -34,7 +33,7 @@ TARGET_WHISPER = "whisper"
 
 @dataclass(frozen=True)
 class Route:
-    """Where a call goes, and in which language the NeMo model is told to work.
+    """Where a call goes, and the language it was routed by.
 
     ``reason`` is for the log line: the routing is invisible in a transcript, and a
     transcript that came from the wrong model is otherwise indistinguishable from a bad one.
@@ -42,38 +41,25 @@ class Route:
 
     target: str
     language: str | None
-    target_language: str | None
     reason: str
-
-    def recognize_kwargs(self, spec: NemoModelSpec) -> dict:
-        """The language keywords onnx-asr's ``recognize`` takes for this model.
-
-        Only Canary takes any. onnx-asr forwards whatever it is given to the model's
-        decoder, and Parakeet's has no language parameter to receive them.
-        """
-        if not spec.needs_language:
-            return {}
-        return {"language": self.language, "target_language": self.target_language, "pnc": True}
 
 
 def choose(spec: NemoModelSpec, language: str | None, task: str | None) -> Route:
     """Route one call; see the module docstring for the table."""
     code = _normalise(language)
     if code is None:
-        return Route(TARGET_WHISPER, None, None, "no language to route by")
+        return Route(TARGET_WHISPER, None, "no language to route by")
     if code not in spec.languages:
-        return Route(TARGET_WHISPER, code, None, f"{code} is outside {spec.name}")
+        return Route(TARGET_WHISPER, code, f"{code} is outside {spec.name}")
     if _is_translation(task):
         return _route_translation(spec, code)
-    return Route(TARGET_NEMO, code, code, f"{code} transcription")
+    return Route(TARGET_NEMO, code, f"{code} transcription")
 
 
 def _route_translation(spec: NemoModelSpec, code: str) -> Route:
     if code == "en":
-        return Route(TARGET_NEMO, code, code, "translation of English is a transcription")
-    if spec.translates_to_english:
-        return Route(TARGET_NEMO, code, "en", f"{code}->en translation")
-    return Route(TARGET_WHISPER, code, None, f"{spec.name} cannot translate")
+        return Route(TARGET_NEMO, code, "translation of English is a transcription")
+    return Route(TARGET_WHISPER, code, f"{spec.name} cannot translate")
 
 
 def _normalise(language: str | None) -> str | None:

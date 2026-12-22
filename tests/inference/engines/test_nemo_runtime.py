@@ -11,7 +11,6 @@ from modules.inference.engines import nemo_runtime
 from tests.inference.engines.nemo_fixtures import FakeModel, fake_onnx_asr, fake_onnxruntime
 
 PARAKEET = nemo_catalog.CATALOG["nemo-parakeet-tdt-0.6b-v3"]
-CANARY = nemo_catalog.CATALOG["nemo-canary-1b-v2"]
 CUDA_UNIT = {"type": "CUDA", "id": "cuda:1", "name": "RTX"}
 GPU_UNIT = {"type": "GPU", "id": "GPU.0", "name": "Arc"}
 CPU_UNIT = {"type": "CPU", "id": "CPU", "name": "Host CPU"}
@@ -103,11 +102,11 @@ def test_load_passes_explicit_providers_and_warms_up(runtime, caplog):
     assert "ONNX Runtime 1.29.0" in caplog.text
 
 
-def test_canary_warm_up_names_a_language(runtime):
-    """Canary's warm-up must name a language like every other call."""
-    model, _ = nemo_runtime.load(CANARY, "/cache/nemo/c", None, CUDA_UNIT)
+def test_the_warm_up_passes_no_language_keywords(runtime):
+    """Parakeet's decoder takes no language, so the warm-up names none."""
+    model, _ = nemo_runtime.load(PARAKEET, "/cache/nemo/p", None, CUDA_UNIT)
     assert runtime.load_model.call_count == 1
-    assert model.calls[0]["language"] == "en"
+    assert set(model.calls[0]) == {"waveform"}
 
 
 def test_load_silences_the_runtimes_default_logger(runtime, monkeypatch):

@@ -118,7 +118,7 @@ def _is_task_using_accelerator(task: dict[str, Any], unit_type: str) -> bool:
 def _runs_on_nemo_companion_cpu(stage: str, unit_type: str) -> bool:
     """Whether a NeMo engine's stage is language detection served by a CPU-bound companion.
 
-    Detection on PARAKEET/CANARY is answered by the Whisper companion (CTranslate2), which
+    Detection on PARAKEET is answered by the Whisper companion (CTranslate2), which
     has no OpenVINO backend: on an Intel unit it runs on the CPU, and with
     NEMO_COMPANION_DEVICE=CPU it does so on a CUDA unit too. Counting it as accelerator load
     would show the card busy while it is idle.

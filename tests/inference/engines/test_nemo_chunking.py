@@ -81,7 +81,7 @@ def test_plan_without_vad_decodes_every_sample_in_bounded_pieces():
 
 
 def test_plan_drops_slivers_and_clamps_to_the_audio():
-    """Canary turned 50 ms of silence into a full sentence; nothing that short is decoded."""
+    """A NeMo model turned 50 ms of silence into a full sentence; nothing that short is decoded."""
     audio = speech(10.0)
     spans = nemo_chunking.plan(audio, clip_timestamps=[0.0, 0.05, 9.0, 14.0], vad_filter=False, vad_parameters=None, max_sec=20.0)
     assert spans == [(9.0, 10.0)]

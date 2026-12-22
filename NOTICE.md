@@ -27,7 +27,7 @@ HolyWhisper downloads its models at run time. None is part of this repository or
 | Whisper large-v3-turbo (CTranslate2) | Default on the CPU | [dropbox-dash/faster-whisper-large-v3-turbo](https://huggingface.co/dropbox-dash/faster-whisper-large-v3-turbo) (faster-whisper asks for mobiuslabsgmbh/faster-whisper-large-v3-turbo, which now redirects there) | MIT |
 | Whisper large-v3-turbo (OpenVINO, fp16) | Default on an Intel GPU | [OpenVINO/whisper-large-v3-turbo-fp16-ov](https://huggingface.co/OpenVINO/whisper-large-v3-turbo-fp16-ov) | MIT |
 | Whisper large-v3 (OpenVINO, fp16) | Intel, when large-v3 is chosen | [OpenVINO/whisper-large-v3-fp16-ov](https://huggingface.co/OpenVINO/whisper-large-v3-fp16-ov) | Apache-2.0 |
-| Parakeet TDT 0.6B v3 and v2, Canary 1B v2 (ONNX) | The NeMo engine, when chosen | [istupakov](https://huggingface.co/istupakov)'s ONNX exports of NVIDIA's models | CC BY 4.0 |
+| Parakeet TDT 0.6B v3 and v2 (ONNX) | The NeMo engine, when chosen | [istupakov](https://huggingface.co/istupakov)'s ONNX exports of NVIDIA's models | CC BY 4.0 |
 | UVR-MDX-NET-Inst_HQ_3 | Vocal isolation | [TRvlvr/model_repo](https://github.com/TRvlvr/model_repo) release files | Not stated by the publisher |
 | PANNs MobileNetV2, WeSpeaker ResNet34 | Sung lines | See the next section | CC BY 4.0 weights |
 | wav2vec2 alignment models | WhisperX images, word alignment per language | Chosen by WhisperX | Each model's own licence |

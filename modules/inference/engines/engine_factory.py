@@ -132,7 +132,7 @@ _ANY_EXCEPTION: tuple[type[Exception], ...] = (Exception,)
 
 
 def _create_nemo_engine(engine_type: str, model_id: str, unit: dict) -> BaseASREngine:
-    """Build a PARAKEET or CANARY engine: its Whisper companion first, then the NeMo model.
+    """Build a PARAKEET engine: its Whisper companion first, then the NeMo model.
 
     ``model_id`` is the resolved Whisper weights (ASR_MODEL), which for these engines are the
     companion's -- config_model_paths resolves the default to the CTranslate2 cache exactly as

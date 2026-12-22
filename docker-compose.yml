@@ -134,20 +134,19 @@ services:
       # - ASR_DEVICE=AUTO  # uncomment to override the image default
       # Computation Precision: AUTO, int8, float16 (default: AUTO)
       - ASR_COMPUTE_TYPE=${ASR_COMPUTE_TYPE:-AUTO}
-      # Model Weight Source (Faster-Whisper ID or local path). With PARAKEET or CANARY this
+      # Model Weight Source (Faster-Whisper ID or local path). With PARAKEET this
       # is the Whisper *companion* that answers language detection and other languages.
       - ASR_MODEL=${ASR_MODEL:-}
-      # ASR engine backend: AUTO, FASTER-WHISPER, INTEL-WHISPER, WHISPERX, PARAKEET,
-      # CANARY.
+      # ASR engine backend: AUTO, FASTER-WHISPER, INTEL-WHISPER, WHISPERX, PARAKEET.
       # The intel and intel-xpu images default to INTEL-WHISPER; the others to AUTO, which
       # resolves to FASTER-WHISPER on every host, whatever accelerators are present.
       # CTranslate2 has no OpenVINO backend, so FASTER-WHISPER decodes on the CPU on Intel, and
       # the startup banner says so.
-      # PARAKEET / CANARY run NVIDIA NeMo models (onnx-asr) for 25 European languages, with
+      # PARAKEET runs NVIDIA NeMo models (onnx-asr) for 25 European languages, with
       # a Whisper companion for language detection and everything else -- see README.
       # - ASR_ENGINE=INTEL-WHISPER  # uncomment to override the image default
-      # NeMo engines only. NEMO_MODEL: nemo-parakeet-tdt-0.6b-v3 (PARAKEET default),
-      # nemo-parakeet-tdt-0.6b-v2 (English only), nemo-canary-1b-v2 (CANARY default).
+      # PARAKEET only. NEMO_MODEL: nemo-parakeet-tdt-0.6b-v3 (default),
+      # nemo-parakeet-tdt-0.6b-v2 (English only).
       - NEMO_MODEL=${NEMO_MODEL:-}
       # AUTO = fp32 on CUDA / Intel GPU, int8 on the CPU. Or INT8 / FP32 everywhere.
       - NEMO_QUANTIZATION=${NEMO_QUANTIZATION:-AUTO}

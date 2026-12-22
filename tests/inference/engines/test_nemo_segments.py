@@ -93,13 +93,13 @@ def test_segments_carry_words_only_when_asked():
 
 
 def test_untimed_text_is_one_segment_when_the_chunk_is_short():
-    """A short Canary chunk is one line spanning the chunk."""
+    """A short untimed chunk is one line spanning the chunk."""
     segments = nemo_segments.segments_from_text("Ein Satz. Noch einer.", 3.0, 8.0)
     assert [(s.start, s.end, s.text) for s in segments] == [(3.0, 8.0, " Ein Satz. Noch einer.")]
 
 
 def test_untimed_text_splits_a_long_chunk_by_sentence_share():
-    """A long Canary chunk is divided between its sentences by length."""
+    """A long untimed chunk is divided between its sentences by length."""
     segments = nemo_segments.segments_from_text("Short one. A considerably longer second sentence.", 0.0, 20.0)
     assert len(segments) == 2
     assert segments[0].start == 0.0
@@ -131,17 +131,17 @@ def test_empty_text_yields_nothing():
 
 def test_to_segments_uses_token_times_when_the_model_has_them():
     """Timed results are placed by their token times."""
-    [segment] = nemo_segments.to_segments(FOX, (5.0, 7.0), timed=True, keep_words=False)
+    [segment] = nemo_segments.to_segments(FOX, (5.0, 7.0), keep_words=False)
     assert segment.start == 5.0
 
 
 def test_to_segments_falls_back_to_the_chunk_span_for_plain_text():
-    """Canary: onnx-asr returns a plain string with no token times."""
-    [segment] = nemo_segments.to_segments("Guten Tag.", (5.0, 7.0), timed=False, keep_words=True)
+    """A plain string with no token times spans its chunk and carries no words."""
+    [segment] = nemo_segments.to_segments("Guten Tag.", (5.0, 7.0), keep_words=True)
     assert (segment.start, segment.end, segment.text, segment.words) == (5.0, 7.0, " Guten Tag.", None)
 
 
 def test_to_segments_with_times_but_no_tokens_still_returns_the_text():
     """A timed model that returned no tokens still keeps its text."""
-    [segment] = nemo_segments.to_segments(timed_result("Hallo.", [], []), (1.0, 2.0), timed=True, keep_words=False)
+    [segment] = nemo_segments.to_segments(timed_result("Hallo.", [], []), (1.0, 2.0), keep_words=False)
     assert segment.text == " Hallo."

@@ -29,9 +29,9 @@ logger = logging.getLogger(__name__)
 
 SAMPLE_RATE = 16000
 
-#: Shorter spans are dropped. Measured on Canary-1B-v2: 50 ms of silence came back as a
-#: confident full English sentence, the encoder-decoder's version of Whisper inventing speech
-#: into silence. Nothing a VAD calls speech is this short; a resume trimmed to a sliver is.
+#: Shorter spans are dropped. Measured on Canary-1B-v2, a NeMo model this project no longer
+#: ships: 50 ms of silence came back as a confident full English sentence. Nothing a VAD calls
+#: speech is this short; a resume trimmed to a sliver is.
 MIN_CLIP_SEC = 0.1
 
 #: Resolution of the quiet-point search when a span is split.

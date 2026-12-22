@@ -4,6 +4,9 @@ Should NVIDIA's open ASR models replace Whisper large-v3 as this service's defau
 document records the answer, the published evidence, what was measured here, and what a
 future default switch would have to show.
 
+The `CANARY` engine was removed in 2.1 because nobody ran it. `PARAKEET` is the only NeMo
+engine left. The Canary measurements below stay as the record of what was tested.
+
 ## Decision
 
 **No, not as a wholesale replacement. `AUTO` stays `FASTER-WHISPER`.** `PARAKEET` and

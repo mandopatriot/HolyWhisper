@@ -1,6 +1,6 @@
-# NeMo Engines (PARAKEET / CANARY) Skill
+# NeMo Engine (PARAKEET) Skill
 
-Use when touching `ASR_ENGINE=PARAKEET|CANARY`, `NEMO_*` settings, or any module named
+Use when touching `ASR_ENGINE=PARAKEET`, `NEMO_*` settings, or any module named
 `nemo_*` / `config_nemo` / `nemo_catalog`.
 
 ## Shape
@@ -10,10 +10,10 @@ Use when touching `ASR_ENGINE=PARAKEET|CANARY`, `NEMO_*` settings, or any module
 - Inside it: the NeMo model on onnx-asr, plus a **Whisper companion**
   (`FasterWhisperEngine` on `ASR_MODEL`). The companion answers every `detect_language`
   call and transcribes whatever `nemo_routing.choose()` sends to Whisper. `ASR_MODEL` keeps
-  naming Whisper weights; for these engines they are the companion's.
+  naming Whisper weights; for this engine they are the companion's.
 - `nemo_routing.py` decides per call: no language, a language outside the selected model's
   `spec.languages` (`EU25` for the defaults, English only for `nemo-parakeet-tdt-0.6b-v2`),
-  or translation on Parakeet go to Whisper; Canary translates X->en natively. Never route
+  or a translation of anything but English go to Whisper, since Parakeet cannot translate. Never route
   an unknown language to NeMo: the models silently transcribe it into the nearest language
   they know.
 
@@ -32,17 +32,15 @@ Use when touching `ASR_ENGINE=PARAKEET|CANARY`, `NEMO_*` settings, or any module
   is what keeps pause/resume and region decoding working -- do not bypass it.
 - **Lazy segments**: transcribe yields a batch (`NEMO_BATCH_SIZE` chunks) at a time, so
   closing the stream stops at the next batch boundary (cooperative preemption).
-- **Timing** (`nemo_segments.py`): Parakeet words are rebuilt from per-token start times;
-  Canary has no times, so lines (one per sentence, wrapped at 84 characters) are spread
-  across their chunk by text length (documented approximation, bounded by the chunk length).
+- **Timing** (`nemo_segments.py`): Parakeet words are rebuilt from per-token start times.
+  A result with no usable token times falls back to lines (one per sentence, wrapped at 84
+  characters) spread across their chunk by text length (documented approximation, bounded
+  by the chunk length).
 - **Detection load**: on a NeMo engine, language detection is the CTranslate2 companion's
   work; `metrics_discovery` counts it as accelerator load only on a CUDA unit whose
   companion is not forced to the CPU.
 - **Bad `NEMO_MODEL`** is refused (default loaded) and logged once per value, not per
   `/status` poll.
-- **Canary obeys the language it is given**: it decodes with that language as source *and*
-  target, so a region mislabelled by detection comes back translated, not transcribed.
-  Parakeet takes no language prompt. Weigh this before routing more work to Canary.
 - **GPU memory**: CUDA out-of-memory on load falls back to the CPU (`_is_out_of_memory`).
   Mid-decode an OOM batch is retried chunk by chunk; a lone chunk that still fails is decoded
   on a lazily loaded CPU spare, never by moving the whole engine off the card.
@@ -52,7 +50,7 @@ Use when touching `ASR_ENGINE=PARAKEET|CANARY`, `NEMO_*` settings, or any module
 
 - Mocked tests: `tests/inference/engines/test_nemo_*.py`, `tests/unit/test_nemo_engine_config.py`.
 - Real hardware is mandatory (see `remote_hardware_validation_skill.md`): run the accuracy
-  test and real-audio smoke set with `ASR_ENGINE=PARAKEET` and `CANARY` on an NVIDIA host
+  test and real-audio smoke set with `ASR_ENGINE=PARAKEET` on an NVIDIA host
   and on the CPU, and confirm the banner's `ASR Runtime` row names the provider actually used.
 - Engine comparisons (WER/speed per language): `tests/real_audio/test_engine_benchmark.py`,
   results recorded in `docs/ASR_ENGINE_EVALUATION.md`.

@@ -200,6 +200,14 @@ class TestEngineSelection:
             with pytest.raises(ValueError, match="Invalid ASR_ENGINE"):
                 importlib.reload(config_module)
 
+    def test_the_removed_canary_engine_resolves_to_parakeet(self):
+        """ASR_ENGINE=canary left over from an older setup starts PARAKEET, not a startup error."""
+        with (
+            mock.patch.object(engine_registry, "engine_is_installed", return_value=True),
+            reloaded_config({"ASR_ENGINE": "canary", "ASR_DEVICE": "CPU"}) as reloaded,
+        ):
+            assert reloaded.ASR_ENGINE == engine_registry.ENGINE_PARAKEET
+
 
 class TestConfigHardwareIntelResolution:
     """Config hardware tests for Intel model/device resolution branches."""

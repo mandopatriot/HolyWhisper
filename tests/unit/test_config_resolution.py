@@ -298,8 +298,8 @@ class TestWhichUnitsEarnAPoolSlot:
 class TestARemovedEngineRunsAsItsReplacement:
     """A removed engine keeps starting for one release, on its replacement, and says so once.
 
-    OPENAI-WHISPER was removed in 2.1. A deployment that still names it must not fail
-    startup over a setting it has always had, but it must not be silent either.
+    OPENAI-WHISPER and CANARY were removed in 2.1. A deployment that still names one must not
+    fail startup over a setting it has always had, but it must not be silent either.
     """
 
     @pytest.mark.parametrize("name", ["OPENAI-WHISPER", "openai-whisper", " Openai-Whisper "])
@@ -307,16 +307,23 @@ class TestARemovedEngineRunsAsItsReplacement:
         """The registry maps the old name, whatever its case or padding."""
         assert engine_registry.normalize_and_validate_engine(name) == engine_registry.ENGINE_FASTER_WHISPER
 
-    def test_the_mapping_logs_one_warning_at_startup(self):
+    def test_every_removed_engine_maps_to_a_supported_one(self):
+        """A replacement that is itself unsupported would fail startup anyway."""
+        for removed, replacement in engine_registry.REMOVED_ENGINES.items():
+            assert removed not in engine_registry.SUPPORTED_ASR_ENGINES
+            assert replacement in engine_registry.SUPPORTED_ASR_ENGINES
+
+    @pytest.mark.parametrize(("name", "replacement"), sorted(engine_registry.REMOVED_ENGINES.items()))
+    def test_the_mapping_logs_one_warning_at_startup(self, name, replacement):
         """One warning names the removed engine and the one that runs instead."""
         log = mock.MagicMock()
         with mock.patch.object(engine_registry, "engine_is_installed", return_value=True):
-            _units_list, result = _resolve(asr_engine_env="OPENAI-WHISPER", logger=log)
+            _units_list, result = _resolve(asr_engine_env=name, logger=log)
 
-        assert result["ASR_ENGINE"] == engine_registry.ENGINE_FASTER_WHISPER
+        assert result["ASR_ENGINE"] == replacement
         messages = [call.args[0] % call.args[1:] for call in log.warning.call_args_list]
         removed = [message for message in messages if "was removed" in message]
-        assert removed == ["[Config] ASR_ENGINE=OPENAI-WHISPER was removed in 2.1. Using FASTER-WHISPER."]
+        assert removed == [f"[Config] ASR_ENGINE={name} was removed in 2.1. Using {replacement}."]
 
     def test_an_engine_that_was_never_supported_still_fails_startup(self):
         """Only the names in REMOVED_ENGINES are mapped. Anything else is still an error."""

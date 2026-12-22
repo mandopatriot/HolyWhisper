@@ -18,16 +18,16 @@ def _seg(start, kind=None):
     return {**seg, "word_timing": kind} if kind else seg
 
 
-@pytest.mark.parametrize("engine", ["FASTER-WHISPER", "PARAKEET", "CANARY"])
+@pytest.mark.parametrize("engine", ["FASTER-WHISPER", "PARAKEET"])
 def test_untagged_words_are_dtw(engine):
     """Only INTEL-WHISPER corrects its DTW lead, so only it carries word_lead_corrected_sec.
 
-    PARAKEET and CANARY words without a tag came from their Whisper companion.
+    PARAKEET words without a tag came from its Whisper companion.
     """
     assert word_timing.markers(engine, [_seg(0.0)]) == {"word_timing": "dtw"}
 
 
-@pytest.mark.parametrize("engine", ["PARAKEET", "CANARY"])
+@pytest.mark.parametrize("engine", ["PARAKEET"])
 def test_a_nemo_models_own_words_are_asr_and_the_tag_is_removed(engine):
     segments = [_seg(0.0, "asr"), _seg(1.0, "asr"), {"start": 2.0, "end": 3.0, "text": "no words"}]
     assert word_timing.markers(engine, segments) == {"word_timing": "asr"}

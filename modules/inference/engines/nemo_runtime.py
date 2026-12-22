@@ -151,10 +151,8 @@ def _load_and_warm(spec: Any, path: str, quantization: str | None, providers: li
     _require_provisioned(spec, path, quantization)
     onnx_asr = importlib.import_module("onnx_asr")
     model = onnx_asr.load_model(spec.name, path, quantization=quantization, providers=providers, sess_options=session_options(ort))
-    if spec.word_timestamps:
-        model = model.with_timestamps()
-    warmup = {"language": "en", "target_language": "en"} if spec.needs_language else {}
-    model.recognize(np.zeros(_WARMUP_SAMPLES, dtype=np.float32), **warmup)
+    model = model.with_timestamps()
+    model.recognize(np.zeros(_WARMUP_SAMPLES, dtype=np.float32))
     return model
 
 
