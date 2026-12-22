@@ -115,11 +115,17 @@ jobs:
           rc=0
           for pins in /tmp/poetry-pins-1.txt /tmp/poetry-pins-2.txt; do
             [ -s "$pins" ] || continue
+            # GHSA-rr9w-vmjp-9cg9 is ignored while unreachable and unfixed (see tests/run_suite.sh, which runs the same audit).
             /tmp/pip-audit/bin/pip-audit --no-deps --disable-pip --progress-spinner off -r "$pins" \
-              -f markdown -o "$pins.md" || rc=$?
+              --ignore-vuln GHSA-rr9w-vmjp-9cg9 --ignore-vuln CVE-2026-137940 -f markdown -o "$pins.md" || rc=$?
             cat "$pins.md" >> /tmp/pip-audit.md 2>/dev/null || true
           done
           echo "$rc" > /tmp/pip-audit.rc
+          # The pillow ignore above lasts until a fixed release exists: say so in the report once one is out.
+          latest=$(curl -fsS --max-time 20 https://pypi.org/pypi/pillow/json | python3 -c 'import json,sys; print(json.load(sys.stdin)["info"]["version"])' || true)
+          if [ -n "$latest" ] && [ "$latest" != "13.0.0" ]; then
+            echo "pillow $latest is out: drop the GHSA-rr9w-vmjp-9cg9 ignore in tests/run_suite.sh and security-scan.yml." >> /tmp/pip-audit.md
+          fi
 
       - name: The tools run (pull requests)
         # The scan steps record each tool's exit code instead of failing, so a tool that can't import (a missing
