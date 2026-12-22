@@ -16,7 +16,7 @@ import logging
 import threading
 from typing import Any, Optional
 
-from modules.core import config_paths, utils
+from modules.core import config, config_paths, job_temp, utils
 from modules.inference import scheduler
 from modules.inference.engines import worker_channel, worker_runtime
 from modules.inference.pipeline import preprocessing_worker
@@ -238,7 +238,8 @@ class IsolatedPreprocessor:
         """One separation attempt against the current worker."""
         handle = self._ensure_loaded()
         result_path = audio_path
-        stream = self._channel.stream("separate", handle=handle, audio_path=audio_path, force=force, stage=stage)
+        job_dir = job_temp.task_dir(config.PERSISTENT_DIR)  # the worker has no task of its own to name one by
+        stream = self._channel.stream("separate", handle=handle, audio_path=audio_path, force=force, stage=stage, job_dir=job_dir)
         try:
             for event in stream:
                 if event.get("event") == "result":

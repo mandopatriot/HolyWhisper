@@ -5,6 +5,7 @@ import logging
 from modules.core import config, config_uvr, utils
 from modules.inference.pipeline import openvino_provider_dispatch, openvino_resolver
 
+from . import chunk_folder
 from .helpers import is_inside_any
 
 logger = logging.getLogger(__name__)
@@ -12,6 +13,7 @@ logger = logging.getLogger(__name__)
 
 def create_separator(lazy_import_separator, output_dir: str):
     """Create a Separator configured with project-default UVR settings."""
+    chunk_folder.install()
     return lazy_import_separator()(
         output_dir=output_dir,
         model_file_dir=config.UVR_MODEL_DIR,

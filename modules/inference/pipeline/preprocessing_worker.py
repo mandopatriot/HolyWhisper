@@ -156,8 +156,12 @@ def remove_intermediates(tracked: list, keep: tuple) -> None:
                 os.remove(path)
 
 
-def _separate(handle: str, audio_path: str, force: bool = False, stage: str = "Vocal Separation") -> Iterator[dict[str, Any]]:
+def _separate(
+    handle: str, audio_path: str, force: bool = False, stage: str = "Vocal Separation", job_dir: Optional[str] = None
+) -> Iterator[dict[str, Any]]:
     """Run separation on a thread, heartbeating so cancellation still works.
+
+    ``job_dir`` is the request's own folder on persistent storage, removed with its task (job_temp).
 
     Yields ``tick`` while the thread runs and finally ``result`` with the output path.
     Closing the generator (which the runtime does on cancel) sets the abort flag and
@@ -179,6 +183,7 @@ def _separate(handle: str, audio_path: str, force: bool = False, stage: str = "V
         tracked, utils = [], importlib.import_module("modules.core.utils")
         token = utils.REQUEST_TRACKED_FILES_VAR.set(tracked)
         utils.THREAD_CONTEXT.uvr_progress_sink = relay
+        utils.THREAD_CONTEXT.job_temp_dir = job_dir
         try:
             outcome["path"] = manager.preprocess_audio(audio_path, force=force, yield_cb=_yield_cb, stage=stage)
             outcome["skipped"] = importlib.import_module("modules.inference.pipeline.preprocessing.stems").take_isolation_skip()
@@ -193,6 +198,7 @@ def _separate(handle: str, audio_path: str, force: bool = False, stage: str = "V
             remove_intermediates(tracked, keep=(outcome.get("path"), audio_path))
             utils.REQUEST_TRACKED_FILES_VAR.reset(token)
             utils.THREAD_CONTEXT.uvr_progress_sink = None
+            utils.THREAD_CONTEXT.job_temp_dir = None
 
     thread = threading.Thread(target=_run, name="uvr-separate", daemon=True)
     thread.start()
