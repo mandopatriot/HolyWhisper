@@ -84,6 +84,6 @@ test.describe("Dashboard additional user flows", () => {
     await page.click("#btn-full-analytics");
 
     await expect(page).toHaveURL(/\/analytics$/);
-    await expect(page.getByRole("heading", { name: "Whisper Pro Analytics" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "HolyWhisper Analytics" })).toBeVisible();
   });
 });
