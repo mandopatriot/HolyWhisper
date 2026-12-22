@@ -8,7 +8,9 @@ set -euo pipefail
 title="Weekly security scan"
 
 build() {
-	declare -A out=([pip - audit]=/tmp/pip-audit.md [npm - audit]=/tmp/npm-audit.txt [trivy - image]=/tmp/trivy-image.txt [trivy - secrets]=/tmp/trivy-secrets.txt)
+	# Quoted keys: shfmt rewrites a bare [pip-audit] as arithmetic, [pip - audit], and the lookup below then fails.
+	declare -A out=(["pip-audit"]=/tmp/pip-audit.md ["npm-audit"]=/tmp/npm-audit.txt
+		["trivy-image"]=/tmp/trivy-image.txt ["trivy-secrets"]=/tmp/trivy-secrets.txt)
 	local failed=0 scan rc
 	{
 		echo "Scan of $(date -u +%F) ([run]($RUN_URL)), commit \`${SHA::7}\`, image \`$IMAGE\`."
