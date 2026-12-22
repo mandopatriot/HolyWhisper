@@ -22,15 +22,20 @@ after the collapse:
 
 Silero misses shouts over a film score, which is why "no speech" alone costs real lines.
 The 9 on Cars are lone "you"s within half a second of a Parakeet word, likely invented too.
+
+Outros ("Please subscribe", in any listed language: ``post_processing.is_outro``) follow the same
+rule. They also go when Silero finds no speech in the whole file, where the phrases above stay.
+
 The VAD pass is cheap next to the decode (about 4 s for a 37-minute episode on 4 cores), and
 is skipped when no segment is a stock phrase.
 """
 
 import logging
 import re
+from typing import Callable
 
 from modules.core import config_speech_check
-from modules.inference.pipeline import vad
+from modules.inference.pipeline import post_processing, vad
 from modules.inference.runtime import vad_threshold
 
 logger = logging.getLogger(__name__)
@@ -68,17 +73,19 @@ _NOT_WORD = re.compile(r"[^\w\s]")
 
 def drop_unspoken_stock_phrases(segments: list, audio_path: str) -> list:
     """``segments`` without the stock-phrase ones that have no speech under them."""
-    if not config_speech_check.SPEECH_CHECK or not any(is_stock_phrase(seg) for seg in segments):
+    if not config_speech_check.SPEECH_CHECK or not any(_is_suspect(seg) for seg in segments):
         return segments
     regions = vad.get_speech_timestamps_from_path(audio_path, vad_threshold.current(), min_silence_duration_ms=500, speech_pad_ms=0)
-    if not regions:
-        # No speech at all is indistinguishable from a VAD failure here; keep the transcript.
-        return segments
-    return _without_unspoken(segments, regions)
+    # No speech at all is indistinguishable from a VAD failure here; keep all but the outros.
+    return _without_unspoken(segments, regions, _is_suspect if regions else post_processing.is_outro)
 
 
-def _without_unspoken(segments: list, regions: list) -> list:
-    kept = [seg for seg in segments if not is_stock_phrase(seg) or _has_speech(seg, regions)]
+def _is_suspect(segment: dict) -> bool:
+    return is_stock_phrase(segment) or post_processing.is_outro(segment)
+
+
+def _without_unspoken(segments: list, regions: list, suspect: Callable[[dict], bool]) -> list:
+    kept = [seg for seg in segments if not suspect(seg) or _has_speech(seg, regions)]
     if len(kept) < len(segments):
         logger.info("[Filter] Dropped %d stock-phrase segment(s) with no speech under them", len(segments) - len(kept))
     return kept

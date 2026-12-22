@@ -58,7 +58,7 @@ def test_post_process_runs_count_across_dropped_segments():
         with mock.patch("modules.core.config.HALLUCINATION_PHRASES", ["subtitles by"]):
             segments = [
                 {"text": "you", "probability": 0.9},
-                {"text": "Subtitles by someone", "probability": 0.9},
+                {"end": 12.0, "text": "Subtitles by someone", "probability": 0.9},
                 {"text": "you", "probability": 0.9},
                 {"text": "You.", "probability": 0.9},
             ]
@@ -91,9 +91,8 @@ def test_post_process_phrases():
     with mock.patch("modules.core.config.HALLUCINATION_PHRASES", ["bad phrase"]):
         segments = [
             {"text": "Good text", "probability": 0.9},
-            {"text": "Bad phrase", "probability": 0.9},
-            # Keep if too long diff, logic: len(clean) < len(phrase) + 10
-            {"text": "Bad phrase here", "probability": 0.9},
+            {"end": 10.0, "text": "Bad phrase", "probability": 0.9},
+            {"end": 10.0, "text": "Bad phrase here", "probability": 0.9},
         ]
         result = {"segments": segments}
 
@@ -103,12 +102,25 @@ def test_post_process_phrases():
         assert [segment["text"] for segment in processed["segments"]] == ["Good text"]
 
 
+def test_post_process_drops_only_outros_nobody_took_that_long_to_say():
+    """Real lines with a stock phrase stay; an outro stretched over dialogue or music goes."""
+    real = [
+        (2.0, "Bye bye, Miss American Pie, he sang to her."),
+        (2.0, "Thanks for watching."),
+        (14.0, "À bientôt, Marie. N'oublie pas le médecin."),
+    ]
+    invented = [(18.1, "Thank you for watching—and I'll see you in the next video."), (10.0, "Abonați-vă la canal!")]
+    segments = [{"end": end, "text": text, "probability": 0.9} for end, text in real + invented]
+    processed = model_manager._post_process_results({"segments": segments}, "dummy")
+    assert [seg["text"] for seg in processed["segments"]] == [text for _, text in real]
+
+
 def test_post_process_drops_segments_left_without_text():
     """A filtered or empty segment leaves the result, words and all, instead of becoming an empty cue."""
     with mock.patch("modules.core.config.HALLUCINATION_PHRASES", ["bad phrase"]):
         segments = [
             {"start": 0.0, "end": 1.0, "text": "Kept", "probability": 0.9, "words": [{"word": "Kept"}]},
-            {"start": 1.0, "end": 2.0, "text": "Bad phrase", "probability": 0.9, "words": [{"word": "Bad"}]},
+            {"start": 1.0, "end": 12.0, "text": "Bad phrase", "probability": 0.9, "words": [{"word": "Bad"}]},
             {"start": 2.0, "end": 3.0, "text": "   ", "probability": 0.9},
             {"start": 3.0, "end": 4.0, "text": "Also kept", "probability": 0.9},
         ]
@@ -121,7 +133,7 @@ def test_post_process_drops_segments_left_without_text():
 def test_post_process_dropping_every_segment_leaves_an_empty_list():
     """When every segment is filtered the list is empty, so the writers fall back to their placeholder."""
     with mock.patch("modules.core.config.HALLUCINATION_PHRASES", ["you"]):
-        processed = model_manager._post_process_results({"segments": [{"text": "you", "probability": 0.9}]}, "dummy")
+        processed = model_manager._post_process_results({"segments": [{"end": 30.0, "text": "you", "probability": 0.9}]}, "dummy")
 
     assert processed["segments"] == []
 

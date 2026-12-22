@@ -2,6 +2,7 @@
 Post-processing filters for transcription outputs.
 """
 
+import functools
 import logging
 import re
 import zlib
@@ -13,6 +14,10 @@ logger = logging.getLogger(__name__)
 # Everything but letters, digits and spaces, removed before two segments are compared as repeats
 # ("hello-world" and "helloworld", "I'm" and "Im" compare equal).
 _WORD_CHARS = re.compile(r"[^\w\s]")
+
+# An outro ("Thanks for watching!") stretched over this many seconds was never said. The invented
+# ones mostly ran 10 to 30 s over dialogue and music, with speech under them; real ones take 1 to 3 s.
+_OUTRO_MAX_SEC = 10.0
 
 
 def post_process_results(result, _audio_path=None):
@@ -51,8 +56,8 @@ def _filter_segment(seg, text):
         _drop_segment_text(seg, "[Filter] Dropped segment due to low confidence (%.2f)", prob)
         return
 
-    if _contains_hallucination_phrase(text):
-        _drop_segment_text(seg, "[Filter] Dropped segment containing hallucination phrase")
+    if is_outro(seg) and _seconds(seg) >= _OUTRO_MAX_SEC:
+        _drop_segment_text(seg, "[Filter] Dropped a stock outro stretched over %.0f s", _seconds(seg), level=logging.INFO)
         return
 
     ratio = compression_ratio(text)
@@ -76,9 +81,32 @@ def _is_low_confidence(prob: float) -> bool:
     return prob < config.HALLUCINATION_SILENCE_THRESHOLD
 
 
-def _contains_hallucination_phrase(text: str) -> bool:
-    lowered = text.lower()
-    return any(phrase.lower() in lowered for phrase in config.HALLUCINATION_PHRASES)
+def is_outro(seg) -> bool:
+    """Whether ``HALLUCINATION_PHRASES`` make up at least half the segment's text.
+
+    People say these too, so it takes more than the words to drop one: no speech under it
+    (``speech_check``) or a length nobody would take to say it.
+    """
+    said = _spaced(seg.get("text") or "")
+    matches = _outro_pattern(tuple(config.HALLUCINATION_PHRASES)).finditer(said)
+    covered = {at for match in matches for at in range(*match.span(1))}
+    return len(covered) * 2 >= len(said) > 0
+
+
+@functools.lru_cache(maxsize=4)
+def _outro_pattern(phrases: tuple) -> re.Pattern:
+    """The longest phrase at each word, overlaps included ("please subscribe" "to my channel")."""
+    folded = sorted((_spaced(phrase) for phrase in phrases), key=len, reverse=True)
+    return re.compile(rf"\b(?=({'|'.join(folded)})\b)")
+
+
+def _spaced(text: str) -> str:
+    return " ".join(re.findall(r"\w+", text.lower()))
+
+
+def _seconds(seg) -> float:
+    start = float(seg.get("start") or 0.0)
+    return float(seg.get("end") or start) - start
 
 
 def _collapse_repeated_runs(segments):
