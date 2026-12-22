@@ -173,12 +173,17 @@ def _stream_to_file(url, target_file, expected_sha256, timeout=120):
                 os.remove(temp_path)
 
 
-def ensure_ct2_whisper(target_dir, model_id=WHISPER_ID):
-    """Ensure the CTranslate2 faster-whisper model exists in ``target_dir``."""
+def ensure_ct2_whisper(target_dir, model_id=WHISPER_ID, *, built_in=True):
+    """Ensure the CTranslate2 faster-whisper model exists in ``target_dir``.
+
+    A built-in repository is downloaded at its pinned revision, an operator's own ASR_MODEL
+    (``built_in=False``) at the latest one.
+    """
+    revision = config_model_paths.CT2_REVISIONS[model_id] if built_in else None
 
     def _download():
         faster_whisper = importlib.import_module("faster_whisper")
-        faster_whisper.download_model(model_id, output_dir=target_dir)
+        faster_whisper.download_model(model_id, output_dir=target_dir, revision=revision)
 
     return model_integrity.download_with_integrity_retry(
         download_fn=_download,
@@ -409,7 +414,7 @@ def _ct2_provisioner(config, engine: str):
     if repo_id == target_dir:
         # The default weights: large-v3, or large-v3-turbo on a CPU host (config_model_paths).
         return lambda: ensure_ct2_whisper(target_dir, getattr(config, "CT2_REPO_ID", WHISPER_ID))
-    return lambda: ensure_ct2_whisper(target_dir, repo_id)
+    return lambda: ensure_ct2_whisper(target_dir, repo_id, built_in=False)
 
 
 def _ct2_repo_id(config, engine: str) -> str:
