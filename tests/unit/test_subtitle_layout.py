@@ -36,8 +36,15 @@ def _defaults():
         SUBTITLE_MAX_CPS=20.0,
         SUBTITLE_MAX_DURATION=5.0,
         SUBTITLE_MIN_GAP=0.084,
+        SUBTITLE_READABILITY=frozenset(),
     ):
         yield
+
+
+@pytest.fixture(name="rule")
+def _rule(monkeypatch):
+    """Switches one rule of ``SUBTITLE_READABILITY`` on, and no other."""
+    return lambda name: monkeypatch.setattr(config_subtitles, "SUBTITLE_READABILITY", frozenset({name}))
 
 
 class TestCues:
@@ -226,6 +233,19 @@ class TestTimes:
         cues = _cues([{"start": 0.0, "end": 3.0, "text": "First line."}, {"start": 3.0, "end": 5.0, "text": "Second line."}])
         assert cues[0]["end"] == pytest.approx(3.0 - 0.084)
 
+    @pytest.mark.parametrize(
+        ("end", "following", "expected"),
+        [(2.0, 2.4, 2.316), (2.0, 2.7, 2.0), (4.8, 5.3, 4.8)],
+        ids=["short pause closed", "longer pause left", "past five seconds left"],
+    )
+    def test_a_short_pause_between_cues_is_closed(self, rule, end, following, expected):
+        """With ``pauses``, a pause of up to 0.5 s doesn't blank the screen, and the next start stays."""
+        segments = [{"start": 0.0, "end": end, "text": "First line."}, {"start": following, "end": 8.0, "text": "Second line."}]
+        assert _cues(segments)[0]["end"] == end
+        rule("pauses")
+        cues = _cues(segments)
+        assert (cues[0]["end"], cues[1]["start"]) == (pytest.approx(expected), following)
+
     def test_fast_cue_is_held_toward_the_reading_speed(self):
         """A cue faster than 20 characters per second is held longer."""
         text = "This line has sixty characters and it says so in the test"
@@ -376,6 +396,24 @@ class TestPromo:
             srt = subtitles.generate_srt({"segments": []}, default_layout=True)
         assert "[No dialogue detected]" in srt
         assert "00:00:03,000 --> 00:00:08,000" in srt
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [(None, set()), ("", set()), (" Pauses ,", {"pauses"}), ("pauses,pause", {"pauses"})],
+    ids=["unset", "empty", "spaces and capitals", "an unknown name"],
+)
+def test_the_readability_rules_are_named_in_a_list(monkeypatch, caplog, value, expected):
+    """None is on by default, and a name that isn't a rule is left out and named in the log."""
+    monkeypatch.delenv("SUBTITLE_READABILITY", raising=False)
+    if value is not None:
+        monkeypatch.setenv("SUBTITLE_READABILITY", value)
+    try:
+        assert importlib.reload(config_subtitles).SUBTITLE_READABILITY == expected
+    finally:
+        monkeypatch.undo()
+        importlib.reload(config_subtitles)
+    assert ("no rule pause." in caplog.text) == (value == "pauses,pause")
 
 
 def test_minimum_duration_is_kept_within_the_maximum(monkeypatch):

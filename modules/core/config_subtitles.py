@@ -8,9 +8,12 @@ only when the request sets no ``max_line_width``; a request that sets it gets ex
 layout it asked for, as before.
 """
 
+import logging
 import os
 
 from modules.core import config_paths
+
+logger = logging.getLogger(__name__)
 
 
 def _layout_words(raw: str):
@@ -21,6 +24,14 @@ def _layout_words(raw: str):
     if value in ("false", "0", "no"):
         return False
     return None
+
+
+def _readability(raw: str) -> frozenset[str]:
+    """The rules a comma-separated list names; a name that isn't one is left out with a warning."""
+    names = {name.strip().lower() for name in raw.split(",") if name.strip()}
+    if unknown := sorted(names.difference(READABILITY_RULES)):
+        logger.warning("[Subtitles] SUBTITLE_READABILITY has no rule %s. It takes: %s.", ", ".join(unknown), ", ".join(READABILITY_RULES))
+    return frozenset(names.intersection(READABILITY_RULES))
 
 
 #: Lay out SRT/VTT for requests without ``max_line_width``. Off restores one cue per segment.
@@ -50,6 +61,12 @@ SUBTITLE_MIN_GAP = config_paths.float_env("SUBTITLE_MIN_GAP", 0.084, minimum=0.0
 #: Earlier (before the INTEL word-lead correction, and with the segment start kept) words
 #: moved starts after a pause early, so this was off.
 SUBTITLE_LAYOUT_WORDS = _layout_words(os.environ.get("SUBTITLE_LAYOUT_WORDS", "auto"))
+
+#: The names ``SUBTITLE_READABILITY`` takes, each one rule of the default layout:
+#: ``pauses`` keeps a cue up over a pause of at most 0.5 s before the next one.
+READABILITY_RULES = ("pauses",)
+#: Which of those rules are on. None by default.
+SUBTITLE_READABILITY = _readability(os.environ.get("SUBTITLE_READABILITY", ""))
 
 #: A minimum above the maximum would be silently capped by it; keep the pair consistent.
 SUBTITLE_MIN_DURATION = min(SUBTITLE_MIN_DURATION, SUBTITLE_MAX_DURATION)
