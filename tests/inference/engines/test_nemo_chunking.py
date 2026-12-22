@@ -67,7 +67,7 @@ def test_plan_runs_vad_with_the_requests_settings():
             audio, clip_timestamps=None, vad_filter=True, vad_parameters={"threshold": 0.6, "min_silence_duration_ms": 900}, max_sec=20.0
         )
     assert spans == [(0.5, 2.0), (4.0, 9.0)]
-    vad.assert_called_once_with(audio, 0.6, 900, config.VAD_SPEECH_PAD_MS)
+    vad.assert_called_once_with(audio, 0.6, 900, config.VAD_SPEECH_PAD_MS, strict=True)
 
 
 def test_plan_without_vad_decodes_every_sample_in_bounded_pieces():
@@ -93,6 +93,16 @@ def test_no_speech_found_is_logged_and_decodes_nothing(caplog):
         spans = nemo_chunking.plan(speech(3.0), clip_timestamps=None, vad_filter=True, vad_parameters=None, max_sec=20.0)
     assert spans == []
     assert "found no speech" in caplog.text
+
+
+def test_a_failed_speech_scan_decodes_all_of_the_audio(caplog):
+    """The scan failing is not silence: every sample is decoded, in pieces the model accepts."""
+    broken = mock.Mock(side_effect=RuntimeError("detector down"))
+    with mock.patch.object(nemo_chunking.vad, "lazy_import_vad", return_value=(broken, mock.Mock(), None)):
+        spans = nemo_chunking.plan(speech(45.0), clip_timestamps=None, vad_filter=True, vad_parameters=None, max_sec=20.0)
+    assert (spans[0][0], spans[-1][1]) == (0.0, 45.0)
+    assert all(a[1] == b[0] for a, b in zip(spans, spans[1:])), "no sample is skipped"
+    assert "speech scan failed" in caplog.text
 
 
 def test_batches_keep_time_order():

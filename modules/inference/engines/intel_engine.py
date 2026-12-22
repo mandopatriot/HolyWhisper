@@ -5,6 +5,7 @@ import importlib
 import logging
 import os
 from argparse import Namespace
+from functools import partial
 from typing import Any, List, Optional, Tuple
 
 import numpy as np
@@ -301,7 +302,7 @@ class IntelWhisperEngine:
         """``(unpadded, padded)`` speech regions (see intel_timing), or ``(None, sentinel)`` on failure."""
         try:
             threshold, min_silence, pad = _vad_tuning(kwargs)
-            detect = vad.get_speech_timestamps
+            detect = partial(vad.get_speech_timestamps, strict=True)  # a failed scan is not "no speech"
             return intel_timing.speech_regions(detect, audio_data, threshold=threshold, min_silence_ms=min_silence, pad_ms=pad, extra=extra)
         except (RuntimeError, ValueError) as e:
             logger.warning("[Intel] VAD detection failed: %s", e)

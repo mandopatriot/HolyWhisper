@@ -189,6 +189,16 @@ class TestAPause:
         assert len(model.calls) == 1
         assert [seg["text"] for seg in results] == ["a"]
 
+    def test_a_scan_that_fails_after_the_pause_decodes_the_rest_of_the_file(self, monkeypatch):
+        """The scan failing is not "no speech left": what follows the pause is still decoded."""
+        model = _Model([_segment(0.0, 10.0, "a"), _segment(10.0, 12.0)], [_segment(11.0, 15.0, "b")])
+        pending = iter([True])
+        monkeypatch.setattr(resumable_decode.vad, "decode_audio", mock.Mock(side_effect=RuntimeError("no decoder")))
+        consume = _consume(lambda: next(pending, False), mock.Mock())
+        results, info = resumable_decode.decode(model, "f.wav", {"language": "en", "vad_filter": True}, None, consume=consume)
+        assert [seg["text"] for seg in results] == ["a", "b"]
+        assert model.calls[1]["clip_timestamps"] == [10.0, info.duration]
+
     def test_a_pause_right_after_the_first_segment_resumes_on_the_rest(self):
         """The segment in hand is kept; the span after it is asked for again."""
         model = _Model([_segment(0.0, 1.0, "a"), _segment(1.0, 2.0)], [_segment(1.0, 2.0, "b")])

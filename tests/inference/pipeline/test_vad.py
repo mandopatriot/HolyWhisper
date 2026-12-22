@@ -5,7 +5,8 @@ from unittest import mock
 import numpy as np
 import pytest
 
-from modules.inference.pipeline import vad
+from modules.inference.pipeline import language_detection_core, vad
+from modules.inference.runtime import gap_filling
 
 
 @pytest.fixture
@@ -217,3 +218,38 @@ def test_get_speech_timestamps_missing_dependencies():
     with mock.patch("modules.inference.pipeline.vad.lazy_import_vad", return_value=(None, None, None)):
         res = vad.get_speech_timestamps(np.zeros(16000))
         assert res == []
+
+
+class TestAStrictScan:
+    """A caller that decodes only what the scan found asks to hear about a failure."""
+
+    def test_a_detector_that_raises_is_reported_with_its_message(self, mock_vad_components):
+        """Without ``strict`` the same failure stays an empty list (test_vad_exception_handling)."""
+        mock_vad_components[0].side_effect = MemoryError("no room")
+        with pytest.raises(vad.SpeechScanError, match="no room"):
+            vad.get_speech_timestamps(np.zeros(16000), strict=True)
+
+    def test_a_missing_detector_is_reported(self):
+        """No faster-whisper means nothing was scanned."""
+        with mock.patch("modules.inference.pipeline.vad.lazy_import_vad", return_value=(None, None, None)):
+            with pytest.raises(vad.SpeechScanError):
+                vad.get_speech_timestamps(np.zeros(16000), strict=True)
+
+    def test_a_file_that_does_not_decode_is_reported(self):
+        """The path helper passes the wish on, for the read as well as the scan."""
+        with mock.patch("modules.inference.pipeline.vad.decode_audio", side_effect=OSError("gone")):
+            with pytest.raises(vad.SpeechScanError, match="gone"):
+                vad.get_speech_timestamps_from_path("dummy.wav", strict=True)
+
+    def test_silence_is_still_an_empty_list(self, mock_vad_components):
+        """No speech is an answer, not a failure."""
+        mock_vad_components[0].return_value = []
+        assert vad.get_speech_timestamps(np.zeros(16000), strict=True) == []
+
+
+def test_language_detection_and_gap_filling_read_a_failed_scan_as_before(mock_vad_components):
+    """Neither asks for a strict scan: a failure stays "no regions" for them."""
+    mock_vad_components[0].side_effect = RuntimeError("detector down")
+    mock_vad_components[2].return_value = np.zeros(16000)
+    assert language_detection_core._get_ld_speech_ts(np.zeros(16000)) == []
+    assert gap_filling._scan_speech("f.wav") == []
