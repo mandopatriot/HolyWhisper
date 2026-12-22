@@ -135,6 +135,7 @@ class IntelWhisperEngine:
     def __init__(self, model_path: str, device: str = "NPU"):
         self.device = device
         self.model_path = model_path
+        self.model_id = model_path
         self.word_lead = intel_words.lead_for(model_path)  # turbo's DTW leads by less than large-v3's
         self.pipeline = None
         self.greedy_penalty = config_intel.INTEL_REPETITION_PENALTY  # the request's, set per decode

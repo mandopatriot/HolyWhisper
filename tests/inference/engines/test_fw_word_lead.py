@@ -52,6 +52,7 @@ def _transcribe(word_timestamps):
     fake = types.SimpleNamespace(WhisperModel=mock.Mock(return_value=model))
     with mock.patch.dict("sys.modules", {"faster_whisper": fake}):
         engine = engine_factory.FasterWhisperEngine("Systran/faster-whisper-large-v3", device="cpu")
+    assert engine.model_id == "Systran/faster-whisper-large-v3"  # word_timing reports this model's lead
     found, _ = engine.transcribe("/tmp/a.wav", language="en", word_timestamps=word_timestamps)
     return [(round(s.start, 2), round(s.end, 2), [(round(w.start, 2), round(w.end, 2)) for w in s.words or []]) for s in found]
 
