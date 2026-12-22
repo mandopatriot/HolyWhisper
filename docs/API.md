@@ -72,7 +72,7 @@ Detect audio language with **High Priority**. All ingested audio is automaticall
 - Under hardware saturation, detect-language can preempt standard ASR work at cooperative checkpoints.
 - Priority synchronization waits remain indefinite under saturation and do not fail just because a scheduler timeout elapses; requests stay queued until handoff is available.
 
-**Parameters**: `audio_file` (upload) OR `local_path` (server path)
+**Parameters**: `audio_file` (upload) OR `local_path` (server path). `file` is another name for `audio_file`, and `video_file` and `encode` work as on [`/asr`](#post-asr).
 
 **Success Response (JSON)**:
 
@@ -83,6 +83,8 @@ Detect audio language with **High Priority**. All ingested audio is automaticall
 | `confidence` | float | 0.0 to 1.0 confidence score |
 | `segments_processed` | int | How many samples of the file were checked |
 | `voting_details` | dict | Weights for all detected candidates. Missing when the samples gave no clear answer and the file was checked in one piece |
+| `multilingual_suspected` | bool | `true` when the samples named more than one language. Missing when `voting_details` is |
+| `performance` | dict | Seconds spent: `inference_sec`, and with `voting_details` also `queue_sec`, `montage_sec` and `isolation_sec` |
 
 With no speech found, or a file FFmpeg can't read, the answer is `en` with a confidence of 0.0.
 
@@ -132,7 +134,7 @@ persistent temp), the preprocessing cache, the runtime fallback folders and the 
 The check runs on the resolved path, so a symlink from a media folder into one of them is refused
 too. Uploads the service saves itself are handled separately and aren't affected.
 
-**Parameters**, in the query or the form. The query wins when both have one:
+**Parameters**, in the query or the form. The query wins when both have one, except for `video_file`, where the form wins:
 
 | Param | Type | Default | Description |
 | ------- | ------ | --------- | ------------- |
@@ -142,7 +144,7 @@ too. Uploads the service saves itself are handled separately and aren't affected
 | `task` | string | `transcribe` | `transcribe` or `translate` |
 | `language` | string | auto | Source language, as a two-letter or three-letter code (`en`, `eng`), with or without a region (`en-US`). `source_lang` is accepted as an alias. With a code Whisper doesn't know, the language is detected. |
 | `force_transcription` | bool | config | For a film that switches language: transcribe the file's language and translate the other passages into English. Overrides `ASR_FORCE_TRANSCRIPTION` for this request. |
-| `output` | string | `srt` | `srt`, `vtt`, `txt`, `tsv`, or `json`. `response_format` is accepted as an alias (OpenAI-compatible clients send this name); its `text` and `verbose_json` values map to `txt` and `json` respectively. |
+| `output` | string | `srt` | `srt`, `vtt`, `txt`, `tsv`, or `json`. `response_format` is accepted as an alias (OpenAI-compatible clients send this name); its `text` and `verbose_json` values map to `txt` and `json` respectively. It wins when both are sent. On `/asr` any other value gives `srt`. |
 | `initial_prompt` | string | `INITIAL_PROMPT` | Context prompt to guide transcription. Without one the server's `INITIAL_PROMPT` applies, which is empty by default. `prompt` is accepted as an alias (the field name OpenAI SDKs send); `initial_prompt` takes precedence if both are provided. |
 | `vad_filter` | bool | `true` | Enable Voice Activity Detection filtering. On `INTEL-WHISPER`, segment times are corrected only when this is on, `INTEL_SEGMENT_TIMING` is on (the default), and VAD succeeded; otherwise they are the decoder's own. |
 | `word_timestamps` | bool | `false` | Include word-level timestamps. On `INTEL-WHISPER` this needs `INTEL_WORD_TIMESTAMPS=true` on the server; without it the response carries segment timings only. A JSON answer that carries words also has a top-level `word_timing` naming how the word times were made: `dtw` (Whisper's cross-attention alignment: `INTEL-WHISPER`, `FASTER-WHISPER`, and the Whisper companion that takes the `PARAKEET` requests its own model can't), `asr` (the model's own token timestamps: `PARAKEET` on its own model) or `mixed` (a `PARAKEET` answer whose language runs went to both its own model and the companion; each segment with words then has its own `word_timing`, `dtw` or `asr`). DTW word times run early by a steady amount (about 0.17 s). An answer with DTW words from `INTEL-WHISPER` or `FASTER-WHISPER` (the companion included) also has `word_lead_corrected_sec`: the lead already added back to its word times (`INTEL_WORD_LEAD_SEC` or `FW_WORD_LEAD_SEC`, else the model's own, the most any word moved, since a word near the end of its audio moves less; `0` when that correction is off), so a client that corrects word times itself doesn't do it twice. A client correcting DTW words adds `max(0, 0.17 - word_lead_corrected_sec)` when `word_timing` is `dtw` or absent (absent means a server without the field; those are DTW), treating a missing `word_lead_corrected_sec` as 0, and nothing for `asr`; for `mixed` it goes by each segment's `word_timing`. |
@@ -150,7 +152,7 @@ too. Uploads the service saves itself are handled separately and aren't affected
 | `max_line_width` | int | - | Max characters per subtitle line. When omitted, `/asr` lays SRT/VTT out itself (42 characters, 2 lines, see below) |
 | `max_line_count` | int | - | Max lines per subtitle block |
 | `clean_audio` | bool | - | Enable/disable vocal isolation. Canonical parameter: overrides `vocal_separation` and `enable_vocal_separation`. If omitted, falls back to `ENABLE_VOCAL_SEPARATION`. |
-| `selective_isolation` | float | - | 0–1: on a request that isolates vocals, isolate only the stretches where the sound tagger hears music at or above this probability; `0` isolates the whole file. Overrides `SELECTIVE_ISOLATION_MUSIC` for this request. Unreadable values are ignored. |
+| `selective_isolation` | float | - | 0–1: on a request that isolates vocals, isolate only the stretches where the sound tagger hears music at or above this probability; `0` isolates the whole file. Overrides `SELECTIVE_ISOLATION_MUSIC` for this request. A number below 0 counts as 0 and one above 1 as 1. Unreadable values are ignored. |
 | `sung_lines` | string | - | `auto`, `always` or `never`: this request's handling of sung lines, in place of the server's `SUNG_LINES`. With `auto`, a request that isolates vocals (`clean_audio=true`, or `clean_audio` left out on a server with `ENABLE_VOCAL_SEPARATION=true`) and is at least `SUNG_LINES_MIN_AUDIO_SEC` long gets every sung line flagged (on a server with `SUNG_LINES_DROP_BACKGROUND=true`: scene singing flagged, background songs dropped, and some unmatched lines kept unflagged by the speech and short-run guards), and any other request is left as decoded; `always` flags every sung line and drops nothing. In a JSON answer, a kept sung segment carries `sung: true`, and `scene: true` when its voice matched one of the file's dialogue speakers (only with `SUNG_LINES_DROP_BACKGROUND=true`); the text stays plain. SRT, VTT, TXT and TSV write it between music notes (`♪ … ♪`) unless `SUNG_LINES_MARKS=false`. Any other value is ignored. |
 | `encode` | bool | `true` | When `false`, the input is treated as raw 16 kHz mono s16le PCM (Bazarr compatibility); FFmpeg still runs, using the raw-PCM input flags instead of format auto-detection |
 
@@ -266,8 +268,9 @@ The transcription and language-detection routes (`/asr`, `/v1/audio/*`, `/detect
 | status | when | message |
 | --- | --- | --- |
 | `400` | something the caller can fix, such as an empty upload, a path the server can't read, or `task=translate` on a server that can't translate; transcription and language detection only | what to fix |
-| `404` | a file is missing (`FileNotFoundError`), usually the one the request named | `Not found (error id 1a2b3c4d)` |
+| `404` | a file the server needs is missing (`FileNotFoundError`). A path in the request that isn't there, with no upload beside it, answers `400` | `Not found (error id 1a2b3c4d)` |
 | `500` | anything else | `Service error (error id 1a2b3c4d)` |
+| `503` | the engine isn't initialised, or the film's folder gave a read error or didn't answer for 30 seconds; transcription and language detection only | what happened; in plain text from language detection when the engine isn't initialised |
 
 Since 2026-12-15, `404` and `500` bodies carry no exception text: it could name internal paths. The 8-character error id appears in the service log: a `500` at ERROR with the full exception and traceback; a `404`, a client-side condition, at WARNING with the exception (its traceback at DEBUG). Quote it when reporting a problem. Before that change, those bodies were `Service Error: <exception>` and the bare exception text.
 
@@ -348,8 +351,10 @@ View the settings, or change how long telemetry and logs are kept. A change last
 
 | Field | Type | Description |
 | :--- | :--- | :--- |
-| `telemetry_retention_hours` | int | Telemetry history retention |
-| `log_retention_days` | int | Log file retention period |
+| `telemetry_retention_hours` | int | Telemetry history retention, 1–720 hours |
+| `log_retention_days` | int | Log file retention period, 1–90 days |
+
+A value outside its range, an empty body or one that isn't a JSON object answers `400`, and nothing in it is applied.
 
 The model and the device are fixed at start. A request with `ASR_MODEL` or `ASR_DEVICE` answers `400`, and nothing in it is applied. Set them in the container's environment and restart it.
 
