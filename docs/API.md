@@ -140,7 +140,7 @@ too. Uploads the service saves itself are handled separately and aren't affected
 | `local_path` | string | - | Server file path (faster) |
 | `video_file` | string | - | Server file path, used when `local_path` can't be read |
 | `task` | string | `transcribe` | `transcribe` or `translate` |
-| `language` | string | auto | Source language (`en`, `es`, etc.). `source_lang` is accepted as an alias. An unknown code means auto-detect. |
+| `language` | string | auto | Source language, as a two-letter or three-letter code (`en`, `eng`), with or without a region (`en-US`). `source_lang` is accepted as an alias. With a code Whisper doesn't know, the language is detected. |
 | `force_transcription` | bool | config | For a film that switches language: transcribe the file's language and translate the other passages into English. Overrides `ASR_FORCE_TRANSCRIPTION` for this request. |
 | `output` | string | `srt` | `srt`, `vtt`, `txt`, `tsv`, or `json`. `response_format` is accepted as an alias (OpenAI-compatible clients send this name); its `text` and `verbose_json` values map to `txt` and `json` respectively. |
 | `initial_prompt` | string | `INITIAL_PROMPT` | Context prompt to guide transcription. Without one the server's `INITIAL_PROMPT` applies, which is empty by default. `prompt` is accepted as an alias (the field name OpenAI SDKs send); `initial_prompt` takes precedence if both are provided. |
