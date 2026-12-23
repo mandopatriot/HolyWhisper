@@ -129,10 +129,16 @@ def _build_task_context(filename: str, step_info) -> str:
 class IgnoreSpecificWarnings(logging.Filter):
     """
     Custom logging filter to suppress known noisy warnings from AI backends.
+
+    Never a line of our own: those can quote a request, and a request must not keep itself out of the log.
     """
+
+    _OURS = ("modules", "holywhisper", "__main__", "Bootstrap")
 
     def filter(self, record):
         """Return False to suppress specific warning messages, True otherwise."""
+        if str(record.name).split(".", 1)[0] in self._OURS:
+            return True
         msg = record.getMessage().lower()
 
         # Suppress common but non-critical AI backend messages
