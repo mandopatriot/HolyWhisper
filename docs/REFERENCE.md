@@ -467,7 +467,7 @@ The service is highly tunable via environment variables in `docker-compose.yml`.
 | `ENABLE_LD_PREPROCESSING` | `true` | Toggles UVR background removal engine for language detection. |
 | `LD_VAD_THRESHOLD` | `0.3` | Aggressiveness of VAD during language identification (0.0 to 1.0, not checked). |
 | `SMART_SAMPLING_SEARCH` | `false` | Enables localized entropy-based signal searching in sparse audio. |
-| `MAX_CUDA_UNITS` | `1` | Max NVIDIA GPUs to utilize (supports `ALL`, `AUTO`; `0` uses none). |
+| `MAX_CUDA_UNITS` | `1` | Max NVIDIA GPUs to utilize (supports `ALL`, `AUTO`; `0` uses none). Each card after the first has its own worker processes for transcription and vocal isolation, which take more memory. |
 | `MAX_GPU_UNITS` | `1` | Max Intel GPUs to utilize (supports `ALL`, `AUTO`; `0` uses none). |
 | `MAX_NPU_UNITS` | `1` | Max Intel NPUs to utilize (supports `ALL`, `AUTO`; `0` uses none). |
 | `MAX_CPU_UNITS` | `1` | Max concurrent CPU scheduler units (supports `ALL`, `AUTO`). Caps CPU fallbacks, including AMD hosts. |

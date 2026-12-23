@@ -5,6 +5,7 @@ import logging
 
 from modules.core import config, engine_registry
 from modules.core import utils as core_utils
+from modules.inference.engines import worker_runtime
 from modules.inference.engines.base import BaseASREngine
 from modules.inference.engines.faster_whisper_engine import FasterWhisperEngine
 
@@ -79,7 +80,7 @@ def _create_faster_whisper_engine(model_id: str, unit: dict) -> FasterWhisperEng
     return FasterWhisperEngine(
         model_id,
         device=target_device,
-        device_index=unit.get("index", 0),
+        device_index=worker_runtime.card_number(unit),
         compute_type=compute_type,
         cpu_threads=config.ASR_THREADS,
         download_root=config.OV_CACHE_DIR,
