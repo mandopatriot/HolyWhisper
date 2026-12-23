@@ -72,6 +72,31 @@ def fixture_card(monkeypatch):
     return preprocessing.PreprocessingManager(CARD)
 
 
+@pytest.mark.parametrize("unit", [CARD, {"id": "GPU.0", "type": "GPU", "name": "Intel"}], ids=["NVIDIA", "Intel"])
+def test_the_next_job_is_back_on_the_card(monkeypatch, unit):
+    """The card was full when the model was loaded. That job isolates on the CPU, and its model isn't kept for the jobs after it."""
+    provider = {"CUDA": "CUDA", "GPU": "OpenVINO"}[unit["type"]]
+    _install(monkeypatch, providers=(f"{provider}ExecutionProvider", "CPUExecutionProvider"))
+    manager = preprocessing.PreprocessingManager(unit)
+    monkeypatch.setenv(failing_separator.SETTING, f"onnxruntime load {provider}")
+    manager.preprocess_audio("film.wav", force=True)
+    assert failing_separator.RAN[-2:] == [("load", "CPU"), ("separation", "CPU")]
+    monkeypatch.setenv(failing_separator.SETTING, "no no no")
+    failing_separator.RAN.clear()
+    manager.preprocess_audio("film.wav", force=True)
+    manager.preprocess_audio("film.wav", force=True)
+    assert failing_separator.RAN == [("load", provider), ("separation", provider), ("separation", provider)]
+
+
+def test_a_card_that_onnxruntime_has_no_provider_for_keeps_its_model(monkeypatch):
+    """The CPU is all there is for it, so nothing is loaded again for each job."""
+    _install(monkeypatch)
+    manager = preprocessing.PreprocessingManager(CARD)
+    manager.preprocess_audio("film.wav", force=True)
+    manager.preprocess_audio("film.wav", force=True)
+    assert failing_separator.RAN == [("load", "CPU"), ("separation", "CPU"), ("separation", "CPU")]
+
+
 def test_a_full_card_gets_the_cpu_try(card, monkeypatch):
     """onnxruntime says so with its own Fail. The CPU separates the file, as after any RuntimeError."""
     monkeypatch.setenv(failing_separator.SETTING, "onnxruntime separation CUDA")

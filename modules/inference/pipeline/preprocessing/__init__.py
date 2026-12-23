@@ -268,6 +268,8 @@ class PreprocessingManager:
     Orchestrates audio cleaning models (UVR/MDX-NET) for a specific hardware unit.
     """
 
+    _loaded_elsewhere = False  # the model didn't load on the unit's own provider, so the CPU has it for this job
+
     def unload_model(self):
         """Release the ONNX session and clear RAM."""
         if self.separator:
@@ -405,13 +407,14 @@ class PreprocessingManager:
 
     def _load_separator_model(self, separator):
         seen_before = onnx_session_watch.sessions_seen()
+        own_provider = getattr(separator, "onnx_execution_provider", None)
         try:
             if openvino_resolver.is_openvino_target(self._device_type):
                 self._load_separator_model_openvino_serialized(separator)
             else:
                 self._load_separator_model_default(separator)
             mdx_batching.finish_load(getattr(separator, "model_instance", None), seen_before)
-            return
+            self._loaded_elsewhere = getattr(separator, "onnx_execution_provider", None) != own_provider
         except Exception:
             self.separator = None
             raise
@@ -516,6 +519,9 @@ class PreprocessingManager:
             return self._run_preprocess_pipeline(audio_path, yield_cb=yield_cb, stage=stage)
         except (AttributeError, ImportError, MemoryError, OSError, RuntimeError, TypeError, ValueError) as e:
             return self._handle_preprocess_error(audio_path, yield_cb, e, stage=stage)
+        finally:
+            if self._loaded_elsewhere:  # not kept, or one full moment would have the unit isolate on the CPU from then on
+                self.unload_model()
 
     def _handle_preprocess_error(self, audio_path, yield_cb, error: Exception, stage=_DEFAULT_STAGE):
         _run_optional_yield_impl(yield_cb)  # a cancelled job ends here: its folder may be gone, which is no fault of the device
