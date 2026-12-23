@@ -153,16 +153,20 @@ Lines in silence stay at 6 and orphan text falls from 20 to 13. Deletions fall b
 
 ### Initial Prompt
 
-`INITIAL_PROMPT` gives the decoder context, such as names it would otherwise misspell. It is empty by default:
+`INITIAL_PROMPT` gives the decoder context for the beginning of the audio. It is empty by default:
 
 ```yaml
 environment:
-  - INITIAL_PROMPT=Aoife, Siobhan, Niamh, Taoiseach.
+  - INITIAL_PROMPT=Notes from the cardiology ward. Tachycardia, stent, troponin.
 
 ```
 
-It applies to every request that brings no prompt of its own, on every film, so keep it to what fits all of them and write it in the
-language of your films. A request's own `initial_prompt` replaces it. Speech in a language other than the file's is decoded without it.
+**It only guides 30 seconds at a time:** with `FASTER-WHISPER` the first 30 seconds of a file, with `INTEL-WHISPER` the first 30 seconds of
+each part the audio is decoded in (`INTEL_ASR_CHUNK_DURATION`, five minutes by default). So it helps with short recordings on one subject.
+It doesn't get a film's names right, because most of the film is decoded without it.
+
+It applies to every request that brings no prompt of its own, so keep it to what fits all of them and write it in the
+language of your files. A request's own `initial_prompt` replaces it. Speech in a language other than the file's is decoded without it.
 
 ### VAD Filter
 
