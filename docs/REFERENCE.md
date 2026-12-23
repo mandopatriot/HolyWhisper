@@ -336,7 +336,7 @@ The service is highly tunable via environment variables in `docker-compose.yml`.
 | `ASR_BEAM_SIZE` | `5` | Decoding beam width (Search depth). |
 | `DEBUG` | `false` | Enables verbose stack traces and debug logging. |
 | **Transcription Tuning** | | |
-| `INITIAL_PROMPT` | *(empty)* | Context prompt for every request that brings none of its own, on `INTEL-WHISPER` and `FASTER-WHISPER`. `PARAKEET`'s own model takes no prompt; its Whisper companion does. |
+| `INITIAL_PROMPT` | *(empty)* | Context prompt for every request that brings none of its own, on `INTEL-WHISPER` and `FASTER-WHISPER`. It only guides the first 30 seconds of a file on `FASTER-WHISPER`, and the first 30 seconds of each part of `INTEL_ASR_CHUNK_DURATION` on `INTEL-WHISPER` ([TUNING.md](TUNING.md#initial-prompt)). `PARAKEET`'s own model takes no prompt; its Whisper companion does. |
 | `VERIFY_RUNTIME` | `true` | Prove the NPU can execute before reporting it. It builds a Whisper pipeline happily and then fails every request, so this runs one warmup inference at startup and falls ASR back to the CPU when it fails. Set `false` only to skip that check -- an `ASR_DEVICE=NPU` host then serves 500s while the banner names a device nothing ran on. |
 | `MODEL_IDLE_TIMEOUT` | `300` | Seconds to keep models loaded after the last task. `0` turns the timer off. Models then stay loaded, unless `AGGRESSIVE_OFFLOAD=true`. |
 | `INTEL_ASR_CHUNK_DURATION` | `300` | Chunk duration in whole seconds for Intel Whisper transcription. Anything else, or below 1, means 300. |
