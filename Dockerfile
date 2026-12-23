@@ -235,6 +235,9 @@ RUN --mount=type=cache,target=/root/.cache \
   python3 -m pip install --no-cache-dir "onnxruntime~=1.27.0" --target /out/cpu --no-dependencies && \
   python3 -m pip install --no-cache-dir "onnxruntime-gpu~=1.29.0" --target /out/nvidia --no-dependencies && \
   python3 -m pip install --no-cache-dir "onnxruntime-openvino~=1.24.0" --target /out/intel --no-dependencies && \
+  # onnxruntime-openvino holds OpenVINO's libraries three times (~66MB too much). The intel image gets them
+  # once, the NVIDIA images take /out/intel as it is for now.
+  cp -a /out/intel /out/intel-once && /usr/local/build/drop_library_copies.sh /out/intel-once/onnxruntime/capi && \
   { find /out -type d -name __pycache__ -prune -exec rm -rf {} + 2>/dev/null || true; }
 # The `|| true` is braced around the find alone. Unbraced it applied to the whole && chain,
 # because `||` binds looser than `&&`: a failed onnxruntime install then produced a
@@ -291,7 +294,7 @@ ENV WHISPER_IMAGE_EDITION=intel
 # separation. Each can be set otherwise at run time.
 ENV ASR_ENGINE=INTEL-WHISPER ASR_DEVICE=AUTO INTEL_WORD_TIMESTAMPS=true ENABLE_VOCAL_SEPARATION=true
 COPY --from=ort-builder /out/cpu /app/libs/cpu
-COPY --from=ort-builder /out/intel /app/libs/intel
+COPY --from=ort-builder /out/intel-once /app/libs/intel
 USER root
 RUN /usr/local/build/strip_build_artifacts.sh && /usr/local/build/verify_mdx_without_diffq.sh \
   && /usr/local/build/verify_no_openvino_telemetry.sh \
