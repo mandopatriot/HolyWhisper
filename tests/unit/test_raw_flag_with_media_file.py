@@ -34,6 +34,7 @@ async def _flags_after_upload(monkeypatch, tmp_path, content: bytes, params: dic
     "start",
     [
         b"RIFF\x24\x08\x00\x00WAVEfmt ",
+        b"RIFF\x24\x08\x00\x00AVI LIST",
         b"\x1a\x45\xdf\xa3\x01\x00\x00\x00\x00\x00\x00\x23",
         b"OggS\x00\x02\x00\x00\x00\x00\x00\x00",
         b"fLaC\x00\x00\x00\x22\x10\x00\x10\x00",
@@ -53,7 +54,7 @@ async def test_a_media_file_is_not_read_as_raw_sound(monkeypatch, tmp_path, star
         b"",
         b"\x00" * 12,
         b"\xff\xfb\x90\x64" + b"\x00" * 8,
-        b"RIFF\x24\x08\x00\x00AVI LIST",
+        b"RIFF\x24\x08\x00\x00CDXA",
         b"ID3\x00\x00\x00\x00\x00",
         b"\x01\x00OggS",
     ],
