@@ -47,8 +47,8 @@ SAMPLE_RATE = 16000
 #: How far before the detector's unpadded speech start a corrected segment starts.
 START_LEAD_SEC = 0.3
 
-#: A corrected start stays this far inside its first word, so it never passes it. Word times
-#: run a little early (DTW), the detector a little late; capping there measured best.
+#: A corrected start may cut into its first word, but stops this far before the word's end. Word
+#: times run a little early (DTW), the detector a little late; capping there measured best.
 FIRST_WORD_KEEP_SEC = 0.05
 
 #: A correction that would leave a segment shorter than this is not made.
