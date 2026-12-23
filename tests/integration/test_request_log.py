@@ -1,5 +1,6 @@
 """The log has one pair of lines per request, written by the app, on the server as it really runs."""
 
+import base64
 import http.client
 import io
 import logging
@@ -13,7 +14,8 @@ import holywhisper
 from modules.api.support import clean_stop
 from modules.core import logging_setup
 
-_UPGRADE = {"Connection": "Upgrade", "Upgrade": "websocket", "Sec-WebSocket-Version": "13", "Sec-WebSocket-Key": "MDEyMzQ1Njc4OWFiY2RlZg=="}
+_KEY = base64.b64encode(bytes(16)).decode()
+_UPGRADE = {"Connection": "Upgrade", "Upgrade": "websocket", "Sec-WebSocket-Version": "13", "Sec-WebSocket-Key": _KEY}
 
 
 @pytest.fixture(name="ask")
