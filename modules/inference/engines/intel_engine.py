@@ -217,30 +217,30 @@ class IntelWhisperEngine:
         return True
 
     def _maybe_retry_pipeline(self, model_path: str, device: str) -> bool:
-        if not self._restore_corrupted_model(model_path):
+        if not self._restore_model(model_path):
             return False
         try:
             self._load_pipeline(model_path, device)
             return True
         except (RuntimeError, ValueError, ImportError, OSError) as retry_error:
-            logger.exception("[Intel] Retry after corrupted-model purge failed: %s", retry_error)
+            logger.exception("[Intel] Retry with the model fetched again failed: %s", retry_error)
         return False
 
     @staticmethod
-    def _restore_corrupted_model(model_path: str) -> bool:
-        """Purge a corrupted OpenVINO directory and fetch the IR again. False if it cannot.
+    def _restore_model(model_path: str) -> bool:
+        """Fetch the IR when its directory is missing, or corrupted and purged first. False if it cannot.
 
-        Purging deletes the directory, so a retry that skipped the re-provision could only
-        fail with "path does not exist" -- a bounded retry guaranteed to spend an attempt and
-        bury the real initialization error under a less informative one.
+        It's missing when the downloads at the start failed, on a first start without network. Purging deletes the
+        directory, so a retry that skipped the re-provision could only fail with "path does not exist" -- a bounded
+        retry guaranteed to spend an attempt and bury the real initialization error under a less informative one.
         """
-        if not os.path.isdir(model_path) or model_integrity.verify_openvino_model_dir(model_path):
+        if model_integrity.verify_openvino_model_dir(model_path):
             return False
         if not model_integrity.purge_corrupted_path(model_path, description=f"OpenVINO model ({model_path})"):
             return False
         if model_provisioning.ensure_openvino_whisper(model_path):
             return True
-        logger.error("[Intel] Could not re-provision the OpenVINO IR after purging %s.", model_path)
+        logger.error("[Intel] Could not provision the OpenVINO IR in %s.", model_path)
         return False
 
     def _load_pipeline(self, model_path: str, device: str):
