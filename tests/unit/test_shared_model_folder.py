@@ -142,6 +142,17 @@ def test_a_container_with_another_user_can_lock_too(tmp_path):
         os.umask(before)
 
 
+def test_a_link_in_the_lock_files_place_opens_nothing(tmp_path):
+    """Others may write to the folder, and a link to a private file would have made that one writable for everybody."""
+    private = tmp_path / "private"
+    private.write_text("mine", encoding="utf-8")
+    private.chmod(0o600)
+    (tmp_path / ".whisper.lock").symlink_to(private)
+    with download_lock.held(tmp_path / "whisper"):
+        assert stat.S_IMODE(private.stat().st_mode) == 0o600
+    assert private.read_text(encoding="utf-8") == "mine"
+
+
 def test_a_lock_file_that_can_t_be_made_doesn_t_stop_the_download(tmp_path, monkeypatch):
     """Its place is a folder here, which no open() turns into a file."""
     (tmp_path / ".whisper.lock").mkdir()
