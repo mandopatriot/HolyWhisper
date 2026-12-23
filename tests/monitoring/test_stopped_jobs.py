@@ -104,11 +104,12 @@ def test_a_stop_that_comes_while_the_file_is_deleted_loses_nothing(history, monk
 
 
 def test_the_first_job_ever_can_be_one_that_a_stop_cut_off(history, monkeypatch):
-    """There's no history file then. The next save makes it, with both jobs."""
+    """There's no history file then. The next start shows the job, and the next save makes the file, with both jobs."""
     history.unlink()
     stopping.REQUESTED.set()
     history_manager.log_completed_task(_job("cut off"))
     _restart(monkeypatch)
+    assert _shown() == ["cut off"]
     history_manager.log_completed_task(_job("next"))
     assert _saved(history) == ["next", "cut off"]
 
