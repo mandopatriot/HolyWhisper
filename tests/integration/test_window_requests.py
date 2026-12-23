@@ -9,16 +9,19 @@ import subprocess
 import threading
 import time
 import wave
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 from urllib.parse import urlencode
 
+import numpy as np
 import pytest
 
 from modules.api.support import film_window, local_path
 from modules.core import config, process_exec, utils
 from modules.inference import scheduler
+from modules.inference.pipeline import language_detection, vad
 from modules.inference.runtime import model_manager
 from tests.conftest import create_app
 from tests.polling_helpers import poll_until
@@ -121,6 +124,109 @@ def test_a_request_without_a_window_gives_the_same_bytes_as_before(server, media
     assert (answer.status_code, answer.data) == (200, SRT)
     assert set(answer.headers) == {"content-length", "content-type", "content-disposition"}
     assert all(10 <= seconds < 10.1 for seconds in server.heard)
+
+
+@pytest.fixture(name="two_tones")
+def fixture_two_tones(media, monkeypatch):
+    """A film whose first track has a deep tone and whose second has a high one, and an engine that takes them for languages.
+
+    The film's samples are put together for real. The step from there to the engine needs packages the test image lacks.
+    """
+    film = media / "Tones.mkv"
+    tones = [part for pitch in (300, 1200) for part in ("-f", "lavfi", "-i", f"sine={pitch}:duration=10")]
+    subprocess.run(["ffmpeg", "-loglevel", "error", *tones, "-map", "0:a", "-map", "1:a", "-c:a", "flac", film], check=True)
+
+    def _detect(_model, path, _samples):
+        with wave.open(path, "rb") as wav:
+            sound = np.frombuffer(wav.readframes(wav.getnframes()), "<i2")[:: wav.getnchannels()]
+            sound = np.trim_zeros(sound)  # the sample is filled up to 30 s
+            pitch = np.count_nonzero(np.diff(np.signbit(sound))) * wav.getframerate() / len(sound) / 2
+        language = "de" if pitch < 600 else "fr"
+        return [{"confidence": 0.9, "all_probabilities": {language: 0.9}}]
+
+    monkeypatch.setattr(config, "ENABLE_LD_PREPROCESSING", False)
+    monkeypatch.setattr(model_manager, "run_batch_language_detection_direct", _detect)
+    return film
+
+
+@pytest.mark.parametrize("route", ["/detect-language", "/detectlang"])
+def test_the_language_of_a_window_is_the_wanted_tracks(server, two_tones, route):
+    """The answer names the window like a transcription's, and the job is the window's."""
+    window = WINDOW | {"file_size": two_tones.stat().st_size}
+    with mock.patch.object(model_manager, "update_task_metadata", wraps=model_manager.update_task_metadata) as noted:
+        answer = server.ask(two_tones, route, **WINDOW)
+    assert (answer.status_code, answer.json()["detected_language"], answer.json()["window"]) == (200, "fr", window)
+    assert answer.headers["x-window"] == json.dumps(window)
+    assert server.ask(two_tones, route, **WINDOW | {"audio_stream": 0}).json()["detected_language"] == "de"
+    assert {call.kwargs["video_duration"] for call in noted.call_args_list if "video_duration" in call.kwargs} == {2.5}
+    assert not list(server.temp.iterdir())
+
+
+def test_a_window_without_speech_is_named_too(server, media, monkeypatch):
+    """The answer is still one for this window."""
+    monkeypatch.setattr(config, "ENABLE_LD_PREPROCESSING", False)
+    monkeypatch.setattr(vad, "get_speech_timestamps", lambda *_, **__: [])
+    answer = server.ask(media / "Film é.mkv", "/detect-language", **WINDOW).json()
+    assert (answer["detected_language"], answer["confidence"]) == ("en", 0.0)
+    assert answer["window"] == WINDOW | {"file_size": (media / "Film é.mkv").stat().st_size}
+
+
+def test_a_detection_that_fails_names_no_window(server, two_tones, monkeypatch):
+    """The window was read, but there is no answer for it."""
+    monkeypatch.setattr(language_detection, "run_voting_detection", mock.Mock(side_effect=RuntimeError("broken")))
+    answer = server.ask(two_tones, "/detect-language", **WINDOW)
+    assert (answer.status_code, set(answer.json())) == (500, {"error"})
+    assert "x-window" not in answer.headers
+
+
+@pytest.mark.parametrize("query", [{}, {"audio_stream": "1"}, {"audio_stream": "x"}])
+def test_a_detection_without_a_window_is_the_whole_films(server, two_tones, query):
+    """As before: audio_stream alone asks for no window, and the answer has nothing about one."""
+    answer = server.ask(two_tones, "/detect-language", **query)
+    assert (answer.status_code, answer.json()["detected_language"], "window" in answer.json()) == (200, "de", False)
+    assert set(answer.headers) == {"content-length", "content-type"}
+
+
+def test_detections_of_two_tracks_never_share_an_answer(server, two_tones, monkeypatch):
+    """Requests for one film that come together share a run. Two windows don't: each waits here until both are being worked on."""
+    both, run = threading.Barrier(2), language_detection.run_voting_detection
+
+    def _together(*args):
+        both.wait(20)
+        return run(*args)
+
+    monkeypatch.setattr(config, "ENABLE_LD_REQUEST_COALESCING", True)
+    monkeypatch.setattr(language_detection, "run_voting_detection", _together)
+    with ThreadPoolExecutor() as pool:
+        asked = [pool.submit(server.ask, two_tones, "/detect-language", **WINDOW | {"audio_stream": track}) for track in (0, 1)]
+    assert [answer.result().json()["detected_language"] for answer in asked] == ["de", "fr"]
+
+
+@pytest.mark.parametrize(
+    ("query", "refusal"),
+    [
+        ({"local_path": "gone.mkv"}, (404, UNREADABLE)),
+        ({"start_ms": "x"}, (400, {"error": "start_ms must be a whole number, 0 or more."})),
+        ({"audio_stream": 2}, (422, {"error": "The film has no audio track 2."})),
+    ],
+)
+def test_a_detection_refuses_a_window_as_a_transcription_does(server, media, query, refusal):
+    """With the reason, and never with the language of the upload next to it."""
+    params = {"local_path": str(media / "Film é.mkv")} | WINDOW | query
+    for route in ("/asr", "/detect-language"):
+        form = {"audio_file": (io.BytesIO((media / "Film é.mkv").read_bytes()), "Film.mkv")}
+        answer = server.client.post(route, params=params, data=form)
+        assert (answer.status_code, answer.json()) == refusal
+        assert "x-window" not in answer.headers
+
+
+@pytest.mark.usefixtures("disk")
+def test_a_detection_gives_up_a_folder_that_hangs(server, media, monkeypatch):
+    """The reason tells the client to come back later."""
+    monkeypatch.setattr(film_window.os.path, "isfile", lambda _: True)
+    os.mkfifo(media / "pipe.mkv")
+    answer = server.ask(media / "pipe.mkv", "/detect-language", **WINDOW)
+    assert (answer.status_code, answer.json()) == (404, NOT_ANSWERING)
 
 
 def test_a_window_never_falls_back_to_an_upload_or_video_file(server, media):
@@ -418,7 +524,8 @@ def test_a_film_ffmpeg_cannot_cut_is_refused(server, media, monkeypatch):
     assert not list(server.temp.iterdir())
 
 
-def test_a_full_temp_folder_is_not_the_films_fault(server, media, monkeypatch):
+@pytest.mark.parametrize("route", ["/asr", "/detect-language"])
+def test_a_full_temp_folder_is_not_the_films_fault(server, media, monkeypatch, route):
     """ffmpeg writes to a device that is always full. A 400 would tell the client to give the film up."""
 
     def _full(path):
@@ -427,7 +534,7 @@ def test_a_full_temp_folder_is_not_the_films_fault(server, media, monkeypatch):
         return path
 
     monkeypatch.setattr(film_window.utils, "track_file", _full)
-    answer = server.ask(media / "Film é.mkv", **WINDOW)
+    answer = server.ask(media / "Film é.mkv", route, **WINDOW)
     assert (answer.status_code, answer.json()) == (503, {"error": "The server's temp folder is full.", "reason": "no_temp_space"})
     assert (server.heard, list(server.temp.iterdir())) == ([], [])
 
