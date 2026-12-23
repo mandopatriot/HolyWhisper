@@ -8,6 +8,7 @@ parted from it. A token that follows the one before it without a space is a :cla
 import functools
 import re
 import unicodedata
+from collections.abc import Callable
 from itertools import accumulate, pairwise
 
 _HIRAGANA = "\u3041-\u309f"
@@ -37,6 +38,10 @@ _BREAK = re.compile(
     r"(?![\u1000-\u1021]\u1037?[\u1039\u103a]|[\u1780-\u17a2]\u17cb)"  # a Burmese or Khmer consonant that closes its syllable
     rf"(?:(?<=[{_CJK}{_THAI_LAO_BURMESE_KHMER}])|(?=[{_CJK}{_THAI_LAO_BURMESE_KHMER}]))"
 )
+#: Katakana is a name as a rule, but a scream or a laugh ("ギャーーー") can be longer than a line. Where such a run may break:
+#: not before a small kana or a long mark, unless that is what is drawn out.
+_KATAKANA_RUN = re.compile(f"[{_KATAKANA}]+")
+_INSIDE_KATAKANA = re.compile(rf"(?<=([{_KATAKANA}]))(?:(?=\1)|(?=[{_KATAKANA}])(?![{_NOT_FIRST}]))")
 _UNSPACED = re.compile(f"[{_CJK}{_THAI_LAO_BURMESE_KHMER}]")
 _UNSPACED_PAIR = re.compile(f"[{_CJK}{_THAI_LAO_BURMESE_KHMER}]{{2}}")
 _CJK_CHARACTER = re.compile(f"[{_CJK}]")
@@ -106,28 +111,42 @@ def split(text: str, max_line_width: int, measure=width, words=()) -> tuple[list
     tokens: list[str] = []
     offset = 0
     for run in text.split():
-        tokens += _pieces(run, offset, starts, measure(run) <= max_line_width)
+        tokens += _pieces(run, offset, starts, lambda part: measure(part) <= max_line_width)
         offset += len(run)
     ends = accumulate(map(len, tokens))
     return tokens, [(times[end - len(token)][0], times[end - 1][1]) for token, end in zip(tokens, ends)] if times else None
 
 
-def _pieces(run: str, offset: int, starts: set[int], fits: bool) -> list[str]:
+def _pieces(run: str, offset: int, starts: set[int], fits: Callable[[str], bool]) -> list[str]:
     """``run`` broken where engine words start inside it, else at every character that allows it."""
-    breaks = _breaks(run, fits)
-    edges = [index for index in breaks if offset + index in starts] or breaks
-    return [run[: [*edges, None][0]], *(Glued(run[first:last]) for first, last in pairwise([*edges, None]))]
+    parts = _parted(run, _at_words(_breaks(run, fits), offset, starts))
+    pieces = [piece for part in parts for piece in _without_long_katakana(part, fits)]
+    return [pieces[0], *map(Glued, pieces[1:])]
 
 
-def _breaks(run: str, fits: bool) -> list[int]:
+def _parted(text: str, breaks: list[int]) -> list[str]:
+    return [text[first:last] for first, last in pairwise([0, *breaks, len(text)])]
+
+
+def _at_words(breaks: list[int], offset: int, starts: set[int]) -> list[int]:
+    return [index for index in breaks if offset + index in starts] or breaks
+
+
+def _breaks(run: str, fits: Callable[[str], bool]) -> list[int]:
     """Where ``run`` may break.
 
     Thai, Lao, Khmer and Burmese text that fits a line stays whole: a break inside a word
     reads badly there, and nothing in the text shows where its words end.
     """
-    if fits and _SOUTHEAST_ASIAN.search(run):
+    if _SOUTHEAST_ASIAN.search(run) and fits(run):
         return []
     return [match.start() for match in _BREAK.finditer(run)]
+
+
+def _without_long_katakana(piece: str, fits: Callable[[str], bool]) -> list[str]:
+    """``piece``, broken inside its katakana as well where that alone is wider than a line."""
+    long = [run.span() for run in _KATAKANA_RUN.finditer(piece) if not fits(run[0])]
+    return _parted(piece, [match.start() for span in long for match in _INSIDE_KATAKANA.finditer(piece, *span)])
 
 
 def _timed(words) -> list[tuple[str, float, float]]:
