@@ -22,7 +22,7 @@ from modules.core import utils
 logger = logging.getLogger(__name__)
 
 _RATE = 16000
-_STEP_SEC = 512 / _RATE
+STEP_SEC = 512 / _RATE
 #: Speech at a value of at least 0.5, silence under 0.35. New speech comes after two silent steps (64 ms) or more.
 _SPEECH, _SILENCE, _SILENT_STEPS = 0.5, 0.35, 2
 _WARNED: list[bool] = []
@@ -54,7 +54,8 @@ def _listener(get_model: Callable[[], Any]) -> Callable[[], Any]:
 
 def _listened(model: Any, audio: Any, *args: Any, **kwargs: Any) -> Any:
     values = model(audio, *args, **kwargs)
-    note((len(audio) / _RATE, starts_in(np.ravel(values).tolist())))
+    steps = np.ravel(values).tolist()
+    note((len(audio) / _RATE, starts_in(steps), voiced_in(steps)))
     return values
 
 
@@ -63,9 +64,22 @@ def starts_in(values: Iterable[float]) -> list[float]:
     starts, silent = [], 0
     for step, value in enumerate(values):
         if value >= _SPEECH and silent >= _SILENT_STEPS:
-            starts.append(round(step * _STEP_SEC, 3))
+            starts.append(round(step * STEP_SEC, 3))
         silent = _silent_steps(silent, value)
     return starts
+
+
+def voiced_in(values: Iterable[float]) -> list[list[int]]:
+    """The runs of speech in the detector's steps, each as ``[first step, step after the last]``."""
+    runs: list[list[int]] = []
+    for step, value in enumerate(values):
+        if value < _SPEECH:
+            continue
+        if runs and runs[-1][1] == step:
+            runs[-1][1] = step + 1
+        else:
+            runs.append([step, step + 1])
+    return runs
 
 
 def _silent_steps(before: int, value: float) -> int:
@@ -76,13 +90,13 @@ def _silent_steps(before: int, value: float) -> int:
 
 
 def note(found: Any) -> None:
-    """Keep ``(seconds of audio, starts)`` of the longest audio: a slice of the film counts from its own beginning."""
+    """Keep ``(seconds of audio, starts, voiced)`` of the longest audio: a slice of the film counts from its own beginning."""
     kept = heard()
     if found and (kept is None or found[0] >= kept[0]):
-        utils.THREAD_CONTEXT.speech_starts = (found[0], found[1])
+        utils.THREAD_CONTEXT.speech_starts = (found[0], found[1], found[2])
 
 
-def heard() -> tuple[float, list[float]] | None:
+def heard() -> tuple[float, list[float], list[list[int]]] | None:
     """What :func:`note` kept for this request, or None when no scan was heard."""
     return getattr(utils.THREAD_CONTEXT, "speech_starts", None)
 
@@ -94,4 +108,4 @@ def engine() -> str:
 
 def times() -> list[float]:
     """The starts for the subtitle layout, empty when none were heard."""
-    return (heard() or (0.0, []))[1]
+    return (heard() or (0.0, [], []))[1]
