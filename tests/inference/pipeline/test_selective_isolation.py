@@ -179,7 +179,7 @@ def test_a_failed_cut_leaves_no_file_and_keeps_its_time(on, monkeypatch, tmp_pat
         assert si.isolate("/a.wav", "GPU.0", run) == "/iso.wav"
     run.assert_not_called()
     assert not list(tmp_path.iterdir()), "the joined file is removed"
-    records = [c.kwargs["selective_isolation"] for c in recorder.call_args_list]
+    records = [c.kwargs["selective_isolation"] for c in recorder.call_args_list if "selective_isolation" in c.kwargs]
     assert "cut_sec" in records[-1] and records[-1]["outcome"] == "fallback: RuntimeError"
 
 
@@ -222,6 +222,32 @@ def test_a_disk_too_full_for_the_stretches_is_not_tried_with_the_whole_file(on, 
 
     assert _isolate_music(monkeypatch, tmp_path, run) == expected
     assert not list(tmp_path.iterdir()), "the joined file is removed"
+
+
+@pytest.mark.parametrize(("whole_file_works", "mark"), [(True, None), (False, "skipped")])
+def test_the_whole_files_isolation_decides_the_mark_in_the_history(on, monkeypatch, tmp_path, whole_file_works, mark):
+    """The stretches' skip is no skip of the job when the whole file is isolated after it."""
+    tried, task = [], {}
+
+    def preprocess_audio(path, **_kwargs):
+        tried.append(path)
+        if len(tried) == 2 and whole_file_works:
+            return "/iso.wav"
+        stems.give_up(path, RuntimeError("no"), "[UVR] Processing failed on GPU.0")
+        return path
+
+    def run(path, _unit_id, force):
+        manager = mock.Mock(preprocess_audio=preprocess_audio)
+        return resumable_decode.separate(manager, path, force=force, stage="Vocal Separation", preemption_check=mock.Mock())
+
+    monkeypatch.setattr(si.scheduler, "update_task_metadata", task.update)
+    monkeypatch.setattr(si.config, "TEMP_DIR", str(tmp_path))
+    monkeypatch.setattr(si.vad, "decode_audio", lambda path: np.zeros(40 * RATE, dtype=np.float32))
+    monkeypatch.setattr(si.sound_tagger, "tags", lambda *a, **k: _steps([10], 40))
+    monkeypatch.setattr(si, "_cut", lambda source, spans, out: open(out, "wb").close())
+    assert si.isolate("/a.wav", "GPU.0", run) == ("/iso.wav" if whole_file_works else "/a.wav")
+    assert len(tried) == 2 and task["isolation"] == mark
+    assert (task["isolation_skip_reason"] is None) == whole_file_works
 
 
 def test_a_full_disk_earlier_in_the_request_does_not_count(on, monkeypatch, tmp_path):

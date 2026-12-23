@@ -1,0 +1,90 @@
+"""A separator whose model load or separation raises, for the server's own process and for its worker process."""
+
+import os
+import sys
+from types import ModuleType, SimpleNamespace
+
+from modules.core import utils
+from modules.inference.pipeline import preprocessing, preprocessing_worker
+
+
+class Fail(Exception):
+    """onnxruntime's error as installed (1.24.1 to 1.32): straight from Exception. The test image has no onnxruntime."""
+
+    __module__ = "onnxruntime.capi.onnxruntime_pybind11_state"
+
+
+ERRORS = {
+    "onnxruntime": lambda: Fail("[ONNXRuntimeError] : 1 : FAIL : Failed to allocate memory for requested buffer of size 1"),
+    "memory": lambda: MemoryError("Unable to allocate 1.18 GiB for an array"),
+}
+#: "<error> <step> <provider or any>", in the environment because the worker process gets it too.
+SETTING = "TEST_SEPARATION_FAILS"
+#: The steps that ran in this process, each with its provider.
+RAN = []
+
+
+class _Separator:
+    """audio-separator's Separator, as far as the preprocessing uses it. It passes both errors on as they are."""
+
+    model_instance = None
+    chunk_duration = None
+    onnx_execution_provider = ()
+
+    def __init__(self, output_dir, **_settings):
+        self.output_dir = output_dir
+
+    def load_model(self, _name):
+        """Build the onnxruntime session."""
+        self._run("load")
+
+    def separate(self, path, _names=None):
+        """Run the model on the file. The preprocessing wraps the inner step, where it asks for a pause or a cancel."""
+        return self._separate_file(path)
+
+    def _separate_file(self, _path, _names=None):
+        self._run("separation")
+        stem = os.path.join(self.output_dir, "stem_(Vocals).wav")
+        with open(stem, "wb") as handle:
+            handle.write(b"RIFF")
+        return [stem]
+
+    def _run(self, step):
+        provider = self.onnx_execution_provider[0].removesuffix("ExecutionProvider")
+        RAN.append((step, provider))
+        error, failing_step, failing_provider = os.environ.get(SETTING, "no no no").split()
+        if step == failing_step and failing_provider in (provider, "any"):
+            raise ERRORS[error]()
+
+
+def install(put=setattr, put_module=sys.modules.__setitem__, providers=("CPUExecutionProvider",)):
+    """Put the stand-ins into this process: for good, or with monkeypatch's ``put`` and ``put_module``."""
+    RAN.clear()
+    library = ModuleType("audio_separator.separator")
+    setattr(library, "Separator", type("Separator", (_Separator,), {}))  # a new class, as the preprocessing patches it
+    put_module("audio_separator", ModuleType("audio_separator"))
+    put_module("audio_separator.separator", library)
+    session = type("InferenceSession", (), {})
+    ort = SimpleNamespace(InferenceSession=session, get_available_providers=lambda: list(providers), __version__="1")
+    put(preprocessing, "ort", ort)
+    put(preprocessing, "Separator", None)
+    put(utils, "prepare_for_uvr", lambda path, **_kwargs: path)
+
+
+def fail_first(manager, error):
+    """The card's separation raises ``error``. The CPU try gets a separator of its own."""
+    card_separator = getattr(manager, "_init_separator")()
+
+    def raises(_path):
+        raise error
+
+    card_separator.separate = raises
+
+
+REAL_WORKER_MAIN = preprocessing_worker.worker_main
+
+
+def worker_main(conn):
+    """The real worker process with the stand-ins in it."""
+    install()
+    REAL_WORKER_MAIN(conn)
