@@ -457,14 +457,16 @@ OpenVINO GenAI decodes 30 s windows, and each window starts at the last timestam
 
 **Measured** on a two-minute piece of a film, large-v3-turbo on a CPU: the window's lines were 8 s ahead of the speech after 21 s, by the engine's own word times, and its last five lines came again 8 s later. In the subtitle the distance can be far longer, because the pauses the speech detector cut out are added again: 47 s in one film on the Arc A380.
 
-With `INTEL_TWICE_REDECODE` on (the default), touching segments whose words come again right after them are decoded again as their own clip. That takes at least eight words in rows of three or more, six of them different and at least 60% of what stands there, and the second copy has to begin within five words. The clip ends where the second copy starts. It takes in the whole-second lines before the first copy, which are too early as well, and is at least 10 s long where there are lines to fill it. Several copies in a row share one clip. Then the sound decides:
+With `INTEL_TWICE_REDECODE` on (the default), touching segments whose words come again right after them are decoded again as their own clip. That takes at least eight words in rows of three or more, six of them different and at least 80% of what stands there, and the second copy has to begin within five words. The clip ends where the second copy starts. It takes in the whole-second lines before the first copy, which are too early as well, and is at least 10 s long where there are lines to fill it. Several copies in a row share one clip. Then the sound decides:
 
-- the clip doesn't hear the other lines it covers (at least half of their words), fails or is empty: it's no witness, and everything stays;
 - it says the copy's words too: the line is really said twice, and everything stays;
-- it doesn't say them, and it keeps at least 80% of the other lines' words: the clip replaces them all, so those lines come on time too;
-- it doesn't say them, but lost some of the other lines: only the first copy goes, and nothing new goes in.
+- it hears the lines before the copy, at least 80% of their words and the last ones in any case, and doesn't say the copy: it replaces them all, so those lines come on time too;
+- anything else, a clip that fails or that hears nothing or something different: everything stays.
 
-**Why a clip has to hear the other lines.** The first version believed any clip. On Bubble Guppies, "What time is it? It's time for lunch!" is sung four times in a row, and one of the four went, because a clip of 2 s came back as "What kind?". A real line lost is worse than an early copy that stays.
+**Two real lines set these limits.** A real line lost is worse than an early copy that stays, and earlier versions lost one each:
+
+- Bubble Guppies: "What time is it? It's time for lunch!" is sung four times in a row, and one of the four went, because a clip of 2 s came back as "What kind?".
+- Derry Girls: the next window skipped the speech from 24 to 27 s, so a line said there stood only in the early copy. The clip ended at 24 s and couldn't hear it. That's why it has to have the last words before the copy.
 
 **On whole titles:** numbers follow.
 
