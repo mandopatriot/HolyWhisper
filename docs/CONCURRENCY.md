@@ -267,7 +267,7 @@ The service implements a **Centralized Storage Hygiene** strategy. Every transie
 
 ### 5. CPU Constraint Enforcement
 
-Vocal isolation on the CPU holds the `_CPU_LOCK`, so by default only one runs at a time in a process and several don't fight over the same cores. Decoding doesn't take the lock. A host without a card or an NPU has one CPU unit, so it runs one job at a time.
+Vocal isolation on the CPU holds the `_CPU_LOCK`, so by default only one runs at a time in a process and several don't fight over the same cores. A film that is paused for a language detection gives its place back until it goes on, because the detection may need one. Decoding doesn't take the lock. A host without a card or an NPU has one CPU unit, so it runs one job at a time.
 
 > [!IMPORTANT]
 > **Hardware Enforcement**: `ASR_THREADS` and `ASR_PREPROCESS_THREADS` are maximums. The service caps both at `CPU_CORE_LIMIT` (4 by default, not read from the host).
