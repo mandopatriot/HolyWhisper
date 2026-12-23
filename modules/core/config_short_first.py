@@ -10,8 +10,9 @@ from modules.core import config_paths
 
 logger = logging.getLogger(__name__)
 
-#: ``queue`` lets short requests go ahead, ``off`` serves everything as it came.
-SHORT_REQUESTS_FIRST = os.environ.get("SHORT_REQUESTS_FIRST", "").strip().lower() or "queue"
+_value = os.environ.get("SHORT_REQUESTS_FIRST", "").strip().lower() or "queue"
+#: ``queue`` lets short requests go ahead, ``off`` serves everything as it came. A switch's words stand for the two.
+SHORT_REQUESTS_FIRST = {True: "queue", False: "off"}.get(config_paths.switch_word(_value), _value)
 if SHORT_REQUESTS_FIRST not in ("queue", "off"):
     logger.warning("[Config] SHORT_REQUESTS_FIRST=%r is not one of queue, off; using queue.", SHORT_REQUESTS_FIRST)
     SHORT_REQUESTS_FIRST = "queue"
