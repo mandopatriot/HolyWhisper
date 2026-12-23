@@ -16,6 +16,7 @@ from modules.core import config, model_integrity, utils
 from modules.inference import scheduler
 from modules.inference.pipeline import onnx_session_watch, openvino_resolver
 
+from . import onnx_errors
 from .chunk_folder import raise_unless_out_dir_is_full, release_frames
 
 logger = logging.getLogger(__name__)
@@ -560,6 +561,7 @@ def _patch_separator_class(separator_cls) -> None:
     separator_cls.download_model_files = _make_safe_download_model_files(orig_download)
     separator_cls.load_model_data_using_hash = _make_safe_load_model_data_using_hash(orig_load_hash)
     separator_cls.separate = _make_safe_separate(orig_separate)
+    onnx_errors.rename_in(separator_cls)
     separator_cls.is_patched = True
 
 
