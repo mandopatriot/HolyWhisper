@@ -14,7 +14,7 @@
 
 ### Method 1: GitHub Container Registry (Recommended)
 
-Create the two persistent folders, so task history, telemetry and model downloads survive restarts and updates. Pass your own user as `PUID` and `PGID` (`id -u`, `id -g`): at start the container gives `data` and `model_cache` to that user, adds the groups of any `/dev/dri` and `/dev/accel` nodes it was given, then runs the service as that user with no capabilities and no-new-privs. No `sudo chown` or `--group-add` is needed:
+Create the two persistent folders, so task history, analytics and model downloads survive restarts and updates. Pass your own user as `PUID` and `PGID` (`id -u`, `id -g`): at start the container gives `data` and `model_cache` to that user, adds the groups of any `/dev/dri` and `/dev/accel` nodes it was given, then runs the service as that user with no capabilities and no-new-privs. No `sudo chown` or `--group-add` is needed:
 
 ```bash
 mkdir -p data model_cache
@@ -258,7 +258,7 @@ With `docker run`, add these flags to the command from Method 1 for the same acc
 -v /sys/bus/pci/drivers/intel_vpu:/sys/bus/pci/drivers/intel_vpu:ro
 ```
 
-**Production persistence note**: The runtime writes history/telemetry to `/app/data` by default. Keep `./data:/app/data` mounted so tasks survive restarts and image updates. The `init-permissions` init container guarantees the directory is writable by the configured UID/GID on every deployment.
+**Production persistence note**: The runtime writes history and analytics to `/app/data` by default. Keep `./data:/app/data` mounted so tasks survive restarts and image updates. The `init-permissions` init container guarantees the directory is writable by the configured UID/GID on every deployment.
 
 **History compatibility note**: Default mapping remains `./data:/app/data`. If a prior setup wrote history into `./data`, runtime can import from legacy candidates automatically; you can also set `WHISPER_LEGACY_STATE_DIR` (default `/app/state-legacy`) explicitly if needed.
 
@@ -308,7 +308,7 @@ Linux NPU integration details:
 - Runtime now probes `intel_vpu` cumulative busy-time counters (`npu_busy_time` and `npu_busy_time_us`) from sysfs paths (for example `/sys/bus/pci/drivers/intel_vpu/*/npu_busy_time_us`) and computes utilization from consecutive deltas.
 - This delta-based path is consulted before synthetic activity fallback, which helps avoid persistent `0%` chart values when direct `utilization` nodes are absent.
 
-**UVR OpenVINO device note**: For vocal separation, generic preprocess targets like `ASR_PREPROCESS_DEVICE=NPU` are resolved against OpenVINO runtime-reported device IDs. GPU slot selection is passed directly in OpenVINO `device_type` (for example `GPU.0`, `GPU.1`). NPU slot selection uses OpenVINO `load_config` with `DEVICE_ID` while keeping provider `device_type=NPU`, because the ORT OpenVINO provider in this runtime rejects dotted NPU `device_type` values such as `NPU.0`. When `ASR_PREPROCESS_DEVICE=AUTO`, the runtime selects the next available Intel accelerator in OpenVINO discovery order and falls back to CPU if no Intel accelerator is available.
+**UVR OpenVINO device note**: For vocal separation, generic preprocess targets like `ASR_PREPROCESS_DEVICE=NPU` are resolved against OpenVINO runtime-reported device IDs. GPU slot selection is passed directly in OpenVINO `device_type` (for example `GPU.0`, `GPU.1`). NPU slot selection uses OpenVINO `load_config` with `DEVICE_ID` while keeping provider `device_type=NPU`, because the ORT OpenVINO provider in this runtime rejects dotted NPU `device_type` values such as `NPU.0`. [REFERENCE.md](REFERENCE.md#configuration-reference) says which device `AUTO` takes.
 
 **OpenVINO compatibility note**: The runtime image pins OpenVINO 2026.5.1. The base image (`openvino/ubuntu24_runtime`) puts its own OpenVINO Python packages first on `PYTHONPATH`, so its tag and the `openvino`/`openvino-genai`/`openvino-tokenizers` pins in `pyproject.toml` must always move together; the Intel image build runs `scripts/docker/verify_openvino_versions.py` and fails if Python would import a different version than the one installed. Intel startup logs include ONNX Runtime/OpenVINO versions, provider paths, available devices, and Linux node visibility to distinguish device-mapping failures from provider compatibility failures. Hardware validation must confirm provider/device metadata identifies `GPU`; CPU fallback is not accepted as acceleration evidence.
 
@@ -483,7 +483,8 @@ cannot drive -- Intel GPU, Intel NPU -- the ASR device is reported as **CPU** ra
 than naming a device it cannot address, and that unit remains available for vocal
 isolation, which runs on ONNX Runtime and does reach it.
 
-An explicit `ASR_DEVICE` still constrains which tier is chosen.
+`ASR_DEVICE=GPU` or `NPU` leaves only that kind of unit in use. `ASR_DEVICE=CPU` doesn't keep jobs
+off a card. `MAX_CUDA_UNITS=0` or `MAX_GPU_UNITS=0` does.
 
 **On Intel, the `intel` images already ask for the engine that can accelerate ASR. With another
 image, or to override it:**
@@ -533,7 +534,7 @@ Edit `docker-compose.yml`:
 ```yaml
 volumes:
   - ./model_cache:/app/model_cache     # NPU compilation blobs and model weights (Critical for fast reload)
-  - ./data:/app/data                   # Task history, telemetry, and system logs (upgrade-safe; backward-compatible)
+  - ./data:/app/data                   # Task history, analytics and logs (upgrade-safe; backward-compatible)
   - /mnt/nas/movies:/movies            # Optional: same paths as Bazarr for zero-copy local_path/video_file
   - /mnt/nas/tv:/tv
 ```
@@ -611,7 +612,7 @@ It must print nothing. Any block it reports has complexity rank `B` or worse and
 
 ## Troubleshooting
 
-- **NPU preprocessing unavailable**: Some NPU versions have memory limits for static shapes. Set `ASR_PREPROCESS_DEVICE=CPU` to bypass NPU preprocessing; Whisper ASR itself uses CPU unless an Intel GPU is selected with `INTEL-WHISPER`.
+- **NPU preprocessing unavailable**: Some NPU versions have memory limits for static shapes. Set `MAX_NPU_UNITS=0` to leave the NPU out. Vocal isolation then runs on the graphics card, or on the CPU without one; Whisper ASR itself uses CPU unless an Intel GPU is selected with `INTEL-WHISPER`.
 - **Models consuming too much RAM when idle**: Models are unloaded after 5 minutes without a task. Set `MODEL_IDLE_TIMEOUT` lower than its default 300, such as 60, to unload them sooner. A deferred cleanup timer starts after the last task completes and is cancelled when new tasks arrive, preventing unnecessary model reloads.
 - **Out of memory or hangs during long movie transcription/vocal separation**: Ensure chunked processing is enabled. Check that `INTEL_ASR_CHUNK_DURATION` (default `300` seconds) and `UVR_CHUNK_DURATION` (default `600` seconds) are configured in your environment.
 - **Optimization**: Check `docs/TUNING.md` for performance profiles.
