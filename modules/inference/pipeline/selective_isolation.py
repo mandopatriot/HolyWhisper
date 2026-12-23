@@ -117,6 +117,7 @@ def _after_failure(audio_path: str, error: Exception, isolation: tuple) -> str:
         return audio_path
     logger.warning("[SelectiveIso] Stretch isolation failed (%s: %s); isolating the whole file.", type(error).__name__, error)
     _record(outcome=f"fallback: {type(error).__name__}")
+    scheduler.update_task_metadata(isolation=None, isolation_skip_reason=None)  # the stretches' mark: the whole file's counts
     return _whole(audio_path, *isolation)
 
 
