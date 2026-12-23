@@ -8,6 +8,7 @@ must not execute in that path, or the main ``torch`` stack lands in the child
 ``sys.modules`` before the worker sets itself up.
 """
 
+import importlib
 import signal
 import sys
 
@@ -15,10 +16,11 @@ if __name__ == "__main__":
     # In a container this is process 1, which ignores a signal without a handler, and Docker then kills it after 10 s.
     # uvicorn sets its own handler once the imports are through.
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    early_port = importlib.import_module("modules.early_port")  # nothing else of the server's yet
+    _SOCKETS = early_port.open_port()
 
 # Spawn bootstrap re-imports this file as __mp_main__; skip app imports there.
 if __name__ != "__mp_main__":
-    import importlib
     import logging
     import os
     import time
@@ -262,4 +264,4 @@ if __name__ != "__mp_main__":
     app = create_app()
 
     if __name__ == "__main__":
-        clean_stop.serve(app, host=config.HOST, port=9000)
+        clean_stop.serve(app, host=config.HOST, port=early_port.PORT, sockets=_SOCKETS)

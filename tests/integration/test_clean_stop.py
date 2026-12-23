@@ -47,9 +47,9 @@ def _serving(monkeypatch, stop_sec):
     async def _job(request: Request):
         *_, state.error = await abandoned.run(request, state.job)
 
-    def _start(server):
+    def _start(server, sockets):
         servers.append(server)
-        uvicorn.Server.run(server)
+        uvicorn.Server.run(server, sockets)
 
     monkeypatch.setattr(uvicorn.Server, "install_signal_handlers", lambda _self: None, raising=False)
     monkeypatch.setattr("modules.api.support.clean_stop._Server.run", _start)
@@ -154,7 +154,7 @@ def test_a_job_that_goes_on_cannot_change_its_status_before_it_is_saved(monkeypa
 
 def test_a_server_that_never_started_exits_with_uvicorns_code(monkeypatch):
     """serve stands in for uvicorn.run, whose exit code says that the port was taken."""
-    monkeypatch.setattr("modules.api.support.clean_stop._Server.run", lambda _self: None)
+    monkeypatch.setattr("modules.api.support.clean_stop._Server.run", lambda _self, _sockets: None)
     with pytest.raises(SystemExit) as ended:
         clean_stop.serve(FastAPI(), "127.0.0.1", 1)
     assert ended.value.code == 3

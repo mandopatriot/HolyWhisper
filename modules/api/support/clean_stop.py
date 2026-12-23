@@ -8,6 +8,7 @@ import contextlib
 import logging
 import multiprocessing
 import os
+import socket
 import sys
 import threading
 
@@ -76,10 +77,10 @@ class _Server(uvicorn.Server):
         await super().shutdown(sockets)
 
 
-def serve(app, host: str, port: int) -> None:
-    """Serve ``app`` until a stop signal, as uvicorn.run does."""
+def serve(app, host: str, port: int, sockets: list[socket.socket] | None = None) -> None:
+    """Serve ``app`` until a stop signal, as uvicorn.run does. ``sockets`` is the port if it is open already."""
     server = _Server(uvicorn.Config(app, host=host, port=port, log_config=None))
     with contextlib.suppress(KeyboardInterrupt):
-        server.run()
+        server.run(sockets)
     if not server.started:
         sys.exit(_STARTUP_FAILURE)
