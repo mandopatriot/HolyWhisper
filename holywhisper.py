@@ -28,7 +28,7 @@ if __name__ != "__mp_main__":
     from modules.api.routes import asr as routes_asr
     from modules.api.routes import detect as routes_detect
     from modules.api.routes import system as routes_system
-    from modules.api.support import clean_stop, request_utils, security
+    from modules.api.support import clean_stop, request_utils, security, temp_space
 
     # CRITICAL: Bootstrap hardware path before ANY other first-party imports
     from modules.core import bootstrap, config, job_temp, logging_setup, model_provisioning, temp_sweep, utils
@@ -229,6 +229,7 @@ if __name__ != "__mp_main__":
         if not testing:
             security.log_unauthenticated_exposure_warning()
         _register_request_lifecycle_middleware(fastapi_app)
+        temp_space.answer_for_uploads(fastapi_app)
 
         # Mount static assets
         fastapi_app.mount("/static", StaticFiles(directory="static"), name="static")

@@ -40,11 +40,15 @@ class FolderNotAnsweringError(utils_helpers.SourceReadError):
     ANSWER = ("The film's folder doesn't answer", 503)
 
 
+def approved_folder(path: str) -> str:
+    """The approved folder a path is in by its name alone, or "". No folder is asked, so one that hangs can't hold this up."""
+    plain = os.path.normpath(path.strip().strip('"').strip("'"))
+    return max((root for root in config.APPROVED_ROOTS if f"{plain}/".startswith(os.path.join(root, ""))), key=len, default="")
+
+
 async def ask_folder(resolve: Callable[[str], Optional[str]], path: str, upload) -> Optional[str]:
     """``resolve(path)`` in the folder's own thread. Without an answer after ``_PATIENCE_SEC`` the ``upload`` has to do, if there is one."""
-    plain = os.path.normpath(path.strip().strip('"').strip("'"))
-    folder = max((root for root in config.APPROVED_ROOTS if f"{plain}/".startswith(os.path.join(root, ""))), key=len, default="")
-    check = _THREADS[folder].submit(contextvars.copy_context().run, resolve, path)
+    check = _THREADS[approved_folder(path)].submit(contextvars.copy_context().run, resolve, path)
     try:
         return await asyncio.wait_for(asyncio.wrap_future(check), _PATIENCE_SEC)
     except TimeoutError as exc:

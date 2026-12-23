@@ -12,7 +12,9 @@ from typing import Optional
 
 import anyio
 from fastapi import Request
+from fastapi.responses import JSONResponse
 
+from modules.api.support import temp_space
 from modules.api.support.audio_standardization import get_clean_wav_or_error
 from modules.api.support.client_errors import ClientError
 from modules.api.support.local_path import ask_folder, extract_path_from_mapping_keys
@@ -202,7 +204,10 @@ def _write_upload_to_disk_sync_fallback(upload_file, tmp_path: str) -> bool:
         with open(tmp_path, "wb") as f:
             shutil_copy_file_in_chunks(upload_file.file, f)
         return True
-    except (AttributeError, OSError, ValueError, RuntimeError):
+    except (AttributeError, OSError, ValueError, RuntimeError) as exc:
+        if temp_space.is_full(exc):
+            _remove_path_if_exists(tmp_path)
+            raise temp_space.refusal() from exc
         return False
 
 
@@ -401,20 +406,29 @@ def cleanup_files(*args):
 def handle_error(err, context="ASR"):
     """Centralized error handling for routes: ``(message, status)`` for the JSON error body.
 
-    A :class:`ClientError` is the caller's mistake: 400 with its own message, which says what to fix.
+    A :class:`ClientError` is the caller's mistake: its own status, 400 as a rule, and its message, which says what to fix.
     Anything else, a library's ``ValueError`` included, is 404 (``FileNotFoundError``) or 500 with a
     generic message and an error id,
     logged under that id (:func:`generic_error`: a 500 at ERROR with its traceback, a 404 at
     WARNING with the traceback at DEBUG). Exception text can name
     internal paths, so it never goes into a 404 or 500 body (CodeQL py/stack-trace-exposure).
     """
+    err = temp_space.named(err)
     if isinstance(err, ClientError):
         logger.warning("[%s] Invalid parameter: %s", context, err)
-        return str(err), 400
+        return str(err), err.status_code
     if isinstance(err, utils_helpers.SourceReadError):
         logger.warning("[%s] %s", context, err)
         return err.ANSWER
     return generic_error(err, context, 404 if isinstance(err, FileNotFoundError) else 500)
+
+
+def error_response(err, context="ASR") -> JSONResponse:
+    """:func:`handle_error` as the route's answer. A :class:`ClientError` with a ``reason`` has it next to the message."""
+    err = temp_space.named(err)
+    msg, code = handle_error(err, context)
+    reason = {"reason": err.reason} if isinstance(err, ClientError) and err.reason else {}
+    return JSONResponse(content={"error": msg} | reason, status_code=code)
 
 
 #: The body's message for a status that gets no exception text.
