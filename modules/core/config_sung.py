@@ -15,8 +15,10 @@ AUTO, ALWAYS, NEVER = "auto", "always", "never"
 
 
 def mode_from(value, default: str = AUTO) -> str:
-    """``auto``, ``always`` or ``never`` from a setting or a request value; anything else is ``default``."""
-    text = str(value or "").strip().lower()
+    """``auto``, ``always`` or ``never`` from a setting or a request value, ``never`` for ``false`` too; anything else is ``default``."""
+    text = "" if value is None else str(value).strip().lower()
+    if config_paths.switch_word(text) is False:
+        return NEVER
     if text in (AUTO, ALWAYS, NEVER):
         return text
     if text:

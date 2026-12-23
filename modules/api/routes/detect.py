@@ -14,7 +14,7 @@ from starlette.datastructures import UploadFile as StarletteUploadFile
 
 from modules.api.routes import detect_coalescing
 from modules.api.routes.detect_coalescing import CoalescedDetectResult, DetectResponsePayload
-from modules.api.support import job_threads
+from modules.api.support import film_window, job_threads
 from modules.api.support import request_utils as routes_utils
 from modules.api.support.local_path import normalize_bazarr_request_params
 from modules.core import config, utils
@@ -50,9 +50,7 @@ async def detect_language(
         # 1. Parse request parameters dynamically
         form_data = await routes_utils.parse_form_data(request)
 
-        resolved_local_path, uploaded_file = await routes_utils.resolve_and_materialize_upload(
-            local_path, audio_file, file, form_data, request
-        )
+        resolved_local_path, uploaded_file = await film_window.resolve_source(local_path, audio_file, file, form_data, request)
 
         video_file = routes_utils.extract_video_file(form_data, request)
         worker_context = _build_detect_worker_context(request, form_data, resolved_local_path, video_file)
@@ -60,6 +58,7 @@ async def detect_language(
 
         start_time = time.time()
         filename = routes_utils.get_display_name_early(resolved_local_path, uploaded_file, video_file)
+        # Only a whole film read by its path has a key. A window is a file of its own here, so it never shares an answer.
         dedupe_key = detect_coalescing.build_dedupe_key(resolved_local_path, uploaded_file) if config.ENABLE_LD_REQUEST_COALESCING else None
 
         if dedupe_key:
@@ -73,10 +72,12 @@ async def detect_language(
                 run_detection_internal=_run_detection_internal,
             )
 
-        return await _run_detection_without_dedupe(resolved_local_path, uploaded_file, filename, start_time, worker_context=worker_context)
+        answer = await _run_detection_without_dedupe(
+            resolved_local_path, uploaded_file, filename, start_time, worker_context=worker_context
+        )
+        return film_window.finish_answer(uploaded_file, answer)
     except _ANY_EXCEPTION as e:
-        msg, code = routes_utils.handle_error(e, "LD")
-        return JSONResponse(content={"error": msg}, status_code=code)
+        return routes_utils.error_response(e, "LD")
 
 
 def _build_detect_worker_context(

@@ -39,7 +39,7 @@ field distinguishes them.
 answer of `GET /`. Use it to confirm which build a server runs.
 
 `features` lists what a client may use beyond the basic requests. So far that is `path_window`,
-[a part of a film](#a-part-of-a-film) without an upload.
+[a part of a film](#a-part-of-a-film) without an upload, for a transcription and for `/detect-language`.
 
 Each entry in `hardware_units` carries `asr_execution` and `uvr_execution`, describing where
 that stage actually runs on that unit — `device`, `accelerated`, `fallback` (an accelerator
@@ -101,6 +101,7 @@ Detect audio language with **High Priority**. All ingested audio is automaticall
 - Priority synchronization waits remain indefinite under saturation and do not fail just because a scheduler timeout elapses; requests stay queued until handoff is available.
 
 **Parameters**: `audio_file` (upload) OR `local_path` (server path). `file` is another name for `audio_file`, and `video_file` and `encode` work as on [`/asr`](#post-asr).
+With `start_ms` and `end_ms` in the query, only that part of the film is listened to, on the track `audio_stream` names. See [A part of a film](#a-part-of-a-film).
 
 **Success Response (JSON)**:
 
@@ -182,7 +183,7 @@ too. Uploads the service saves itself are handled separately and aren't affected
 | `max_line_count` | int | - | Max lines per subtitle block |
 | `clean_audio` | bool | - | Enable/disable vocal isolation. Canonical parameter: overrides `vocal_separation` and `enable_vocal_separation`. If omitted, falls back to `ENABLE_VOCAL_SEPARATION`. |
 | `selective_isolation` | float | - | 0–1: on a request that isolates vocals, isolate only the stretches where the sound tagger hears music at or above this probability; `0` isolates the whole file. Overrides `SELECTIVE_ISOLATION_MUSIC` for this request. A number below 0 counts as 0 and one above 1 as 1. Unreadable values are ignored. |
-| `sung_lines` | string | - | `auto`, `always` or `never`: this request's handling of sung lines, in place of the server's `SUNG_LINES`. With `auto`, a request that isolates vocals (`clean_audio=true`, or `clean_audio` left out on a server with `ENABLE_VOCAL_SEPARATION=true`) and is at least `SUNG_LINES_MIN_AUDIO_SEC` long gets every sung line flagged (on a server with `SUNG_LINES_DROP_BACKGROUND=true`: scene singing flagged, background songs dropped, and some unmatched lines kept unflagged by the speech and short-run guards), and any other request is left as decoded; `always` flags every sung line and drops nothing. In a JSON answer, a kept sung segment carries `sung: true`, and `scene: true` when its voice matched one of the file's dialogue speakers (only with `SUNG_LINES_DROP_BACKGROUND=true`); the text stays plain. SRT, VTT, TXT and TSV write it between music notes (`♪ … ♪`) unless `SUNG_LINES_MARKS=false`. Any other value is ignored. |
+| `sung_lines` | string | - | `auto`, `always` or `never` (or `false`): this request's handling of sung lines, in place of the server's `SUNG_LINES`. With `auto`, a request that isolates vocals (`clean_audio=true`, or `clean_audio` left out on a server with `ENABLE_VOCAL_SEPARATION=true`) and is at least `SUNG_LINES_MIN_AUDIO_SEC` long gets every sung line flagged (on a server with `SUNG_LINES_DROP_BACKGROUND=true`: scene singing flagged, background songs dropped, and some unmatched lines kept unflagged by the speech and short-run guards), and any other request is left as decoded; `always` flags every sung line and drops nothing. In a JSON answer, a kept sung segment carries `sung: true`, and `scene: true` when its voice matched one of the file's dialogue speakers (only with `SUNG_LINES_DROP_BACKGROUND=true`); the text stays plain. SRT, VTT, TXT and TSV write it between music notes (`♪ … ♪`) unless `SUNG_LINES_MARKS=false`. Any other value is ignored. |
 | `encode` | bool | `true` | When `false` (or `0`, `no`, `off`), the input is treated as raw 16 kHz mono s16le PCM (Bazarr compatibility); FFmpeg still runs, using the raw-PCM input flags instead of format auto-detection |
 
 A `bool` is on with `true`, `1`, `yes` or `on`, in upper or lower case. An empty one counts as not sent, and any other value is off (`encode` has its own rule).
@@ -279,8 +280,8 @@ When the server can read your library itself, a client can ask for one part of a
 
 - **The times in the answer count from `start_ms`.** Add it to get the film's times.
 - **The answer says what was read.** The `X-Window` header has `{"start_ms": 60000, "end_ms": 180000, "audio_stream": 0, "file_size": 7340032}`, and a JSON answer has the same under `window`. Compare `end_ms` and `file_size` with yours to notice a shorter film or another file.
-- **The language isn't used to choose the track,** as it is for a whole film. Sound that starts late or has holes is filled with silence, so the times stay right.
-- **Check first that the server can do it.** `GET /status` has `path_window` in `features`. An older server ignores `start_ms` and transcribes the whole film. `/detect-language` doesn't take a part.
+- **The language isn't used to choose the track,** as it is for a whole film. Sound that starts late or has holes is filled with silence, so the times stay right. The answer doesn't say where.
+- **Check first that the server can do it.** `GET /status` has `path_window` in `features`. An older server ignores `start_ms` and takes the whole film. All of this holds for `/detect-language` and `/detectlang` too.
 - **Temp space:** the part is cut into a WAV in the temp dir before its job waits for its turn, about 70 MB for two minutes of 5.1 sound. Four are cut at the same moment, but there is no limit on how many finished ones wait.
 
 | Status | `error` | When |
