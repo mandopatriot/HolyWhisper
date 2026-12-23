@@ -20,6 +20,7 @@ from modules.core import config, config_paths, job_temp, utils
 from modules.inference import scheduler
 from modules.inference.engines import worker_channel, worker_runtime
 from modules.inference.pipeline import preprocessing_worker
+from modules.inference.pipeline.preprocessing import stems
 
 logger = logging.getLogger(__name__)
 
@@ -206,7 +207,7 @@ class IsolatedPreprocessor:
         return self._handle
 
     def preprocess_audio(self, audio_path, force=False, yield_cb=None, stage="Vocal Separation"):
-        """Separate vocals in the worker, retrying once if the worker dies.
+        """Separate vocals in the worker, retrying once if the worker dies, and giving ``audio_path`` back if that one dies too.
 
         Intel's OpenVINO GPU execution provider can take the worker down with a SIGSEGV
         during separation -- a native crash in the vendor runtime, not something Python
@@ -214,6 +215,9 @@ class IsolatedPreprocessor:
         retry turns a hard 500 into a slower success. This is the crash containment
         isolation exists for: in-process, the same fault killed the whole service, which
         is why cross-vendor preprocessing used to be disabled outright.
+
+        A second loss is mostly Linux, which kills a big process when memory runs out. The original sound can still be
+        transcribed, so the job goes on with that, as after a separation that failed in the worker.
 
         Only worker death is retried. A failure the worker reports as an error is a real
         problem and propagates unchanged -- which is what WorkerReportedError, caught and
@@ -226,10 +230,22 @@ class IsolatedPreprocessor:
             raise
         except worker_channel.WorkerError as exc:
             logger.warning("[Isolated] UVR %s worker died (%s); retrying once on a fresh worker.", self._device_type, exc)
-            self._handle = None
-            self._state_cache = {"loaded": False, "providers": []}
+            self._forget_worker()
+        try:
             # The retry starts from the beginning; the bar holds where it was until the retry passes it.
             return self._separate_once(audio_path, force, yield_cb, stage)
+        except worker_channel.WorkerReportedError:
+            raise
+        except worker_channel.WorkerError as exc:
+            self._forget_worker()  # else the offload after the job starts a worker only to ask it
+            scheduler.abandoned.check()  # a stop can end the worker too, and a job nobody waits for has no skip to report
+            stems.note_isolation_skipped(audio_path, f"separation failed twice: {exc}")
+            return audio_path
+
+    def _forget_worker(self) -> None:
+        """The worker died, and its models with it."""
+        self._handle = None
+        self._state_cache = {"loaded": False, "providers": []}
 
     def _separate_once(self, audio_path, force, yield_cb, stage):
         """One separation attempt against the current worker."""

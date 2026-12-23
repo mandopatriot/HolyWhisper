@@ -1,0 +1,184 @@
+"""A separation whose worker process is killed, as Linux does when memory runs out, costs the request its isolation and not its subtitle."""
+
+from __future__ import annotations
+
+import asyncio
+import io
+import multiprocessing
+import os
+import signal
+import sys
+import threading
+from types import SimpleNamespace
+from unittest import mock
+
+import pytest
+from fastapi import FastAPI, Request
+from fastapi.testclient import TestClient
+
+from modules.api.routes import asr
+from modules.core import config, utils
+from modules.inference import scheduler, stopping
+from modules.inference.engines import worker_channel
+from modules.inference.pipeline import preprocessing, preprocessing_worker
+from modules.inference.pipeline.preprocessing import isolated, stems
+from modules.inference.runtime import model_manager, resumable_decode
+from tests.inference.pipeline import failing_separator
+from tests.polling_helpers import poll_until
+
+CPU = {"id": "CPU", "type": "CPU", "name": "Host CPU"}
+
+
+def _workers():
+    return [process.pid for process in multiprocessing.active_children() if process.name.startswith("uvr-")]
+
+
+@pytest.fixture(name="separator")
+def fixture_separator(monkeypatch, tmp_path):
+    """The CPU unit's separator in a real worker process, which waits in the ``step`` that ``on_wait`` names.
+
+    ``on_wait(step, *actions)`` calls each action with the process id of the next worker that waits there. A worker that starts
+    after the last action's turn doesn't wait.
+    """
+    failing_separator.install(monkeypatch.setattr, lambda name, module: monkeypatch.setitem(sys.modules, name, module))
+    monkeypatch.setattr(preprocessing_worker, "worker_main", failing_separator.worker_main)
+    monkeypatch.setattr(preprocessing.config, "ISOLATE_PREPROCESSING", True)
+    waiting = tmp_path / "waiting"
+    waiting.mkdir()
+    monkeypatch.setenv(failing_separator.WAITING, str(waiting))
+    monkeypatch.setattr(config, "AGGRESSIVE_OFFLOAD", True)
+    manager = preprocessing.create_manager(CPU)
+
+    def _act(actions):
+        for turn, action in enumerate(actions, start=1):
+            assert poll_until(lambda: any(waiting.iterdir()), 60)
+            (file,) = waiting.iterdir()
+            if turn == len(actions):
+                monkeypatch.delenv(failing_separator.SETTING)
+            action(int(file.name))
+            file.unlink()
+
+    def _on_wait(step, *actions):
+        monkeypatch.setenv(failing_separator.SETTING, f"waits {step} any")
+        threading.Thread(target=_act, args=(actions,)).start()
+
+    yield SimpleNamespace(manager=manager, on_wait=_on_wait)
+    isolated.shutdown_all()
+
+
+def _kill(pid):
+    os.kill(pid, signal.SIGKILL)
+
+
+@pytest.fixture(name="ask")
+def fixture_ask(separator, monkeypatch, tmp_path):
+    """``ask.request()`` gives the status, whether the text came, and what was decoded: the file, and how many separation workers
+    ran meanwhile. ``ask.history`` has the finished jobs, the newest first."""
+    mix = tmp_path / "mix.wav"
+    mix.write_bytes(b"RIFF")
+    info = SimpleNamespace(language="en", language_probability=0.9, duration=40.0)
+    decoded, history = [], []
+
+    def _transcribe(path, **_kwargs):
+        decoded.append((os.path.basename(path), len(_workers())))
+        return [SimpleNamespace(start=0.0, end=1.0, text=" Hello there", words=None)], info
+
+    engine = mock.Mock(engine_type="INTEL-WHISPER", model_id="m")
+    engine.transcribe.side_effect = _transcribe
+    model_manager.PREPROCESSOR_POOL["CPU"] = separator.manager
+    model_manager.MODEL_POOL["CPU"] = engine
+    scheduler.STATE.engine_initialized = True
+    monkeypatch.setattr(scheduler.history_manager, "log_completed_task", lambda task: history.insert(0, dict(task)))
+    monkeypatch.setattr(utils, "convert_to_wav", lambda *_args, **_kwargs: str(mix))
+    monkeypatch.setattr(model_manager.speech_check, "drop_unspoken_stock_phrases", lambda segments, _path: segments)
+    app = FastAPI()
+    app.include_router(asr.router)
+
+    def _ask():
+        upload = {"audio_file": ("film.wav", io.BytesIO(b"RIFF" + b"\x00" * 40))}
+        answer = TestClient(app).post("/asr", params={"language": "en", "clean_audio": "true"}, files=upload)
+        return answer.status_code, "Hello there" in answer.text, decoded.pop() if decoded else None
+
+    return SimpleNamespace(request=_ask, history=history)
+
+
+def _job(ask):
+    return ask.history[0]["status"], ask.history[0].get("isolation")
+
+
+@pytest.mark.parametrize("step", ["load", "separation"])
+def test_the_client_gets_the_subtitle_of_the_original_sound(separator, ask, step):
+    """After the second worker too. During the decode no third one runs, and the next request is isolated again."""
+    separator.on_wait(step, _kill, _kill)
+    assert ask.request() == (200, True, ("mix.wav", 0))
+    assert _job(ask) == ("completed", "skipped")
+    reason = ask.history[0]["isolation_skip_reason"]
+    assert reason.startswith("separation failed twice: UVR CPU worker died during 'separate' (killed by signal 9 (SIGKILL")
+    assert ask.request() == (200, True, ("stem_(Vocals).wav", 1))
+    assert _job(ask) == ("completed", None)
+
+
+def test_one_killed_worker_costs_nothing(separator, ask):
+    """Whatever killed it, a new one separates the file."""
+    separator.on_wait("separation", _kill)
+    assert ask.request() == (200, True, ("stem_(Vocals).wav", 1))
+    assert _job(ask) == ("completed", None)
+
+
+@pytest.mark.usefixtures("separator")
+def test_workers_that_end_by_themselves_count_the_same(ask, monkeypatch):
+    """A library can end the process as well."""
+    monkeypatch.setenv(failing_separator.SETTING, "exit separation any")
+    assert ask.request() == (200, True, ("mix.wav", 0))
+    assert "exit code 3" in ask.history[0]["isolation_skip_reason"]
+
+
+@pytest.fixture(name="leave")
+def fixture_leave(monkeypatch):
+    """Let the client disconnect. The test client can't, so the request says it did."""
+    left, noticed = threading.Event(), threading.Event()
+
+    async def _disconnect():
+        while not left.is_set():
+            await asyncio.sleep(0.01)
+        noticed.set()
+        return {"type": "http.disconnect"}
+
+    monkeypatch.setattr(Request, "receive", property(lambda _request: _disconnect))
+    return lambda: left.set() or noticed.wait(5)
+
+
+@pytest.mark.parametrize("ending", ["client left", "server stops"])
+def test_a_job_that_ends_with_its_worker_is_cancelled(separator, ask, leave, monkeypatch, ending):
+    """No subtitle for nobody, and no failed isolation in the history."""
+    monkeypatch.setattr(stopping, "REQUESTED", threading.Event())
+    end, status = {"client left": (leave, 499), "server stops": (stopping.REQUESTED.set, 503)}[ending]
+    separator.on_wait("separation", _kill, lambda pid: os.kill(pid, signal.SIGSTOP) or [end(), _kill(pid)])
+    assert ask.request() == (status, False, None)
+    assert _job(ask) == ("cancelled", None)
+
+
+def test_a_pause_is_not_a_killed_worker(separator, monkeypatch, tmp_path):
+    """The separation is given up for the other job and begins again after it, on the same worker."""
+    film, pending, paused = tmp_path / "film.wav", threading.Event(), []
+    film.write_bytes(b"RIFF")
+    monkeypatch.setattr(resumable_decode, "preemption_pending", pending.is_set)
+
+    def _pause(pid):
+        paused.append(pid)
+        pending.set()
+        assert poll_until(lambda: not pending.is_set())
+
+    separator.on_wait("separation", _pause, paused.append)
+    waits = mock.Mock(side_effect=lambda: paused.append("wait") or pending.clear())
+    stem = resumable_decode.separate(separator.manager, str(film), force=True, stage="Vocal Separation", preemption_check=waits)
+    (worker,) = _workers()
+    assert (os.path.basename(stem), paused, stems.take_isolation_skip()) == ("stem_(Vocals).wav", [worker, "wait", worker], None)
+
+
+def test_an_error_from_the_second_worker_is_still_raised(separator, monkeypatch):
+    """The worker is alive and says what's wrong, so this is no killed one."""
+    errors = iter([worker_channel.WorkerError("killed"), worker_channel.WorkerReportedError("KeyError: 'x'")])
+    monkeypatch.setattr(separator.manager, "_separate_once", mock.Mock(side_effect=errors))
+    with pytest.raises(worker_channel.WorkerReportedError):
+        separator.manager.preprocess_audio("film.wav", force=True)
