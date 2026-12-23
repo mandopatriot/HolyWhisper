@@ -459,9 +459,11 @@ OpenVINO GenAI decodes 30 s windows, and each window starts at the last timestam
 
 With `INTEL_TWICE_REDECODE` on (the default), touching segments whose words come again right after them are decoded again as their own clip. That takes at least eight words in rows of three or more, six of them different and at least 80% of what stands there, and the second copy has to begin within five words. The clip ends where the second copy starts. It takes in the whole-second lines before the first copy, which are too early as well, and is at least 10 s long where there are lines to fill it. Several copies in a row share one clip. Then the sound decides:
 
-- it says the copy's words too: the line is really said twice, and everything stays;
-- it hears the lines before the copy, at least 80% of their words and the last ones in any case, and doesn't say the copy: it replaces them all, so those lines come on time too;
-- anything else, a clip that fails or that hears nothing or something different: everything stays.
+- it says the copy's words too, or three of them in a row: the line is really said twice, and everything stays;
+- it hears the lines before the copy, at least 80% of their words and the last ones in any case, hears those last ones at least a second after the place where the copy was written, and doesn't say the copy: it replaces them all, so those lines come on time too;
+- anything else, a clip that fails, that goes quiet before its end or that hears nothing or something different: everything stays.
+
+Languages without capital letters, such as Korean, Arabic or Hindi, aren't repaired yet: the clip has to have a capital letter, as in the lowercase re-decode.
 
 **Two real lines set these limits.** A real line lost is worse than an early copy that stays, and earlier versions lost one each:
 
