@@ -34,6 +34,10 @@ class SourceReadError(RuntimeError):
     ANSWER = ("The film couldn't be read to its end: its folder gave a read error", 503)
 
 
+class NoTempSpaceError(RuntimeError):
+    """The temp folder and the disk are both full, so there's no converted sound. The film is fine."""
+
+
 def run_ffmpeg_standardization(
     source_path,
     output_path,

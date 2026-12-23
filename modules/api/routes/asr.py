@@ -211,7 +211,7 @@ def _perform_transcription_task(
                 model_manager.update_task_metadata(result=result)
             return result, source_path, None
         except Exception as e:
-            model_manager.record_task_failure(str(e), 500, context="ASR")
+            model_manager.record_task_failure(str(e), getattr(e, "status_code", 500), context="ASR")
             raise e
 
 

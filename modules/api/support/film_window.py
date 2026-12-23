@@ -28,7 +28,7 @@ import anyio
 from fastapi import Response
 from fastapi.responses import JSONResponse
 
-from modules.api.support import path_window, source_resolution
+from modules.api.support import path_window, source_resolution, temp_space
 from modules.api.support import request_utils as routes_utils
 from modules.api.support.client_errors import ClientError
 from modules.api.support.local_path import FolderNotAnsweringError, approved_folder, ask_folder
@@ -242,7 +242,7 @@ def _to_wav(arguments: list[str], seconds: float, read: _Read) -> str:
         if isinstance(exc, utils_helpers.SourceReadError):  # the rest of the window would be silence
             raise _unreadable("folder_not_answering") from exc
         if full:  # a later try can work, so the film isn't blamed
-            raise ClientError("The server's temp folder is full.", 503, "no_temp_space") from exc
+            raise temp_space.refusal() from exc
         raise ClientError("FFmpeg conversion failed - invalid media format") from exc
 
 

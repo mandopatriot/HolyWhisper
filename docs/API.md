@@ -214,6 +214,7 @@ All subtitle responses are returned with a structured filename of the form `<sou
 - `503`: The engine isn't initialised. `/asr` says so in JSON, `/detect-language` in plain text. During the first model download, requests wait in the queue instead.
   Also when the server opened the film by its path and the film's folder gave a read error on the way. The film is fine, so try again later.
   The same goes for a folder that hasn't answered for 30 seconds, when the request has no upload to use instead.
+  And when the server's temp folder and its disk are full. `/asr` then adds `"reason": "no_temp_space"`.
 
 ```bash
 # Local file (fast)
