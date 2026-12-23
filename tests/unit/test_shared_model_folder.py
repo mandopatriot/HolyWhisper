@@ -1,0 +1,148 @@
+"""Two containers with one model folder: the second waits for the first one's download instead of deleting it.
+
+Threads stand in for the containers. Each opens the lock file for itself, and flock treats them like two processes.
+"""
+
+from __future__ import annotations
+
+import errno
+import logging
+import threading
+from pathlib import Path
+
+import pytest
+
+from modules.core import download_lock, model_integrity, model_provisioning, nemo_catalog
+
+_PARAKEET = next(iter(nemo_catalog.CATALOG.values()))
+
+
+@pytest.fixture(autouse=True)
+def _own_downloads_and_short_waits(monkeypatch):
+    """What may be deleted at all is test_model_ownership.py's subject."""
+    monkeypatch.setattr(model_integrity.model_ownership, "is_own_download", lambda _path: True)
+    monkeypatch.setattr(download_lock, "POLL_SEC", 0.01)
+
+
+class _Container:
+    """One container's start: it downloads the model into ``folder`` and stops halfway until it may go on."""
+
+    def __init__(self, folder: Path, *, fails: bool = False):
+        self.folder, self.fails, self.downloads, self.result = folder, fails, 0, None
+        self.halfway, self.go_on = threading.Event(), threading.Event()
+        self._thread = threading.Thread(target=self._run, daemon=True)
+
+    def _download(self):
+        self.downloads += 1
+        self.folder.mkdir(exist_ok=True)
+        (self.folder / "model.bin.incomplete").write_bytes(b"half")
+        self.halfway.set()
+        assert self.go_on.wait(20)
+        if self.fails:
+            raise OSError("the line is gone")
+        (self.folder / "model.bin.incomplete").rename(self.folder / "model.bin")
+
+    def _run(self):
+        self.result = model_integrity.download_with_integrity_retry(self._download, _is_whole, self.folder)
+
+    def start(self) -> _Container:
+        """Start, and give it half a second to do what it does first."""
+        self._thread.start()
+        self.halfway.wait(0.5)
+        return self
+
+    def finish(self) -> bool | None:
+        """Let the download go on, and give back what the start ended with."""
+        self.go_on.set()
+        self._thread.join(20)
+        return self.result
+
+
+def _is_whole(folder) -> bool:
+    return (Path(folder) / "model.bin").is_file()
+
+
+def test_the_second_container_waits_and_takes_the_first_one_s_model(tmp_path):
+    """One download for both, and nobody deletes the other's."""
+    first, second = _Container(tmp_path / "whisper").start(), _Container(tmp_path / "whisper").start()
+    assert not second.halfway.is_set()
+    assert (tmp_path / "whisper" / "model.bin.incomplete").exists()
+    assert first.finish() is True
+    assert second.finish() is True
+    assert (first.downloads, second.downloads) == (1, 0)
+
+
+def test_the_second_container_downloads_when_the_first_one_failed(tmp_path):
+    """The first one's lock ends with its last try. What it left goes, and the second makes its own download."""
+    first, second = _Container(tmp_path / "whisper", fails=True).start(), _Container(tmp_path / "whisper").start()
+    second.go_on.set()
+    assert first.finish() is False
+    assert second.finish() is True
+    assert (first.downloads, second.downloads) == (2, 1)
+
+
+@pytest.mark.parametrize("answer", [errno.ENOLCK, errno.EOPNOTSUPP, errno.EACCES])
+def test_a_share_without_locks_still_gets_its_model(tmp_path, monkeypatch, caplog, answer):
+    """The start goes on without the lock, and the log says what that means."""
+
+    def refuse(*_args):
+        raise OSError(answer, "no locks here")
+
+    monkeypatch.setattr(download_lock.fcntl, "flock", refuse)
+    assert _Container(tmp_path / "whisper").start().finish() is True
+    assert "No file locks in the model folder" in caplog.text
+
+
+def test_a_lock_file_that_can_t_be_made_doesn_t_stop_the_download(tmp_path, monkeypatch):
+    """Its place is a folder here, which no open() turns into a file."""
+    (tmp_path / ".whisper.lock").mkdir()
+    assert _Container(tmp_path / "whisper").start().finish() is True
+    monkeypatch.setattr(download_lock, "fcntl", None)
+    assert _Container(tmp_path / "windows").start().finish() is True
+
+
+def test_a_lock_nobody_works_under_is_passed_over(tmp_path, monkeypatch, caplog):
+    """A share can keep the lock of a machine that is gone. When nothing is written for a while, the start goes on."""
+    monkeypatch.setattr(download_lock, "STALL_SEC", 0.2)
+    with download_lock.held(tmp_path / "whisper"):
+        assert _Container(tmp_path / "whisper").start().finish() is True
+    assert "Nothing was written for" in caplog.text
+
+
+def test_a_slow_download_is_waited_for_as_long_as_it_writes(tmp_path, monkeypatch):
+    """Only the pause since the last write counts, not the whole time."""
+    monkeypatch.setattr(download_lock, "STALL_SEC", 0.5)
+    first, second = _Container(tmp_path / "whisper").start(), _Container(tmp_path / "whisper").start()
+    for size in range(5, 13):
+        (tmp_path / "whisper" / "model.bin.incomplete").write_bytes(b"x" * size)
+        assert not second.halfway.wait(0.1)
+    assert first.finish() is True
+    assert second.finish() is True
+    assert second.downloads == 0
+
+
+def test_a_model_that_is_there_needs_no_lock(tmp_path, caplog):
+    """So a start with its models in place never asks the share for one, and leaves no lock file."""
+    (tmp_path / "whisper").mkdir()
+    (tmp_path / "whisper" / "model.bin").write_bytes(b"whole")
+    assert _Container(tmp_path / "whisper").start().finish() is True
+    assert not (tmp_path / ".whisper.lock").exists()
+    with download_lock.held(tmp_path / "whisper"), caplog.at_level(logging.INFO):
+        assert _Container(tmp_path / "whisper").start().finish() is True
+    assert "Waiting for it" not in caplog.text
+
+
+def test_a_second_container_doesn_t_fill_in_a_parakeet_model_that_is_being_downloaded(tmp_path, monkeypatch):
+    """An unfinished PARAKEET folder is completed in place first. That waits too, and then nothing is missing."""
+    folder = tmp_path / _PARAKEET.name
+    monkeypatch.setattr(model_integrity, "verify_nemo_onnx_dir", lambda path, _required: _is_whole(path))
+    asked = threading.Event()
+    monkeypatch.setattr(model_provisioning.importlib, "import_module", lambda _name: asked.set())
+    first = _Container(folder).start()
+    second = threading.Thread(target=model_provisioning.ensure_nemo_onnx, args=(folder, _PARAKEET, [None]), daemon=True)
+    second.start()
+    assert not asked.wait(0.5)
+    assert first.finish() is True
+    second.join(20)
+    assert not second.is_alive()
+    assert not asked.is_set()

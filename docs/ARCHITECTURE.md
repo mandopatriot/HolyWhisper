@@ -216,6 +216,7 @@ All ingested models and neural weights are protected by `modules/core/model_inte
 - **Structural & Checksum Verification**: Validates artifact completeness before inference (CTranslate2 structure & binary size $\ge 10\text{ MB}$, OpenVINO XML/BIN pairs with binary size $\ge 50\text{ MB}$, and SHA-256 for UVR & Silero VAD ONNX models).
 - **Auto-Purge & Redownload**: Damaged or truncated model files are automatically purged from disk cache with bounded retry mechanisms (`download_with_integrity_retry`) in preload scripts and inference engine initializers.
 - **Your own models stay**: The server deletes only what it downloaded itself into `OV_CACHE_DIR` (`modules/core/model_ownership.py`). A folder in `ASR_MODEL`, a folder or file you put in the cache, and anything behind a link stay as they are. The log says what is wrong with them.
+- **One download at a time**: Two containers can share a model folder. The second waits while the first one downloads a model, then uses it (`modules/core/download_lock.py`). On a share without file locks they can still delete each other's downloads, so start one after the other there the first time.
 
 ---
 
