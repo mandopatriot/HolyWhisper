@@ -101,9 +101,12 @@ async def resolve_source(local_path, audio_file, file, form_data, request) -> tu
     return None, source
 
 
-def finish_answer(source, answer: Response) -> Response:
+def finish_answer(source, answer: Response | dict) -> Response | dict:
     """The route's answer. One for a window says which, in X-Window and in a JSON body; any other stays as it is."""
-    if not isinstance(source, WindowCut) or answer.status_code != 200:
+    if not isinstance(source, WindowCut):
+        return answer
+    answer = JSONResponse(answer) if isinstance(answer, dict) else answer
+    if answer.status_code != 200:
         return answer
     if isinstance(answer, JSONResponse):
         answer = JSONResponse(json.loads(answer.body) | {"window": source.answer})
