@@ -3,16 +3,15 @@
 This is the transport layer shared by every out-of-process engine. It exists for
 three reasons, in descending order of importance:
 
-1. **Reclamation.** Killing a process is the only way to return a CUDA/ROCm/OpenVINO
+1. **Reclamation.** Killing a process is the only way to return a CUDA/OpenVINO
    context's device memory to the OS. In-process teardown (``gc.collect()`` plus
    ``ctranslate2.clear_caches()``) demonstrably reclaims none of it: an idle purge on
    this codebase logs ``CUDA VRAM=193 MB -> CUDA VRAM=193 MB (Delta: +0 MB)``.
-2. **Crash containment.** A native segfault in CTranslate2, ROCm or the OpenVINO GPU
+2. **Crash containment.** A native segfault in CTranslate2 or the OpenVINO GPU
    plugin currently kills the API process. Out-of-process it kills one worker, which
    is respawned on the next call.
 3. **Mutually exclusive runtimes.** One interpreter cannot host a CUDA context and an
-   OpenVINO GPU context (see ``modules/core/config.py``), nor a CUDA torch build and a
-   ROCm torch build. Separate processes are the only way to run them together.
+   OpenVINO GPU context (see ``modules/core/config.py``). Separate processes are the only way to run them together.
 
 **Memory:** a channel owns exactly one worker process, and callers are expected to
 create one channel *per engine type* rather than per hardware unit. The worker keeps

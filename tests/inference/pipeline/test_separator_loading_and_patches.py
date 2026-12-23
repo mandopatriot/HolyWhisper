@@ -30,7 +30,7 @@ class TestLoadSeparatorModelDefault:
     def test_accelerator_fallback_to_cpu_success(self, prep_manager):
         separator = mock.MagicMock()
         separator.onnx_execution_provider = [
-            "ROCMExecutionProvider",
+            "OpenVINOExecutionProvider",
             "CPUExecutionProvider",
         ]
         call_count = 0
@@ -39,7 +39,7 @@ class TestLoadSeparatorModelDefault:
             nonlocal call_count
             call_count += 1
             if call_count == 1:
-                raise RuntimeError("AMD driver failure")
+                raise RuntimeError("driver failure")
 
         separator.load_model.side_effect = fake_load_model
         prep_manager._load_separator_model_default(separator)

@@ -205,15 +205,14 @@ if (-not $distros) {
 
 Step "Hardware"
 # Reported so the caller knows what is worth validating. On Windows, only NVIDIA reaches
-# Linux containers: Intel GPU/NPU are not exposed at all, and AMD is detected via
-# /dev/dxg but falls back to CPU.
+# Linux containers: Intel GPU/NPU are not exposed at all, and an AMD card isn't used.
 $gpus = (Get-CimInstance Win32_VideoController).Name
 foreach ($g in $gpus) { Ok "GPU: $g" }
 if ($gpus -match 'NVIDIA') {
     Ok "NVIDIA present - CUDA is validatable through WSL2"
 } else {
     Warn "No NVIDIA GPU. This host can prove the images boot and fall back to CPU cleanly,"
-    Warn "but Intel GPU/NPU and AMD acceleration are not reachable from Linux containers on Windows."
+    Warn "but Intel GPU/NPU acceleration is not reachable from Linux containers on Windows."
 }
 
 Write-Host ""

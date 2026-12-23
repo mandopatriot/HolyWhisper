@@ -26,18 +26,16 @@ def test_worker_context_is_detected_from_the_environment():
 
 
 def test_worker_context_skips_every_vendor_probe():
-    """No CUDA, AMD or OpenVINO enumeration may happen inside a worker."""
+    """No CUDA or OpenVINO enumeration may happen inside a worker."""
     units: list[dict] = []
     with mock.patch.dict(os.environ, {"WHISPER_WORKER_CONTEXT": "1"}):
         with (
             mock.patch.object(config_helpers, "_detect_cuda_hardware") as cuda,
-            mock.patch.object(config_helpers, "_detect_amd_hardware") as amd,
             mock.patch.object(config_helpers, "_detect_intel_hardware") as intel,
         ):
-            device, prep, compute = config_helpers.detect_hardware(1, 1, 1, 1, units)
+            device, prep, compute = config_helpers.detect_hardware(1, 1, 1, units)
 
     cuda.assert_not_called()
-    amd.assert_not_called()
     intel.assert_not_called()
     assert (device, prep, compute) == ("CPU", "CPU", "int8")
 
@@ -57,7 +55,7 @@ def test_worker_context_still_yields_a_usable_unit_list(asr_device, unit):
     (isolated_engine sets ASR_DEVICE), and a CPU placeholder otherwise, as before."""
     units: list[dict] = []
     with mock.patch.dict(os.environ, {"WHISPER_WORKER_CONTEXT": "1", "ASR_DEVICE": asr_device}):
-        config_helpers.detect_hardware(1, 1, 1, 1, units)
+        config_helpers.detect_hardware(1, 1, 1, units)
 
     assert units == [unit]
 
@@ -76,7 +74,7 @@ def test_a_workers_resolution_keeps_its_parents_engine_quietly(engine, device):
     "no unit of that type is in the pool" and "FASTER-WHISPER cannot drive GPU" on every start."""
     units: list[dict] = []
     with mock.patch.dict(os.environ, {"WHISPER_WORKER_CONTEXT": "1", "ASR_DEVICE": device}):
-        config_helpers.detect_hardware(1, 1, 1, 1, units)
+        config_helpers.detect_hardware(1, 1, 1, units)
     log = mock.MagicMock()
     with mock.patch.object(engine_registry, "engine_is_installed", return_value=True):
         resolved = config_resolution.resolve_engine_and_pool(
@@ -100,12 +98,11 @@ def test_the_api_process_still_probes():
     with mock.patch.dict(os.environ, {}, clear=True):
         with (
             mock.patch.object(config_helpers, "_detect_cuda_hardware") as cuda,
-            mock.patch.object(config_helpers, "_detect_amd_hardware"),
             # No create=True: this test exists to prove the probe is reached, so the
             # symbol must actually exist. create=True would invent it after a rename and
             # keep passing against a function nobody calls.
             mock.patch.object(config_helpers, "_detect_intel_hardware"),
         ):
-            config_helpers.detect_hardware(1, 1, 1, 1, units)
+            config_helpers.detect_hardware(1, 1, 1, units)
 
     cuda.assert_called_once()

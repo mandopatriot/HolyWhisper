@@ -51,7 +51,6 @@ class TestNormalizingDeviceStrings:
             ("NPU.0", "NPU"),
             ("cpu", "CPU"),
             ("CPU", "CPU"),
-            ("hip", "AMD"),
         ],
     )
     def test_known_spellings_normalize(self, raw, expected):

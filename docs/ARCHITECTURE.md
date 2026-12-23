@@ -224,7 +224,7 @@ All ingested models and neural weights are protected by `modules/core/model_inte
 
 - **Intel NPU/GPU**: Leverages `/dev/dri` and `/dev/accel` nodes.
 - **NVIDIA CUDA**: Requires the **NVIDIA Container Toolkit** on the host.
-- **AMD GPU**: HolyWhisper ships no AMD (ROCm) image for now; AMD hosts run the `cpu` image. The AMD detection and metrics code is still in the service.
+- **AMD GPU**: HolyWhisper ships no AMD (ROCm) image for now; AMD hosts run the `cpu` image, and the service doesn't look for an AMD card.
 - **SSD Optimization**: All transient I/O is redirected to a RAM-backed `tmpfs` volume to prevent physical wear.
 - **Standardization Layer**: All incoming media (MKV, AVI, MP4, etc.) is standardized to 16kHz Mono WAV before entering the pipeline, ensuring consistent results across all formats.
 
@@ -284,7 +284,7 @@ graph TD
 │   ├── core/                # Core runtime modules
 │   │   ├── bootstrap.py     # Hardware path patching & library redirection
 │   │   ├── config.py        # Global settings (MODEL_IDLE_TIMEOUT, etc.)
-│   │   ├── config_helpers.py # Hardware detection helpers (AMD, Intel, CUDA state)
+│   │   ├── config_helpers.py # Hardware detection helpers (Intel, CUDA state)
 │   │   ├── constants.py     # Shared constants
 │   │   ├── engine_registry.py # AUTO default engine + device ordering, NeMo engine tables
 │   │   ├── nemo_catalog.py  # Pinned NeMo ONNX models (Parakeet) and their files
@@ -391,8 +391,7 @@ graph TD
 │       ├── telemetry.py     # Real-time telemetry collection
 │       ├── telemetry_manager.py  # Persistent telemetry history
 │       ├── history_manager.py    # Task history (dual-tier storage)
-│       ├── metrics_discovery.py  # Hardware metrics detection
-│       └── metrics_amd.py   # AMD GPU utilization tracking
+│       └── metrics_discovery.py  # Hardware metrics detection
 ├── tests/                   # Performance & Unit Test Suites
 │   ├── e2e/                 # Playwright Frontend E2E UI Specs (Lifecycle, Filters, Concurrency)
 │   ├── inference/           # Language Detection, Scheduler tests

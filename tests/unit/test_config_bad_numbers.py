@@ -84,7 +84,7 @@ def test_a_bad_number_uses_the_default_and_a_good_one_still_counts(module, setti
     assert (value, type(value)) == (2, type(default))
 
 
-@pytest.mark.parametrize("kind", ["CUDA", "GPU", "NPU", "AMD", "CPU"])
+@pytest.mark.parametrize("kind", ["CUDA", "GPU", "NPU", "CPU"])
 def test_a_misspelled_unit_limit_is_logged(kind, caplog):
     """A MAX_*_UNITS that is no number, ALL or AUTO gives the default of 1 with a warning, an empty one without."""
     with caplog.at_level(logging.WARNING, logger="modules.core.config_helpers"):

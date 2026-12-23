@@ -8,7 +8,7 @@ Channels are keyed by *engine type*, not hardware unit: one Intel worker holds e
 unit's model. Only a second NVIDIA card has a worker of its own (``worker_runtime.worker_name``).
 That keeps the resident-model count identical to the in-process design -- isolation moves
 the models, it does not copy them -- while still letting mutually exclusive runtimes (CUDA
-vs OpenVINO, CUDA torch vs ROCm torch) coexist in one deployment.
+vs OpenVINO) coexist in one deployment.
 """
 
 import importlib
@@ -79,7 +79,7 @@ def shutdown_all() -> None:
     """Terminate every worker, reclaiming all device memory they hold.
 
     This is the reclamation the in-process path cannot achieve: killing the process
-    returns the CUDA/ROCm/OpenVINO context's device memory to the OS outright.
+    returns the CUDA/OpenVINO context's device memory to the OS outright.
     """
     # Snapshot (tuple) rather than live iteration: another thread may register a channel meanwhile.
     for engine_type, channel in tuple(_CHANNELS.items()):

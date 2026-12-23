@@ -501,7 +501,7 @@ def _cancel_idle_cleanup():
 def _shutdown_isolated_workers() -> None:
     """Terminate every engine worker, which is the only way device memory comes back.
 
-    In-process teardown reclaims none of a CUDA/ROCm/OpenVINO context's device memory --
+    In-process teardown reclaims none of a CUDA/OpenVINO context's device memory --
     an idle purge on this codebase logged ``CUDA VRAM=193 MB -> 193 MB (Delta: +0 MB)``.
     Killing the process returns it to the OS unconditionally; the next request respawns
     a worker and reloads on demand.

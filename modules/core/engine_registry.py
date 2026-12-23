@@ -55,7 +55,7 @@ AUTO_DEFAULT_ENGINE = ENGINE_FASTER_WHISPER
 
 #: Hardware preference order for choosing which *unit* AUTO runs on. Unlike the engine,
 #: this is still hardware-dependent: given a choice of slots, the faster one wins.
-AUTO_DEVICE_PRIORITY = ("CUDA", "AMD", "GPU", "NPU", "CPU")
+AUTO_DEVICE_PRIORITY = ("CUDA", "GPU", "NPU", "CPU")
 
 
 def supported_engines() -> list[str]:
@@ -137,22 +137,20 @@ def resolve_auto_device(hardware_units: list[dict]) -> str:
 #: Which unit types each engine can actually drive.
 #:
 #: This is a property of the runtime, not a preference. CTranslate2 (Faster-Whisper) has
-#: CUDA and CPU backends and nothing else -- no OpenVINO, no ROCm -- so an Intel or AMD
-#: unit handed to it degrades to the CPU while the logs name the accelerator. OpenVINO
+#: CUDA and CPU backends and nothing else -- no OpenVINO -- so an Intel unit
+#: handed to it degrades to the CPU while the logs name the accelerator. OpenVINO
 #: (Intel-Whisper) reads only Intel devices. The torch engines follow torch's own device
 #: support.
 #:
 #: Measured consequences of not enforcing this: with ASR_ENGINE=FASTER-WHISPER on a pool of
-#: cuda:0 + Intel GPU.0, tasks landing on GPU.0 ran on the CPU and blew the throughput
-#: budget; the same shape on an AMD unit took 27% of a CUDA validation onto the CPU.
+#: cuda:0 + Intel GPU.0, tasks landing on GPU.0 ran on the CPU and blew the throughput budget.
 ENGINE_UNIT_SUPPORT: dict[str, tuple[str, ...]] = {
     ENGINE_FASTER_WHISPER: ("CUDA", "CPU"),
     ENGINE_INTEL_WHISPER: ("GPU", "NPU", "CPU"),
     # The NeMo engines follow ONNX Runtime: CUDA through the CUDA execution provider, an
     # Intel GPU through the OpenVINO one. Not the NPU, whose compiler needs static shapes the
-    # NeMo encoders do not have, and not AMD, whose ROCm/MIGraphX providers onnx-asr has
-    # never been tested on and no host in this fleet can validate. Units of those types stay
-    # in the pool for vocal separation and run NeMo on the CPU execution provider.
+    # NeMo encoders do not have: an NPU unit stays in the pool for vocal separation and runs
+    # NeMo on the CPU execution provider.
     ENGINE_PARAKEET: ("CUDA", "GPU", "CPU"),
 }
 
@@ -169,7 +167,7 @@ def engine_takes_clips(engine: str) -> bool:
 
 #: Unit type -> the ONNX Runtime build a NeMo worker for it must import. Intel GPU and NPU
 #: share one family because both load the OpenVINO build.
-_ORT_FAMILY_BY_UNIT_TYPE = {"CUDA": "CUDA", "GPU": "INTEL", "NPU": "INTEL", "AMD": "AMD"}
+_ORT_FAMILY_BY_UNIT_TYPE = {"CUDA": "CUDA", "GPU": "INTEL", "NPU": "INTEL"}
 
 
 def worker_key(engine: str, unit_type: str) -> str:
