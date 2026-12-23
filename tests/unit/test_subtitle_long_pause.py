@@ -1,0 +1,123 @@
+"""A segment with a long pause in it: the pause gets a break, and the words on either side stay together."""
+
+import copy
+from unittest import mock
+
+import pytest
+
+from modules.core import subtitle_layout
+
+
+@pytest.fixture(autouse=True)
+def _defaults():
+    with mock.patch.multiple(
+        "modules.core.config_subtitles",
+        SUBTITLE_MIN_DURATION=1.0,
+        SUBTITLE_MAX_CPS=20.0,
+        SUBTITLE_MAX_DURATION=5.0,
+        SUBTITLE_MIN_GAP=0.084,
+        SUBTITLE_READABILITY=frozenset(),
+    ):
+        yield
+
+
+def _segment(text, *, lasting=None, start=10.0, **fields):
+    """Words of 0.3 s, one right after the other. ``[8]`` in the text is a pause of 8 s, ``lasting`` gives words their own length."""
+    words, now = [], start
+    for token in text.split():
+        if token.startswith("["):
+            now += float(token.strip("[]"))
+            continue
+        end = now + (lasting or {}).get(token, 0.3)
+        words.append({"word": f" {token}", "start": round(now, 3), "end": round(end, 3)})
+        now = end
+    return {"start": start, "end": words[-1]["end"], "text": "".join(word["word"] for word in words).strip(), "words": words, **fields}
+
+
+def _cues(*segments, lines=2):
+    return subtitle_layout.lay_out(copy.deepcopy(list(segments)), max_line_width=42, max_lines=lines)
+
+
+def _texts(*segments, lines=2):
+    return [cue["text"].replace("\n", " ") for cue in _cues(*segments, lines=lines)]
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("I'm [32] sorry, are you all right?", ["I'm", "sorry, are you all right?"]),
+        ("We only wanted to say that we are [28] sorry.", ["We only wanted to say that we are", "sorry."]),
+        ("We have to [14] get out of here [17] before it gets dark.", ["We have to", "get out of here", "before it gets dark."]),
+        ("I read it once [20] and then [0.8] never again after that", ["I read it once", "and then", "never again after that"]),
+    ],
+)
+def test_the_words_between_long_pauses_stay_together(text, expected):
+    """The break is at the pause, and there's no other one."""
+    assert _texts(_segment(text)) == expected
+
+
+def test_a_word_that_lasts_far_too_long_leaves_the_others_together():
+    """The pause can be inside a word's own time, with no gap between the words."""
+    cues = _cues(_segment("Well, we should all go home before it gets dark", lasting={"Well,": 24.0}))
+    assert [cue["text"] for cue in cues] == ["Well,", "we should all go home before it gets dark"]
+    assert cues[1]["start"] == 34.0
+
+
+def test_long_speech_without_a_long_pause_is_cut_as_before():
+    """The words last 5.7 s. Shown from the segment's start on they would fit 5 s, but there's no pause to blame for the cut."""
+    segment = _segment("Clean up your room, stand up straight, pick up your feet, take it like a man.", lasting={"up": 0.6})
+    segment["start"] += 0.8
+    assert _texts(segment) == ["Clean up your room, stand up straight,", "pick up your feet, take it like a man."]
+
+
+def test_two_sentences_cut_apart_stay_apart():
+    """A break at a sentence end is a good one."""
+    text = "Do as I say. [11] Morning, Miss Daisy. Good morning to you all."
+    assert _texts(_segment(text, lasting={"Miss": 0.9})) == ["Do as I say.", "Morning, Miss Daisy.", "Good morning to you all."]
+
+
+@pytest.mark.parametrize("early", [0.0, 2.0])
+def test_words_that_need_more_than_five_seconds_stay_apart(early):
+    """The words after the pause last 6.1 s, also when the segment ends before its last word does."""
+    segment = _segment("Well [12] come over here right now", lasting={"over": 2.6, "right": 2.6})
+    segment["end"] -= early
+    cues = _cues(segment)
+    assert len(cues) > 2
+    assert all(cue["end"] - cue["start"] <= 5.0 for cue in cues)
+    assert all(set(cue) == {"start", "end", "text"} for cue in cues)
+
+
+def test_words_that_need_more_than_two_lines_stay_apart():
+    """The words after the pause are 100 characters long."""
+    text = "Well [20] " + "wonderful " * 10
+    cues = _cues(_segment(text, lasting={"wonderful": 0.2}))
+    assert len(cues) > 2
+    assert all(len(line) <= 42 for cue in cues for line in cue["text"].split("\n"))
+    assert all(cue["text"].count("\n") < 2 for cue in cues)
+
+
+def test_the_sung_notes_count_in_the_width():
+    """The words after the pause fit two lines of 42 characters, but not two of 38 between notes."""
+    text = "Well [20] " + "wonderful " * 7 + "day today"
+    with mock.patch("modules.core.config_sung.SUNG_LINES_MARKS", True):
+        spoken, sung = (_cues(_segment(text, sung=sung)) for sung in (False, True))
+    assert [len(spoken), len(sung)] == [2, 3]
+
+
+def test_a_sung_line_in_between_is_not_joined():
+    """The cue before can be another segment's, when two of them overlap."""
+    spoken = _segment("Well [16] we should all go home before dark", lasting={"should": 0.8, "home": 0.8})
+    apart = _cues(spoken)
+    sung = {"start": apart[1]["start"] + 0.1, "end": apart[1]["end"], "text": "La la la", "sung": True}
+    assert "La la la" in _texts(spoken, sung)
+
+
+@pytest.mark.parametrize("lines", [1, 2])
+def test_no_line_starts_later_than_it_would_cut_up(lines):
+    """Joining takes cues away and moves none."""
+    segments = [_segment("I'm [32] sorry, are you all right?"), _segment("No. [9] I said [7] we should go home now", start=60.0)]
+    with mock.patch.object(subtitle_layout, "_as_one", return_value=None):
+        cut_up = _cues(*segments, lines=lines)
+    joined = _cues(*segments, lines=lines)
+    assert len(joined) < len(cut_up)
+    assert {cue["start"] for cue in joined} <= {cue["start"] for cue in cut_up}
