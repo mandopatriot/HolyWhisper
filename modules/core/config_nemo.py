@@ -60,7 +60,7 @@ NEMO_COMPANION_DEVICE = _choice("NEMO_COMPANION_DEVICE", "AUTO", _COMPANION_DEVI
 #: real time int8, 4.3x fp32). Everywhere else it is fp32, because the accelerators are
 #: worse at int8 than at fp32, not better: CUDA ran Parakeet int8 at 7.6x against 123x fp32,
 #: and the OpenVINO GPU plugin failed to execute the int8 graph at all (Intel UHD, 2026-10-09).
-_CPU_EP_UNIT_TYPES = frozenset({"CPU", "NPU", "AMD"})
+_CPU_EP_UNIT_TYPES = frozenset({"CPU", "NPU"})
 
 
 #: (engine, NEMO_MODEL) pairs already refused, so the error is logged once, not per call.

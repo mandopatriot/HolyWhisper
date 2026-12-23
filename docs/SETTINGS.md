@@ -42,7 +42,7 @@ Write switches as `true` or `false`. An empty value turns most of them off, even
 | `LD_MIN_CONFIDENCE` | `0.5` | A language-detection vote counts only at this confidence (0–1) or above. The same bar applies when a run of another language is split out. |
 | `LD_VAD_THRESHOLD` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `LOG_RETENTION_DAYS` | `7` | Days of rotated log files kept. Also shown and changeable on the dashboard (`/system/settings`, 1–90). A change there lasts until the container restarts. |
-| `MAX_AMD_UNITS` | `1` | Max AMD GPUs to use (`ALL` or `AUTO` for every one found), like `MAX_CUDA_UNITS` and `MAX_GPU_UNITS` in [REFERENCE.md](REFERENCE.md#configuration-reference). |
+| `MAX_AMD_UNITS` | unset | Removed in 2.2, because the server doesn't use AMD cards. Setting it only logs a warning. |
 | `MAX_CPU_UNITS` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `MAX_CUDA_UNITS` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `MAX_GPU_UNITS` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
@@ -195,15 +195,15 @@ Write switches as `true` or `false`. An empty value turns most of them off, even
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `CUDA_VISIBLE_DEVICES` | *(unset)* | Standard CUDA setting. The service sets it to empty in its GPU and NPU worker processes, both engine and vocal-separation workers, and in AMD ones. In a separation worker an empty value means CUDA can't start, so an OpenVINO session runs without a CUDA context beside it. |
+| `CUDA_VISIBLE_DEVICES` | *(unset)* | Standard CUDA setting. The service sets it to empty in its GPU and NPU worker processes, both engine and vocal-separation workers. In a separation worker an empty value means CUDA can't start, so an OpenVINO session runs without a CUDA context beside it. |
 | `DEVICE` | `auto` | Older name for `ASR_DEVICE`, read only at startup to choose library paths, and only when `ASR_DEVICE` is unset. |
-| `HIP_VISIBLE_DEVICES` | *(unset)* | ROCm's counterpart of `CUDA_VISIBLE_DEVICES`. The service sets it to empty in its GPU, NPU and CUDA worker processes (engine and separation), and reads it the same way. |
+| `HIP_VISIBLE_DEVICES` | unset | Removed in 2.2, because the server doesn't use AMD cards. Setting it only logs a warning. |
 | `INTEL_DEEP_OV_PROBE` | `false` | At startup, also ask OpenVINO for each GPU/NPU's full device name and log it. Off by default because the probe opens each device. |
 | `INTEL_OPENVINO_DIR` | `/opt/intel/openvino` (set by the images) | Where the OpenVINO runtime lives. The images set it, together with `LD_LIBRARY_PATH`; see the OpenVINO runtime env note in [SETUP.md](SETUP.md#runtime-notes). |
 | `LD_LIBRARY_PATH` | set by the images | Library search path; the Intel images extend it with OpenVINO's runtime libraries. See `INTEL_OPENVINO_DIR`. |
 | `LIBVA_DRIVER_NAME` | *(unset)* | Logged at startup with the other Intel runtime variables, for support. The service doesn't otherwise read it. |
 | `OCL_ICD_VENDORS` | *(unset)* | Logged at startup with the other Intel runtime variables, for support. The service doesn't otherwise read it. |
-| `ROCM_PATH` | *(unset)* | Set by ROCm installs. Its presence, or `/opt/rocm`, tells hardware detection that the image can drive an AMD GPU. |
+| `ROCM_PATH` | unset | Removed in 2.2, because the server doesn't use AMD cards. Setting it only logs a warning. |
 | `WHISPER_WORKER_CONTEXT` | *(unset)* | Set by the service itself on the processes it starts for engines and separation. `1` makes a process skip hardware probing, because the parent assigns its unit. Not a user setting. |
 | `ZE_AFFINITY_MASK` | *(unset)* | Logged at startup with the other Intel runtime variables, for support. The service doesn't otherwise read it. |
 

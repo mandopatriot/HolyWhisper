@@ -113,7 +113,7 @@ class TestChannelRegistry:
         assert built == ["faster_whisper-worker"], "the engine name becomes a process name"
 
     def test_different_engine_types_get_their_own_workers(self, monkeypatch):
-        """Mutually exclusive runtimes -- CUDA vs OpenVINO, CUDA torch vs ROCm torch -- can
+        """Mutually exclusive runtimes -- CUDA vs OpenVINO -- can
         only coexist in one deployment by living in separate processes."""
         monkeypatch.setattr(isolated_engine.worker_channel, "WorkerChannel", lambda *a, **k: FakeChannel())
         assert isolated_engine.channel_for("FASTER-WHISPER") is not isolated_engine.channel_for("INTEL-WHISPER")

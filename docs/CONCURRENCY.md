@@ -52,7 +52,7 @@ Under the queue's own mutex, and with the same bookkeeping `Queue.get` performs,
 1. an idle unit the serving engine can drive (`engine_registry.engine_supports_unit`) in
    preference to one it cannot, and
 2. among drivable idle units, the fastest kind by `AUTO_DEVICE_PRIORITY`
-   (CUDA > AMD > GPU > NPU > CPU), keeping FIFO order between units of the same kind.
+   (CUDA > GPU > NPU > CPU), keeping FIFO order between units of the same kind.
 
 Only the choice among *idle* units changes; nothing waits longer, no lock is added, and a
 non-drivable or slower unit is still taken when it is the only one free -- the pool keeps

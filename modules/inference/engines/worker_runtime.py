@@ -44,10 +44,8 @@ class CancelledByParent(Exception):
 #: Keyed by the *unit's* vendor rather than by the engine, because which accelerators a
 #: worker must be blind to follows the hardware it serves, not the engine it runs.
 ISOLATION_ENV: dict[str, dict[str, str]] = {
-    "GPU": {"CUDA_VISIBLE_DEVICES": "", "HIP_VISIBLE_DEVICES": ""},
-    "NPU": {"CUDA_VISIBLE_DEVICES": "", "HIP_VISIBLE_DEVICES": ""},
-    "CUDA": {"HIP_VISIBLE_DEVICES": ""},
-    "AMD": {"CUDA_VISIBLE_DEVICES": ""},
+    "GPU": {"CUDA_VISIBLE_DEVICES": ""},
+    "NPU": {"CUDA_VISIBLE_DEVICES": ""},
 }
 
 

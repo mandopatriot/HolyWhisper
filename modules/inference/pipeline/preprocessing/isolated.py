@@ -9,7 +9,7 @@ Channels are keyed by **device type**, not unit: all Intel units share one worke
 second NVIDIA card has one of its own (``worker_runtime.worker_name``). That keeps the resident UVR model count identical to the in-process
 design while letting different vendors' execution providers live in different processes,
 which is the whole point -- an OpenVINO GPU context and a CUDA context cannot coexist in
-one interpreter, and neither can ROCm-torch and CUDA-torch.
+one interpreter.
 """
 
 import logging
@@ -134,7 +134,7 @@ class IsolatedPreprocessor:
 
     @property
     def device_type(self):
-        """The unit's device family (CUDA, AMD, GPU, NPU, CPU)."""
+        """The unit's device family (CUDA, GPU, NPU, CPU)."""
         return self._device_type
 
     @property
@@ -144,7 +144,7 @@ class IsolatedPreprocessor:
         metrics_discovery calls ``pm.lock.locked()`` to decide whether an accelerator is
         busy with vocal separation. IsolatedPreprocessor had no ``lock`` at all, so that
         call raised AttributeError, was swallowed by the guard around it, and every
-        isolated UVR run reported the device as idle -- the Intel and AMD utilization
+        isolated UVR run reported the device as idle -- the Intel utilization
         charts sat at 0% for the whole of a separation, which reads as "the accelerator is
         not being used", the single most misleading thing this dashboard can say.
 

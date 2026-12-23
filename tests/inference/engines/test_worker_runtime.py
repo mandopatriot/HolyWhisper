@@ -322,19 +322,11 @@ class TestIsolationEnv:
     """Which accelerators a worker is made blind to, keyed by the unit it serves."""
 
     @pytest.mark.parametrize("unit_type", ["GPU", "NPU"])
-    def test_an_intel_unit_hides_both_gpu_vendors(self, unit_type: str):
+    def test_an_intel_unit_hides_cuda(self, unit_type: str):
         """The pairing config.py documents as a driver-level crash: an OpenVINO context and
         a CUDA context in one process."""
-        assert worker_runtime.ISOLATION_ENV[unit_type] == {"CUDA_VISIBLE_DEVICES": "", "HIP_VISIBLE_DEVICES": ""}
-
-    def test_a_cuda_unit_hides_amd(self):
-        """A CUDA unit hides the AMD cards and keeps its own."""
-        assert worker_runtime.ISOLATION_ENV["CUDA"] == {"HIP_VISIBLE_DEVICES": ""}
-
-    def test_an_amd_unit_hides_cuda(self):
-        """An AMD unit hides the NVIDIA cards and keeps its own."""
-        assert worker_runtime.ISOLATION_ENV["AMD"] == {"CUDA_VISIBLE_DEVICES": ""}
+        assert worker_runtime.ISOLATION_ENV[unit_type] == {"CUDA_VISIBLE_DEVICES": ""}
 
     def test_an_unknown_unit_type_gets_no_overrides(self):
-        """Keyed by the unit's vendor, so a CPU unit is simply absent."""
-        assert worker_runtime.ISOLATION_ENV.get("CPU") is None
+        """Keyed by the unit's vendor. A CUDA unit has no other vendor's runtime to hide, and a CPU unit has none at all."""
+        assert not {"CUDA", "CPU"} & set(worker_runtime.ISOLATION_ENV)

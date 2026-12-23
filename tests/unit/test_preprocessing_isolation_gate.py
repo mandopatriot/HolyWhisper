@@ -87,7 +87,7 @@ class TestIsolationDecision:
         """Never exercised on an NPU; an untested guess here costs a segfault."""
         assert not preprocessing._isolation_supported({"type": "NPU", "id": "NPU.0"})
 
-    @pytest.mark.parametrize("device_type", ["CUDA", "AMD", "CPU"])
+    @pytest.mark.parametrize("device_type", ["CUDA", "CPU"])
     def test_other_vendors_are_always_isolated(self, device_type):
         """The generation gate is an Intel question; other vendors are isolated unconditionally."""
         assert preprocessing._isolation_supported({"type": device_type, "id": device_type.lower()})

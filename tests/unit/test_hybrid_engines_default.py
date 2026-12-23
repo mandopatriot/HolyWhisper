@@ -1,6 +1,6 @@
 """When per-unit engines are used, and what it takes to turn them on.
 
-Hybrid mode lets a host with both a CUDA/AMD GPU and an Intel GPU/NPU run each unit's
+Hybrid mode lets a host with both a CUDA GPU and an Intel GPU/NPU run each unit's
 native engine in its own worker, so both accelerators stay busy. It is off unless asked
 for: the engine a request runs on would otherwise depend on which unit the scheduler
 happened to pick, and AUTO deliberately resolves to one engine on every host.
@@ -23,7 +23,7 @@ def _resolve(*, isolate=True, intel=True, cuda=True, env=""):
     return resolve_hybrid_engines(
         isolate_engines=isolate,
         has_intel_unit=intel,
-        has_cuda_or_amd_unit=cuda,
+        has_cuda_unit=cuda,
         env_value=env,
     )
 
@@ -69,6 +69,6 @@ class TestHardRequirements:
         assert not _resolve(intel=False, env=env)
 
     @pytest.mark.parametrize("env", ["", "true"])
-    def test_off_without_a_cuda_or_amd_unit(self, env):
+    def test_off_without_a_cuda_unit(self, env):
         """Hybrid mode needs one unit of each vendor family; asking cannot conjure one."""
         assert not _resolve(cuda=False, env=env)

@@ -88,9 +88,8 @@ def test_isolation_follows_the_unit_vendor_not_the_engine(engine):
     assert seen == worker_runtime.ISOLATION_ENV["GPU"]
 
 
-def test_cuda_units_are_blinded_to_the_other_vendors():
-    assert worker_runtime.ISOLATION_ENV["CUDA"]["HIP_VISIBLE_DEVICES"] == ""
-    assert "CUDA_VISIBLE_DEVICES" not in worker_runtime.ISOLATION_ENV["CUDA"], "a CUDA unit must keep its own GPU"
+def test_a_cuda_unit_keeps_its_own_gpu():
+    assert "CUDA_VISIBLE_DEVICES" not in worker_runtime.ISOLATION_ENV.get("CUDA", {})
 
 
 def test_detect_language_rejects_decoded_samples(engine):

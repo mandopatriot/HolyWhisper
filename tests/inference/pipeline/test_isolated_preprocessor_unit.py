@@ -216,7 +216,7 @@ class TestSeparatorIsAnsweredFromCache:
         it answers exactly the question "is UVR working right now". Returning the lock object
         rather than a boolean is what keeps the in-process interface intact -- an earlier
         version exposed something else, the call raised AttributeError inside a guard that
-        swallowed it, and the Intel and AMD utilization charts sat at 0% for entire
+        swallowed it, and the Intel utilization charts sat at 0% for entire
         separations.
         """
         channel = FakeChannel()
