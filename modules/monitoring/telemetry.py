@@ -175,6 +175,7 @@ def get_service_stats() -> dict[str, Any]:
 
     return {
         "version": config.VERSION,
+        "features": ["path_window"],  # what a client may use; near the top, as one may read only the start of the answer
         "edition": config.IMAGE_EDITION,
         "version_display": config.VERSION_DISPLAY,
         "build": config.IMAGE_BUILD,

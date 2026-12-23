@@ -24,6 +24,10 @@ _ANY_EXCEPTION: tuple[type[Exception], ...] = (Exception,)
 _STREAM_ALIGNMENT_SYNC_THRESHOLD_MS = 20
 
 
+class NoTempSpaceError(RuntimeError):
+    """The temp folder and the disk are both full, so there's no converted sound. The film is fine."""
+
+
 def run_ffmpeg_standardization(
     source_path,
     output_path,

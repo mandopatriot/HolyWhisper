@@ -141,6 +141,7 @@ Transcribe audio to SRT/VTT/JSON. All incoming media is automatically standardiz
 - If `local_path` is unavailable, a readable `video_file` inside the approved roots is used directly without upload materialization.
 - Media volume mounts are optional. When neither mapped path resolves, the uploaded `audio_file` is materialized under a writable temp dir (`TEMP_DIR`, falling back to `PERSISTENT_TEMP_DIR` if needed).
 - If neither path is usable, the service falls back to the uploaded payload (`audio_file`/`file`) when present.
+- A window of a film (`start_ms` and `end_ms` next to `local_path` in the query) is cut into a WAV in the temp dir before its job waits for its turn, about 70 MB for two minutes of 5.1 sound, and there is no limit on how many of them wait.
 
 **Approved roots**. A `local_path` or `video_file` is only read when it resolves under an
 approved root, so this is what a request may ask the service to open on its behalf. Client paths
@@ -248,6 +249,7 @@ All subtitle responses are returned with a structured filename of the form `<sou
 - `503`: The engine isn't initialised. `/asr` says so in JSON, `/detect-language` in plain text. During the first model download, requests wait in the queue instead.
   Also when the server opened the film by its path and the film's folder gave a read error on the way. The film is fine, so try again later.
   The same goes for a folder that hasn't answered for 30 seconds, when the request has no upload to use instead.
+  And when the server's temp folder and its disk are full. `/asr` then adds `"reason": "no_temp_space"`.
 
 ```bash
 # Local file (fast)

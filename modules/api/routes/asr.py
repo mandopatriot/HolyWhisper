@@ -12,7 +12,7 @@ from typing import Any, Optional, TypedDict
 from fastapi import APIRouter, File, Query, Request, Response, UploadFile
 from fastapi.responses import JSONResponse
 
-from modules.api.support import job_threads, layout_words, openai_answers
+from modules.api.support import film_window, job_threads, layout_words, openai_answers
 from modules.api.support import request_utils as routes_utils
 from modules.api.support.local_path import normalize_bazarr_request_params
 from modules.api.support.translation_guard import checked_for_translation
@@ -97,9 +97,7 @@ async def transcribe(
     try:
         form_data = await routes_utils.parse_form_data(request)
         params = get_request_params(request, form_data)
-        resolved_local_path, uploaded_file = await routes_utils.resolve_and_materialize_upload(
-            local_path, audio_file, file, form_data, request
-        )
+        resolved_local_path, uploaded_file = await film_window.resolve_source(local_path, audio_file, file, form_data, request)
 
         start_time = time.time()
         video_file = routes_utils.extract_video_file(form_data, request)
@@ -122,14 +120,14 @@ async def transcribe(
             limiter=job_threads.TRANSCRIPTIONS,
         )
         if err:
-            msg, code = err
-            return JSONResponse(content={"error": msg}, status_code=code)
+            return JSONResponse(content={"error": err[0]}, status_code=err[1])
 
+        source_path = film_window.subtitle_path(uploaded_file, source_path)
         stats = {"total": time.time() - start_time}
-        return build_response(result, params, stats, source_path, start_time, openai=openai_answers.serves(request.url.path))
+        answer = build_response(result, params, stats, source_path, start_time, openai=openai_answers.serves(request.url.path))
+        return film_window.finish_answer(uploaded_file, answer)
     except _ANY_EXCEPTION as e:
-        msg, code = routes_utils.handle_error(e)
-        return JSONResponse(content={"error": msg}, status_code=code)
+        return routes_utils.error_response(e)
     finally:
         await routes_utils.cleanup_files_shielded()
         model_manager.decrement_active_session()
@@ -214,7 +212,7 @@ def _perform_transcription_task(
                 model_manager.update_task_metadata(result=result)
             return result, source_path, None
         except Exception as e:
-            model_manager.record_task_failure(str(e), 500, context="ASR")
+            model_manager.record_task_failure(str(e), getattr(e, "status_code", 500), context="ASR")
             raise e
 
 
