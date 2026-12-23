@@ -295,6 +295,7 @@ graph TD
 │   │   ├── logging_setup.py # Task-specific logging
 │   │   ├── process_exec.py  # Subprocess execution helpers
 │   │   ├── subtitles.py     # Subtitle formatting (SRT/VTT wrapping, promo card)
+│   │   ├── subtitle_breaks.py  # How good a place in a text is for a line or a cue to end
 │   │   ├── subtitle_layout.py  # Default SRT/VTT cue layout (no max_line_width)
 │   │   ├── subtitle_times.py   # How long each of its cues stays up
 │   │   ├── unspaced_text.py    # Line breaks and widths for scripts without spaces
