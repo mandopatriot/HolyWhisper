@@ -68,11 +68,45 @@ def test_the_early_lines_are_replaced_by_what_is_heard_there(monkeypatch):
     assert clips == [10.0]  # up to the second copy, which the clip can't hear
 
 
-def test_only_the_first_copy_goes_when_the_clip_loses_a_part_of_the_other_lines(monkeypatch):
-    """It heard two of the three, so it is a witness, but its text doesn't go in."""
-    texts, starts, _, _ = _repair(monkeypatch, WRITTEN, HEARD[:2])
-    assert texts == _texts(BEFORE, AHEAD, SECOND, AFTER)
-    assert starts[1:4] == [8.0, 10.0, 12.0]
+@pytest.mark.parametrize("heard", [HEARD[:2], HEARD[1:], HEARD[:1] + HEARD[2:]])
+def test_nothing_goes_when_the_clip_loses_one_of_the_other_lines(monkeypatch, heard):
+    """The last, the first or the middle one."""
+    assert _repair(monkeypatch, WRITTEN, heard)[0] == _texts(WRITTEN)
+
+
+#: Derry Girls S01E01 as large-v3-turbo wrote it on the CPU (12-22): the next window starts at 24 s and skips what is said until 27 s.
+AHEAD_OF_THE_CLIP = [
+    _chunk(0.0, 5.0, "Well, I'm not being an individual on my own. You're not getting anything?"),
+    _chunk(5.0, 11.0, "Aren't I doing this fast for Ethiopia? For Christ's sake, what is it with you in Africa?"),
+    _chunk(11.0, 17.0, "Will you sponsor me? How much? Two pound. Two pound. Catch yourself on."),
+    _chunk(17.0, 19.0, "What's happening over there is really lousy, Aaron."),
+    _chunk(19.0, 22.0, "Father Conway showed us a video and there's this one wee fella, Kamal."),
+    _chunk(22.0, 24.0, "He's only 10 pounds."),
+    _chunk(24.0, 27.0, "He's only 10 pounds."),
+    _chunk(27.0, 31.5, "video and there's this one wee fella, Kamal. He's only 10 and every morning. He walked"),
+]
+
+
+def test_a_line_said_after_the_clip_ends_is_not_lost(monkeypatch):
+    """Never loosen this: the clip up to 24 s can't hear the lines at 24 to 27 s, and only the early copy has them."""
+    heard = [
+        _chunk(2.0, 13.0, "Well, I'm not being an individual on my own."),
+        _chunk(13.0, 17.0, "You not getting anything? Aren't I doing this fast for Ethiopia?"),
+        _chunk(17.0, 20.0, "For Christ's sake, what is it with you in Africa? Will you sponsor me?"),
+        _chunk(20.0, 24.0, "How much? Two pound. Two pound? Catch yourself on."),
+    ]
+    texts, _, clips, _ = _repair(monkeypatch, AHEAD_OF_THE_CLIP, heard)
+    assert texts == _texts(AHEAD_OF_THE_CLIP)
+    assert clips == [24.0]
+
+
+def test_words_before_the_copy_in_its_own_line_have_to_be_heard(monkeypatch):
+    """The copy starts in the middle of a line."""
+    line = _chunk(14.0, 16.0, "I told you so. Where did you put the keys to the boat?")
+    written = AHEAD + [line] + FIRST[1:] + SECOND
+    assert _repair(monkeypatch, written, HEARD)[0] == _texts(written)
+    heard = HEARD + [_chunk(8.6, 9.4, "I told you so.")]
+    assert _repair(monkeypatch, written, heard)[0] == _texts(heard, SECOND)
 
 
 def test_a_scene_said_twice_stays(monkeypatch):
@@ -183,8 +217,8 @@ def test_two_scenes_in_one_chunk_have_a_clip_each(monkeypatch):
 def test_the_words_of_the_second_copy_stay(monkeypatch):
     """The decoder times the words of both copies where they are spoken, in the second one."""
     spoken = [SimpleNamespace(start_ts=t, end_ts=t + 0.2, word=" w") for t in (9.1, 12.2, 18.3, 20.6, 24.1)]
-    result = _repair(monkeypatch, WRITTEN, HEARD[:2], words=spoken)[3]
-    assert [w.start_ts for w in result.words] == [9.1, 12.2, 18.3, 20.6, 24.1]
+    result = _repair(monkeypatch, WRITTEN, HEARD, words=spoken)[3]
+    assert [w.start_ts for w in result.words] == [18.3, 20.6, 24.1]  # the clip brings its own for the rest, none here
 
 
 def test_the_clip_takes_in_lines_on_fine_times_for_its_length(monkeypatch):
