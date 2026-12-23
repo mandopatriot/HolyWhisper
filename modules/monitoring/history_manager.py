@@ -16,6 +16,8 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
 from modules.core import config
+from modules.inference import stopping
+from modules.monitoring import stopped_jobs
 from modules.monitoring.history_helpers import (
     accumulate_stats,
     backfill_single_task_filename,
@@ -351,15 +353,11 @@ def _analytics_date_for_task(task_data: Dict[str, Any]) -> str:
 
 
 def log_completed_task(task_data: Dict[str, Any]) -> None:
-    """
-    Appends a task to RAM cache and defers flushing to SSD for performance.
-
-    Parameters:
-        task_data: Dictionary containing task details and results.
-    """
+    """Save a finished task. While the server stops, only to the small file of stopped_jobs, without a look at the history."""
     module = sys.modules[__name__]
     try:
-        ensure_loaded()
+        if not stopping.REQUESTED.is_set():
+            ensure_loaded()
         _ensure_completion_timestamp(task_data)
         _compute_elapsed_fields(task_data)
         backfill_single_task_filename(task_data)
@@ -376,22 +374,25 @@ def log_completed_task(task_data: Dict[str, Any]) -> None:
         history_entry = task_data.copy()
         truncate_large_segments(history_entry)
 
-        with HISTORY_LOCK:
-            module.HISTORY_CACHE.insert(0, history_entry)
-            module.HISTORY_CACHE = module.HISTORY_CACHE[:MAX_HISTORY_DISK]
-
-            # Invalidate stats cache so it's recalculated on next request
-            module.STATS_CACHE = None
-            module.UNSAVED_COUNT += 1
-
-            # Immediate persistence: Save to SSD after every task completion as requested
-            flush_history()
+        if stopping.REQUESTED.is_set():
+            stopped_jobs.add(HISTORY_FILE, history_entry)
+        else:
+            _save_to_history(module, history_entry)
 
         # Update analytics stats
         update_analytics(task_data)
 
     except (KeyError, ValueError, TypeError) as e:
         logger.exception("[History] Failed to log task history: %s", e)
+
+
+def _save_to_history(module: Any, history_entry: Dict[str, Any]) -> None:
+    with HISTORY_LOCK:
+        module.HISTORY_CACHE.insert(0, history_entry)
+        module.HISTORY_CACHE = module.HISTORY_CACHE[:MAX_HISTORY_DISK]
+        module.STATS_CACHE = None  # recalculated on the next request
+        module.UNSAVED_COUNT += 1
+        flush_history()
 
 
 def _ensure_completion_timestamp(task_data: Dict[str, Any]) -> None:
@@ -466,16 +467,15 @@ def _log_result_shape(task_data: Dict[str, Any]) -> None:
 
 
 def flush_history() -> None:
-    """
-    Synchronizes the RAM cache to the physical SSD.
-    Maintains up to 1000 items on disk.
-    """
+    """Write the RAM cache to the disk, up to MAX_HISTORY_DISK jobs."""
     module = sys.modules[__name__]
     try:
         os.makedirs(os.path.dirname(HISTORY_FILE), exist_ok=True)
         disk_history = _load_disk_history()
         merged = _merge_history_cache(module.HISTORY_CACHE, disk_history)
         _persist_history_data(merged[:MAX_HISTORY_DISK])
+        if not stopping.REQUESTED.is_set():  # a job added since the look at the disk isn't in the history yet
+            stopped_jobs.remove(HISTORY_FILE)
 
         module.UNSAVED_COUNT = 0
         module.LAST_SYNC = time.time()
@@ -491,9 +491,9 @@ def _load_disk_history() -> List[Dict[str, Any]]:
 
 
 def _read_history_file_entries() -> Optional[List[Any]]:
-    if not os.path.exists(HISTORY_FILE):
-        return None
-    return load_json_list_file(HISTORY_FILE)
+    stopped = stopped_jobs.read(HISTORY_FILE)
+    loaded = load_json_list_file(HISTORY_FILE)
+    return _merge_history_cache(stopped, [entry for entry in loaded or [] if isinstance(entry, dict)]) if stopped else loaded
 
 
 def _merge_history_cache(ram_history: List[Dict[str, Any]], disk_history: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -590,6 +590,7 @@ def clear_history() -> None:
         module.STATS_CACHE = None
         module.STATS_CACHE_DATE = None
         module.UNSAVED_COUNT = 0
+        stopped_jobs.remove(HISTORY_FILE)
         if os.path.exists(HISTORY_FILE):
             try:
                 os.remove(HISTORY_FILE)
