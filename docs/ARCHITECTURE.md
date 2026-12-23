@@ -334,7 +334,7 @@ graph TD
 │   │   │   │   ├── helpers.py
 │   │   │   │   └── provider.py
 │   │   │   ├── openvino_provider_dispatch.py
-│   │   │   ├── mdx_batching.py  # UVR_MDX_BATCH_SIZE > 1: several MDX windows per model call
+│   │   │   ├── mdx_batching.py  # The server's MDX loop: no unused second pass, several windows per call above UVR_MDX_BATCH_SIZE 1
 │   │   │   ├── vad.py
 │   │   │   ├── language_detection.py
 │   │   │   ├── language_detection_core.py
