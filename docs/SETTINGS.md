@@ -18,7 +18,7 @@ Write switches as `true` or `false`. An empty value turns most of them off, even
 | `ASR_ISOLATE_ENGINES` | on | Run each ASR engine in its own worker process. `0`, `false`, `no` or `off` runs engines inside the API process. |
 | `ASR_ISOLATE_PREPROCESSING` | same as `ASR_ISOLATE_ENGINES` | Run vocal separation in its own worker process. It's a separate switch because UVR is where ONNX Runtime's CUDA provider holds device memory an in-process purge can't free, and where contexts from different vendors collide. |
 | `ASR_MODEL` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
-| `ASR_MULTILINGUAL_SEGMENTATION` | `true` | When the quick language vote suspects more than one language, scan the file per 30 s chunk and transcribe each language run on its own, instead of forcing one language across the file. Single-language files never pay for the scan. |
+| `ASR_MULTILINGUAL_SEGMENTATION` | `true` | When the quick language vote suspects more than one language, scan the file per 30 s chunk and transcribe each language run on its own, instead of forcing one language across the file. A file with one language doesn't pay for that scan, but a request without `language` still takes longer, see [`/asr`](API.md#post-asr). |
 | `ASR_PREPROCESS_DEVICE` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `ASR_PREPROCESS_THREADS` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `ASR_THREADS` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
