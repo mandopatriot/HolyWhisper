@@ -50,13 +50,13 @@ def test_the_detectors_run_is_listened_to_once(monkeypatch):
     assert detector.get_vad_model is listener
     assert detector.get_speech_timestamps(audio) == before
     assert detector.runs == 2
-    assert speech_starts.heard() == (3.2, [0.992, 2.24])
+    assert speech_starts.heard() == (3.2, [0.992, 2.24], [[31, 62], [70, 100]])
 
 
 def test_a_new_decode_forgets_the_last_one():
     """The worker serves many requests, and a shorter film after a longer one must get its own times."""
     speech_starts.begin("FASTER-WHISPER")
-    speech_starts.note((60.0, [1.0]))
+    speech_starts.note((60.0, [1.0], []))
     speech_starts.begin("INTEL-WHISPER")
     assert speech_starts.heard() is None
     assert speech_starts.engine() == "INTEL-WHISPER"
@@ -67,11 +67,11 @@ def test_a_new_decode_forgets_the_last_one():
 
 def test_the_whole_films_times_stay_when_a_slice_is_scanned():
     """A resumed decode and a filled gap scan a slice, whose times count from its own start."""
-    speech_starts.note((60.0, [1.0, 7.5]))
-    speech_starts.note((12.0, [3.0]))
+    speech_starts.note((60.0, [1.0, 7.5], []))
+    speech_starts.note((12.0, [3.0], []))
     speech_starts.note(None)
     assert speech_starts.times() == [1.0, 7.5]
-    speech_starts.note([60.0, [1.0]])
+    speech_starts.note([60.0, [1.0], []])
     assert speech_starts.times() == [1.0]
 
 
