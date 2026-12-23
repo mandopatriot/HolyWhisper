@@ -514,7 +514,7 @@ class PreprocessingManager:
 
         try:
             return self._run_preprocess_pipeline(audio_path, yield_cb=yield_cb, stage=stage)
-        except (AttributeError, ImportError, OSError, RuntimeError, TypeError, ValueError) as e:
+        except (AttributeError, ImportError, MemoryError, OSError, RuntimeError, TypeError, ValueError) as e:
             return self._handle_preprocess_error(audio_path, yield_cb, e, stage=stage)
 
     def _handle_preprocess_error(self, audio_path, yield_cb, error: Exception, stage=_DEFAULT_STAGE):
@@ -527,7 +527,8 @@ class PreprocessingManager:
         return audio_path
 
     def _should_cpu_fallback(self, error: Exception) -> bool:
-        if self._device_type == "CPU":
+        # A MemoryError is the machine's memory, not the card's: a CPU try needs more of it and could end every job here.
+        if self._device_type == "CPU" or isinstance(error, MemoryError):
             return False
         if openvino_resolver.is_openvino_target(self._device_type):
             return openvino_resolver.is_openvino_session_fallback_error(error)
@@ -542,7 +543,7 @@ class PreprocessingManager:
         self._device_type = "CPU"
         try:
             return self._run_preprocess_pipeline(audio_path, yield_cb=yield_cb, stage=stage)
-        except (AttributeError, ImportError, OSError, RuntimeError, TypeError, ValueError) as cpu_error:
+        except (AttributeError, ImportError, MemoryError, OSError, RuntimeError, TypeError, ValueError) as cpu_error:
             if not (skip_if_stem_refused(cpu_error, audio_path) or skip_if_disk_is_full(cpu_error)):
                 preprocessing_stems.give_up(audio_path, cpu_error, "[UVR] CPU fallback preprocessing failed")
             return audio_path
