@@ -98,12 +98,11 @@ The `intel` image already transcribes on the Intel GPU (`INTEL-WHISPER`) with wo
 vocal isolation on. No GPU? Use the `:cpu` tag and remove the GPU device lines (usually `/dev/dri:/dev/dri`),
 which are `--device /dev/dri:/dev/dri` in `docker run` and the `devices:` block with
 `- /dev/dri:/dev/dri` in Compose. Vocal
-isolation is off there, and `ENABLE_VOCAL_SEPARATION=true` turns it on. In Bazarr, add the Whisper provider with the address `http://<host>:9000`. The status page is at
-`http://<host>:9000`.
+isolation is off there, and `ENABLE_VOCAL_SEPARATION=true` turns it on. The dashboard is at `http://<server's IP>:9000`.
 
-On an NVIDIA GPU, install the NVIDIA Container Toolkit on the host and use the `nvidia` tag. In
-`docker run`, put `--gpus all` in place of `--device /dev/dri:/dev/dri`. In Compose, put this in
-place of the `devices:` block:
+On an NVIDIA GPU, install the NVIDIA Container Toolkit and driver 580 or newer on the host, and use the
+`nvidia` tag. In `docker run`, put `--gpus all` in place of `--device /dev/dri:/dev/dri`. In Compose,
+put this in place of the `devices:` block:
 
 ```yaml
     deploy:
@@ -121,6 +120,20 @@ place of the `devices:` block:
 for the GPU. The
 entrypoint needs Docker's default `CHOWN`, `SETUID` and `SETGID` capabilities; under rootless Docker
 or Podman, or Kubernetes with `runAsNonRoot`, use `user:` instead.
+
+### Connect Bazarr
+
+1. Under **Settings > Providers**, add **Whisper** with the endpoint `http://<server's IP>:9000`.
+   `127.0.0.1` usually doesn't work when Bazarr runs in a container.
+2. Set **Transcription/translation timeout in seconds** to `54000`, because the time in the queue counts
+   too. **Test Connection** then shows HolyWhisper's version.
+3. A Whisper subtitle's score is below Bazarr's default minimum, so Bazarr never fetches one by itself.
+   Under **Settings > Subtitles**, on the **Processing** tab, open **Whisper As Fallback** and turn on
+   **Use Whisper as Fallback for Automated Searches** (Bazarr 1.6 and newer). Single series and new imports
+   have switches of their own there. Or
+   [lower the minimum scores](https://wiki.bazarr.media/Additional-Configuration/Whisper-Provider/).
+4. To try it, search manually for an episode's subtitles and pick the Whisper one. The job shows on
+   the dashboard, `http://<server's IP>:9000`, and waits there while the models download.
 
 ## Hardware
 
