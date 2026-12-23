@@ -509,8 +509,18 @@ def extract_local_path(local_path: str | None, form_data: dict, request: Request
     ]
     for val in candidates:
         if val and isinstance(val, str):
-            return val
+            return _possible_path(val)
     return None
+
+
+#: Linux ends a path here. A longer text would go into the job's name, its error, its log and the history.
+_LONGEST_PATH = 4096
+
+
+def _possible_path(path: str) -> str:
+    if len(path) > _LONGEST_PATH:
+        raise ClientError(f"The path is longer than {_LONGEST_PATH} characters.")
+    return path
 
 
 def extract_video_file(form_data: dict, request: Request) -> str | None:
@@ -522,5 +532,10 @@ def extract_video_file(form_data: dict, request: Request) -> str | None:
     itself never resolves it as a filesystem path."""
     for val in (form_data.get("video_file"), request.query_params.get("video_file")):
         if val and isinstance(val, str):
-            return val
+            return _possible_path(val)
     return None
+
+
+def shown_fields(fields: dict) -> dict:
+    """The request's fields as the dashboard and the history keep them, each text up to 500 characters."""
+    return {name: value[:500] if isinstance(value, str) else value for name, value in fields.items()}

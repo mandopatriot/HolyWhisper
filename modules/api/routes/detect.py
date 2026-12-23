@@ -30,7 +30,6 @@ _ANY_EXCEPTION: tuple[type[Exception], ...] = (Exception,)
 
 #: The fields this route reads, which are the ones the dashboard and the history show.
 _REQUEST_FIELDS = frozenset({"local_path", "file_path", "original_path", "file", "audio_file", "video_file", "encode", "raw_pcm", "is_pcm"})
-_SHOWN_CHARACTERS = 500
 
 
 @router.post("/detect-language")
@@ -94,7 +93,7 @@ def _build_detect_worker_context(
         params["local_path"] = resolved_local_path
     return {
         "caller_info": _get_caller_info(request),
-        "request_json": params,
+        "request_json": routes_utils.shown_fields(params),
         "endpoint": request.url.path,
         "input_flags": getattr(utils.THREAD_CONTEXT, "input_flags", None),
         "audio_source_mode": getattr(utils.THREAD_CONTEXT, "audio_source_mode", None),
@@ -110,7 +109,7 @@ def _build_request_params(request: Request, form_data: dict) -> dict:
     here always failed, so uploads fell through to `str(v)` and leaked a raw
     'UploadFile(filename=...)' repr into the audit payload instead of being skipped."""
     sent = normalize_bazarr_request_params({**request.query_params, **form_data})
-    return {k: str(v)[:_SHOWN_CHARACTERS] for k, v in sent.items() if k in _REQUEST_FIELDS and not isinstance(v, StarletteUploadFile)}
+    return {k: str(v) for k, v in sent.items() if k in _REQUEST_FIELDS and not isinstance(v, StarletteUploadFile)}
 
 
 def _get_caller_info(request: Request) -> dict:
