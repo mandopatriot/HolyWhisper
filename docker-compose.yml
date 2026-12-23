@@ -232,7 +232,7 @@ services:
       # --- [SUNG LINES] ---
       # auto: on isolated requests of at least SUNG_LINES_MIN_AUDIO_SEC, flag every sung line (with
       # SUNG_LINES_DROP_BACKGROUND: drop soundtrack songs; some unmatched lines stay unflagged).
-      # always: flag every sung line on any request. never: off. (docs/TUNING.md, "Sung lines")
+      # always: flag every sung line on any request. never or false: off. (docs/TUNING.md, "Sung lines")
       - SUNG_LINES=${SUNG_LINES:-auto}
       # auto also drops sung runs whose voice matches no dialogue speaker, as background songs. Off:
       # on musicals the singers' voices often don't match their speech, and their songs were dropped.
@@ -376,7 +376,7 @@ services:
       - MAX_GPU_UNITS=${MAX_GPU_UNITS:-1}
       - MAX_NPU_UNITS=${MAX_NPU_UNITS:-1}
       # - MAX_CPU_UNITS=1
-      # queue (default) = a short transcription goes ahead of the films that wait for a unit, three in a row at most. off = in
+      # queue (default) = a short transcription goes ahead of the films that wait for a unit, three in a row at most. off or false = in
       # the order they came. Short is up to SHORT_REQUEST_MAX_SEC seconds of audio (1 to 600).
       - SHORT_REQUESTS_FIRST=${SHORT_REQUESTS_FIRST:-queue}
       - SHORT_REQUEST_MAX_SEC=${SHORT_REQUEST_MAX_SEC:-130}
