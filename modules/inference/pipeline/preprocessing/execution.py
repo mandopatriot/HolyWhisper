@@ -3,7 +3,7 @@
 import logging
 
 from modules.core import config, config_uvr, utils
-from modules.inference.pipeline import openvino_resolver
+from modules.inference.pipeline import mdx_batching, onnx_session_watch, openvino_resolver
 
 from . import chunk_folder, provider
 from .helpers import is_inside_any
@@ -124,7 +124,9 @@ def separate_audio(
             new_sep.onnx_execution_provider = sep.onnx_execution_provider
             if getattr(sep, "hardware_acceleration_enabled", False):
                 new_sep.hardware_acceleration_enabled = True
+            seen_before = onnx_session_watch.sessions_seen()
             new_sep.load_model(config.VOCAL_SEPARATION_MODEL)
+            mdx_batching.finish_load(getattr(new_sep, "model_instance", None), seen_before)
             return new_sep
 
         try:
