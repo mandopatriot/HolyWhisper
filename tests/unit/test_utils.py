@@ -144,10 +144,11 @@ def test_status_names_the_default_models(model, pretty):
 
 def test_only_old_rotated_logs_are_deleted(tmp_path):
     """The logs share the folder with the job history and whatever else is kept there, so a restart deletes nothing but them."""
-    keep = ["whisper_pro.log", "whisper_pro.log.2026-12-20", "task_history.json", "analytics_stats.json"]
-    keep.append("models/whisper_pro.log.2020-01-01")
+    keep = ["whisper_pro.log", "whisper_pro.log.2026-12-20", "task_history.json", "analytics_stats.json", "telemetry_history.json"]
+    keep += ["models/whisper_pro.log.2020-01-01", "mine/notes.txt", "notes.txt"]
     old = "whisper_pro.log.2026-12-01"
-    (tmp_path / "models").mkdir()
+    for folder in ("models", "mine"):
+        (tmp_path / folder).mkdir()
     for name in [*keep, old]:
         (tmp_path / name).write_text("x", encoding="utf-8")
         written = time.time() - (1 if name.endswith("12-20") else 30) * 86400
