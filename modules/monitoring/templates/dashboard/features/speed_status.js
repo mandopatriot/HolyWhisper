@@ -17,7 +17,9 @@ function _accumulateHistoricalSpeed(agg, item) {
         return;
     }
     _addPerfSpeed(agg, item.video_duration, perf.inference_sec, 'sumAsrSpeed', 'countAsr');
-    _addPerfSpeed(agg, item.video_duration, perf.isolation_sec, 'sumUvrSpeed', 'countUvr');
+    if (item.isolation !== 'skipped') { // its seconds went into an isolation that failed
+        _addPerfSpeed(agg, item.video_duration, perf.isolation_sec, 'sumUvrSpeed', 'countUvr');
+    }
 }
 
 function _historyPerformance(item) {

@@ -133,6 +133,27 @@ def test_workers_that_end_by_themselves_count_the_same(ask, monkeypatch):
     assert "exit code 3" in ask.history[0]["isolation_skip_reason"]
 
 
+@pytest.mark.parametrize(
+    ("starts", "decoded", "reason"), [(1, "stem_(Vocals).wav", ""), (2, "mix.wav", "separation failed twice: [Errno 11]")]
+)
+def test_a_worker_that_cannot_start_counts_the_same(separator, ask, starts, decoded, reason):
+    """The machine has no memory or no process left for it, at the first start or also at the second."""
+    channel = vars(separator.manager)["_channel"]
+    refused, start = [], vars(worker_channel.WorkerChannel)["_ensure_worker"]
+
+    def _refused_at_first(self):
+        if self is channel and len(refused) < starts:
+            refused.append(True)
+            raise BlockingIOError(11, "Resource temporarily unavailable")
+        start(self)
+
+    with mock.patch.object(worker_channel.WorkerChannel, "_ensure_worker", _refused_at_first):
+        status, subtitle, found = ask.request()
+    assert (status, subtitle, found[0]) == (200, True, decoded)
+    assert _job(ask) == ("completed", "skipped" if reason else None)
+    assert (ask.history[0].get("isolation_skip_reason") or "").startswith(reason)
+
+
 @pytest.fixture(name="leave")
 def fixture_leave(monkeypatch):
     """Let the client disconnect. The test client can't, so the request says it did."""
