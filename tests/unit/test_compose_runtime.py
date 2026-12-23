@@ -152,6 +152,14 @@ def test_the_image_defaults_are_not_named_in_compose():
         assert name not in env, name
 
 
+def test_compose_keeps_the_images_libva_driver():
+    """An empty default replaced the driver the image sets with nothing."""
+    image = (COMPOSE_PATH.parent / "docker" / "base.Dockerfile").read_text(encoding="utf-8")
+    driver = _env()["LIBVA_DRIVER_NAME"].removeprefix("${LIBVA_DRIVER_NAME:-").removesuffix("}")
+    assert driver
+    assert f"LIBVA_DRIVER_NAME={driver} " in image
+
+
 def test_validation_runs_still_get_their_flags():
     """remote_validate.sh layers the validate override right after the base file, so --device,
     --engine and --separation reach the container (the base file leaves them to the image) while

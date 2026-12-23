@@ -102,8 +102,8 @@ services:
       - NVIDIA_DRIVER_CAPABILITIES=${NVIDIA_DRIVER_CAPABILITIES:-compute,utility}
 
       # --- [INTEL / OPENVINO RUNTIME HINTS] ---
-      # Optional overrides. Leave blank for automated detection.
-      - LIBVA_DRIVER_NAME=${LIBVA_DRIVER_NAME:-}
+      # Optional overrides. Blank, the first is the image's driver and the others are detected.
+      - LIBVA_DRIVER_NAME=${LIBVA_DRIVER_NAME:-iHD}
       - ZE_AFFINITY_MASK=${ZE_AFFINITY_MASK:-}
       - OCL_ICD_VENDORS=${OCL_ICD_VENDORS:-}
 
