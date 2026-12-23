@@ -109,13 +109,15 @@ With `start_ms` and `end_ms` in the query, only that part of the film is listene
 | :--- | :--- | :--- |
 | `detected_language` | string | ISO 639-1 code (e.g. `en`) |
 | `language` | string | The same code again |
-| `confidence` | float | 0.0 to 1.0 confidence score |
+| `confidence` | float | 0.0 to 1.0 confidence score. `INTEL-WHISPER` can't tell how sure it is, see below |
 | `segments_processed` | int | How many samples of the file were checked |
 | `voting_details` | dict | Weights for all detected candidates. Missing when the samples gave no clear answer and the file was checked in one piece |
 | `multilingual_suspected` | bool | `true` when the samples named more than one language. Missing when `voting_details` is |
 | `performance` | dict | Seconds spent: `inference_sec`, and with `voting_details` also `queue_sec`, `montage_sec` and `isolation_sec` |
 
 With no speech found, or a file FFmpeg can't read, the answer is `en` with a confidence of 0.0.
+
+On `INTEL-WHISPER` every sample with speech counts as 1.0, right or wrong. The answer's `confidence` is then the share of the speech whose samples named that language, and always 1.0 when they all agree or there was only one. A file or part of up to two minutes is one sample, one of up to 20 minutes is five. So ask for more than one part before you rely on a short one.
 
 **Observability**: Task status is visible on the dashboard with a `translate` icon and `/detect-language` label.
 
