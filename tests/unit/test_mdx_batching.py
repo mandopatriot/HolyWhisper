@@ -1,4 +1,4 @@
-"""Batched MDX demixing gives the library's single-window result, several windows per call."""
+"""The server's MDX loop gives the library's result, with less work and with several windows per call."""
 
 import logging
 import types
@@ -35,6 +35,7 @@ class FakeMdx:
         self.calls = []
         self.uses_pytorch_inference = False
         self.model_path = "hq3.onnx"
+        self.invert_using_spec = False
 
     def initialize_model_settings(self):
         """The library sets chunk_size and trim here; the fake has them already."""
@@ -77,6 +78,11 @@ def library_demix(sep, mix):
     return np.concatenate(tar_waves_, axis=-1)[:, : mix.shape[-1]]
 
 
+def _no_torch(_model):
+    """Windows go to the fake model as they are."""
+    return (lambda batch: batch), mdx_batching.contextlib.nullcontext()
+
+
 def _mix(length, seed=0):
     return np.random.default_rng(seed).uniform(-1, 1, (2, length)).astype(np.float32)
 
@@ -91,6 +97,28 @@ def test_batched_demix_matches_the_library(batch_size, overlap, length):
     got = mdx_batching.batched_demix(FakeMdx(overlap=overlap), mix, batch_size, to_tensor=lambda batch: batch)
     assert got.shape == expected.shape == mix.shape
     np.testing.assert_allclose(got, expected, rtol=1e-5, atol=1e-6)
+
+
+@pytest.mark.parametrize("overlap", [0.0, 0.1, 0.25, 0.5])
+@pytest.mark.parametrize("length", [3, 40, 48, 300, 1001])
+def test_one_window_per_call_is_the_library_byte_for_byte(monkeypatch, overlap, length):
+    """The default: not one bit of the stem differs, however the sound's end falls into the windows."""
+    monkeypatch.setattr(mdx_batching, "_torch_tensor_and_context", _no_torch)
+    ours, mix = FakeMdx(overlap=overlap), _mix(length)
+    assert mdx_batching.install(ours, 1) is True
+    assert ours.demix(mix).tobytes() == library_demix(FakeMdx(overlap=overlap), mix).tobytes()
+
+
+def test_the_hann_window_is_computed_once_for_all_whole_windows(monkeypatch):
+    """The library computes it for every window. Nobody may write into the one that's kept."""
+    sizes, hanning = [], np.hanning
+    monkeypatch.setattr(mdx_batching.np, "hanning", lambda size: sizes.append(size) or hanning(size))
+    mdx_batching._hann.cache_clear()
+    sep = FakeMdx()
+    mdx_batching.batched_demix(sep, _mix(1001), 1, to_tensor=lambda batch: batch)
+    assert len(sep.calls) > 20
+    assert sizes.count(sep.chunk_size) == 1
+    assert not mdx_batching._hann(sep.chunk_size).flags.writeable
 
 
 def test_every_call_gets_a_full_batch():
@@ -111,13 +139,23 @@ class RecordingMdx(FakeMdx):
         return ("library", is_match_mix)
 
 
-def test_install_replaces_demix_only_above_one():
-    """Batch 1 keeps the library loop; above 1 demix is replaced, and match-mix stays the library's."""
+def test_the_mix_nobody_reads_is_not_made():
+    """separate asks for a second pass (is_match_mix). Its result is only read with invert_using_spec."""
     sep = RecordingMdx()
-    assert mdx_batching.install(sep, 1) is False
-    assert "demix" not in vars(sep)
-    assert mdx_batching.install(sep, 4) is True
-    assert "demix" in vars(sep)
+    assert mdx_batching.install(sep, 1) is True
+    assert sep.demix("mix", is_match_mix=True) is None
+    assert not sep.calls
+
+
+@pytest.mark.parametrize("known", [True, False])
+def test_the_second_pass_stays_where_the_library_reads_it(known):
+    """With invert_using_spec, or a library that doesn't know it, the second pass is the library's own."""
+    sep = RecordingMdx()
+    if known:
+        sep.invert_using_spec = True
+    else:
+        del sep.invert_using_spec
+    mdx_batching.install(sep, 4)
     assert sep.demix("mix", is_match_mix=True) == ("library", True)
 
 
@@ -130,7 +168,7 @@ def test_install_skips_models_that_are_not_mdx():
 def test_installed_demix_uses_the_batched_loop(monkeypatch):
     """Through the installed method the batch reaches run_model."""
     sep = FakeMdx()
-    monkeypatch.setattr(mdx_batching, "_torch_tensor_and_context", lambda _m: (lambda batch: batch, mdx_batching.contextlib.nullcontext()))
+    monkeypatch.setattr(mdx_batching, "_torch_tensor_and_context", _no_torch)
     mdx_batching.install(sep, 3)
     sep.demix(_mix(500))
     assert set(sep.calls) == {3}
@@ -146,13 +184,15 @@ def test_finish_load_warns_and_installs(monkeypatch, caplog):
     assert "Demixing 4 windows per model call" in caplog.text
 
 
-def test_fixed_batch_axis_keeps_the_library_loop(monkeypatch, caplog):
+def test_fixed_batch_axis_keeps_one_window_per_call(monkeypatch, caplog):
     """A model whose batch axis is fixed at 1 isn't batched."""
     monkeypatch.setattr(mdx_batching, "_batch_axis_is_dynamic", real_axis_check)
-    sep = RecordingMdx()
+    monkeypatch.setattr(mdx_batching, "_torch_tensor_and_context", _no_torch)
+    sep = FakeMdx()
     with caplog.at_level(logging.WARNING):
-        assert mdx_batching.install(sep, 4, loader=_onnx_loader(dim_value=1)) is False
-    assert "demix" not in vars(sep)
+        assert mdx_batching.install(sep, 4, loader=_onnx_loader(dim_value=1)) is True
+    sep.demix(_mix(300))
+    assert set(sep.calls) == {1}
     assert "fixed batch axis" in caplog.text
 
 
@@ -168,13 +208,17 @@ def test_batch_axis_reading():
 
 
 def test_unreadable_model_is_not_reported_as_fixed(monkeypatch, caplog):
-    """A read failure keeps the library loop with its own warning, not the fixed-axis one."""
+    """A read failure keeps one window per call with its own warning, not the fixed-axis one."""
     monkeypatch.setattr(mdx_batching, "_batch_axis_is_dynamic", real_axis_check)
+    monkeypatch.setattr(mdx_batching, "_torch_tensor_and_context", _no_torch)
 
     def broken(_path, load_external_data=True):
         raise OSError("gone")
 
+    sep = FakeMdx()
     with caplog.at_level(logging.WARNING):
-        assert mdx_batching.install(RecordingMdx(), 4, loader=broken) is False
+        mdx_batching.install(sep, 4, loader=broken)
+    sep.demix(_mix(300))
+    assert set(sep.calls) == {1}
     assert "Could not read the batch axis" in caplog.text
     assert "fixed batch axis" not in caplog.text
