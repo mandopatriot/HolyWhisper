@@ -77,7 +77,7 @@ def _rows(old: List[str], new: List[str]) -> List[Any]:
 
 def _said_in(old: List[str], rows: List[Any]) -> List[str]:
     """The words of ``old`` in the rows."""
-    return [word for row in rows for word in old[row.a : row.a + row.size]]
+    return [old[index] for row in rows for index in range(row.a, row.a + row.size)]
 
 
 def _is_scene(said: List[str], written: int) -> bool:
@@ -101,7 +101,8 @@ def _copy_at(chunks: List[Any], first: int, stop: int) -> Optional[Tuple[int, Li
     ``lead`` are the words before it in its own segment."""
     old = _worded(chunks, first, stop)
     length = len(old) + LEAD_WORDS  # in words, and at most as many segments
-    after = flat.words(flat.joined_text(chunks[stop : stop + length]))[:length]
+    end = stop + length
+    after = flat.words(flat.joined_text(chunks[stop:end]))[:length]
     spoken = [word for word, _ in old]
     rows = _rows(spoken, after)
     said = _said_in(spoken, rows)
