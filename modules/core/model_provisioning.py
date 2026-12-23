@@ -18,7 +18,7 @@ import sys
 import tempfile
 import threading
 
-from modules.core import config_model_paths, config_nemo, config_sung, engine_registry, model_integrity, nemo_catalog
+from modules.core import config_model_paths, config_nemo, config_sung, download_lock, engine_registry, model_integrity, nemo_catalog
 
 logger = logging.getLogger(__name__)
 
@@ -280,7 +280,10 @@ def ensure_nemo_onnx(target_dir, spec, quantizations):
 
 def _fill_in_failed(target_dir, validate, download, spec) -> bool:
     """Whether an incomplete directory was there and couldn't be filled in place."""
-    return os.path.isdir(target_dir) and not validate(target_dir) and not _fill_in_missing_variant(download, spec)
+    if not os.path.isdir(target_dir) or validate(target_dir):
+        return False
+    with download_lock.held(target_dir):
+        return not validate(target_dir) and not _fill_in_missing_variant(download, spec)
 
 
 #: Tries at filling a partial NeMo directory in place. A fill never purges, so a second try is free.
