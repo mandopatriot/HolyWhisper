@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import errno
 import logging
+import os
+import stat
 import threading
 from pathlib import Path
 
@@ -91,6 +93,16 @@ def test_a_share_without_locks_still_gets_its_model(tmp_path, monkeypatch, caplo
     monkeypatch.setattr(download_lock.fcntl, "flock", refuse)
     assert _Container(tmp_path / "whisper").start().finish() is True
     assert "No file locks in the model folder" in caplog.text
+
+
+def test_a_container_with_another_user_of_the_group_can_lock_too(tmp_path):
+    """The umask decides who may, as for every other file in the folder."""
+    before = os.umask(0o002)
+    try:
+        with download_lock.held(tmp_path / "whisper"):
+            assert stat.S_IMODE((tmp_path / ".whisper.lock").stat().st_mode) == 0o664
+    finally:
+        os.umask(before)
 
 
 def test_a_lock_file_that_can_t_be_made_doesn_t_stop_the_download(tmp_path, monkeypatch):
