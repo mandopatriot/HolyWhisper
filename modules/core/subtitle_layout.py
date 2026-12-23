@@ -11,7 +11,8 @@ Scripts written without spaces are broken and measured by ``unspaced_text``:
    clause end, else before a conjunction or preposition, and not right after an article or
    a preposition. Each cue is timed from its words when the segment's words spell its text,
    and from its share of the characters otherwise. With words, the first cue starts at its
-   first word, never before the segment, so earlier timing corrections are never undone: a
+   first word, never before the segment (but for a first word that faster-whisper put after a
+   pause, see :func:`_start_where_heard`), so earlier timing corrections are never undone: a
    decoder segment that begins on noise before the speech no longer shows its text seconds
    early. The last cue keeps the segment's end, so the text stays up as long as before (ending
    it at the last word made one cue in four shorter than 1.2 s). Without words, the first cue
@@ -84,8 +85,10 @@ _MIN_LINE_WIDTH = 10
 SUNG_MARK = "\u266a"
 #: A cue's key while it's laid out, for the end of the piece before it. A pause elsewhere in the segment had the two cut, and one is small.
 _GOES_ON = "goes_on"
+#: A segment's key for where it was heard to start (``pipeline/late_first_words.py``, FASTER-WHISPER only). Never in an answer.
+HEARD_START = "heard_start"
 #: Keys a split cue gets its own value for; words are dropped, the cue's times come from them.
-_PER_CUE_KEYS = ("words", "text", "start", "end")
+_PER_CUE_KEYS = ("words", "text", "start", "end", HEARD_START)
 #: A cue's key for what its text may be broken between, for a join. :func:`lay_out` removes it.
 _TOKENS = "layout_tokens"
 _STRIP = "\"'.,;:!?…—–()[]"
@@ -103,9 +106,21 @@ def lay_out(segments: list[dict], *, max_line_width: int, max_lines: int, speech
         cues = _merge_short(cues, max_line_width)
     cues = _whole_again(cues, max_line_width, max_lines)
     settle(cues, speech_starts)
+    _start_where_heard(cues)
     for cue in cues:
         cue.pop(_TOKENS, None)
     return cues
+
+
+def _start_where_heard(cues: list[dict]) -> None:
+    """Move the start of a cue with a ``HEARD_START`` back to it, not into the cue before nor past the maximum duration. No end moves."""
+    free = 0.0
+    for cue in cues:
+        start, end = span(cue)
+        if HEARD_START in cue:
+            earliest = max(cue.pop(HEARD_START), free, end - config_subtitles.SUBTITLE_MAX_DURATION)
+            cue["start"] = min(start, round(earliest, 3))
+        free = end + config_subtitles.SUBTITLE_MIN_GAP
 
 
 def _without_stacked_repeats(cues: list[dict]) -> list[dict]:
@@ -278,6 +293,7 @@ def _split(segment: dict, max_line_width: int, max_lines: int) -> list[dict]:
         {**shared, "start": start, "end": end, **_text_of(_through(tokens, first, last), max_line_width, max_lines)}
         for (first, last), (start, end) in zip(chunks, bounds)
     ]
+    cues[0].update(_heard_start(segment))
     cues[-1].update(_last_word_end(word_times))
     _mark_going_on(cues, chunks, tokens, word_times)
     return cues
@@ -527,6 +543,11 @@ def _word_span(segment: dict, word_times) -> dict:
     start, end = span(segment)
     first = min(max(start, word_times[0][0]), end)
     return {"start": first, "end": end, **_last_word_end(word_times)}
+
+
+def _heard_start(segment: dict) -> dict:
+    """The segment's ``HEARD_START`` for the cue that has its first word."""
+    return {HEARD_START: segment[HEARD_START]} if HEARD_START in segment else {}
 
 
 def _last_word_end(word_times) -> dict:

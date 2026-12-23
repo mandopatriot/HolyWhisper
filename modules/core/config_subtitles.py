@@ -55,8 +55,8 @@ SUBTITLE_MAX_DURATION = config_paths.float_env("SUBTITLE_MAX_DURATION", 5.0, min
 #: a player shows a change of cue rather than one block that changes text.
 SUBTITLE_MIN_GAP = config_paths.float_env("SUBTITLE_MIN_GAP", 0.084, minimum=0.0, maximum=1.0)
 #: Ask the engine for word timings when laying out, so cues are timed from the words: the
-#: first cue starts at its first word (never before the segment), the last keeps the segment's
-#: end, and split cues follow their
+#: first cue starts at its first word (never before the segment, but for a first word that
+#: faster-whisper put after a pause), the last keeps the segment's end, and split cues follow their
 #: words. ``auto`` (the default) asks on INTEL-WHISPER with INTEL_WORD_TIMESTAMPS on, and on
 #: FASTER-WHISPER outside hybrid mode, the measured cases: on four A380 titles,
 #: starts more than 1 s off the human cue fell from 6.8% to 3.9% of cues (compact + 0.3: 7.1%
