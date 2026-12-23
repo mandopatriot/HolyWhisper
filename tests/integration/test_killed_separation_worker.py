@@ -9,7 +9,6 @@ import os
 import signal
 import sys
 import threading
-import time
 from types import SimpleNamespace
 from unittest import mock
 
@@ -184,9 +183,17 @@ def test_no_copy_of_the_film_stays_behind(separator, monkeypatch, tmp_path, kill
     film.write_bytes(b"RIFF")
     temp.mkdir()
     monkeypatch.setenv("WHISPER_TEMP_DIR", str(temp))
+    told, apply = threading.Semaphore(0), isolated.apply_worker_progress
+
+    def _apply(event):
+        apply(event)
+        if event.get("files"):
+            told.release()
+
+    monkeypatch.setattr(isolated, "apply_worker_progress", _apply)
 
     def _kill_once_the_server_knows(pid):
-        time.sleep(3 * vars(preprocessing_worker)["_HEARTBEAT_SEC"])
+        assert told.acquire(timeout=60)
         copies.append(len(list(temp.glob("*.wav"))))
         _kill(pid)
 
@@ -195,6 +202,21 @@ def test_no_copy_of_the_film_stays_behind(separator, monkeypatch, tmp_path, kill
     path = separator.manager.preprocess_audio(str(film), force=True)
     assert path == str(film) if kills == 2 else os.path.basename(path) == "stem_(Vocals).wav" and os.path.exists(path)
     assert (copies, list(temp.glob("*.wav"))) == ([1] * kills, [])
+
+
+def test_the_film_itself_is_never_removed(tmp_path):
+    """Whatever a killed worker told of: the second one and the decode still need the input."""
+    film, copy = tmp_path / "film.wav", tmp_path / "copy.wav"
+    film.write_bytes(b"RIFF")
+    copy.write_bytes(b"RIFF")
+
+    def _killed():
+        yield {"event": "progress", "files": [str(film), str(copy)]}
+        raise worker_channel.WorkerError("killed")
+
+    with pytest.raises(worker_channel.WorkerError):
+        list(vars(isolated)["_without_leftovers"](_killed(), str(film)))
+    assert (film.exists(), copy.exists()) == (True, False)
 
 
 def test_a_job_of_another_unit_goes_on_after_the_worker_was_killed(separator, monkeypatch, tmp_path):

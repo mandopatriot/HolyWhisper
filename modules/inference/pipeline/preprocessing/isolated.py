@@ -86,8 +86,9 @@ def apply_worker_progress(event: dict) -> None:
         scheduler.update_task_progress(event.get("progress"), event.get("stage"))
 
 
-def _without_leftovers(stream: Iterator[dict]) -> Iterator[dict]:
+def _without_leftovers(stream: Iterator[dict], audio_path: str) -> Iterator[dict]:
     """The worker's events. When it dies, the files it told of go: it removes them itself, but not when it's killed.
+    ``audio_path`` never goes, the job needs it again.
 
     Its copy of a two-hour film is 1.3 GB, in memory where the temp folder is a RAM disk, as in the shipped compose.
     """
@@ -98,7 +99,8 @@ def _without_leftovers(stream: Iterator[dict]) -> Iterator[dict]:
             yield event
     except worker_channel.WorkerError:
         for path in files:
-            utils.secure_remove(path)
+            if path != audio_path:
+                utils.secure_remove(path)
         raise
     finally:
         stream.close()
@@ -276,7 +278,7 @@ class IsolatedPreprocessor:
         job_dir = job_temp.task_dir(config.PERSISTENT_DIR)  # the worker has no task of its own to name one by
         request = {"handle": handle, "audio_path": audio_path, "force": force, "stage": stage, "job_dir": job_dir}
         request["load"] = self._load_request()  # another unit's job can lose the worker that loaded it before this one's turn
-        stream = _without_leftovers(self._channel.stream("separate", **request))
+        stream = _without_leftovers(self._channel.stream("separate", **request), audio_path)
         try:
             for event in stream:
                 if event.get("event") == "result":
