@@ -137,12 +137,16 @@ class ScanningEngine:
     def __init__(self, engine_type=""):
         self.engine_type = engine_type
 
-    def transcribe(self, _audio_path, **_params):
-        """One line of two equally long words, whose last word ends as the first stretch of speech does."""
+    def transcribe(self, _audio_path, **params):
+        """One line of two equally long words, whose last word ends as the first stretch of speech does.
+
+        With the prompt "late" the line itself starts 0.6 s after its first word.
+        """
         sys.modules["faster_whisper.vad"].get_speech_timestamps(np.zeros(len(_SPEECH_VALUES) * _STEP, dtype=np.float32))
         info = SimpleNamespace(language="en", language_probability=1.0, duration=3.2)
         words = [SimpleNamespace(start=1.0, end=1.5, word=" Good"), SimpleNamespace(start=1.5, end=2.0, word=" one.")]
-        return iter([SimpleNamespace(start=1.0, end=2.0, text=" Good one.", words=words)]), info
+        start = 1.6 if params.get("initial_prompt") == "late" else 1.0
+        return iter([SimpleNamespace(start=start, end=2.0, text=" Good one.", words=words)]), info
 
 
 def _load_scanning_engine(engine_type, model_id, unit, env=None):
