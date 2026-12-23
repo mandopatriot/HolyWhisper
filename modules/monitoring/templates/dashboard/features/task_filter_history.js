@@ -373,8 +373,7 @@ function _historyHardwareTag(h) {
 const _HISTORY_HARDWARE_ICON_PREFIXES = [
     ['CUDA', 'rocket_launch'],
     ['NPU', 'psychology_alt'],
-    ['GPU', 'developer_board'],
-    ['AMD', 'bolt']
+    ['GPU', 'developer_board']
 ];
 
 function _historyHardwareIconForType(unitType) {

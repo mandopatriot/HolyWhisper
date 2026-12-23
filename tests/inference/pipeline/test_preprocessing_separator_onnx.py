@@ -447,8 +447,8 @@ def test_openvino_init_lock_is_distinct_across_cpu_slots():
 class TestOpenvinoIsKeptWhereCudaCannotExist:
     """The block guards one hazard: two contexts in one interpreter.
 
-    A GPU/NPU preprocessing worker is started with CUDA_VISIBLE_DEVICES="" (and
-    HIP_VISIBLE_DEVICES=""), applied by preprocessing_worker._load before this package is
+    A GPU/NPU preprocessing worker is started with CUDA_VISIBLE_DEVICES="",
+    applied by preprocessing_worker._load before this package is
     imported at all. Nothing in that process can initialise CUDA, so an OpenVINO session has
     nothing to collide with -- and substituting CUDA there would throw away the acceleration
     the worker exists to provide, on a host where it is measurably 20x faster.
@@ -473,17 +473,13 @@ class TestOpenvinoIsKeptWhereCudaCannotExist:
         """This is the case the substitution was costing: an isolated Intel UVR worker."""
         assert self._resolve({"CUDA_VISIBLE_DEVICES": ""})[0] == "OpenVINOExecutionProvider"
 
-    def test_a_blinded_rocm_worker_is_treated_the_same(self):
-        """ISOLATION_ENV empties HIP_VISIBLE_DEVICES for the same reason."""
-        assert self._resolve({"HIP_VISIBLE_DEVICES": ""})[0] == "OpenVINOExecutionProvider"
-
     def test_a_visible_cuda_device_still_blocks(self):
         """The in-process manager on a hybrid host -- where the crash is real."""
         assert self._resolve({"CUDA_VISIBLE_DEVICES": "0"}) == ["CUDAExecutionProvider", "CPUExecutionProvider"]
 
     def test_an_unset_variable_fails_closed(self):
         """Absence is not evidence of isolation; an unknown process keeps the block."""
-        env = {k: v for k, v in os.environ.items() if k not in ("CUDA_VISIBLE_DEVICES", "HIP_VISIBLE_DEVICES")}
+        env = {k: v for k, v in os.environ.items() if k != "CUDA_VISIBLE_DEVICES"}
         from modules.inference.pipeline.preprocessing import provider as preprocessing_provider
 
         with (

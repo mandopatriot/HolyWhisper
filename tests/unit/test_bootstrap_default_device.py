@@ -20,7 +20,6 @@ def _initialize(monkeypatch, *, nvidia=False, intel=False, env=None):
     monkeypatch.setattr(bootstrap, "_ensure_wsl_library_path", lambda: None)
     monkeypatch.setattr(bootstrap, "_detect_intel_hardware", lambda _logger: intel)
     monkeypatch.setattr(bootstrap, "_detect_nvidia_hardware", lambda: nvidia)
-    monkeypatch.setattr(bootstrap, "_detect_amd_hardware", lambda: False)
     monkeypatch.setattr(bootstrap, "_reimport_onnxruntime", lambda _logger, _library: None)
     monkeypatch.setattr(bootstrap.boot_diagnostics, "log_intel_runtime_diagnostics", lambda _logger: None)
     monkeypatch.setattr(sys, "path", list(sys.path))

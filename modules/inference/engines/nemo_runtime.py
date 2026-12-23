@@ -84,7 +84,7 @@ def _openvino_options(unit: dict) -> dict:
 
 
 #: Unit type -> (provider, options builder) for the units a NeMo model accelerates on. Every
-#: other type -- NPU, AMD, CPU -- runs on the CPU provider; see engine_registry.
+#: other type -- NPU, CPU -- runs on the CPU provider; see engine_registry.
 _ACCELERATED_PROVIDERS = {
     "CUDA": (_CUDA, _cuda_options),
     "GPU": (_OPENVINO, _openvino_options),

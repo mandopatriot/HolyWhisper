@@ -41,9 +41,6 @@ def enable_separator_acceleration_flag(separator, target_providers, unit_name: s
         in [
             "CUDAExecutionProvider",
             "OpenVINOExecutionProvider",
-            "DmlExecutionProvider",
-            "ROCMExecutionProvider",
-            "MIGraphXExecutionProvider",
         ]
         for provider in target_providers
     )

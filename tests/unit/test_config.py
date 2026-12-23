@@ -104,7 +104,7 @@ class TestConfigEnv:
     def test_device_constant_exists(self):
         """Test DEVICE constant exists."""
         assert hasattr(config_module, "DEVICE")
-        assert config_module.DEVICE in ["CPU", "CUDA", "GPU", "NPU", "AMD"]
+        assert config_module.DEVICE in ["CPU", "CUDA", "GPU", "NPU"]
 
     def test_asr_threads_default(self):
         """Test ASR_THREADS defaults to 4."""
@@ -201,8 +201,8 @@ class TestConfigHardware:
                     assert config_module.PREPROCESS_DEVICE == "NPU"
                     assert any(u.get("id") == "NPU" for u in config_module.HARDWARE_UNITS if u.get("type") == "NPU")
 
-    def test_hardware_detection_logic_gpu_amd(self):
-        """Test AMD/Intel GPU detection path (OpenVINO GPU)."""
+    def test_hardware_detection_logic_gpu(self):
+        """Test Intel GPU detection path (OpenVINO GPU)."""
         with mock.patch.dict(os.environ, {"ASR_DEVICE": "AUTO"}):
             with mock.patch("ctranslate2.get_cuda_device_count", return_value=0):
                 mock_core = mock.MagicMock()
@@ -449,9 +449,7 @@ def test_isolated_preprocessing_allows_cross_vendor_devices(preprocess_value: st
     """With UVR out-of-process the cross-vendor restriction no longer applies.
 
     The crash it guards against needs both contexts in one interpreter. Once preprocessing
-    has its own process, a CUDA ASR engine can coexist with Intel-GPU vocal separation --
-    and equally with a ROCm one, which is the only way an AMD host gets accelerated UVR
-    alongside a non-AMD ASR engine.
+    has its own process, a CUDA ASR engine can coexist with Intel-GPU vocal separation.
     """
     original_environ = dict(os.environ)
     try:

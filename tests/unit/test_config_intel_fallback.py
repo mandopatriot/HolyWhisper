@@ -27,7 +27,6 @@ def test_intel_node_fallback_used_when_openvino_device_list_is_empty():
         with (
             mock.patch("ctranslate2.get_cuda_device_count", return_value=0),
             mock.patch("openvino.Core") as mock_core_ctor,
-            mock.patch("modules.core.config_helpers._has_amd_hardware", return_value=False),
             mock.patch("modules.core.config_helpers._is_intel_drm_present", return_value=True),
             mock.patch("os.path.exists", side_effect=lambda p: _exists_with_intel_nodes(p, real_exists)),
         ):
@@ -49,7 +48,6 @@ def test_a_cpu_only_openvino_rules_out_both_device_nodes():
         with (
             mock.patch("ctranslate2.get_cuda_device_count", return_value=0),
             mock.patch("openvino.Core") as mock_core_ctor,
-            mock.patch("modules.core.config_helpers._has_amd_hardware", return_value=False),
             mock.patch("modules.core.config_helpers._is_intel_drm_present", return_value=True),
             mock.patch("os.path.exists", side_effect=lambda p: _exists_with_intel_nodes(p, real_exists)),
         ):
