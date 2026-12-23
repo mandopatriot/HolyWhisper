@@ -1,0 +1,90 @@
+"""One download of a model at a time, also between containers that share the model folder.
+
+A start deletes an unfinished model and downloads it again. Without a lock, a second container took the first one's
+running download for such a leftover. huggingface_hub's own locks don't prevent that: each covers one file, and whoever
+gets it next deletes that file and downloads it again.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import logging
+import os
+import time
+from collections.abc import Iterator
+from pathlib import Path
+
+try:
+    import fcntl
+except ImportError:  # Windows has no flock: there each model folder serves one instance
+    fcntl = None
+
+logger = logging.getLogger(__name__)
+
+POLL_SEC = 2.0
+#: A lock is passed over when its download has written nothing for this long: a share can keep one whose machine is gone.
+#: huggingface_hub and its Xet client give a dead connection up after a few minutes, so a download that lives writes sooner.
+STALL_SEC = 900.0
+
+
+@contextlib.contextmanager
+def held(target: str | Path) -> Iterator[None]:
+    """Hold the lock on ``target``, a model's file or folder, after waiting for whoever has it.
+
+    Where locks don't work the download runs without one.
+    """
+    path = Path(target)
+    descriptor = _open(path)
+    try:
+        if descriptor is not None:
+            _wait(descriptor, path)
+        yield
+    finally:
+        if descriptor is not None:
+            os.close(descriptor)
+
+
+def _open(path: Path) -> int | None:
+    """The lock file, beside the model because an unfinished model's folder gets deleted. It stays there, empty."""
+    if fcntl is None:
+        return None
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        return os.open(path.with_name(f".{path.name}.lock"), os.O_CREAT | os.O_RDWR, 0o600)
+    except OSError as exc:
+        logger.debug("[Integrity] No lock file for %s: %s", path, exc)
+        return None
+
+
+def _wait(descriptor: int, path: Path) -> None:
+    """Return with the lock, or without it once nothing moves any more in the model folder."""
+    seen, moved = None, time.monotonic()
+    while not _is_free(descriptor):
+        if seen is None:
+            logger.info("[Integrity] %s is being downloaded by another container or worker. Waiting for it.", path)
+        before, seen = seen, _written(path)
+        moved = moved if seen == before else time.monotonic()
+        if time.monotonic() - moved >= STALL_SEC:
+            logger.warning("[Integrity] Nothing was written for %s in %.0f s, so it's downloaded here.", path, STALL_SEC)
+            return
+        time.sleep(POLL_SEC)
+
+
+def _is_free(descriptor: int) -> bool:
+    """Take the lock if nobody has it. True also where locks don't work, as nobody can be waited for there."""
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return False
+    except OSError as exc:
+        logger.warning("[Integrity] No file locks in the model folder (%s). Only one container at a time should download into it.", exc)
+    return True
+
+
+def _written(path: Path) -> set:
+    """What the download has written so far: each file with its size and time. Empty when one went away meanwhile."""
+    folder = path if path.is_dir() else path.parent
+    try:
+        return {(file, file.stat().st_size, file.stat().st_mtime_ns) for file in folder.rglob("*")}
+    except OSError:
+        return set()
