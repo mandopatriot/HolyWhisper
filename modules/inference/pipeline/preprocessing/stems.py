@@ -18,6 +18,11 @@ logger = logging.getLogger(__name__)
 
 #: How the reason for a full disk begins. A worker process passes only that text on, not the error.
 _DISK_FULL = "the disk is full: "
+#: Two more reasons with a word of their own for clients (see client_note).
+CONVERSION_FAILED = "converting the audio for separation failed"
+NO_SEPARATOR = "the unit has no separator"
+#: How a reason begins, and the word a client gets for it. The reason itself can name a folder, so only the word goes out.
+_CLIENT_WORDS = {_DISK_FULL: "disk_full", CONVERSION_FAILED: "conversion_failed", NO_SEPARATOR: "no_separator"}
 
 
 class StemOutsideServiceFoldersError(RuntimeError):
@@ -45,7 +50,28 @@ def take_isolation_skip() -> str | None:
     reason = getattr(utils.THREAD_CONTEXT, "isolation_skip_reason", None)
     utils.THREAD_CONTEXT.isolation_skip_reason = None
     utils.THREAD_CONTEXT.isolation_disk_full = (reason or "").startswith(_DISK_FULL)
+    utils.THREAD_CONTEXT.isolation_client_word = _client_word(reason) if reason else None
     return reason
+
+
+def _client_word(reason: str) -> str:
+    return next((word for start, word in _CLIENT_WORDS.items() if reason.startswith(start)), "separation_failed")
+
+
+def note_disk_full_for_client() -> None:
+    """The disk filled up next to a separation that went well (selective isolation's cut or splice)."""
+    utils.THREAD_CONTEXT.isolation_client_word = _CLIENT_WORDS[_DISK_FULL]
+
+
+def forget_client_note() -> None:
+    """Before a request's isolation: an earlier one, such as language detection's, says nothing about it."""
+    utils.THREAD_CONTEXT.isolation_client_word = None
+
+
+def client_note() -> dict[str, str]:
+    """``isolation_skipped`` for the JSON answer and /status when the last isolation was skipped or failed, else nothing."""
+    word = getattr(utils.THREAD_CONTEXT, "isolation_client_word", None)
+    return {"isolation_skipped": word} if word else {}
 
 
 def input_given_back() -> Exception:

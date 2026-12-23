@@ -144,12 +144,12 @@ def test_a_failed_separation_marks_the_skip_and_releases_its_frames(caplog):
 
 
 def test_the_job_logs_that_it_runs_unseparated(caplog):
-    """_record_skip adds a job-tagged WARNING next to the task's isolation=skipped."""
+    """record_skip adds a job-tagged WARNING next to the task's isolation=skipped."""
     with (
         mock.patch.object(stems, "take_isolation_skip", return_value="separation failed (RuntimeError)"),
         mock.patch.object(resumable_decode.scheduler, "update_task_metadata") as update,
         caplog.at_level("WARNING"),
     ):
-        assert resumable_decode.__dict__["_record_skip"]("/in.wav") == "/in.wav"
+        assert resumable_decode.record_skip("/in.wav") == "/in.wav"
     update.assert_called_once_with(isolation="skipped", isolation_skip_reason="separation failed (RuntimeError)")
     assert "runs on the unseparated audio" in caplog.text

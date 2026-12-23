@@ -58,10 +58,10 @@ record this block.
 
 **What `/status` shows of a task**: `task_id`, `type`, `status`, `stage`, `progress`, `unit_id`,
 `unit_name`, `video_duration`, `current_position`, `start_time`, `start_active`,
-`start_inference`, `is_priority` and `filename`, the upload's base name only. A task's transcript
-and live text, logs, caller details, request body and paths aren't in `/status`; they're in
-`GET /history` and `GET /system/tasks/{task_id}`, behind the admin check. `/status` has no
-`history` list either.
+`start_inference`, `is_priority`, `isolation_skipped` (only when [vocal isolation](#post-asr) was
+skipped) and `filename`, the upload's base name only. A task's transcript and live text, logs,
+caller details, request body and paths aren't in `/status`; they're in `GET /history` and
+`GET /system/tasks/{task_id}`, behind the admin check. `/status` has no `history` list either.
 
 ### `GET /metrics`
 
@@ -207,6 +207,8 @@ When using vocal isolation (UVR), the request parameter precedence is:
 4. `ENABLE_VOCAL_SEPARATION` (runtime default when no request params are provided)
 
 This precedence only controls whether the vocal isolation/prep stage runs; it does not change the `encode` raw-PCM behavior.
+
+**Skipped isolation (`isolation_skipped`)**: When a request asks for isolation and it's skipped or fails, the original sound is transcribed. The JSON answer, and the task in `/status` while it's transcribed, then have `isolation_skipped` with the reason: `disk_full`, `conversion_failed` (FFmpeg couldn't prepare the sound), `no_separator` (the unit has none) or `separation_failed` (anything else, the server's log says more). The field is missing when isolation ran, wasn't asked for, or `selective_isolation` found no music.
 
 **Subtitle Customization**:
 Use `max_line_width` and `max_line_count` to control subtitle layout for SRT and VTT formats:
