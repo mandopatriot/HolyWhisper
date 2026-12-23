@@ -17,81 +17,21 @@ Concurrency correctness is the top project priority.
 
 ## ⚡ Quick Start
 
-Deploy instantly using standard `docker-compose.yml`:
+The [README](../README.md#quick-start) has a short Compose file for the published images.
+
+For an Intel GPU on Windows 11 / WSL2, put these lines in place of its `devices:` block:
 
 ```yaml
-services:
-  whisper-pro-asr:
-    # Choose the edition matching your hardware (the README's Hardware table) and uncomment
-    # its devices below; latest is `full`. Models are downloaded on first start into
-    # ./model_cache, so images ship without weights:
-    #   cpu | intel | nvidia | full
-    #   nvidia-intel      (see the image table below)
-    image: ghcr.io/mandopatriot/holywhisper:latest
-    container_name: whisper-pro-asr
-    ports:
-      # Set ADMIN_API_KEY (history, settings, logs, purge) in .env. Set API_KEY (status,
-      # transcription) too only if every client can send a key. Bazarr and the Whisper Subtitles
-      # plugin can't. Use "127.0.0.1:9000:9000" to keep it local.
-      - "9000:9000"
-    restart: unless-stopped
-
-    # 1. Intel Silicon (NPU/GPU)
-    # Linux Intel hosts (the entrypoint adds the nodes' groups itself):
-    # devices:
-    #   - /dev/dri:/dev/dri # Intel iGPU / Arc (all render nodes)
-    #   - /dev/accel:/dev/accel # Intel NPU (all accel nodes)
-    # Windows 11 / WSL2 Intel hosts:
-    # devices:
-    #   - /dev/dxg:/dev/dxg # WSL GPU bridge
-    #   - /dev/dri:/dev/dri # Optional if WSL exposes DRM render nodes
-    #   - /dev/accel:/dev/accel # Optional if WSL exposes Intel NPU accel nodes
-    # pid: host
-    # privileged: true
-
-    # 2. NVIDIA Silicon (CUDA)
-    # Note: Requires NVIDIA Container Toolkit on the HOST for driver passthrough.
-    # deploy:
-    #   resources:
-    #     reservations:
-    #       devices:
-    #         - driver: nvidia
-    #           count: 1
-    #           capabilities: [ gpu ]
-
-    environment:
-      # Runs as you (id -u, id -g): the container gives ./model_cache and ./data to that user
-      # and drops root before Python starts. Set USER_ID and GROUP_ID in .env.
-      - PUID=${USER_ID:?set USER_ID in .env}
-      - PGID=${GROUP_ID:?set GROUP_ID in .env}
-      # --- [AUTHENTICATION] --- in .env; leave API_KEY empty with Bazarr
-      - API_KEY=${API_KEY:-}
-      - WHISPER_API_KEY=${WHISPER_API_KEY:-}  # older name for API_KEY, used when API_KEY is empty
-      - ADMIN_API_KEY=${ADMIN_API_KEY:-}
-      # --- [SSD WRITE PROTECTION] ---
-      - WHISPER_TEMP_DIR=/tmp/whisper
-
-    tmpfs:
-      - /tmp/whisper:size=2G,mode=1777
-
-    volumes:
-      # AI models are downloaded here on first start and reused on every restart.
-      # Also holds pre-compiled hardware binaries (NPU) and the Hugging Face cache.
-      - ./model_cache:/app/model_cache
-      # Persistent storage for task history, telemetry, and system logs
-      - ./data:/app/data
-      # Recommended: Map your media volumes to enable instant (0-copy) local processing
-      # The service will prioritize reading these files directly over network uploads.
-      # - /path/to/my/media:/media
-      # - /mnt/nas/tv:/tv
-      # - /mnt/nas/movies:/movies
+    devices:
+      - /dev/dxg:/dev/dxg # WSL GPU bridge
+      # - /dev/dri:/dev/dri # Optional if WSL exposes DRM render nodes
+      # - /dev/accel:/dev/accel # Optional if WSL exposes Intel NPU accel nodes
+    pid: host
+    privileged: true
 ```
 
-1. Save the file, and put `USER_ID` and `GROUP_ID` (`id -u`, `id -g`) and `ADMIN_API_KEY` in `.env` beside it.
-2. Launch: `docker compose up -d`
-
 > [!TIP]
-> **Not sure which edition to pick?** Run `scripts/audit_hardware.sh` (Linux) or
+> **Not sure which edition to pick?** In a clone of this repository, run `scripts/audit_hardware.sh` (Linux) or
 > `scripts/audit_hardware.ps1` (Windows / Docker Desktop on WSL2). It inspects the host's
 > GPUs, real Docker NVIDIA access, render nodes, Intel NPU and AMD ROCm nodes, and free disk,
 > then prints the recommended `BUILD_TARGET` and `docker compose` command. Add `--env`
@@ -110,8 +50,8 @@ needs into `./model_cache` and reuses them on every subsequent start.
   stage `Downloading Model (xx%)`, then run automatically once it completes. They are not
   rejected.
 - `GET /status` reports `engines.whisper.status: "downloading"` while this is happening.
-- Expect roughly 3-4.5 GB on first start, depending on the target and whether vocal
-  separation is enabled. Later starts skip straight to serving.
+- Expect about 1.7 GB on first start, or 3.2 GB on an NVIDIA GPU. On the CPU and an Intel GPU the first
+  translation downloads large-v3 too, another 3.1 GB.
 
 Keep `./model_cache` on a persistent volume; deleting it forces a fresh download.
 
@@ -496,8 +436,8 @@ on first start into `./model_cache`.
 
 | Your hardware | Use this image |
 | :--- | :--- |
-| No GPU | **`cpu`** |
-| Intel iGPU / Arc / NPU | **`intel`** |
+| No GPU, or an older Intel iGPU | **`cpu`** |
+| Intel Arc, NPU, or iGPU of an 11th-generation Core or newer | **`intel`** |
 | NVIDIA GPU | **`nvidia`** |
 | NVIDIA GPU **and** an Intel iGPU in the same box | **`nvidia-intel`** |
 | AMD Radeon | not supported for now: **`cpu`** |
@@ -540,7 +480,7 @@ The service supports multiple ASR backend engines to run inference. You can conf
   - On every device, including an Intel GPU, AUTO picks `FASTER-WHISPER`; set `INTEL-WHISPER` to decode on the Intel GPU. An Intel NPU stays free for vocal isolation.
   - `ASR_DEVICE` doesn't change the engine.
 - **`FASTER-WHISPER`**: Uses the CTranslate2 engine, and is what `AUTO` resolves to everywhere. Extremely fast with a low memory footprint on NVIDIA CUDA and CPU. CTranslate2 has no OpenVINO backend, so on Intel hosts it decodes on the CPU -- the startup banner says so rather than naming a device it cannot address.
-- **`INTEL-WHISPER`**: Uses the OpenVINO-based Intel Whisper engine (`IntelWhisperEngine`) on Intel Integrated/Arc GPUs, and is **the only engine that accelerates ASR on Intel** -- set `ASR_ENGINE=INTEL-WHISPER` to use it, as `AUTO` will not select it for you. Intel NPU is a vocal-isolation target, not an ASR target. On a host with no Intel GPU or NPU, or only ones OpenVINO can't use (a startup warning says why), and on a CPU unit of any host, `ASR_ENGINE=INTEL-WHISPER` decodes with `FASTER-WHISPER` instead, and says so in the log: OpenVINO on the CPU cannot be selected. The engine itself runs on a CPU only as the fallback of an NPU unit that cannot execute the model. Word-level timestamps are opt-in on this engine (`INTEL_WORD_TIMESTAMPS=true`); without it, `word_timestamps=true` returns segment timings only and logs a warning once.
+- **`INTEL-WHISPER`**: Uses the OpenVINO-based Intel Whisper engine (`IntelWhisperEngine`) on Intel Integrated/Arc GPUs, and is **the only engine that accelerates ASR on Intel** -- the `intel` image sets it, and in the others you set `ASR_ENGINE=INTEL-WHISPER`, as `AUTO` will not select it for you. Intel NPU is a vocal-isolation target, not an ASR target. On a host with no Intel GPU or NPU, or only ones OpenVINO can't use (a startup warning says why), and on a CPU unit of any host, `ASR_ENGINE=INTEL-WHISPER` decodes with `FASTER-WHISPER` instead, and says so in the log: OpenVINO on the CPU cannot be selected. The engine itself runs on a CPU only as the fallback of an NPU unit that cannot execute the model. Word-level timestamps need `INTEL_WORD_TIMESTAMPS=true`, which the `intel` image sets too; without it, `word_timestamps=true` returns segment timings only and logs a warning once.
 - **`PARAKEET`** (opt-in): the NVIDIA NeMo model Parakeet-TDT-0.6B-v3 runs through [onnx-asr](https://github.com/istupakov/onnx-asr) on the ONNX Runtime build every image already ships. It covers **25 European languages** (bg, cs, da, de, el, en, es, et, fi, fr, hr, hu, it, lt, lv, mt, nl, pl, pt, ro, ru, sk, sl, sv, uk); the optional `NEMO_MODEL=nemo-parakeet-tdt-0.6b-v2` covers English only, and routing follows the selected model's set. Neither has a language-identification head, so the engine carries a **Whisper companion** (`ASR_MODEL`, on Faster-Whisper) that:
   - answers every language detection -- `/detect-language`, gap filling and per-region detection behave exactly as on `FASTER-WHISPER`;
   - transcribes every language outside the 25, and every request whose language could not be determined;
@@ -559,7 +499,7 @@ For an exhaustive deployment featuring all optimization toggles and hardware pas
 ```yaml
 services:
   whisper-pro-asr:
-    image: ghcr.io/mandopatriot/holywhisper:latest
+    image: ghcr.io/mandopatriot/holywhisper:intel # the tag for your hardware
     container_name: whisper-pro-asr
     restart: unless-stopped
     ports:
@@ -704,7 +644,7 @@ Main entry point for generating subtitles.
 ### 3. Service Analytics & Dashboard
 
 **GET** `/status`  
-Health-check endpoint returning model metadata, hardware status, and versioning information.
+Model metadata, hardware status and version. The health check is `/health`.
 
 **GET** `/dashboard` (or **GET** `/` via Browser)  
 Interactive Material Design interface for real-time monitoring of task progress, hardware utilization, and application memory.
@@ -719,17 +659,14 @@ View the settings, or change how long telemetry and logs are kept. The model and
 
 ## 📺 Bazarr Configuration
 
-To use this service with **Bazarr**:
+The README has [the steps](../README.md#connect-bazarr). Bazarr then uploads each film's audio, mixed down to mono, and that's enough for subtitles.
 
-1. **Provider**: Choose **Whisper** (or `whisper-asr-webservice`).
-2. **Endpoint**: `http://<YOUR_DOCKER_IP>:9000`
-3. **Timeouts**: Should be set very high (54000) for long movies
-4. **Pass video filename to Whisper**: Should be enabled for volume mapping to work correctly
-5. **Volume Mapping (Highly Recommended)**:
+With your media folders in HolyWhisper's container it reads the film itself, without the upload, and can use a surround track's centre channel:
 
-- Ensure your Bazarr and Whisper-Pro-ASR containers share the same media paths (e.g., both map `/tv` to the same actual folder).
-- When configured this way, Bazarr sends the *file path* to Whisper. Whisper Pro checks if it can read that path locally. If yes, it uses the mapped file directly and skips upload materialization.
-- If paths don't match, Whisper Pro automatically falls back to handling the full file upload from Bazarr.
+1. Mount the folders at the same paths as in Bazarr's container. Read-only is enough: `-v /mnt/nas/tv:/tv:ro`.
+2. In Bazarr's Whisper provider, turn on **Pass video filename to Whisper**.
+
+When HolyWhisper can't read a path, it uses the upload.
 
 ---
 
