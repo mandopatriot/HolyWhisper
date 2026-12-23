@@ -556,8 +556,8 @@ class TestIntelInitializationBranches:
         with pytest.raises(RuntimeError, match="cannot execute this model"):
             self._engine(monkeypatch, load=load)
 
-    def test_a_corrupted_model_is_purged_reprovisioned_and_retried(self, monkeypatch):
-        """Purging deletes the directory, so a retry without re-provisioning cannot succeed."""
+    def test_a_corrupted_model_is_reprovisioned_and_retried(self, monkeypatch):
+        """The download deletes the damaged one under its lock. The engine never does: another container could be writing it."""
         attempts = {"n": 0}
 
         def load(_model_path, dev):
@@ -578,7 +578,7 @@ class TestIntelInitializationBranches:
 
         assert engine.device == "GPU"
         assert attempts["n"] == 2
-        purge.assert_called_once()
+        purge.assert_not_called()
         provision.assert_called_once()
 
     @pytest.mark.parametrize("comes", [True, False])

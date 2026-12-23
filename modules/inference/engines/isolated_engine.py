@@ -179,6 +179,12 @@ class IsolatedEngine(BaseASREngine):
         # would report the previous worker's answer as this one's.
         self.device = self._worker_device()
 
+    def load_again_if_ended(self) -> None:
+        """Reload before a job begins when the worker ended since. A worker that is busy with another unit's job hasn't,
+        and asking it would wait for that whole job."""
+        if not self._channel.lock.locked():
+            self._ensure_loaded()
+
     def transcribe(
         self,
         audio_path: str,

@@ -222,9 +222,9 @@ services:
       - SUBTITLE_DEFAULT_LAYOUT=${SUBTITLE_DEFAULT_LAYOUT:-true}
       - SUBTITLE_MAX_LINE_WIDTH=${SUBTITLE_MAX_LINE_WIDTH:-42}
       - SUBTITLE_MAX_LINES=${SUBTITLE_MAX_LINES:-2}
-      # Time cues from word timings: a cue starts at its first word. auto = FASTER-WHISPER, and
-      # INTEL-WHISPER with INTEL_WORD_TIMESTAMPS=true (about +7% decode time there); true = every engine;
-      # false = never (cues timed by character share).
+      # Time cues from word timings: a cue starts at its first word. auto = FASTER-WHISPER (not with
+      # HYBRID_ENGINES), and INTEL-WHISPER with INTEL_WORD_TIMESTAMPS=true (about +7% decode time there);
+      # true = every engine; false = never (cues timed by character share).
       - SUBTITLE_LAYOUT_WORDS=${SUBTITLE_LAYOUT_WORDS:-auto}
       # Rules that make short lines easier to read: pauses, hold, fragments. Empty = all three; off = none;
       # a list, for example pauses,hold = just those.
