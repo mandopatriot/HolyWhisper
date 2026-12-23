@@ -103,6 +103,7 @@ def test_the_new_switches_reach_the_container():
     assert env["SUBTITLE_READABILITY"] == "${SUBTITLE_READABILITY:-}"
     assert env["SHORT_REQUESTS_FIRST"] == f"${{SHORT_REQUESTS_FIRST:-{config_short_first.SHORT_REQUESTS_FIRST}}}"
     assert env["SHORT_REQUEST_MAX_SEC"] == f"${{SHORT_REQUEST_MAX_SEC:-{config_short_first.SHORT_REQUEST_MAX_SEC:.0f}}}"
+    assert env["OPEN_PORT_FIRST"] == "${OPEN_PORT_FIRST:-false}"
 
 
 def test_the_bundled_thread_counts_do_not_warn_at_startup():
