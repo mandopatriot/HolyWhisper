@@ -400,6 +400,10 @@ With `INTEL_FLAT_REDECODE` on (the default), three or more such segments in a ro
 - starting one segment earlier, so the clip begins on a sentence;
 - with a short punctuated style text added to `hotwords`, which GenAI passes to every window. Hotwords already set (by a request, say) are kept, with the style text after them.
 
+A segment of one or two words ("upstairs", "of course") ends a stream. With `INTEL_FLAT_REDECODE_SHORT` on (off by default) it counts as one of the stream's segments instead. At least two of them need three words or more, so a few "mm-hmm" in a row stay as they are. Only for requests with word times.
+
+A stream found only this way keeps its own words and times. It takes nothing but capitals and punctuation from the second decode, at the words both decodes have in the same order, and only when that decode passes the tests below. So a misheard word can't replace a right one, and a dropped word stays. What only the second decode heard isn't added.
+
 The re-decode replaces the stream only when all of these hold:
 
 - it has capitals and sentence punctuation;
@@ -407,7 +411,9 @@ The re-decode replaces the stream only when all of these hold:
 - it repeats no line three times;
 - it repeats no three words in a row of the style text that the original didn't have, since Whisper can echo its prompt.
 
-Otherwise the original stays. It also stays when the re-decode fails, when the stream's last segment has no end time (the clip would stop short), and on a request whose language is still being detected (its first chunk), since a short clip could detect another language. Words are matched with Unicode case and counted per occurrence.
+Otherwise the original stays. With `FLAT_REDECODE_KEEP_WORDS` on (off by default, for both engines), the stream then keeps its words and times but takes the capitals and punctuation of the second decode, at the words both have in the same order. At least half of the stream's words have to be there, and the second decode needs capitals and punctuation, no line three times and no echo of the style text. With the setting on, a second decode also doesn't pass when it is a single segment for a stretch of 10 s or more that had several, or has no word times where the first had them.
+
+The original also stays when the re-decode fails, when the stream's last segment has no end time (the clip would stop short), and on a request whose language is still being detected (its first chunk), since a short clip could detect another language. Words are matched with Unicode case and counted per occurrence.
 
 **Measured on the A380** (window 6, the defaults with and without the switch, S01E05, Chernobyl and Cars):
 
@@ -427,6 +433,8 @@ Otherwise the original stays. It also stays when the re-decode fails, when the s
 ### Lowercase streams on FASTER-WHISPER (`FW_FLAT_REDECODE`)
 
 faster-whisper on the CPU writes the same failure, less often: a run of segments in one lowercase stream. With `FW_FLAT_REDECODE` on (the default), three or more such segments in a row are decoded again as their own clip, as above. Each must have at least three words containing letters, at least one lowercase letter, no capitals, and none of `. , ! ? ; :`. The re-decode reads only that span of the audio, keeps the request's own prompt (the style text goes after it), and replaces the run only when it passes `INTEL_FLAT_REDECODE`'s tests and adds no more than 20% words. A run longer than 45 s stays as it is, and from that point it is passed on as it comes rather than held. A run that crosses a gap between the clips a call decoded (`clip_timestamps`) also stays as it is; that's known only when the run ends, so its segments are held until then, up to the same 45 s. An auto-language request uses faster-whisper's detected language when its probability is at least 0.5; below that the streams are left alone.
+
+With `FLAT_REDECODE_KEEP_WORDS` on (off by default), a run whose second decode doesn't pass takes its capitals and punctuation, as described above.
 
 Five titles on dev01's CPU (large-v3-turbo, SRT), off against on:
 

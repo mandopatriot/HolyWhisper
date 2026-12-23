@@ -31,6 +31,7 @@ Write switches as `true` or `false`. An empty value turns most of them off, even
 | `FFMPEG_FILTER` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `FFMPEG_HWACCEL` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `FFMPEG_THREADS` | `1` | Threads each ffmpeg audio decode may use (request audio, the VAD's decode and language-detection clips). |
+| `FLAT_REDECODE_KEEP_WORDS` | `false` | Lowercase lines whose second decode isn't good enough keep their words and still get its capitals and punctuation. Described in [TUNING.md, Lowercase streams (`INTEL_FLAT_REDECODE`)](TUNING.md#lowercase-streams-intel_flat_redecode). |
 | `FW_FLAT_REDECODE` | `true` | On FASTER-WHISPER, decode a lowercase stream again as its own clip; `false` turns it off. Described in [TUNING.md, Lowercase streams on FASTER-WHISPER](TUNING.md#lowercase-streams-on-faster-whisper-fw_flat_redecode). |
 | `FW_WORD_LEAD_SEC` | unset: `0.15` for large-v3, `0.08` for large-v3-turbo | Seconds added to every FASTER-WHISPER word time, never past the end of the audio. `0` turns it off; values outside 0–0.5 fall back to `0.15`. Set, one value applies to every model. Described in [TUNING.md, Word lead on FASTER-WHISPER](TUNING.md#word-lead-on-faster-whisper-fw_word_lead_sec). |
 | `HALLUCINATION_REPETITION_THRESHOLD` | — | Described in [ARCHITECTURE.md, Transcription Flow (/asr)](ARCHITECTURE.md#transcription-flow-asr). |
@@ -75,6 +76,7 @@ Write switches as `true` or `false`. An empty value turns most of them off, even
 | `INTEL_LOOP_REDECODE` | — | Described in [TUNING.md, Decoder loops (`INTEL_LOOP_REDECODE`)](TUNING.md#decoder-loops-intel_loop_redecode). |
 | `INTEL_HOLE_REDECODE` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `INTEL_FLAT_REDECODE` | — | Described in [TUNING.md, Lowercase streams (`INTEL_FLAT_REDECODE`)](TUNING.md#lowercase-streams-intel_flat_redecode). |
+| `INTEL_FLAT_REDECODE_SHORT` | `false` | On INTEL-WHISPER, lowercase lines of one or two words count too, and such lines keep their words and only get capitals and punctuation. Described in [TUNING.md, Lowercase streams (`INTEL_FLAT_REDECODE`)](TUNING.md#lowercase-streams-intel_flat_redecode). |
 | `INTEL_GPU_BEAM_SEARCH` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `INTEL_KEEP_DRIFTED_GRID_WORDS` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `INTEL_MAX_NEW_TOKENS` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |

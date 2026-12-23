@@ -8,6 +8,10 @@ when the re-decode passes the same tests as INTEL-WHISPER's (capitals and punctu
 least 80% of the words kept, no line three times, no echo of the style text) and adds no more
 than 20% words. Otherwise the original stays.
 
+With ``FLAT_REDECODE_KEEP_WORDS`` (off by default), a run whose re-decode doesn't pass keeps its
+words and times, and takes the capitals and punctuation of the re-decode where both have the same
+words (flat_dress). A re-decode that is one long segment, or has no word times, doesn't pass then.
+
 Segments stream through one at a time: one segment is held back while it could start a stream,
 so a caller that stops reading early still gets every segment it was handed. An auto-language
 request uses the language faster-whisper detected (known before the segments are read) when its
@@ -23,6 +27,7 @@ import re
 from typing import Any, Callable, Iterable, Iterator, List, Optional
 
 from modules.core import config_intel
+from modules.inference.engines import flat_dress
 from modules.inference.engines import intel_flat_redecode as flat
 
 logger = logging.getLogger(__name__)
@@ -54,6 +59,32 @@ def _refusals(new: List[Any], old: List[Any]) -> List[str]:
         return ["nothing came back"]
     added = _added_share(new, old)
     return flat.refusals(new, old) + ([f"{added:.1%} more words"] if added > MAX_ADDED else [])
+
+
+def _untimed(new: List[Any], old: List[Any]) -> bool:
+    """Whether a segment came back without word times where the original had them."""
+    return any(segment.words for segment in old) and not all(segment.words for segment in new)
+
+
+def _shape_refusals(new: List[Any], old: List[Any]) -> List[str]:
+    """What a re-decode may not lose besides words, with FLAT_REDECODE_KEEP_WORDS: the lines of the original, and its word times."""
+    if not config_intel.FLAT_REDECODE_KEEP_WORDS or not new:
+        return []
+    one_line = flat.lost_its_lines(new, old[-1].end - old[0].start, old)
+    return ["one segment for the whole stretch"] * one_line + ["no word times"] * _untimed(new, old)
+
+
+def _written(segment: Any, text: str) -> Any:
+    """The segment and its words written as in ``text``."""
+    old = segment.words or []
+    looks = flat_dress.dress([word.word for word in old], text)
+    words = [dataclasses.replace(word, word=look) for word, look in zip(old, looks)]
+    return dataclasses.replace(segment, text=text, words=words or segment.words)
+
+
+def _dressed(old: List[Any], new: List[Any]) -> List[Any]:
+    """The old segments with the capitals and punctuation of the new ones: the same words at the same times."""
+    return [_written(segment, text) for segment, text in zip(old, flat.dressed_texts(old, new))]
 
 
 def _shifted(segment: Any, offset: float) -> Any:
@@ -125,11 +156,21 @@ def _flush(held: List[Any], redecode: Callable[[float, float], List[Any]], clips
     except _ERRORS as exc:
         logger.warning("[FW] Kept a lowercase stream at %.1f-%.1f s (the re-decode failed: %s).", start, end, exc)
         return held
-    if failed := _refusals(new, held):
-        logger.info("[FW] Kept a lowercase stream at %.1f-%.1f s (the re-decode didn't pass: %s).", start, end, ", ".join(failed))
-        return held
+    if failed := _refusals(new, held) + _shape_refusals(new, held):
+        return _refused(held, new, failed)
     logger.info("[FW] Re-decoded a lowercase stream at %.1f-%.1f s: %d segments -> %d.", start, end, len(held), len(new))
     return new
+
+
+def _refused(held: List[Any], new: List[Any], failed: List[str]) -> List[Any]:
+    """The stream after its re-decode didn't pass: as it was, or with FLAT_REDECODE_KEEP_WORDS in the look of ``new``."""
+    start, end, why = held[0].start, held[-1].end, ", ".join(failed)
+    if config_intel.FLAT_REDECODE_KEEP_WORDS and new and flat.gives_look(new, held):
+        told = "[FW] Kept the words of a lowercase stream at %.1f-%.1f s, with the re-decode's capitals and punctuation (%s)."
+        logger.info(told, start, end, why)
+        return _dressed(held, new)
+    logger.info("[FW] Kept a lowercase stream at %.1f-%.1f s (the re-decode didn't pass: %s).", start, end, why)
+    return held
 
 
 def repaired(segments: Iterable[Any], redecode: Callable[[float, float], List[Any]], clips: tuple = ()) -> Iterator[Any]:

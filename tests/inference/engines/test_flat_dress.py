@@ -1,0 +1,49 @@
+"""flat_dress: the first decode's words in the second decode's look."""
+
+import pytest
+
+from modules.inference.engines import flat_dress
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "dressed"),
+    [
+        (["only dead men", "keep secrets"], "Only dead men? Keep secrets!", ["Only dead men?", "Keep secrets!"]),
+        (["garden", "and them", "bring it over"], "Gordon. And them? Bring it over.", ["garden.", "And them?", "Bring it over."]),
+        (["the painted shed", "later"], "The shed.", ["The painted shed.", "Later"]),
+        (["who was it", "grandma"], "Who was it, um, Grandma?", ["Who was it,", "Grandma?"]),
+        (["yes", "sir"], "Yes. Well, sir.", ["Yes.", "Sir."]),
+        (["wait", "what"], "Wait... what?", ["Wait...", "what?"]),
+        (["uh-oh its late"], "Uh, oh! It's late.", ["Uh-oh! It's late."]),
+        (["qué pasa"], "¿Qué pasa?", ["¿Qué pasa?"]),
+        (["nothing alike"], "Other words here.", ["nothing alike"]),
+    ],
+    ids=["plain", "misheard", "dropped", "added", "added-after-a-stop", "goes-on", "hyphen-and-apostrophe", "spanish", "no-word-shared"],
+)
+def test_words_stay_and_take_the_new_look(old, new, dressed):
+    """A misheard, dropped or added word of the second decode changes no word of the first."""
+    assert flat_dress.dress(old, new) == dressed
+
+
+def test_no_word_comes_or_goes_and_spaces_stay():
+    """Word pieces with their leading space: the same letters come out, in the same pieces."""
+    old = [" only", " dead", " men", " keep", " secrets"]
+    out = flat_dress.dress(old, "Only dead man, keep a secret.")
+    assert out == [" Only", " dead", " men,", " keep", " secrets"]
+
+
+def test_marks_that_are_there_stay():
+    """A sentence that has its marks keeps them."""
+    assert flat_dress.dress(["Always.", "is um"], "Always, um, god.") == ["Always.", "Is um,"]
+
+
+def test_a_line_that_is_there_twice_takes_the_look_at_its_last_place():
+    """The decoder's words can hold an abandoned try before the one that counts."""
+    assert flat_dress.dress(["we", "leave", "we", "leave"], "We leave.")[2:] == ["We", "leave."]
+
+
+def test_shared_counts_words_in_the_same_order():
+    """Each word for itself, without capitals, marks and apostrophes; nothing shared with an empty text."""
+    assert flat_dress.shared("no no no", "No, no.") == pytest.approx(2 / 3)
+    assert flat_dress.shared("its late", "Late. It's") == 0.5
+    assert flat_dress.shared("", "Yes.") == 0.0

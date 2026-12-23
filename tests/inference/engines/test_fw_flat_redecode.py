@@ -1,6 +1,7 @@
 """fw_flat_redecode: FASTER-WHISPER's lowercase streams decoded again, segments streamed one at a time."""
 
 import importlib
+import re
 from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import List, Optional
@@ -94,6 +95,65 @@ def test_the_log_names_the_test_that_refused_a_redecode(new, reason, caplog):
     with caplog.at_level("INFO"):
         list(fw.repaired(iter(STREAM), _redecoder([Segment(0.0, 1.0, text) for text in new], [])))
     assert caplog.messages == [f"[FW] Kept a lowercase stream at 0.0-11.0 s (the re-decode didn't pass: {reason})."]
+
+
+TIMED = [
+    STREAM[0],
+    Segment(2.0, 5.0, " only dead men keep secrets", [Word(2.0, 2.5, " only"), Word(2.5, 5.0, " dead")]),
+    Segment(5.0, 8.0, " you taught me that son", [Word(5.0, 6.0, " you")]),
+    Segment(8.0, 11.0, " fury why have you called", [Word(8.0, 9.0, " fury")]),
+    STREAM[4],
+]
+
+
+@pytest.mark.parametrize(
+    ("new", "reason"),
+    [
+        ([*(s.text for s in GOOD), "And then a whole lot more."], "35.3% more words, no word times"),
+        ([" ".join(s.text for s in GOOD).replace("son", "sun")], "one segment for the whole stretch, no word times"),
+        ([s.text for s in GOOD], "no word times"),
+    ],
+)
+def test_with_keep_words_a_refused_redecode_gives_its_capitals(monkeypatch, caplog, new, reason):
+    """The words and times of the first decode stay, misheard and added words don't come in, and the log says why."""
+    monkeypatch.setattr(config_intel, "FLAT_REDECODE_KEEP_WORDS", True)
+    with caplog.at_level("INFO"):
+        out = list(fw.repaired(iter(TIMED), _redecoder([Segment(0.0, 11.0, text) for text in new], [])))
+    assert [re.findall("[a-z]+", s.text.lower()) for s in out] == [re.findall("[a-z]+", s.text.lower()) for s in TIMED]
+    assert [(s.start, s.end) for s in out] == [(s.start, s.end) for s in TIMED]
+    assert out[1].text == " Only dead men keep secrets." and out[3].text.endswith("why have you called?")
+    assert out[1].words == [Word(2.0, 2.5, " Only"), Word(2.5, 5.0, " dead")]
+    assert caplog.messages == [
+        f"[FW] Kept the words of a lowercase stream at 0.0-11.0 s, with the re-decode's capitals and punctuation ({reason})."
+    ]
+
+
+@pytest.mark.parametrize(
+    "new",
+    [
+        [s.text.lower() for s in GOOD],
+        ["Completely different. Nothing said here, really."],
+        [*(s.text for s in GOOD), "Why?", "Why?", "Why?"],
+        [*(s.text for s in GOOD), "What's that? I don't know, sir!"],
+        [],
+    ],
+    ids=["still-lowercase", "other-words", "a-loop", "the-style-text", "nothing"],
+)
+def test_with_keep_words_a_useless_redecode_still_changes_nothing(monkeypatch, new):
+    """Without capitals, with other words, a loop or the style text, there's nothing to take from it."""
+    monkeypatch.setattr(config_intel, "FLAT_REDECODE_KEEP_WORDS", True)
+    assert list(fw.repaired(iter(TIMED), _redecoder([Segment(0.0, 11.0, text) for text in new], []))) == TIMED
+
+
+def test_with_keep_words_an_accepted_redecode_replaces_the_stream_as_before(monkeypatch):
+    """The setting only changes what happens to a re-decode that doesn't pass."""
+    monkeypatch.setattr(config_intel, "FLAT_REDECODE_KEEP_WORDS", True)
+    assert [s.text for s in fw.repaired(iter(STREAM), _redecoder(GOOD, []))] == [s.text for s in GOOD] + ["Why?"]
+
+
+def test_keep_words_is_off_by_default():
+    """Nobody gets it without asking."""
+    assert config_intel.FLAT_REDECODE_KEEP_WORDS is False
 
 
 def test_a_failed_redecode_keeps_the_original(caplog):
