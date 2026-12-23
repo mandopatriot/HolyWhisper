@@ -70,7 +70,8 @@ def _standardized(path):
 def _late_by_ms(sound, reference, at_ms):
     """How much later than ``reference`` ``sound`` holds the second of noise at ``at_ms``. It looks 200 ms to both sides."""
     start, reach = at_ms * RATE // 1000, RATE // 5
-    wanted, around = reference[start : start + RATE], sound[start - reach : start + RATE + reach]
+    first, end = start - reach, start + RATE + reach
+    wanted, around = reference[start:][:RATE], sound[first:end]
     assert np.abs(wanted).max() > 100
     size = 2 * len(around)
     match = np.fft.irfft(np.fft.rfft(around, size) * np.fft.rfft(wanted, size).conj(), size)[: 2 * reach + 1]
@@ -137,7 +138,8 @@ def test_the_cut_holds_what_the_client_would_upload(library, name, window):
 def _noise(library, window, sound_from=0.0):
     """The noise itself, as it should lie in the window."""
     padded = np.concatenate([np.zeros(int(sound_from * RATE)), _samples(library / "noise.wav")])
-    return padded[window.start_ms * RATE // 1000 : window.end_ms * RATE // 1000]
+    first, end = window.start_ms * RATE // 1000, window.end_ms * RATE // 1000
+    return padded[first:end]
 
 
 @pytest.mark.parametrize("window", WINDOWS, ids=lambda window: f"from {window.start_ms}")
@@ -220,7 +222,7 @@ def _with_length(film, milliseconds):
     """A copy of the film whose header says it is this long. It's a Matroska Duration, eight bytes of float."""
     data = bytearray(open(film, "rb").read())
     at = data.index(b"\x44\x89\x88") + 3
-    data[at : at + 8] = struct.pack(">d", milliseconds)
+    struct.pack_into(">d", data, at, milliseconds)
     path = film.replace(".mkv", f" {milliseconds}.mkv")
     with open(path, "wb") as copy:
         copy.write(data)
