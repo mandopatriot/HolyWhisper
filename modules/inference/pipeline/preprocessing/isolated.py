@@ -14,12 +14,14 @@ one interpreter.
 
 import logging
 import threading
+from collections.abc import Iterator
 from typing import Any, Optional
 
 from modules.core import config, config_paths, job_temp, utils
 from modules.inference import scheduler
 from modules.inference.engines import worker_channel, worker_runtime
 from modules.inference.pipeline import preprocessing_worker
+from modules.inference.pipeline.preprocessing import stems
 
 logger = logging.getLogger(__name__)
 
@@ -82,6 +84,26 @@ def apply_worker_progress(event: dict) -> None:
         scheduler.update_task_metadata(**event["metadata"])
     if "progress" in event or "stage" in event:
         scheduler.update_task_progress(event.get("progress"), event.get("stage"))
+
+
+def _without_leftovers(stream: Iterator[dict], audio_path: str) -> Iterator[dict]:
+    """The worker's events. When it dies, the files it told of go: it removes them itself, but not when it's killed.
+    ``audio_path`` never goes, the job needs it again.
+
+    Its copy of a two-hour film is 1.3 GB, in memory where the temp folder is a RAM disk, as in the shipped compose.
+    """
+    files: list[str] = []
+    try:
+        for event in stream:
+            files += event.get("files", ())
+            yield event
+    except worker_channel.WorkerError:
+        for path in files:
+            if path != audio_path:
+                utils.secure_remove(path)
+        raise
+    finally:
+        stream.close()
 
 
 class _SeparatorProbe:
@@ -201,12 +223,15 @@ class IsolatedPreprocessor:
 
     def _ensure_loaded(self) -> str:
         """Create the worker-side manager, reloading transparently after a crash."""
-        unit = self._unit or {"id": self._device_id, "type": self._device_type, "name": self._device_id}
-        self._handle = self._channel.call("load", **worker_runtime.on_own_card(unit, self._worker_env()))
+        self._handle = self._channel.call("load", **self._load_request())
         return self._handle
 
+    def _load_request(self) -> dict[str, Any]:
+        unit = self._unit or {"id": self._device_id, "type": self._device_type, "name": self._device_id}
+        return worker_runtime.on_own_card(unit, self._worker_env())
+
     def preprocess_audio(self, audio_path, force=False, yield_cb=None, stage="Vocal Separation"):
-        """Separate vocals in the worker, retrying once if the worker dies.
+        """Separate vocals in the worker, retrying once if the worker dies, and giving ``audio_path`` back if that one dies too.
 
         Intel's OpenVINO GPU execution provider can take the worker down with a SIGSEGV
         during separation -- a native crash in the vendor runtime, not something Python
@@ -214,6 +239,9 @@ class IsolatedPreprocessor:
         retry turns a hard 500 into a slower success. This is the crash containment
         isolation exists for: in-process, the same fault killed the whole service, which
         is why cross-vendor preprocessing used to be disabled outright.
+
+        A second loss is mostly Linux, which kills a big process when memory runs out. The original sound can still be
+        transcribed, so the job goes on with that, as after a separation that failed in the worker.
 
         Only worker death is retried. A failure the worker reports as an error is a real
         problem and propagates unchanged -- which is what WorkerReportedError, caught and
@@ -226,17 +254,31 @@ class IsolatedPreprocessor:
             raise
         except worker_channel.WorkerError as exc:
             logger.warning("[Isolated] UVR %s worker died (%s); retrying once on a fresh worker.", self._device_type, exc)
-            self._handle = None
-            self._state_cache = {"loaded": False, "providers": []}
+            self._forget_worker()
+        try:
             # The retry starts from the beginning; the bar holds where it was until the retry passes it.
             return self._separate_once(audio_path, force, yield_cb, stage)
+        except worker_channel.WorkerReportedError:
+            raise
+        except worker_channel.WorkerError as exc:
+            self._forget_worker()  # else the offload after the job starts a worker only to ask it
+            scheduler.abandoned.check()  # a stop can end the worker too, and a job nobody waits for has no skip to report
+            stems.note_isolation_skipped(audio_path, f"separation failed twice: {exc}")
+            return audio_path
+
+    def _forget_worker(self) -> None:
+        """The worker died, and its models with it."""
+        self._handle = None
+        self._state_cache = {"loaded": False, "providers": []}
 
     def _separate_once(self, audio_path, force, yield_cb, stage):
         """One separation attempt against the current worker."""
         handle = self._ensure_loaded()
         result_path = audio_path
         job_dir = job_temp.task_dir(config.PERSISTENT_DIR)  # the worker has no task of its own to name one by
-        stream = self._channel.stream("separate", handle=handle, audio_path=audio_path, force=force, stage=stage, job_dir=job_dir)
+        request = {"handle": handle, "audio_path": audio_path, "force": force, "stage": stage, "job_dir": job_dir}
+        request["load"] = self._load_request()  # another unit's job can lose the worker that loaded it before this one's turn
+        stream = _without_leftovers(self._channel.stream("separate", **request), audio_path)
         try:
             for event in stream:
                 if event.get("event") == "result":

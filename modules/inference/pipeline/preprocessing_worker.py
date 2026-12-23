@@ -70,6 +70,9 @@ class ProgressRelay:
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._pending: dict[str, Any] = {}
+        #: The files the separation tracks. The parent hears of each one, for when this process is killed.
+        self.files: list[str] = []
+        self._files_sent = 0
 
     def update_task_progress(self, progress, stage=None) -> None:
         """Record the newest progress and stage. A stage-only update (progress None) keeps the last percentage."""
@@ -85,9 +88,12 @@ class ProgressRelay:
             self._pending.setdefault("metadata", {}).update(kwargs)
 
     def take(self) -> Optional[dict[str, Any]]:
-        """Return the pending updates as one ``progress`` event, or None when there are none."""
+        """Return the pending updates and the new files as one ``progress`` event, or None when there are none."""
         with self._lock:
             pending, self._pending = self._pending, {}
+        sent, self._files_sent = self._files_sent, len(self.files)
+        if sent < self._files_sent:
+            pending["files"] = self.files[sent:]
         return {"event": "progress", **pending} if pending else None
 
 
@@ -157,17 +163,24 @@ def remove_intermediates(tracked: list, keep: tuple) -> None:
 
 
 def _separate(
-    handle: str, audio_path: str, force: bool = False, stage: str = "Vocal Separation", job_dir: Optional[str] = None
+    handle: str,
+    audio_path: str,
+    force: bool = False,
+    stage: str = "Vocal Separation",
+    job_dir: Optional[str] = None,
+    *,
+    load: Optional[dict[str, Any]] = None,
 ) -> Iterator[dict[str, Any]]:
     """Run separation on a thread, heartbeating so cancellation still works.
 
     ``job_dir`` is the request's own folder on persistent storage, removed with its task (job_temp).
+    ``load`` is what _load takes, for a worker that has started since the request loaded ``handle``.
 
     Yields ``tick`` while the thread runs and finally ``result`` with the output path.
     Closing the generator (which the runtime does on cancel) sets the abort flag and
     joins the thread, so a cancelled request does not leave UVR running on the device.
     """
-    manager = _get(handle)
+    manager = _get(_load(**load) if load else handle)
     abort = threading.Event()
     outcome: dict[str, Any] = {}
     relay = ProgressRelay()
@@ -179,8 +192,8 @@ def _separate(
     def _run():
         # The files separation writes here (the 44.1 kHz stereo copy UVR reads) are tracked in
         # this process, where no request's cleanup ever sees them: they leaked one per isolated
-        # request. Track them on a list of the thread's own and remove them below.
-        tracked, utils = [], importlib.import_module("modules.core.utils")
+        # request. Track them on the relay's list and remove them below.
+        tracked, utils = relay.files, importlib.import_module("modules.core.utils")
         token = utils.REQUEST_TRACKED_FILES_VAR.set(tracked)
         utils.THREAD_CONTEXT.uvr_progress_sink = relay
         utils.THREAD_CONTEXT.job_temp_dir = job_dir
@@ -196,6 +209,7 @@ def _separate(
             outcome["error"] = f"{type(exc).__name__}: {exc}"
         finally:
             remove_intermediates(tracked, keep=(outcome.get("path"), audio_path))
+            tracked.clear()  # nothing left for the parent to remove
             utils.REQUEST_TRACKED_FILES_VAR.reset(token)
             utils.THREAD_CONTEXT.uvr_progress_sink = None
             utils.THREAD_CONTEXT.job_temp_dir = None
