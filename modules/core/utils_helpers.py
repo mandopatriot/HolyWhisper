@@ -205,24 +205,38 @@ def _stream_language_matches(stream: dict, target_language: str) -> bool:
     return target_language[:2].lower() in tag
 
 
+def _fold(text: str) -> str:
+    """Small letters without accents, and Korean letters and Japanese marks taken apart, so two spellings of a word are the same."""
+    return re.sub("[\u0300-\u036f]", "", unicodedata.normalize("NFKD", text.casefold()))
+
+
 #: Whole words in a track title that mark something other than the film's dialogue: commentary, audio
 #: description, an isolated score. Without accents ("й" is "и") or a leading "audio" (_title_is_dialogue drops both).
 _NOT_DIALOGUE = frozenset(
     "comment comments commentary commentaries comentary commentay commetary description descriptions descriptive described visually ad dvs "
-    "isolated commentaire commentaires comentario comentarios descripcion commento commenti descrizione descricao "
+    "isolated commentaire commentaires comentario comentarios descripcion descripcio commento commenti descrizione descricao "
     "kommentar kommentare kommentarer regiekommentar deskription horfilm horfilmfassung commentaar descriptie "
     "synstolkning synstolking synstolket syntolkning syntolkad kommentti kommentit kommenttiraita kuvailutulkkaus "
-    "komentarz komentarze deskrypcja komentar komentare popis комментарии тифлокомментарии коментар тифлокоментар".split()
+    "komentarz komentarze deskrypcja komentar komentare popis popisy opis descriere deskripsi perihalan betimleme περιγραφη "
+    "комментарии тифлокомментарии коментар тифлокоментар тифлокоментування аудиодескрипция аудіоопис "
+    "isolierte isolee isolata aislada isolada".split()
 )
-#: Japanese has no spaces between words, so these count anywhere in the title.
-_NOT_DIALOGUE_UNSPACED = ("コメンタリー", "音声解説")
+#: These count anywhere in the title: languages without spaces between words, names of two or three words, scripts whose vowel signs
+#: would cut a word apart, and two words that only say it together with their "audio".
+_NOT_DIALOGUE_ANYWHERE = tuple(
+    _fold(words)
+    for words in (
+        *"コメンタリー 音声解説 音声ガイド 코멘터리 음성해설 화면해설 评论 評論 导评 音频描述 口述影像 บรรยายภาพ audionarracio audiobook".split(),
+        *("음성 설명", "화면 해설", "ऑडियो जानकारी", "mô tả âm thanh", "תיאור קולי", "الوصف الصوتي"),
+    )
+)
 
 
 def _title_is_dialogue(title: str) -> bool:
     """Whether no word of the title is one of the above."""
-    plain = re.sub("[\u0300-\u036f]", "", unicodedata.normalize("NFKD", title.casefold()))
+    plain = _fold(title)
     words = {word.removeprefix("audio") for word in re.findall(r"[^\W\d_]+", plain)}
-    return words.isdisjoint(_NOT_DIALOGUE) and not any(word in plain for word in _NOT_DIALOGUE_UNSPACED)
+    return words.isdisjoint(_NOT_DIALOGUE) and not any(word in plain for word in _NOT_DIALOGUE_ANYWHERE)
 
 
 def _is_dialogue(stream: dict, only_default: bool) -> bool:
