@@ -690,7 +690,7 @@ A transcription request that names its language (Bazarr sends `language=en`) dec
 
 ### Cue timing from word times (`SUBTITLE_LAYOUT_WORDS`)
 
-When the server lays out an SRT or VTT request (Bazarr's requests) and has word times, the first cue of a segment starts at its first word, never before the decoder's segment; the last keeps the segment's end, so the text stays up as long as before. Without words, a cue keeps the decoder segment's start and is cut to `SUBTITLE_MAX_DURATION` (5 s).
+When the server lays out an SRT or VTT request (Bazarr's requests) and has word times, the first cue of a segment starts at its first word, never before the decoder's segment; the last keeps the segment's end, so the text stays up as long as before. The exception is a first word that faster-whisper put after a pause: its cue starts where the word was heard (see [API.md](API.md)). Without words, a cue keeps the decoder segment's start and is cut to `SUBTITLE_MAX_DURATION` (5 s).
 
 The decoder often starts a segment at the end of the sound before the speech: crowd noise, music, a door. Segment timing (`INTEL_SEGMENT_TIMING`) can't move such a start, because the noise is inside a speech region. The cue then shows its text seconds early and is gone when the line is spoken.
 
