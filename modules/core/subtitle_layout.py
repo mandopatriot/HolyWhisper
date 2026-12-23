@@ -48,28 +48,9 @@ import math
 import re
 from collections.abc import Iterator, Sequence
 
-from modules.core import config_subtitles, config_sung, unspaced_text
+from modules.core import config_subtitles, config_sung, subtitle_breaks, unspaced_text
 from modules.core.subtitle_times import CLOSED_PAUSE_SEC, LAST_WORD_END, MIN_CUE_SEC, is_on, settle, span, start_of
 
-_SENTENCE_END = (".", "?", "!", "…", '."', '?"', '!"', "。", "？", "！", "。」", "？」", "！」", "。』", "។", "။")
-_CLAUSE_END = (",", ";", ":", "—", "–", '",', "、", "，", "；", "：", "၊")
-#: Words a new phrase usually starts with; breaking just before one keeps the phrase whole.
-_PHRASE_STARTERS = frozenset(
-    "and but or nor so because although though while when whenever where if unless until "
-    "before after since that which who whom whose what how why to in on at for with from "
-    "into onto about than then".split()
-)
-#: Not a phrase starter: "of" binds to the noun before it ("one of", "a manor of yours").
-#: Words a line or cue should not end on: they belong with what follows.
-_WEAK_ENDINGS = frozenset(
-    "a an the my your his her its our their this these those some any no every each "
-    "to of in on at for with from into by as and or but nor if i i'm i'll i've i'd "
-    "you're we're they're he's she's it's not very".split()
-)
-#: A full stop that ends an abbreviation, not a sentence: "U.S.", "Mr.", "Dr.", "etc.".
-_ABBREVIATION = re.compile(r"^(?:[A-Za-z]\.){2,}$|^(?:mr|mrs|ms|dr|st|jr|sr|vs|etc|mt|lt|sgt|capt|gen|col)\.$", re.IGNORECASE)
-_BREAK_COST = {"sentence": 0.0, "clause": 1.0, "phrase": 2.0, "other": 4.0, "compound": 5.0, "inside": 8.0}
-_WEAK_ENDING_COST = 4.0
 #: How much uneven cue lengths cost against a poorer break: a squared relative deviation.
 _FILL_WEIGHT = 6.0
 #: Per second of word-timed speech over the maximum cue duration.
@@ -91,7 +72,6 @@ HEARD_START = "heard_start"
 _PER_CUE_KEYS = ("words", "text", "start", "end", HEARD_START)
 #: A cue's key for what its text may be broken between, for a join. :func:`lay_out` removes it.
 _TOKENS = "layout_tokens"
-_STRIP = "\"'.,;:!?…—–()[]"
 
 
 def lay_out(segments: list[dict], *, max_line_width: int, max_lines: int, speech_starts: Sequence[float] = ()) -> list[dict]:
@@ -324,7 +304,7 @@ def _mark_going_on(cues: list[dict], chunks: list[tuple[int, int]], tokens: list
     """Mark the cues to join with the one before: one of the two is small, and the sentence goes on without a long pause."""
     small = _small_ones(chunks, word_times)
     for before, cue, (first, _), pair in zip(cues, cues[1:], chunks[1:], zip(small, small[1:])):
-        goes_on = _break_kind(tokens[first - 1], tokens[first]) != "sentence"
+        goes_on = subtitle_breaks.kind(tokens[first - 1], tokens[first]) != "sentence"
         if goes_on and any(pair) and _pause_before(word_times, first) <= CLOSED_PAUSE_SEC:
             cue[_GOES_ON] = span(before)[1]
 
@@ -428,7 +408,7 @@ class _ChunkContext:
         if not _fits(words, self.max_line_width, self.max_lines):
             return None
         fill = ((_text_len(words) - self.target) / self.target) ** 2 * _FILL_WEIGHT
-        return fill + self.overlong(first, last) + _break_cost(self.tokens, last)
+        return fill + self.overlong(first, last) + subtitle_breaks.cost(self.tokens, last)
 
     def overlong(self, first: int, last: int) -> float:
         """Cost of word-timed speech in tokens ``first``..``last`` beyond the maximum cue duration."""
@@ -479,27 +459,6 @@ def _backtrack(best: dict, size: int, count: int) -> list[tuple[int, int]] | Non
     return chunks[::-1]
 
 
-def _break_cost(tokens: list[str], last: int) -> float:
-    """How good a break after token ``last`` is; the end of the segment is a free break."""
-    if last >= len(tokens) - 1:
-        return 0.0
-    word = tokens[last]
-    kind = _break_kind(word, tokens[last + 1])
-    # A sentence end is never a weak ending, even when the word is one ("No.", "Not this.").
-    weak = _WEAK_ENDING_COST if kind != "sentence" and word.lower().strip(_STRIP) in _WEAK_ENDINGS else 0.0
-    return _BREAK_COST[kind] + weak
-
-
-def _break_kind(word: str, following: str) -> str:
-    if word.endswith(_SENTENCE_END) and not _ABBREVIATION.match(word):
-        return "sentence"
-    if word.endswith(_CLAUSE_END):
-        return "clause"
-    if following.lower().strip(_STRIP) in _PHRASE_STARTERS:
-        return "phrase"
-    return unspaced_text.break_kind(word, following)
-
-
 # --- lines --------------------------------------------------------------------------------
 
 
@@ -528,7 +487,7 @@ def _line_cost(words: list[str], index: int, max_line_width: int) -> float | Non
         return None
     balance = abs(top - bottom) / max_line_width * _LINE_BALANCE_WEIGHT
     heavy = _TOP_HEAVY_COST if top > bottom else 0.0
-    return balance + heavy + _break_cost(words, index - 1)
+    return balance + heavy + subtitle_breaks.cost(words, index - 1)
 
 
 # --- times --------------------------------------------------------------------------------

@@ -5,7 +5,7 @@ from unittest import mock
 
 import pytest
 
-from modules.core import config_subtitles, subtitle_layout, subtitles
+from modules.core import config_subtitles, subtitle_breaks, subtitle_layout, subtitles
 
 _LONG = (
     "Was that floating like a Cadillac or was that stinging like a beamer I'm confused "
@@ -164,8 +164,8 @@ class TestReview:
 
     def test_no_is_a_sentence_end(self):
         """A sentence-final "No." is a real sentence end, with no weak-ending penalty."""
-        assert subtitle_layout._break_kind("No.", "Wait") == "sentence"
-        assert subtitle_layout._break_cost(["No.", "Wait"], 0) == 0.0
+        assert subtitle_breaks.kind("No.", "Wait") == "sentence"
+        assert subtitle_breaks.cost(["No.", "Wait"], 0) == 0.0
 
     def test_an_over_width_word_lifts_the_bound(self):
         """A cue holding a word longer than a line is still a candidate when it fits."""
