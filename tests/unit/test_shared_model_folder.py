@@ -132,12 +132,12 @@ def test_a_share_without_locks_still_gets_its_model(tmp_path, monkeypatch, caplo
     assert "No file locks in the model folder" in caplog.text
 
 
-def test_a_container_with_another_user_of_the_group_can_lock_too(tmp_path):
-    """The umask decides who may, as for every other file in the folder."""
-    before = os.umask(0o002)
+def test_a_container_with_another_user_can_lock_too(tmp_path):
+    """The usual umask would leave the file to its owner alone, and the other container's own download would fail."""
+    before = os.umask(0o022)
     try:
         with download_lock.held(tmp_path / "whisper"):
-            assert stat.S_IMODE((tmp_path / ".whisper.lock").stat().st_mode) == 0o664
+            assert stat.S_IMODE((tmp_path / ".whisper.lock").stat().st_mode) == 0o666
     finally:
         os.umask(before)
 
