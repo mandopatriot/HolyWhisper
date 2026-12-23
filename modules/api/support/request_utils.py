@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import logging
 import os
+import re
 import secrets
 import traceback
 from typing import Optional
@@ -298,9 +299,24 @@ async def resolve_and_materialize_upload(local_path, audio_file, file, form_data
 
     uploaded_file = await _materialize_if_needed(uploaded_file, local_path=resolved_local_path)
     if uploaded_file:
+        _drop_raw_flags_for_media(uploaded_file)
         _record_audio_source_mode(f"Audio source: UPLOADED AUDIO -> materialized to {uploaded_file}")
 
     return resolved_local_path, uploaded_file
+
+
+#: How WAV, Matroska and WebM, Ogg, FLAC, MP3 with a tag, and MP4 begin. An MP3 without a tag isn't here: raw sound can begin like one.
+_MEDIA_START = re.compile(rb"RIFF.{4}WAVE|\x1a\x45\xdf\xa3|OggS|fLaC|ID3[\x02-\x04]|.{4}ftyp", re.DOTALL)
+
+
+def _drop_raw_flags_for_media(upload_path: str) -> None:
+    """Forget ``encode=false`` when the upload is a media file: read as raw sound it is noise, and nobody gets an error."""
+    if not utils.THREAD_CONTEXT.input_flags:
+        return
+    with contextlib.suppress(OSError), open(upload_path, "rb") as upload:
+        if _MEDIA_START.match(upload.read(12)):
+            utils.THREAD_CONTEXT.input_flags = None
+            logger.info("[Prep] The upload is a media file, not raw sound as the request says. Reading it as a media file.")
 
 
 def _is_raw_pcm_requested(request, form_data) -> bool:
