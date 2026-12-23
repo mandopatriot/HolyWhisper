@@ -369,6 +369,7 @@ def build_scheduler_state(cfg: Any) -> SimpleNamespace:
     return SimpleNamespace(
         hw_pool=hw_pool,
         accel_limit=accel_limit,
+        resting_units={},  # unit id -> (unit, timer): the units whose engine didn't load (runtime/unit_rest)
         model_lock=model_lock,
         priority_sequential_lock=priority_sequential_lock,
         priority_lock=priority_lock,

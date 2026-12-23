@@ -1,0 +1,61 @@
+"""A unit whose engine didn't load rests for a while, so the next jobs don't fail on it one after the other.
+
+It was free again at once, and as the fastest unit it got every job while a working one was idle. A unit that rests isn't in the
+pool, as if a job had it: the line, the idle check and a language detection's request for a pause need to know nothing more.
+"""
+
+import functools
+import logging
+import threading
+
+from modules.core import config
+from modules.inference.scheduler import unit_choice
+from modules.monitoring import prometheus
+
+logger = logging.getLogger(__name__)
+
+#: How long a unit rests (s). Then a job tries it again, and goes on to another unit if it still doesn't load.
+REST_SEC = 300.0
+
+
+class EngineNotLoadedError(RuntimeError):
+    """The unit's engine didn't load. The text is what the client gets."""
+
+
+def begin(state, unit: dict) -> bool:
+    """Keep ``unit``, which the calling job holds, out of the pool. False if no other unit can take the jobs.
+
+    Then those that rest come back too: with none that works, each job tries them all.
+    """
+    with state.cond:
+        if not any(other["id"] not in (unit["id"], *state.resting_units) for other in config.HARDWARE_UNITS):
+            end_all(state)
+            return False
+        prometheus.unit_freed(unit["id"])  # no job has it
+        timer = threading.Timer(REST_SEC, functools.partial(_end, state, unit))
+        timer.daemon = True
+        state.resting_units[unit["id"]] = (unit, timer)
+        state.accel_limit -= 1
+        timer.start()
+    logger.warning(
+        "[Engine] %s couldn't load its engine. Jobs go to the other units, and it's tried again in %.0f s.", unit["id"], REST_SEC
+    )
+    return True
+
+
+def end_all(state) -> None:
+    """Every unit that rests goes back to the pool."""
+    with state.cond:
+        for unit, timer in list(state.resting_units.values()):
+            timer.cancel()
+            _end(state, unit)
+
+
+def _end(state, unit: dict) -> None:
+    with state.cond:
+        if state.resting_units.pop(unit["id"], None) is None:
+            return
+        state.accel_limit += 1
+        unit_choice.give_back(state.hw_pool, unit)
+        state.model_lock.release()
+        state.cond.notify_all()
