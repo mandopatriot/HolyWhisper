@@ -119,6 +119,14 @@ def test_an_https_page_whose_request_came_by_http(sign):
             assert "Set TRUSTED_HOSTS=evil.example.org and restart" in refused[0]
 
 
+@pytest.mark.parametrize("sign", [{"x-forwarded-proto": "https"}, {"sec-fetch-site": "same-origin"}], ids=str)
+def test_the_sign_of_https_does_not_help_an_http_page(sign):
+    """A script can set X-Forwarded-Proto on what it asks its own address for. The browser names the page, and that one is http."""
+    page = {"origin": "http://evil.example.org:9000"}
+    assert security.verify_admin_request(_request("evil.example.org:9000", **page, **sign))[1] == 403
+    assert security.verify_api_path_request(_request("evil.example.org:9000", "/asr", **page, **sign))[1] == 403
+
+
 def test_the_name_to_set_is_the_real_one(monkeypatch):
     """With an underscore too. Following the answer has to help."""
     page = {"origin": "http://media_box.example.org"}

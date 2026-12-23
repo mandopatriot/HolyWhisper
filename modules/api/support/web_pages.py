@@ -5,8 +5,10 @@ asked. A page is ours when TRUSTED_HOSTS or CORS_ORIGINS lists it, or when it wa
 by https or by a name that belongs to a home network.
 
 The page's https isn't enough. A stranger's page can come by https from the stranger's own server, whose name then
-leads here (DNS rebinding), and what it asks for here comes by plain http. A browser says ``Sec-Fetch-Site: same-origin``
-only when the request went by https too, and a proxy says ``X-Forwarded-Proto: https``. No page can write either.
+leads here (DNS rebinding), and what it asks for here comes by plain http. So the request has to show that it went by
+https too: ``Sec-Fetch-Site: same-origin`` from the browser, or ``X-Forwarded-Proto: https`` from the proxy. A script can
+set the second one, but only together with the page's https does it count, and there it can't: a page opened by https
+can't fetch plain http, a fetch from another page asks first (CORS), and forms and links set no headers.
 """
 
 import functools
