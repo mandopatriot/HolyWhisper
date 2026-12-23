@@ -468,7 +468,7 @@ With `INTEL_TWICE_REDECODE` on (the default), touching segments whose words come
 - Bubble Guppies: "What time is it? It's time for lunch!" is sung four times in a row, and one of the four went, because a clip of 2 s came back as "What kind?".
 - Derry Girls: the next window skipped the speech from 24 to 27 s, so a line said there stood only in the early copy. The clip ended at 24 s and couldn't hear it. That's why it has to have the last words before the copy.
 
-**On whole titles:** numbers follow.
+**On whole titles** (15 titles, 14 hours, large-v3-turbo on a CPU) four places were decoded again, 81 s of sound in all, and nothing changed: three are really said twice, one is a decoder loop, which the loop re-decode then repairs. **On short pieces** (187 decodes of twelve pieces, each from many starts, because the fault hangs on where the windows fall) four places were wrongly written twice. Two were repaired, with the lines before them up to 12 s nearer to the speech. Two stayed: the Derry Girls place above and a single line of six words, which is too short to be looked at.
 
 ### Sung lines (`SUNG_LINES`)
 
