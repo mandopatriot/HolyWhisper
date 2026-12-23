@@ -157,11 +157,21 @@ def _merge_short(cues: list[dict], max_line_width: int) -> list[dict]:
     """
     merged: list[dict] = []
     for cue in cues:
-        if merged and _can_merge(merged[-1], cue, max_line_width):
+        if merged and not _has_room(merged, cue) and _can_merge(merged[-1], cue, max_line_width):
             merged[-1] = _joined(merged[-1], cue, max_line_width)
         else:
             merged.append(cue)
     return merged
+
+
+def _has_room(merged: list[dict], cue: dict) -> bool:
+    """Whether the last cue has its minimum before ``cue`` once it starts where it was heard, after the cue before it."""
+    first = merged[-1]
+    if HEARD_START not in first:
+        return False
+    free = span(merged[-2])[1] + config_subtitles.SUBTITLE_MIN_GAP if merged[1:] else 0.0
+    start = min(start_of(first), max(first[HEARD_START], free))
+    return start_of(cue) - config_subtitles.SUBTITLE_MIN_GAP - start >= config_subtitles.SUBTITLE_MIN_DURATION
 
 
 def _whole_again(cues: list[dict], max_line_width: int, max_lines: int) -> list[dict]:
