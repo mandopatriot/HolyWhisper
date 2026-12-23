@@ -14,6 +14,7 @@ one interpreter.
 
 import logging
 import threading
+from collections.abc import Iterator
 from typing import Any, Optional
 
 from modules.core import config, config_paths, job_temp, utils
@@ -83,6 +84,24 @@ def apply_worker_progress(event: dict) -> None:
         scheduler.update_task_metadata(**event["metadata"])
     if "progress" in event or "stage" in event:
         scheduler.update_task_progress(event.get("progress"), event.get("stage"))
+
+
+def _without_leftovers(stream: Iterator[dict]) -> Iterator[dict]:
+    """The worker's events. When it dies, the files it told of go: it removes them itself, but not when it's killed.
+
+    Its copy of a two-hour film is 1.3 GB, in memory where the temp folder is a RAM disk, as in the shipped compose.
+    """
+    files: list[str] = []
+    try:
+        for event in stream:
+            files += event.get("files", ())
+            yield event
+    except worker_channel.WorkerError:
+        for path in files:
+            utils.secure_remove(path)
+        raise
+    finally:
+        stream.close()
 
 
 class _SeparatorProbe:
@@ -252,7 +271,8 @@ class IsolatedPreprocessor:
         handle = self._ensure_loaded()
         result_path = audio_path
         job_dir = job_temp.task_dir(config.PERSISTENT_DIR)  # the worker has no task of its own to name one by
-        stream = self._channel.stream("separate", handle=handle, audio_path=audio_path, force=force, stage=stage, job_dir=job_dir)
+        request = {"handle": handle, "audio_path": audio_path, "force": force, "stage": stage, "job_dir": job_dir}
+        stream = _without_leftovers(self._channel.stream("separate", **request))
         try:
             for event in stream:
                 if event.get("event") == "result":

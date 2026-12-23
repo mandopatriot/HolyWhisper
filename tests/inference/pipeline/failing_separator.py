@@ -1,11 +1,13 @@
 """A separator whose model load or separation raises, for the server's own process and for its worker process."""
 
 import os
+import shutil
 import sys
+import tempfile
 import time
 from types import ModuleType, SimpleNamespace
 
-from modules.core import utils
+from modules.core import config, utils
 from modules.inference.pipeline import preprocessing, preprocessing_worker
 
 
@@ -99,7 +101,15 @@ def fail_first(manager, error):
 REAL_WORKER_MAIN = preprocessing_worker.worker_main
 
 
+def _copy_for_uvr(path, **_kwargs):
+    """The 44.1 kHz copy that the worker makes in the temp folder."""
+    with tempfile.NamedTemporaryFile(suffix=".wav", delete=False, dir=config.TEMP_DIR) as copy:
+        utils.track_file(copy.name)
+    return shutil.copy(path, copy.name)
+
+
 def worker_main(conn):
     """The real worker process with the stand-ins in it."""
     install()
+    utils.prepare_for_uvr = _copy_for_uvr
     REAL_WORKER_MAIN(conn)

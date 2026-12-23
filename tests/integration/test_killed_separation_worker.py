@@ -9,6 +9,7 @@ import os
 import signal
 import sys
 import threading
+import time
 from types import SimpleNamespace
 from unittest import mock
 
@@ -174,6 +175,26 @@ def test_a_pause_is_not_a_killed_worker(separator, monkeypatch, tmp_path):
     stem = resumable_decode.separate(separator.manager, str(film), force=True, stage="Vocal Separation", preemption_check=waits)
     (worker,) = _workers()
     assert (os.path.basename(stem), paused, stems.take_isolation_skip()) == ("stem_(Vocals).wav", [worker, "wait", worker], None)
+
+
+@pytest.mark.parametrize("kills", [0, 1, 2])
+def test_no_copy_of_the_film_stays_behind(separator, monkeypatch, tmp_path, kills):
+    """The first worker's is gone before the second one starts, which has its own, and nothing is left in the end."""
+    film, temp, copies = tmp_path / "film.wav", tmp_path / "temp", []
+    film.write_bytes(b"RIFF")
+    temp.mkdir()
+    monkeypatch.setenv("WHISPER_TEMP_DIR", str(temp))
+
+    def _kill_once_the_server_knows(pid):
+        time.sleep(3 * vars(preprocessing_worker)["_HEARTBEAT_SEC"])
+        copies.append(len(list(temp.glob("*.wav"))))
+        _kill(pid)
+
+    if kills:
+        separator.on_wait("separation", *[_kill_once_the_server_knows] * kills)
+    path = separator.manager.preprocess_audio(str(film), force=True)
+    assert path == str(film) if kills == 2 else os.path.basename(path) == "stem_(Vocals).wav" and os.path.exists(path)
+    assert (copies, list(temp.glob("*.wav"))) == ([1] * kills, [])
 
 
 def test_an_error_from_the_second_worker_is_still_raised(separator, monkeypatch):
