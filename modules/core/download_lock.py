@@ -47,16 +47,20 @@ def held(target: str | Path) -> Iterator[None]:
 def _open(path: Path) -> int | None:
     """The lock file, beside the model because an unfinished model's folder gets deleted. It stays there, empty.
 
-    Open to other users as far as the umask lets it: a container with another PUID has to lock it too.
+    Open to every user, whatever the umask: a container that runs as somebody else has to lock it too.
+    A link in its place is refused, or its target would be opened to everybody.
     """
     if fcntl is None:
         return None
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        return os.open(path.with_name(f".{path.name}.lock"), os.O_CREAT | os.O_RDWR, 0o666)
+        descriptor = os.open(path.with_name(f".{path.name}.lock"), os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o666)
     except OSError as exc:
         logger.debug("[Integrity] No lock file for %s: %s", path, exc)
         return None
+    with contextlib.suppress(OSError):  # somebody else's file, and they have opened it already
+        os.fchmod(descriptor, 0o666)
+    return descriptor
 
 
 def _wait(descriptor: int, path: Path) -> None:
