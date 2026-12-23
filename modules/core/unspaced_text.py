@@ -20,22 +20,25 @@ _MARKS = "".join(
     chr(c) for c in (*range(0xE01, 0xF00), *range(0x1000, 0x10A0), *range(0x1780, 0x1800)) if unicodedata.category(chr(c))[0] == "M"
 )
 
+#: A music note stays with the text before it, and one that opens the text with what follows.
+_NOTES = "♪♫♬"
 #: Never first on a line: closing punctuation, small kana, vowel signs and tone marks.
 _NOT_FIRST = (
     "、。，．・：；？！゛゜ヽヾゝゞ々ー〜～」』】〕〉》〗〙）］｝｡､･｣ﾞﾟｰ％℃…‥—–·”’"
-    "ぁぃぅぇぉっゃゅょゎゕゖァィゥェォッャュョヮヵヶㇰ-ㇿｧ-ｯ" + r"""!%),.:;?\]}"'""" + "ะาำๅๆฯະາຳຽໆ។-ៗ၊။" + _MARKS
+    "ぁぃぅぇぉっゃゅょゎゕゖァィゥェォッャュョヮヵヶㇰ-ㇿｧ-ｯ" + r"""!%),.:;?\]}"'""" + "ะาำๅๆฯະາຳຽໆ។-ៗ၊။" + _MARKS + _NOTES
 )
 #: Never last on a line: opening punctuation, a number before its counter, vowels written before
 #: their consonant, and the signs that need the next consonant.
 _NOT_LAST = "「『【〔〈《〖〘（［｛｢“‘￥＄" + r"""(\[{$¥#"'""" + "0-9０-９" + "เ-ไເ-ໄ\u0e31\u0e47\u0eb1\u0ebb\u17d2\u1039"
 _BREAK = re.compile(
-    r"(?<=.)(?=.)"
+    rf"(?<=.)(?=.)(?<!^[{_NOTES}])"
     rf"(?<![{_NOT_LAST}])(?![{_NOT_FIRST}])(?!(?<=[{_KATAKANA}])[{_KATAKANA}])"
     r"(?![\u1000-\u1021]\u1037?[\u1039\u103a]|[\u1780-\u17a2]\u17cb)"  # a Burmese or Khmer consonant that closes its syllable
     rf"(?:(?<=[{_CJK}{_THAI_LAO_BURMESE_KHMER}])|(?=[{_CJK}{_THAI_LAO_BURMESE_KHMER}]))"
 )
 _UNSPACED = re.compile(f"[{_CJK}{_THAI_LAO_BURMESE_KHMER}]")
 _UNSPACED_PAIR = re.compile(f"[{_CJK}{_THAI_LAO_BURMESE_KHMER}]{{2}}")
+_CJK_CHARACTER = re.compile(f"[{_CJK}]")
 _HANGUL = re.compile("[\u1100-\u11ff\u3130-\u318f\uac00-\ud7af]")
 _SOUTHEAST_ASIAN = re.compile(f"[{_THAI_LAO_BURMESE_KHMER}]")
 _FULL_WIDTH = re.compile("[\u3001-\u30ff\u31f0-\u31ff\uff01-\uff60\uffe0-\uffe6" + _HAN + "]")
@@ -62,6 +65,13 @@ def applies(text: str) -> bool:
 def gap(token: str) -> int:
     """Characters between a token and the one before it."""
     return 0 if isinstance(token, Glued) else 1
+
+
+def chain(tokens: list[str], following: list[str]) -> list[str]:
+    """The tokens of two texts as one. No space where one Japanese or Chinese text meets another, as inside them."""
+    if tokens and following and _CJK_CHARACTER.search(tokens[-1]) and _CJK_CHARACTER.match(following[0]):
+        following = [Glued(following[0]), *following[1:]]
+    return tokens + following
 
 
 def join(tokens: list[str]) -> str:
