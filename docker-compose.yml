@@ -376,9 +376,9 @@ services:
       - MAX_GPU_UNITS=${MAX_GPU_UNITS:-1}
       - MAX_NPU_UNITS=${MAX_NPU_UNITS:-1}
       # - MAX_CPU_UNITS=1
-      # queue = a short transcription goes ahead of the films that wait for a unit, three in a row at most. off = in
+      # queue (default) = a short transcription goes ahead of the films that wait for a unit, three in a row at most. off = in
       # the order they came. Short is up to SHORT_REQUEST_MAX_SEC seconds of audio (1 to 600).
-      - SHORT_REQUESTS_FIRST=${SHORT_REQUESTS_FIRST:-off}
+      - SHORT_REQUESTS_FIRST=${SHORT_REQUESTS_FIRST:-queue}
       - SHORT_REQUEST_MAX_SEC=${SHORT_REQUEST_MAX_SEC:-130}
 
       # --- [MEDIA PROCESSING] ---
