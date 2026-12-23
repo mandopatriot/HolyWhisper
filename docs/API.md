@@ -208,7 +208,7 @@ When using vocal isolation (UVR), the request parameter precedence is:
 
 This precedence only controls whether the vocal isolation/prep stage runs; it does not change the `encode` raw-PCM behavior.
 
-When the isolation itself fails, also because the disk is full at that point, the request goes on with the original sound. The answer is still a `200` then and doesn't say so. `GET /history` does, with `"isolation": "skipped"`.
+When the isolation itself fails, the request goes on with the original sound. The answer is still a `200` and doesn't say so. `GET /history` does, with `"isolation": "skipped"`. That includes a disk that fills up during the isolation. In the other steps a full disk is a [`503`](#error-responses).
 
 **Subtitle Customization**:
 Use `max_line_width` and `max_line_count` to control subtitle layout for SRT and VTT formats:
