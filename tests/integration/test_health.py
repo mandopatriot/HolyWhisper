@@ -4,6 +4,7 @@ import inspect
 import json
 import logging
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import yaml
@@ -17,7 +18,12 @@ URL = "http://127.0.0.1:9000/health"
 
 @pytest.fixture(autouse=True)
 def _provisioning_state():
-    events = (model_provisioning.MODEL_READY, model_provisioning.PROVISION_COMPLETE, model_provisioning.TRANSCRIBED)
+    events = (
+        model_provisioning.MODEL_READY,
+        model_provisioning.PROVISION_COMPLETE,
+        model_provisioning.SPEECH_READY,
+        model_provisioning.TRANSCRIBED,
+    )
     before = [event.is_set() for event in events]
     for event in events:
         event.clear()
@@ -45,6 +51,26 @@ def test_a_failed_download_is_unhealthy_until_a_transcription_works(client):
     assert _health(client) == (503, {"status": "models_unavailable"})
     model_provisioning.TRANSCRIBED.set()
     assert _health(client) == (200, {"status": "ok"})
+
+
+@pytest.mark.parametrize(
+    ("failed", "answer"),
+    [
+        ("ensure_ct2_whisper", (503, {"status": "models_unavailable"})),
+        ("ensure_uvr_model", (200, {"status": "ok"})),
+        ("ensure_sung_models", (200, {"status": "ok"})),
+    ],
+)
+def test_only_a_missing_speech_model_is_unhealthy(client, monkeypatch, caplog, failed, answer):
+    """A job goes on without vocal isolation or the sound tagger, so a server that lacks one of them works. The log names it."""
+    monkeypatch.setattr(model_provisioning.config_sung, "SUNG_LINES", "always")
+    for name in ("ensure_ct2_whisper", "ensure_uvr_model", "ensure_sung_models"):
+        monkeypatch.setattr(model_provisioning, name, lambda *_args, there=name != failed: there)
+    folders = {"MODEL_ID": "/made/up", "UVR_MODEL_DIR": "/made/up", "PERSISTENT_TEMP_DIR": "/made/up", "OV_CACHE_DIR": "/made/up"}
+    server = SimpleNamespace(ASR_ENGINE="FASTER-WHISPER", ENABLE_VOCAL_SEPARATION=True, **folders)
+    assert model_provisioning.provision_models(server) is False
+    assert _health(client) == answer
+    assert "Model provisioning failed for " in caplog.text
 
 
 def test_it_answers_while_every_worker_thread_waits():

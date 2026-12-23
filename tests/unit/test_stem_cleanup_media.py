@@ -122,6 +122,37 @@ def test_separate_marks_the_task_when_isolation_was_skipped():
     update.assert_called_once_with(isolation="skipped", isolation_skip_reason="a stem resolved outside the service's folders")
 
 
+class InterruptedByPause(Exception):
+    """What the worker's yield callback raises when the request is paused or cancelled."""
+
+
+@pytest.fixture(name="unreadable")
+def fixture_unreadable(tmp_path):
+    """An empty file: the 44.1 kHz conversion before the separation gives nothing back."""
+    path = tmp_path / "film.wav"
+    path.write_bytes(b"")
+    return str(path)
+
+
+def test_a_failed_conversion_before_the_separation_marks_the_task(unreadable, caplog):
+    """The job goes on with the unseparated audio, and both the log and the task say so."""
+    manager = preprocessing.PreprocessingManager({"id": "CPU", "type": "CPU", "name": "CPU"})
+    with mock.patch.object(resumable_decode.scheduler, "update_task_metadata") as update, caplog.at_level("WARNING"):
+        result = resumable_decode.separate(manager, unreadable, force=True, stage="Vocal Separation", preemption_check=lambda: None)
+    assert result == unreadable
+    update.assert_called_once_with(isolation="skipped", isolation_skip_reason="converting the audio for separation failed")
+    assert "Isolation skipped for film.wav: converting the audio for separation failed." in caplog.text
+
+
+def test_a_conversion_stopped_by_a_pause_is_not_a_skip(unreadable, caplog):
+    """The conversion swallows the pause and gives nothing back; the pause goes on to the worker, with no mark."""
+    manager = preprocessing.PreprocessingManager({"id": "CPU", "type": "CPU", "name": "CPU"})
+    with pytest.raises(InterruptedByPause):
+        manager.preprocess_audio(unreadable, force=True, yield_cb=mock.Mock(side_effect=InterruptedByPause))
+    assert stems.take_isolation_skip() is None
+    assert "Isolation skipped" not in caplog.text
+
+
 def test_separate_leaves_the_task_alone_when_isolation_ran():
     """A normal separation records nothing extra on the task."""
     preprocessor = mock.MagicMock()

@@ -260,7 +260,7 @@ With `docker run`, add these flags to the command from Method 1 for the same acc
 
 **Production persistence note**: The runtime writes history/telemetry to `/app/data` by default. Keep `./data:/app/data` mounted so tasks survive restarts and image updates. The `init-permissions` init container guarantees the directory is writable by the configured UID/GID on every deployment.
 
-**History compatibility note**: Default mapping remains `./data:/app/data`. If a prior setup wrote history into `./data`, runtime can import from legacy candidates automatically; you can also set `WHISPER_LEGACY_STATE_DIR` explicitly if needed.
+**History compatibility note**: Default mapping remains `./data:/app/data`. If a prior setup wrote history into `./data`, runtime can import from legacy candidates automatically; you can also set `WHISPER_LEGACY_STATE_DIR` (default `/app/state-legacy`) explicitly if needed.
 
 **Intel detection note**: The runtime treats OpenVINO device enumeration as authoritative for runnable Intel GPU/NPU scheduler units. Linux nodes (`/dev/accel/accel0`, `/dev/dri`) are still reported in startup diagnostics, but node visibility alone no longer registers Intel units for scheduling; OpenVINO must report `NPU`/`GPU` inside the container.
 

@@ -84,8 +84,9 @@ def test_settings_get(client):
     assert "LOG_RETENTION_DAYS" in data
 
 
-def test_settings_update(client):
+def test_settings_update(client, monkeypatch):
     """A retention change is applied, and shown by the next GET."""
+    monkeypatch.setattr(config, "TELEMETRY_RETENTION_HOURS", 24)
     with mock.patch.dict("os.environ"), mock.patch("modules.core.logging_setup.update_log_retention") as mock_logs:
         payload = {"telemetry_retention_hours": 12, "log_retention_days": 5}
         response = client.post("/system/settings", data=json.dumps(payload), content_type="application/json", headers=_admin_headers())
@@ -393,8 +394,9 @@ def test_admin_request_without_origin_or_referer_rejected(client):
         assert "Origin or Referer header required" in data["error"]
 
 
-def test_update_settings_accepts_retention_values_at_ui_slider_cap(client: FlaskCompatibleClient):
+def test_update_settings_accepts_retention_values_at_ui_slider_cap(client: FlaskCompatibleClient, monkeypatch):
     """Backend allows retention values at the dashboard UI slider max (720h/90d)."""
+    monkeypatch.setattr(config, "TELEMETRY_RETENTION_HOURS", 24)
     with mock.patch("modules.core.config.update_env") as mock_update:
         payload = {"telemetry_retention_hours": 720, "log_retention_days": 90}
         response = client.post("/system/settings", data=json.dumps(payload), content_type="application/json", headers=_admin_headers())

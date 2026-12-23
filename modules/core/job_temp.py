@@ -142,7 +142,7 @@ def _hold(task_id: str, folder: str) -> None:
 
 
 def _in_use(folder: str) -> bool:
-    """Whether a running task (in any instance) holds ``folder``'s lock."""
+    """Whether a running task (in any instance) holds ``folder``'s lock. An OSError on a mount without file locks."""
     if fcntl is None:
         return False
     try:
@@ -205,11 +205,21 @@ def _age(path: str) -> float:
         return 0.0
 
 
+def _leftovers(persistent_dir: str) -> list:
+    """The overflow folders no running task holds; none on a mount without file locks (some network mounts), which can't tell."""
+    parent = parent_dir(persistent_dir)
+    candidates = glob.glob(os.path.join(glob.escape(parent), f"{JOB_DIR_PREFIX}*"))
+    try:
+        return [path for path in candidates if _is_leftover(path)]
+    except OSError as exc:
+        logger.warning("[Temp] File locks don't work in %s (%s), so leftover job folders stay there.", parent, exc)
+        return []
+
+
 def sweep_job_dirs(persistent_dir: str) -> int:
     """At startup, remove every overflow folder no running task holds (this instance runs none
     yet; another sharing PERSISTENT_DIR may); how many were removed."""
-    candidates = glob.glob(os.path.join(glob.escape(parent_dir(persistent_dir)), f"{JOB_DIR_PREFIX}*"))
-    folders = [path for path in candidates if _is_leftover(path)]
+    folders = _leftovers(persistent_dir)
     for folder in folders:
         shutil.rmtree(folder, ignore_errors=True)
     if folders:

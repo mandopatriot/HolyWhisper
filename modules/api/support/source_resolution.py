@@ -212,9 +212,9 @@ def _trust_server_materialized_upload(audio_file, display_name: Optional[str], v
 def _resolve_pre_materialized_upload(audio_file, display_name: Optional[str], video_file: Optional[str] = None) -> Optional[tuple]:
     if not isinstance(audio_file, str):
         return None
-    trusted = _trust_server_materialized_upload(audio_file, display_name, video_file)
-    if trusted:
-        return trusted
+    own_upload = _trust_server_materialized_upload(audio_file, display_name, video_file)
+    if own_upload:
+        return own_upload
     resolved_p = resolve_local_path(audio_file)
     if not resolved_p:
         return None

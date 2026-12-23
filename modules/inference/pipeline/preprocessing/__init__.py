@@ -492,6 +492,8 @@ class PreprocessingManager:
         original_path = audio_path
         audio_path = utils.prepare_for_uvr(audio_path, yield_cb=yield_cb)
         if not audio_path:
+            _run_optional_yield_impl(yield_cb)  # a pause or a cancelled job can end the conversion too, that is no skip
+            preprocessing_stems.note_isolation_skipped(original_path, "converting the audio for separation failed")
             return original_path
         _progress_target().update_task_progress(5, stage)
         _run_optional_yield_impl(yield_cb)

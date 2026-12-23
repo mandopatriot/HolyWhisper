@@ -141,3 +141,20 @@ def test_a_first_word_does_not_begin_in_the_pause_before_it(engine, monkeypatch,
     (segment,) = _transcribe(engine, setting=setting, vad_filter=vad_filter, detect=mock.Mock(return_value=list(regions)))[0]
     assert [(round(w.start - offset, 2), round(w.end - offset, 2)) for w in segment.words] == [(1.19, 1.47), (1.47, 1.77)]
     assert segment.start - offset == pytest.approx(1.0)  # the segment's own start
+
+
+@pytest.mark.parametrize("why", ["the mask", "no vad_filter", "a failed scan"])
+def test_a_line_left_open_ends_within_its_window_when_nothing_follows_it(engine, why):
+    """The last line of a film, then two minutes of music without text: the line ran to the end of the audio.
+
+    GenAI gives a line the decoder never closed the end -1.0, and no segment for a window without text.
+    """
+    closed = SimpleNamespace(start_ts=60.0, end_ts=64.0, text=" Is it over?")
+    left_open = SimpleNamespace(start_ts=65.0, end_ts=-1.0, text=" We made it.")
+    engine.pipeline.generate.return_value = SimpleNamespace(chunks=[closed, left_open], language="en")
+    detect = mock.Mock(return_value=[{"start": 60.0, "end": 67.0}])
+    if why == "a failed scan":
+        detect.side_effect = RuntimeError("vad down")
+    with mock.patch("modules.inference.pipeline.vad.get_speech_timestamps", detect):
+        segments, _ = engine.transcribe(np.ones(16000 * 200, dtype=np.float32), language="en", vad_filter=why != "no vad_filter")
+        assert [(s.start, s.end) for s in segments] == [(60.0, 64.0), (65.0, 95.0)]

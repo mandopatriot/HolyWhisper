@@ -3,9 +3,9 @@
 import logging
 
 from modules.core import config, config_uvr, utils
-from modules.inference.pipeline import openvino_provider_dispatch, openvino_resolver
+from modules.inference.pipeline import openvino_resolver
 
-from . import chunk_folder
+from . import chunk_folder, provider
 from .helpers import is_inside_any
 
 logger = logging.getLogger(__name__)
@@ -61,11 +61,9 @@ def try_openvino_candidate_load(separator, device_id: str, candidate: str, first
         )
         return False, first_error
 
-    providers, options = openvino_provider_dispatch.openvino_provider_config(candidate)
-    # The retry gets the same UVR_OPENVINO_PRECISION and UVR_OPENVINO_OPTIONS as the first
-    # attempt. Its base options (cache_dir, num_streams) still come from the dispatch config,
-    # as before this setting existed.
-    options = [config_uvr.with_openvino_options(options[0])] + list(options[1:])
+    # The first attempt's options, so no cache_dir: the retry can end on an Intel GPU, where loading
+    # the cache back crashed the process (provider.py). No device list, the candidate is a device name.
+    providers, options = provider.openvino_provider_config_for_preprocessing(candidate, "", [], config.PREPROCESS_THREADS)
     separator.onnx_execution_provider = providers
     openvino_resolver.set_openvino_context_options(options)
 

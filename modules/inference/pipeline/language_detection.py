@@ -98,7 +98,8 @@ def _get_sampling_target(duration):
 
 
 def _sampling_density_buckets() -> list[tuple[int, int]]:
-    return [(120, 1), (600, 3), (1200, 5), (3600, 9), (10800, 13)]
+    # Five from two minutes up: with three, a five-minute intro left one or two offsets to decide.
+    return [(120, 1), (1200, 5), (3600, 9), (10800, 13)]
 
 
 # --- [VOTING CONCURRENCY] ---
@@ -258,9 +259,9 @@ def _votes_disagree(results: list[dict]) -> bool:
     everything the montage saw and cannot be dismissed.
 
     The share test is what makes this usable on short files. Requiring two votes per
-    language outright would be stricter but useless there: a clip under ten minutes is
-    sampled at only one to three offsets (see _get_sampling_target), so no language could
-    ever reach a second vote and code-switching would be undetectable by construction.
+    language outright would be stricter but useless there: a clip is sampled at one or five
+    offsets (see _get_sampling_target), and those without speech don't vote, so a second
+    language would often have no second vote to reach.
     """
     langs = _confident_vote_counts(results)
     total = sum(langs.values())

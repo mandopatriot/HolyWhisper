@@ -294,9 +294,14 @@ function _warnIfMissingHistoryText(result, id, item) {
     }
 }
 
-// A language detection only reads samples, so the film's whole length says nothing about its speed.
+// Failed or cancelled: how far the job got isn't known, so the film's whole length says nothing about its speed.
+function _historyEndedEarly(status) {
+    return ['failed', 'cancelled'].includes(normalizeStatus(status));
+}
+
+// Nor does it for a language detection, which only reads samples.
 function _historySpeedTag(h) {
-    if (_taskFieldLower(h, 'type').includes('language detection')) {
+    if (_historyEndedEarly(h.status) || _taskFieldLower(h, 'type').includes('language detection')) {
         return '';
     }
     return `<span class="meta-tag" title="Transcription Speed"><span class="material-icons-sharp" style="font-size:12px">speed</span>Speed: ${_historySpeedText(h)}</span>`;
@@ -311,8 +316,7 @@ function _historySpeedText(h) {
 }
 
 function _historyStatusMeta(status) {
-    const isFailed = ['failed', 'cancelled'].includes(normalizeStatus(status));
-    if (isFailed) {
+    if (_historyEndedEarly(status)) {
         return {
             statusClass: 'badge-failed',
             statusLabel: normalizeStatus(status) === 'cancelled' ? 'Cancelled' : 'Failed',

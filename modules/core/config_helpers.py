@@ -21,6 +21,8 @@ def get_unit_limit(env_var: str, default: int = 1, min_value: int = 0) -> int:
     try:
         return max(min_value, int(val))
     except (ValueError, TypeError):
+        if val.strip():
+            logger.warning("[Config] %s=%r is not a whole number, ALL or AUTO; using the default %s.", env_var, val, default)
         return max(min_value, int(default))
 
 
@@ -281,13 +283,13 @@ def _detect_intel_hardware(
         gpu_count, npu_count = _append_intel_units(
             core, devices, max_gpu, max_npu, hardware_units, state=state, is_explicit_prep=is_explicit_prep
         )
-        if gpu_count <= 0 and npu_count <= 0:
-            _append_npu_node_fallback(max_npu, hardware_units, state=state, is_explicit_prep=is_explicit_prep)
         # OpenVINO answered, so its list decides, as in bootstrap. The workers get the same list, and a GPU
         # added from its device node failed every request.
-        intel_gpu.set_unusable(gpu_count <= 0 and _can_use_gpu_node_fallback(max_gpu))
+        intel_gpu.set_unusable("GPU", gpu_count <= 0 and _can_use_gpu_node_fallback(max_gpu))
+        intel_gpu.set_unusable("NPU", npu_count <= 0 and intel_gpu.has_npu_node(max_npu))
     except (ImportError, AttributeError, ValueError, TypeError, RuntimeError, OSError) as e:
         logger.debug("Intel accelerator detection skipped: %s", e)
+        max_npu = 0 if isinstance(e, ModuleNotFoundError) else max_npu  # without OpenVINO nothing runs on an NPU
         _append_intel_node_fallbacks(max_gpu, max_npu, hardware_units, state=state, is_explicit_prep=is_explicit_prep)
 
 
@@ -335,7 +337,7 @@ def _append_npu_node_fallback(
     state: dict[str, str],
     is_explicit_prep: bool = False,
 ) -> None:
-    if max_npu <= 0 or not os.path.exists("/dev/accel/accel0"):
+    if not intel_gpu.has_npu_node(max_npu):
         return
     hardware_units.append({"type": "NPU", "id": "NPU", "name": "Intel NPU"})
     _update_npu_state(state, is_explicit_prep)

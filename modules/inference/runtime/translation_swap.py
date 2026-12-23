@@ -5,8 +5,8 @@ It is the default on the CPU and on INTEL-WHISPER, and Bazarr's whisper provider
 ``task=translate`` when it wants English subtitles for audio in another language. So for a
 translate request on a turbo unit, the unit's engine is unloaded, a large-v3 engine is built in
 its place (its weights fetched once, pinned, into their own cache directory), the request runs
-on it, and turbo is loaded back afterwards, whatever happened. The unit's lock is held the whole
-time, so no other request sees the swap.
+on it, and turbo is loaded back afterwards, whatever happened. The request holds its unit the whole
+time; only a language detection it pauses for meets large-v3 there, and uses it.
 
 The cost is two model loads around the decode, and large-v3's slower decode. It needs the room
 for large-v3 alone, which is why turbo is unloaded first: on a 6 GB Arc A380 the two do not fit
@@ -78,11 +78,19 @@ def for_unit(model: Any, unit_id: str, task: str, build: Callable):
     The entry is dropped first, so a rebuild that fails leaves no unloaded engine behind; the
     next request then initialises the unit afresh, and the failure is recorded as a load failure.
 
+    large-v3 is in the pool while it runs, for a language detection the request pauses for. With the unloaded
+    turbo there, a detection after a worker restart loaded turbo under the unit's name, and the worker gave
+    that to the rest of the translation.
+
     The builds don't take model_manager's pool lock: the request holds its unit for the whole task,
     and ``unload_models`` leaves the pool alone while a request is active.
     """
     manager = importlib.import_module("modules.inference.runtime.model_manager")
     unit = next((unit for unit in config.HARDWARE_UNITS if unit.get("id") == unit_id), {"id": unit_id})
+
+    def _pooled(engine, path, swapped_unit):
+        manager.MODEL_POOL[unit_id] = build(engine, path, swapped_unit)
+        return manager.MODEL_POOL[unit_id]
 
     def _restore(restored_unit):
         manager.MODEL_POOL.pop(restored_unit.get("id"), None)
@@ -92,7 +100,7 @@ def for_unit(model: Any, unit_id: str, task: str, build: Callable):
         except _LOAD_ERRORS as exc:
             init_failures.record_init_failure(engine, restored_unit, exc)
 
-    return for_task(model, unit, task, build=build, restore=_restore)
+    return for_task(model, unit, task, build=_pooled, restore=_restore)
 
 
 def _swap_target(unit: dict, task: str) -> Optional[tuple[str, str]]:

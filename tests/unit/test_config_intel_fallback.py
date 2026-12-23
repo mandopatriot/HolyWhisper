@@ -41,8 +41,8 @@ def test_intel_node_fallback_used_when_openvino_device_list_is_empty():
             assert "NPU" in unit_types
 
 
-def test_a_cpu_only_openvino_drops_the_gpu_and_keeps_the_npu_node():
-    """OpenVINO listing only the CPU rules the GPU out. The NPU keeps its node fallback."""
+def test_a_cpu_only_openvino_rules_out_both_device_nodes():
+    """OpenVINO listing only the CPU rules the GPU and the NPU out, whatever nodes the container has."""
     real_exists = os.path.exists
 
     with mock.patch.dict(os.environ, {"ASR_DEVICE": "AUTO", "MAX_GPU_UNITS": "1", "MAX_NPU_UNITS": "1"}):
@@ -59,8 +59,7 @@ def test_a_cpu_only_openvino_drops_the_gpu_and_keeps_the_npu_node():
             importlib.reload(config_module)
 
             unit_types = {u["type"] for u in config_module.HARDWARE_UNITS}
-            assert "GPU" not in unit_types
-            assert "NPU" in unit_types
+            assert unit_types == {"CPU"}
 
 
 def test_is_intel_drm_present_false_when_sysfs_missing():

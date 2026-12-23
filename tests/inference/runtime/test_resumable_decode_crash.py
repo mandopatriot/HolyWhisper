@@ -4,8 +4,8 @@ Found on an Arc A380 (2026-12-16): OpenVINO GenAI's word-timestamp pass crashed 
 INTEL-WHISPER worker (openvino.genai#5262) 13 minutes into a 54-minute episode, every time.
 The isolated engine retries only a crash before the first segment, so this one returned HTTP
 500 for the whole request. The invariants: segments in hand are kept; the rest is decoded once,
-from the last kept end, with word timestamps off for phrases_span() and back on after
-it; a timeout, an error the worker reported, or a crash without word timestamps still raises.
+from the last kept end, with word timestamps off for phrases_span() and back on at the
+first pause after it; a timeout, an error the worker reported, or a crash without word timestamps still raises.
 """
 
 from types import SimpleNamespace
@@ -34,6 +34,19 @@ def _quiet_scheduler(monkeypatch):
 def _chunk_length(monkeypatch):
     """The default chunk length, whatever the environment sets, so BOUND holds."""
     monkeypatch.setattr(resumable_decode.config, "INTEL_ASR_CHUNK_DURATION", 300, raising=False)
+
+
+@pytest.fixture(name="speech", autouse=True)
+def fixture_speech(monkeypatch):
+    """The speech the scan for a pause finds, in file seconds: none, unless a test adds some."""
+    regions = []
+
+    def scan(path, threshold, *, start_offset, duration, **kwargs):
+        cut = [(max(start, start_offset), min(end, start_offset + duration)) for start, end in regions]
+        return [{"start": start, "end": end} for start, end in cut if end > start]
+
+    monkeypatch.setattr(resumable_decode.vad, "get_speech_timestamps_from_path", scan)
+    return regions
 
 
 @pytest.fixture(name="intel")
@@ -99,6 +112,24 @@ class _Model:
         """Hand out the next stream and record the call."""
         self.calls.append(kwargs)
         return self.streams.pop(0), self.info
+
+
+class _Listener(_Model):
+    """After the crash, writes ``line`` as far as the slice it is handed holds it."""
+
+    def __init__(self, *streams, line, slices):
+        super().__init__(*streams)
+        self._line, self._slices = line, slices
+
+    def transcribe(self, path, **kwargs):
+        """The scripted streams first, then what is audible in the last slice, on the slice's own times."""
+        if self.streams:
+            return super().transcribe(path, **kwargs)
+        first, length = self._slices[-1]
+        start = max(self._line[0], first)
+        end = min(self._line[1], first + (length or self.info.duration))
+        self.calls.append(kwargs)
+        return _Stream([_segment(start - first, end - first, "line")] if end > start else []), self.info
 
 
 def _consume(pauses=(), preemption_check=None):
@@ -186,6 +217,46 @@ class TestACrashMidStream:
         _decode(model)
         assert [call["word_timestamps"] for call in model.calls] == [True, False, True, False, True]
         assert slices[2:] == [(later + 10.0, BOUND), (later + 10.0 + BOUND, None)]
+
+
+@pytest.mark.usefixtures("intel")
+class TestTheWordsOffPassEndsAtAPause:
+    """A file cut at the bound itself gave a line spoken across it as two halves."""
+
+    LINE = (BOUND + 2.0, BOUND + 7.0)  # the crash leaves 4.0 s in hand, so the bound is BOUND + 4.0
+
+    def test_a_line_across_the_bound_comes_back_whole(self, slices, speech):
+        """The cut moves to the line's end, and words come back on after it."""
+        speech.append(self.LINE)
+        model = _Listener(_Stream([_segment(0.0, 4.0, "a")], CRASH), line=self.LINE, slices=slices)
+        results, _ = _decode(model)
+        assert [(seg["start"], seg["end"]) for seg in results if seg["text"] == "line"] == [self.LINE]
+        assert [call["word_timestamps"] for call in model.calls] == [True, False, True]
+        assert slices == [(4.0, BOUND + 3.0), (BOUND + 7.0, None)]
+
+    @pytest.mark.parametrize(
+        "regions",
+        [[(BOUND, BOUND + 3.0), (BOUND + 5.0, BOUND + 9.0)], [(BOUND, BOUND + 200.0)]],
+        ids=["the bound is in a pause", "no pause within a minute"],
+    )
+    def test_the_bound_stays_where_it_is(self, regions, slices, speech):
+        """Nothing to move for, or nowhere to move to."""
+        speech.extend(regions)
+        _decode(_Model(_Stream([_segment(0.0, 4.0, "a")], CRASH), _Stream([]), _Stream([])))
+        assert slices == [(4.0, BOUND), (4.0 + BOUND, None)]
+
+    def test_a_sung_line_the_scan_does_not_hear_is_not_cut_either(self, slices):
+        """The call's extra speech regions count as speech, with the decode's pad after them."""
+        pad = resumable_decode.config.VAD_SPEECH_PAD_MS / 1000.0
+        call = {**CALL, "extra_speech_regions": [{"start": self.LINE[0], "end": self.LINE[1]}]}
+        _decode(_Model(_Stream([_segment(0.0, 4.0, "a")], CRASH), _Stream([]), _Stream([])), call)
+        assert slices == [(4.0, BOUND + 3.0 + pad), (BOUND + 7.0 + pad, None)]
+
+    def test_speech_up_to_the_end_of_the_file_is_one_pass(self, slices, speech):
+        """No sliver of a slice is left after it."""
+        speech.append((BOUND, BOUND + 20.0))
+        _decode(_Model(_Stream([_segment(0.0, 4.0, "a")], CRASH), _Stream([]), duration=BOUND + 20.0))
+        assert slices == [(4.0, None)]
 
 
 @pytest.mark.usefixtures("intel")

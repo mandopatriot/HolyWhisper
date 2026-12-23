@@ -425,7 +425,7 @@ PYEOF
 	echo ""
 	echo "--- Generating Coverage Badge ---"
 	mkdir -p docs/assets
-	genbadge coverage -i coverage.xml -o docs/assets/coverage.svg
+	genbadge coverage --local -i coverage.xml -o docs/assets/coverage.svg
 
 	if [[ ! -s docs/assets/coverage.svg ]]; then
 		echo "Error: Coverage badge was not generated or is empty at docs/assets/coverage.svg" >&2
