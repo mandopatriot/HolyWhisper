@@ -124,8 +124,11 @@ def test_no_place_is_lost_or_given_back_twice(manager, lock, tmp_path, ending):
     manager.preprocess_audio(str(film), force=True, yield_cb=lambda: free.append(lock.free()))
     assert (free[1:-1], lock.free()) == ([lock.places - 1] * 2, lock.places)
 
+    held = []
+
     def _paused():
         before = lock.free()
+        held.append(before)
         cpu_place.lend()
         assert lock.free() == lock.places
         if ending and before < lock.places:
@@ -133,5 +136,7 @@ def test_no_place_is_lost_or_given_back_twice(manager, lock, tmp_path, ending):
 
     with contextlib.suppress(JobAbandoned, RuntimeError):
         manager.preprocess_audio(str(film), force=True, yield_cb=_paused)
+    if not ending:
+        assert held[1:-1] == [lock.places - 1] * 2  # after each pause it has a place again
     assert lock.free() == lock.places
     assert not vars(manager)["_lock"].locked()
