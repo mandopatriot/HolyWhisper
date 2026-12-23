@@ -305,8 +305,8 @@ async def resolve_and_materialize_upload(local_path, audio_file, file, form_data
     return resolved_local_path, uploaded_file
 
 
-#: How WAV, Matroska and WebM, Ogg, FLAC, MP3 with a tag, and MP4 begin. An MP3 without a tag isn't here: raw sound can begin like one.
-_MEDIA_START = re.compile(rb"RIFF.{4}WAVE|\x1a\x45\xdf\xa3|OggS|fLaC|ID3[\x02-\x04]|.{4}ftyp", re.DOTALL)
+#: How WAV, AVI, Matroska and WebM, Ogg, FLAC, MP3 with a tag, and MP4 begin. An MP3 without a tag isn't here: raw sound can begin like one.
+_MEDIA_START = re.compile(rb"RIFF.{4}(?:WAVE|AVI )|\x1a\x45\xdf\xa3|OggS|fLaC|ID3[\x02-\x04]|.{4}ftyp", re.DOTALL)
 
 
 def _drop_raw_flags_for_media(upload_path: str) -> None:
