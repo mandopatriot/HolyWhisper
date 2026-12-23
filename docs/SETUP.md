@@ -151,6 +151,7 @@ After a failed `docker run`, remove the container (`docker rm -f holywhisper`) b
 | The container keeps restarting with `PUID and PGID can't be 0` | Use a normal user's ID, such as 1000. |
 | `/health` answers `models_unavailable` | A model couldn't be downloaded. The log says why. Fix that and restart the container. |
 | Bazarr searches, but no job shows on the dashboard | See step 3 of [Connect Bazarr](../README.md#connect-bazarr). |
+| The same film starts again and again, shows as Cancelled in the history, and Bazarr gets no subtitle | Bazarr's timeout is too short, its default is one hour. Set it to `54000`, step 2 of [Connect Bazarr](../README.md#connect-bazarr). |
 | Bazarr's test says `Access Denied` | Leave `API_KEY` empty. |
 | Vocal isolation fails on an NPU | Some have too little memory for it. Set `MAX_NPU_UNITS=0`. It then runs on the graphics card, or on the CPU without one. |
 | The models use too much RAM when idle | They are unloaded after 5 minutes without a task. Set `MODEL_IDLE_TIMEOUT` lower than its default 300, such as 60. |

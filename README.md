@@ -117,8 +117,10 @@ your own network, never forwarded from the internet. OpenAI-style clients that s
 
 1. Under **Settings > Providers**, add **Whisper** with the endpoint `http://<server's IP>:9000`.
    `127.0.0.1` usually doesn't work when Bazarr runs in a container.
-2. Set **Transcription/translation timeout in seconds** to `54000`, because the time in the queue counts
-   too. **Test Connection** then shows HolyWhisper's version.
+2. **Don't skip this one:** set **Transcription/translation timeout in seconds** to `54000` (15 hours).
+   Bazarr's default is one hour, and the time in the queue counts. A film that takes longer is started three
+   times and never answered, and the next search does the same again.
+   **Test Connection** then shows HolyWhisper's version.
 3. A Whisper subtitle's score is below Bazarr's default minimum, so Bazarr never fetches one by itself.
    Under **Settings > Subtitles**, on the **Processing** tab, open **Whisper As Fallback** and turn on
    **Use Whisper as Fallback for Automated Searches** (Bazarr 1.6 and newer). Single series and new imports
