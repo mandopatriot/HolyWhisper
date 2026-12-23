@@ -144,7 +144,7 @@ class TestStartsInSilence:
 
 
 class TestWordsStayConsistent:
-    def test_a_start_never_passes_its_first_word_and_that_word_is_clamped_to_it(self):
+    def test_a_start_never_passes_its_first_words_end_and_that_word_is_clamped_to_it(self):
         words = [_Word(9.0, 9.5, " Hey"), _Word(10.0, 10.5, " there")]
         (segment,) = _corrected([_seg(6.0, 10.6, words=words)], SPEECH)
         assert segment.start == pytest.approx(9.45)
