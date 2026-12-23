@@ -69,7 +69,7 @@ MODEL_IDLE_TIMEOUT = config_paths.int_env("MODEL_IDLE_TIMEOUT", 300)
 # An empty value is treated as unset so `ASR_ENGINE=` in an env file cannot fail validation.
 ASR_ENGINE_ENV = (os.environ.get("ASR_ENGINE") or "AUTO").strip().upper()
 ASR_DEVICE_ENV = os.environ.get("ASR_DEVICE", "AUTO").upper()
-ASR_COMPUTE_ENV = os.environ.get("ASR_COMPUTE_TYPE", "AUTO").upper()
+ASR_COMPUTE_ENV = (os.environ.get("ASR_COMPUTE_TYPE", "").strip() or "AUTO").upper()
 
 _DETECTED_ENGINE = "FASTER-WHISPER"
 
@@ -434,7 +434,7 @@ INITIAL_STEPS_RATIO = 2.8
 
 
 # 2. Vocal Separation Model (UVR) Resolution
-UVR_ENV = os.environ.get("VOCAL_SEPARATION_MODEL", DEFAULT_UVR)
+UVR_ENV = os.environ.get("VOCAL_SEPARATION_MODEL", "").strip() or DEFAULT_UVR
 SYS_UVR_DIR = os.path.join(_SYSTEM_MODELS_DIR, "uvr")
 
 if UVR_ENV == DEFAULT_UVR and os.path.exists(SYS_UVR_DIR) and os.listdir(SYS_UVR_DIR):
@@ -504,7 +504,7 @@ os.environ["ORT_INTER_OP_NUM_THREADS"] = "1"
 
 # FFmpeg concurrency for audio preparation
 FFMPEG_THREADS = config_paths.int_env("FFMPEG_THREADS", 1)
-FFMPEG_HWACCEL = os.environ.get("FFMPEG_HWACCEL", "none")
+FFMPEG_HWACCEL = os.environ.get("FFMPEG_HWACCEL", "").strip() or "none"
 FFMPEG_FILTER = os.environ.get("FFMPEG_FILTER", "dynaudnorm")
 
 

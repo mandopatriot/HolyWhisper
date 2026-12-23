@@ -251,7 +251,7 @@ The service supports a configurable **Model Idle Timeout** as an alternative to 
 
 | Variable | Default | Behavior |
 | :--- | :--- | :--- |
-| `AGGRESSIVE_OFFLOAD` | `false` | Immediately unload all models when active sessions reach zero. |
+| `AGGRESSIVE_OFFLOAD` | `false` | With `MODEL_IDLE_TIMEOUT=0`, unload all models as soon as active sessions reach zero. Whatever the timeout, unload the isolation model after every isolation. |
 | `MODEL_IDLE_TIMEOUT` | `300` | A deferred `threading.Timer` is started after the last task completes. Models are only purged after the configured number of seconds with zero active sessions. New incoming tasks cancel and reschedule the timer. A timer that has already fired unloads nothing while a session is active. |
 
 When `MODEL_IDLE_TIMEOUT > 0` (or defaults to `300`), it takes precedence over `AGGRESSIVE_OFFLOAD`. This allows models to remain warm in memory for rapid response to subsequent requests within the timeout window. If a new task arrives while the cleanup routine is actively executing (not just waiting for the timer), the system allows the cleanup to complete and re-initializes models on demand for the new task.
@@ -267,10 +267,10 @@ The service implements a **Centralized Storage Hygiene** strategy. Every transie
 
 ### 5. CPU Constraint Enforcement
 
-On hardware with very limited resources (e.g., 1-CPU systems), the service automatically wraps **all** AI inference (including Whisper and UVR) in the `_CPU_LOCK`. This prevents the "thundering herd" problem where multiple AI engines attempt to over-utilize the same single CPU core, which previously caused significant latency spikes and high memory overhead.
+Vocal isolation on the CPU holds the `_CPU_LOCK`, so by default only one runs at a time in a process and several don't fight over the same cores. Decoding doesn't take the lock. A host without a card or an NPU has one CPU unit, so it runs one job at a time.
 
 > [!IMPORTANT]
-> **Hardware Enforcement**: The service automatically resolves and enforces thread limits based on your host's physical silicon. User-provided `ASR_THREADS` in `docker-compose.yml` are treated as maximums, not guarantees.
+> **Hardware Enforcement**: `ASR_THREADS` and `ASR_PREPROCESS_THREADS` are maximums. The service caps both at `CPU_CORE_LIMIT` (4 by default, not read from the host).
 
 ---
 

@@ -22,7 +22,7 @@ Write switches as `true` or `false`. An empty value turns most of them off, even
 | `ASR_PREPROCESS_DEVICE` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `ASR_PREPROCESS_THREADS` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `ASR_THREADS` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
-| `CPU_CORE_LIMIT` | `4` | CPU cores to plan for. ASR and preprocessing threads are each capped at this. A `MAX_CPU_UNITS` above 1 divides it between the CPU tasks, and `ALL` or `AUTO` runs as many tasks at once as fit in it. If preprocessing and FFmpeg threads together exceed it by more than 2, the log has a warning. |
+| `CPU_CORE_LIMIT` | `4` | CPU cores to plan for. ASR and preprocessing threads are each capped at this. A `MAX_CPU_UNITS` above 1 divides it, so each job gets fewer threads. If preprocessing and FFmpeg threads together exceed it by more than 2, the log has a warning. |
 | `CENTER_CHANNEL` | `true` | Decode a surround track from its centre channel; `false` always downmixes. Described in [TUNING.md, Centre channel on surround audio](TUNING.md#centre-channel-on-surround-audio-center_channel). |
 | `DEBUG` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `ENABLE_LD_PREPROCESSING` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
@@ -54,7 +54,7 @@ Write switches as `true` or `false`. An empty value turns most of them off, even
 | `SUBTITLE_PROMO_DURATION` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `SUBTITLE_PROMO_ENABLED` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `SUBTITLE_PROMO_TEXT` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
-| `TELEMETRY_RETENTION_HOURS` | `24` | Hours of dashboard telemetry kept. Also shown and changeable on the dashboard (`/system/settings`, 1–720). A change there lasts until the container restarts. |
+| `TELEMETRY_RETENTION_HOURS` | `24` | Hours of dashboard telemetry kept in memory. A restart clears it. Also shown and changeable on the dashboard (`/system/settings`, 1–720). A change there lasts until the container restarts. |
 | `UVR_CHUNK_DURATION` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `VAD_MIN_SILENCE_DURATION_MS` | `500` | Silence the speech VAD needs before it ends a speech region, for every engine and the gap filler. |
 | `VAD_SPEECH_PAD_MS` | `500`; unset, faster-whisper's decode keeps its own `400` | Speech padding around VAD regions, a whole number of ms (0 or more). Unset or blank means the defaults below; any other value is ignored with a warning. Its `500` default pads INTEL-WHISPER's mask (see [TUNING.md, Intel segment timing](TUNING.md#intel-segment-timing)) and, on every engine, the VAD scans of the gap filler and the resume path, and NeMo's chunking. faster-whisper's own decode VAD gets it only when it's set; unset, it keeps faster-whisper's 400 ms. See [TUNING.md, VAD Filter](TUNING.md#vad-filter). |
@@ -197,12 +197,12 @@ Write switches as `true` or `false`. An empty value turns most of them off, even
 | Variable | Default | Description |
 | --- | --- | --- |
 | `CUDA_VISIBLE_DEVICES` | *(unset)* | Standard CUDA setting. The service sets it to empty in its GPU and NPU worker processes, both engine and vocal-separation workers. In a separation worker an empty value means CUDA can't start, so an OpenVINO session runs without a CUDA context beside it. |
-| `DEVICE` | `auto` | Older name for `ASR_DEVICE`, read only at startup to choose library paths, and only when `ASR_DEVICE` is unset. |
+| `DEVICE` | `auto` | Older name for `ASR_DEVICE`, read only at startup to choose library paths, and only when `ASR_DEVICE` is unset or empty. |
 | `HIP_VISIBLE_DEVICES` | unset | Removed in 2.2, because the server doesn't use AMD cards. Setting it only logs a warning. |
 | `INTEL_DEEP_OV_PROBE` | `false` | At startup, also ask OpenVINO for each GPU/NPU's full device name and log it. Off by default because the probe opens each device. |
 | `INTEL_OPENVINO_DIR` | `/opt/intel/openvino` (set by the images) | Where the OpenVINO runtime lives. The images set it, together with `LD_LIBRARY_PATH`; see the OpenVINO runtime env note in [SETUP.md](SETUP.md#runtime-notes). |
 | `LD_LIBRARY_PATH` | set by the images | Library search path; the Intel images extend it with OpenVINO's runtime libraries. See `INTEL_OPENVINO_DIR`. |
-| `LIBVA_DRIVER_NAME` | *(unset)* | Logged at startup with the other Intel runtime variables, for support. The service doesn't otherwise read it. |
+| `LIBVA_DRIVER_NAME` | `iHD` (set by the images) | Logged at startup with the other Intel runtime variables, for support. The service doesn't otherwise read it. |
 | `OCL_ICD_VENDORS` | *(unset)* | Logged at startup with the other Intel runtime variables, for support. The service doesn't otherwise read it. |
 | `ROCM_PATH` | unset | Removed in 2.2, because the server doesn't use AMD cards. Setting it only logs a warning. |
 | `WHISPER_WORKER_CONTEXT` | *(unset)* | Set by the service itself on the processes it starts for engines and separation. `1` makes a process skip hardware probing, because the parent assigns its unit. Not a user setting. |
@@ -228,8 +228,8 @@ Write switches as `true` or `false`. An empty value turns most of them off, even
 | `WHISPER_APPROVED_ROOTS` | — | Described in [API.md, `POST /asr`](API.md#post-asr). |
 | `WHISPER_AUTO_APPROVE_MOUNTS` | — | Described in [API.md, `POST /asr`](API.md#post-asr). |
 | `WHISPER_LOG_DIR` | the state directory | Where log files are written. Falls back to the state directory, then a runtime directory, if it isn't writable. |
-| `WHISPER_PERSISTENT_DIR` | `/app/data` | Directory for state that must survive container recreation (history, telemetry). Falls back to `.state` under the OpenVINO cache directory if it isn't writable. |
-| `WHISPER_STATE_DIR` | the persistent directory | Directory for runtime state, such as the task history and telemetry. The first writable candidate wins. |
+| `WHISPER_PERSISTENT_DIR` | `/app/data` | Directory for state that must survive container recreation (task history, analytics). Falls back to `.state` under the OpenVINO cache directory if it isn't writable. |
+| `WHISPER_STATE_DIR` | the persistent directory | Directory for runtime state, such as the task history and analytics. The first writable candidate wins. |
 | `WHISPER_TEMP_DIR` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `WHISPER_TEMP_MIN_FREE_MB` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 
