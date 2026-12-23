@@ -121,14 +121,11 @@ RUN --mount=type=cache,target=/root/.cache \
   # ship in the image. It still installs into /opt/venv, the active environment (VIRTUAL_ENV).
   python3 -m venv /tmp/poetry && \
   PYTHONDONTWRITEBYTECODE=1 /tmp/poetry/bin/pip install --no-cache-dir "poetry==${POETRY_VERSION}" && \
-  # 2, not 4. BuildKit runs the independent stages of a target concurrently, so on the
-  # heaviest one (then amd-rocm-torch: the ROCm stack plus a forced torch reinstall) this resolve
-  # overlaps ort-builder's four ONNX Runtime wheels and the apt fetches. Cold-built on
-  # 2026-09-08 that combination exhausted the link and poetry died with ReadTimeoutError on
-  # five consecutive attempts, a different package each time and never a resolution error --
-  # while the same stage built alone passed every time. Halving poetry's own connection count
-  # is the part of that contention this file controls.
-  PYTHONDONTWRITEBYTECODE=1 POETRY_INSTALLER_MAX_WORKERS=2 /tmp/poetry/bin/poetry install --without dev --with ml && \
+  # One worker. poetry.lock holds two versions of nvidia-cublas and nvidia-cuda-nvrtc that write the same
+  # paths, and poetry sorts them next to each other: with two workers both wrote libnvrtc.so.13 at once and
+  # left a mixture of the two. One after the other, the newer version is written last.
+  # verify_package_files.py checks that in every target.
+  PYTHONDONTWRITEBYTECODE=1 POETRY_INSTALLER_MAX_WORKERS=1 /tmp/poetry/bin/poetry install --without dev --with ml && \
   # The app's environment must not hold poetry: the build fails if it does.
   ! python3 -m pip show poetry >/dev/null 2>&1 && \
   # Remove ambiguous global ONNX Runtime installs pulled transitively. Every target
@@ -171,14 +168,11 @@ RUN --mount=type=cache,target=/root/.cache \
   # ship in the image. It still installs into /opt/venv, the active environment (VIRTUAL_ENV).
   python3 -m venv /tmp/poetry && \
   PYTHONDONTWRITEBYTECODE=1 /tmp/poetry/bin/pip install --no-cache-dir "poetry==${POETRY_VERSION}" && \
-  # 2, not 4. BuildKit runs the independent stages of a target concurrently, so on the
-  # heaviest one (then amd-rocm-torch: the ROCm stack plus a forced torch reinstall) this resolve
-  # overlaps ort-builder's four ONNX Runtime wheels and the apt fetches. Cold-built on
-  # 2026-09-08 that combination exhausted the link and poetry died with ReadTimeoutError on
-  # five consecutive attempts, a different package each time and never a resolution error --
-  # while the same stage built alone passed every time. Halving poetry's own connection count
-  # is the part of that contention this file controls.
-  PYTHONDONTWRITEBYTECODE=1 POETRY_INSTALLER_MAX_WORKERS=2 /tmp/poetry/bin/poetry install --without dev --with ml && \
+  # One worker. poetry.lock holds two versions of nvidia-cublas and nvidia-cuda-nvrtc that write the same
+  # paths, and poetry sorts them next to each other: with two workers both wrote libnvrtc.so.13 at once and
+  # left a mixture of the two. One after the other, the newer version is written last.
+  # verify_package_files.py checks that in every target.
+  PYTHONDONTWRITEBYTECODE=1 POETRY_INSTALLER_MAX_WORKERS=1 /tmp/poetry/bin/poetry install --without dev --with ml && \
   # The app's environment must not hold poetry: the build fails if it does.
   ! python3 -m pip show poetry >/dev/null 2>&1 && \
   (python3 -m pip uninstall -y onnxruntime onnxruntime-openvino onnxruntime-gpu || true) && \
@@ -276,7 +270,8 @@ ENV ENABLE_VOCAL_SEPARATION=false
 COPY --from=ort-builder /out/cpu /app/libs/cpu
 USER root
 RUN /usr/local/build/strip_build_artifacts.sh && /usr/local/build/verify_mdx_without_diffq.sh \
-  && /usr/local/build/verify_no_openvino_telemetry.sh
+  && /usr/local/build/verify_no_openvino_telemetry.sh \
+  && python3 -B /usr/local/build/verify_package_files.py --removed nvidia --removed triton
 ENTRYPOINT ["/usr/local/bin/holywhisper-entrypoint"]
 EXPOSE 9000
 # The commit this image was built from (shown as "build" in / and /status). Last, so a new
@@ -294,7 +289,8 @@ COPY --from=ort-builder /out/cpu /app/libs/cpu
 COPY --from=ort-builder /out/intel /app/libs/intel
 USER root
 RUN /usr/local/build/strip_build_artifacts.sh && /usr/local/build/verify_mdx_without_diffq.sh \
-  && /usr/local/build/verify_no_openvino_telemetry.sh
+  && /usr/local/build/verify_no_openvino_telemetry.sh \
+  && python3 -B /usr/local/build/verify_package_files.py --removed nvidia --removed triton
 ENTRYPOINT ["/usr/local/bin/holywhisper-entrypoint"]
 EXPOSE 9000
 # The commit this image was built from (shown as "build" in / and /status). Last, so a new
@@ -311,7 +307,8 @@ COPY --from=ort-builder /out/nvidia /app/libs/nvidia
 USER root
 RUN /usr/local/build/strip_build_artifacts.sh && /usr/local/build/verify_mdx_without_diffq.sh \
   && /usr/local/build/verify_uvr_cuda_provider.sh \
-  && /usr/local/build/verify_no_openvino_telemetry.sh
+  && /usr/local/build/verify_no_openvino_telemetry.sh \
+  && python3 -B /usr/local/build/verify_package_files.py
 ENTRYPOINT ["/usr/local/bin/holywhisper-entrypoint"]
 EXPOSE 9000
 # The commit this image was built from (shown as "build" in / and /status). Last, so a new
@@ -329,7 +326,8 @@ COPY --from=ort-builder /out/intel /app/libs/intel
 USER root
 RUN /usr/local/build/strip_build_artifacts.sh && /usr/local/build/verify_mdx_without_diffq.sh \
   && /usr/local/build/verify_uvr_cuda_provider.sh \
-  && /usr/local/build/verify_no_openvino_telemetry.sh
+  && /usr/local/build/verify_no_openvino_telemetry.sh \
+  && python3 -B /usr/local/build/verify_package_files.py
 ENTRYPOINT ["/usr/local/bin/holywhisper-entrypoint"]
 EXPOSE 9000
 # The commit this image was built from (shown as "build" in / and /status). Last, so a new
@@ -355,7 +353,7 @@ RUN /usr/local/build/verify_ort_provider_links.sh
 RUN /usr/local/build/strip_build_artifacts.sh && /usr/local/build/verify_mdx_without_diffq.sh \
   && /usr/local/build/verify_uvr_cuda_provider.sh \
   && /usr/local/build/verify_no_openvino_telemetry.sh
-RUN /usr/local/build/clear_execstack.sh
+RUN /usr/local/build/clear_execstack.sh && python3 -B /usr/local/build/verify_package_files.py
 ENTRYPOINT ["/usr/local/bin/holywhisper-entrypoint"]
 EXPOSE 9000
 # The commit this image was built from (shown as "build" in / and /status). Last, so a new
