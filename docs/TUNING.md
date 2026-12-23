@@ -642,18 +642,21 @@ The tagger hears a shout over music as singing often enough that spoken lines go
 
 ### Selective isolation (`SELECTIVE_ISOLATION_MUSIC`)
 
-Vocal isolation (UVR) is the slowest stage on the A380: about 0.2 times the audio's length, most of the time a decode with isolation takes. It earns that where music sits under the dialogue, and does little in quiet scenes. With `SELECTIVE_ISOLATION_MUSIC` set (or a request's `selective_isolation`), a request that isolates vocals is tagged first, with the same sound tagger the sung lines use, now also reading AudioSet's Music class. Seconds where Music reaches the threshold are padded 2 s each side and joined across gaps of 5 s or less. Those stretches alone are cut from the isolation input, joined end to end, and isolated in one UVR call, so there's no start-up cost per stretch. The vocal stem is laid back into the 16 kHz mix at its stretches with 50 ms crossfades, and that file is decoded. No music skips UVR. Music over 90% of the file isolates it whole. Any failure falls back to full isolation, except a full disk: the whole file needs more room than the stretches, so the mix is decoded. The sung-lines pass reuses the tags. Each phase is timed in the log (`[SelectiveIso]`: tagging, cut, UVR, splice), and the same numbers go into the task's `selective_isolation` record in `/history`: threshold, stretches, isolated and total seconds, share, outcome (`stretches`, `no music`, `whole file`, `skipped: the disk is full`, or a fallback naming what failed) and the seconds of each phase that ran, including those before a failure.
+Vocal isolation (UVR) is the slowest stage on the A380: about 0.09 times the audio's length, 70% of a request's time. It earns that where music sits under the dialogue, and does little in quiet scenes. With `SELECTIVE_ISOLATION_MUSIC` set (or a request's `selective_isolation`), a request that isolates vocals is tagged first, with the same sound tagger the sung lines use, now also reading AudioSet's Music class. Seconds where Music reaches the threshold are padded 2 s each side and joined across gaps of 5 s or less. Those stretches alone are cut from the isolation input, joined end to end, and isolated in one UVR call, so there's no start-up cost per stretch. The vocal stem is laid back into the 16 kHz mix at its stretches with 50 ms crossfades, and that file is decoded. No music skips UVR. Music over 90% of the file isolates it whole. Any failure falls back to full isolation, except a full disk: the whole file needs more room than the stretches, so the mix is decoded. The sung-lines pass reuses the tags. Each phase is timed in the log (`[SelectiveIso]`: tagging, cut, UVR, splice), and the same numbers go into the task's `selective_isolation` record in `/history`: threshold, stretches, isolated and total seconds, share, outcome (`stretches`, `no music`, `whole file`, `skipped: the disk is full`, or a fallback naming what failed) and the seconds of each phase that ran, including those before a failure.
 
-Estimated so far from a splice of two existing A380 runs (window 9, nine titles, turbo at 224 tokens, the same build with and without isolation): the isolated run's lines inside the music stretches, the plain run's lines elsewhere.
+Measured on the A380 with ten titles (8.2 hours, large-v3-turbo), the same requests with full isolation and with `0.5`:
 
-| | audio isolated | WER (mean per title) | spoken lines kept, of 5266 | sung lines kept, of 174 | lines over silence |
-| --- | --- | --- | --- | --- | --- |
-| no isolation | 0% | 0.187 | 4543 | 71 | 17 |
-| Music ≥ 0.30 | 48% | 0.167 | 4689 | 136 | 75 |
-| Music ≥ 0.50 | 41% | 0.167 | 4680 | 136 | 73 |
-| full isolation | 100% | 0.162 | 4738 | 136 | 86 |
+| | full isolation | `0.5` |
+| --- | --- | --- |
+| audio isolated | 100% | 50% |
+| time for the ten requests | 63 min | 43 min |
+| lines that start over 0.5 s late | 78 | 96 |
+| lines gone before their last word | 109 | 107 |
+| spoken lines of the human files kept | 6,057 | 5,988 |
+| WER (mean per title) | 14.0% | 14.3% |
+| lines over silence | 31 | 17 |
 
-At 0.5 that keeps about 80% of isolation's WER gain, 70% of its extra lines and all of its sung lines, for 41% of the audio. These titles are chosen to be hard, with songs and scores throughout. A splice isn't a real run, and UVR on joined stretches has less context, so it's off by default until an end-to-end run on the A380 measures it.
+It saves time, 31% here and between 5% and 57% per title, depending on how much music there is. Three of the titles, sent again one after the other to a server with nothing else to do, took 38% less. It pays with late starts, up to six more in one title. That's why it's off by default.
 
 ### Gap re-check (`GAP_RECHECK`)
 
