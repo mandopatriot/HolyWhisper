@@ -179,6 +179,8 @@ The `vad_filter` parameter (default: `true`) enables Voice Activity Detection to
 
 In the pad study without the word layout, 1200 ms lowered WER on every one of the five titles and cut deletions by about a sixth. The costs are line starts (within 0.2 s of the human line, 51.7% falls to 48.1% in the table above) and time: those runs took about 1.6 to 1.9 times as long, measured with other work running, so the figure is indicative only. 800 and 900 ms are worse than either, with about twice as many lowercase streams. On INTEL-WHISPER this setting also replaces its own 500 ms padding, which hasn't been measured at 1200.
 
+**large-v3 on an NVIDIA card keeps `VAD_THRESHOLD=0.5`.** On an RTX 5080 (six titles with vocal isolation, 2026-12-23), 0.3 kept 51 more spoken lines (3471 to 3522), but made-up lines over silence went from 9 to 19 for the same decoding time.
+
 Known limit: an outro such as "Thanks for watching." that lasts 10 seconds or more is dropped as invented, whatever `vad_filter` says. A real one that the decoder stretched that long goes with it. That was seen once, with `INTEL_VAD_MODE=mask`.
 
 ### large-v3-turbo on an Intel GPU
