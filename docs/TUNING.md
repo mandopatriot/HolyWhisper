@@ -273,7 +273,7 @@ Measured on an Arc A380 (large-v3 fp16, greedy; image all-fixes-4c261f0, compact
 | --- | --- | --- | --- | --- |
 | Secret Invasion S01E05 (tuning episode) | Parakeet | 0.141 → 0.097 | – | >5 s off: 2 → 1; median 0.121 → 0.121 s |
 | Cars (2006) | Parakeet | 0.175 → 0.151 | – | >5 s off: **6 → 14**; median 0.123 → 0.120 s |
-| Whose Line Is It Anyway! S01E01 | broadcast captions | 0.214 → 0.186 | 16 → 24 of 54 | within 0.2 s of the caption: 9% → 10% (captions trail the audio) |
+| Whose Line Is It Anyway! S01E01 | broadcast captions | 0.214 → 0.186 | 16 → 24 of 54 | within 0.2 s of the caption: 9% → 10% (the captions run ahead of the audio, 0.3 s at the start and 2.3 s at the end) |
 | Derry Girls S01E01 | SDH | 0.170 → 0.169 | 0 → 2 of 12 | within 0.2 s: **60% → 51%** |
 | Bubble Guppies S01E01 | roll-up captions | 0.375 → 0.368 | 17 → 22 of 107 | within 0.2 s: **52% → 38%** |
 
