@@ -22,7 +22,7 @@ MIN_CUE_SEC = 0.1
 LAST_WORD_END = "last_word_end"
 #: ``pauses`` closes a pause of at most this long. In human subtitles 4% of the cues are followed by a
 #: pause of 0.12-0.5 s, and in this layout 27%.
-_CLOSED_PAUSE_SEC = 0.5
+CLOSED_PAUSE_SEC = 0.5
 #: ``hold`` holds a cue this many times ``SUBTITLE_MIN_DURATION``. In human subtitles 10% of the cues are
 #: under 1.2 s, and held to the minimum of 1 s it's 27% in this layout.
 _ROOMY_HOLD = 1.2
@@ -71,7 +71,7 @@ def _roomy(end: float, start: float, spoken: float) -> float:
 
 def _closed_pause() -> float:
     """The longest pause before the next cue that is closed: none without ``pauses``."""
-    return _CLOSED_PAUSE_SEC if is_on("pauses") else 0.0
+    return CLOSED_PAUSE_SEC if is_on("pauses") else 0.0
 
 
 # --- shared with subtitle_layout ------------------------------------------------------------
