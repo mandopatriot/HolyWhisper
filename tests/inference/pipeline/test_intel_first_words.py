@@ -4,7 +4,7 @@ import copy
 
 import pytest
 
-from modules.core import engine_registry, utils
+from modules.core import config_subtitles, engine_registry, utils
 from modules.inference.pipeline import late_first_words, speech_starts
 
 SECONDS = 60.0
@@ -40,6 +40,15 @@ def _laid(*segments, starts=(), voiced=(), engine=INTEL, seconds=SECONDS):
 ALONE = _segment(10.0, ("Oh,", 11.4, 11.6), ("look", 11.6, 11.8), ("at", 11.8, 11.9), ("that.", 11.9, 12.2))
 #: The segment starts on a whole second, its first word was said before.
 EARLY_WORD = _segment(11.0, ("So", 10.2, 10.4), ("you're", 10.4, 10.7), ("never", 10.7, 11.0), ("going", 11.0, 11.4))
+
+
+def test_the_setting_switches_both_off(monkeypatch):
+    """Both lines are repaired by default, and stay as the engine timed them without it."""
+    heard = {"starts": [10.25], "voiced": [(10.2, 11.0)]}
+    late = [(ALONE["start"], ALONE["words"][0]["start"]), (EARLY_WORD["start"], EARLY_WORD["words"][0]["start"])]
+    assert [_laid(line, **heard)[0] for line in (ALONE, EARLY_WORD)] == [(10.0, 10.0), (10.2, 10.2)]
+    monkeypatch.setattr(config_subtitles, "SUBTITLE_REPAIR_LATE_STARTS", False)
+    assert [_laid(line, **heard)[0] for line in (ALONE, EARLY_WORD)] == late
 
 
 def test_a_first_word_said_alone_goes_back_to_its_segments_start():
