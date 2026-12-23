@@ -95,6 +95,17 @@ def test_a_small_piece_is_joined_with_the_one_after_it_as_well():
     assert _texts(segment) == ["We were there.", "Oh anyway, they all came home with me"]
 
 
+@pytest.mark.parametrize("lines", [1, 2])
+@pytest.mark.parametrize("start", [21.1, 21.4])
+@pytest.mark.parametrize("text", ["", " "])
+def test_an_empty_segment_that_ends_with_a_piece_loses_no_text(lines, start, text):
+    """It has no words, and it stands between the two pieces with the very end the second one looks for."""
+    timed = {**dict.fromkeys(["they", "came", "home", "with", "me,"], 0.5), "before": 0.75, "dinner": 0.75}
+    paused = _segment("We were there. [9] they came home with me, before dinner", lasting=timed)
+    texts = _texts(paused, {"start": start, "end": 22.4, "text": text}, lines=lines)
+    assert " ".join(" ".join(texts).split()) == "We were there. they came home with me, before dinner"
+
+
 def test_the_joins_run_from_left_to_right():
     """Both "anyway," and "that night" are small. The first join leaves no room in five seconds for the second."""
     slow = dict.fromkeys(["nobody", "ever", "me,", "about", "dinner", "that", "night"], 0.75)
