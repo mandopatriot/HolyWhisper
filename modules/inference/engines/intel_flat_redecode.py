@@ -188,15 +188,27 @@ def _replace(state: dict, span: tuple, new_result: Any, bounds: tuple, lead: flo
     state["words"] = _swap_words(state["words"], _shifted(getattr(new_result, "words", None), bounds[0]), *bounds, lead)
 
 
+def _shortened(state: dict, span: tuple, left: Optional[int], label: str) -> bool:
+    """Whether the span could be cut down to its first ``left`` segments (None: it stays whole). The words stay, they aren't its own."""
+    first, stop = span[:2]
+    if left is None:
+        return False
+    logger.info("[Intel] Cut a %s at %.1f-%.1f s: %d segments -> %d.", label, *span[2:4], stop - first, left)
+    del state["chunks"][first + left : stop]
+    return True
+
+
 def _repair_one(context: tuple, state: dict, span: tuple, kind: tuple) -> None:
     """Decode one span again and swap it in if ``kind``'s test accepts the re-decode."""
     engine, audio, gen_config = context
-    label, accept = kind
+    label, accept, *left = kind
     first, stop = span[:2]
     start, end = span[2:] or (start_of(state["chunks"][first]), end_of(state["chunks"][stop - 1]))
     new_result = _decode(engine, audio, gen_config, start, end)
     new, old = _shifted(getattr(new_result, "chunks", None), start), state["chunks"][first:stop]
     if not accept(new, old):
+        if left and _shortened(state, span, left[0](new), label):
+            return
         logger.info("[Intel] Kept a %s at %.1f-%.1f s (the re-decode didn't pass).", label, start, end)
         return
     logger.info("[Intel] Re-decoded a %s at %.1f-%.1f s: %d segments -> %d.", label, start, end, len(old), len(new))
@@ -213,6 +225,8 @@ def _repair_safely(context: tuple, state: dict, span: tuple, kind: tuple) -> Non
 
 def repair_spans(context: tuple, result: Any, spans: List[tuple], kind: tuple) -> Any:
     """``result`` with each ``(first, stop)`` span decoded again; ``kind`` is ``(label, accept(new, old))``.
+
+    A third entry, ``left(new)``, says how many of a refused span's segments stay (None: all of them).
 
     A span may carry its own ``(start, end)`` seconds after ``stop``; an empty one (a gap) inserts the re-decode.
 

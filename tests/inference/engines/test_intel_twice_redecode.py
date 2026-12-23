@@ -1,0 +1,217 @@
+"""intel_twice_redecode: a window that ran ahead of the speech, so the next one writes the same scene again."""
+
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+from modules.core import config_intel
+from modules.inference.engines import intel_beam
+from modules.inference.engines import intel_loop_redecode as loop
+from modules.inference.engines import intel_twice_redecode as twice
+
+RATE = 16000
+
+
+def _chunk(start, end, text):
+    return SimpleNamespace(start_ts=start, end_ts=end, text=text)
+
+
+def _later(chunks, seconds):
+    return [_chunk(c.start_ts + seconds, c.end_ts + seconds, c.text) for c in chunks]
+
+
+BEFORE = [_chunk(0.0, 7.2, "The night shift starts at nine and nobody is late.")]
+#: The lines before the scene, written early too.
+AHEAD = [_chunk(8.0, 10.0, "Is he all right?"), _chunk(10.0, 12.0, "They took him upstairs."), _chunk(12.0, 14.0, "I can't say more.")]
+FIRST = [_chunk(14.0, 16.0, "Where did you put the keys to the boat?"), _chunk(16.0, 18.0, "Anna, we have to leave the house now.")]
+SECOND = [_chunk(18.0, 20.5, "Where did you put the keys to the boat?"), _chunk(20.5, 23.0, "Anna, we have to leave this house now.")]
+AFTER = [_chunk(24.0, 25.4, "They are under the lamp.")]
+WRITTEN = BEFORE + AHEAD + FIRST + SECOND + AFTER
+#: The clip from 8 s to 18 s: the lines spoken there, on time.
+HEARD = [_chunk(1.0, 2.2, "Is he all right?"), _chunk(4.0, 5.5, "They took him upstairs."), _chunk(7.0, 8.4, "I can't say more.")]
+SCENE = "Where did you put the keys to the boat? Anna, we have to leave"
+
+
+@pytest.fixture(autouse=True)
+def _on(monkeypatch):
+    for name in ("INTEL_TWICE_REDECODE", "INTEL_HOLE_REDECODE", "INTEL_LOOP_REDECODE", "INTEL_FLAT_REDECODE"):
+        monkeypatch.setattr(config_intel, name, True)
+
+
+def _repair(monkeypatch, written, heard, language="<|en|>", words=None):
+    """``(texts, starts, clips, result)`` of a chunk with ``written``, its clips decoded as ``heard`` (or raising it)."""
+    clips = []
+
+    def fake(_engine, audio, _gen_config):
+        clips.append(len(audio) / RATE)
+        if isinstance(heard, BaseException):
+            raise heard
+        return SimpleNamespace(chunks=heard, words=None, language="en")
+
+    monkeypatch.setattr(intel_beam, "generate", fake)
+    audio = np.full(60 * RATE, 0.1, dtype=np.float32)
+    given = SimpleNamespace(chunks=written, words=words, language="en")
+    result = loop.redecoded(SimpleNamespace(), audio, SimpleNamespace(hotwords=None, language=language), given)
+    return [c.text for c in result.chunks], [c.start_ts for c in result.chunks], clips, result
+
+
+def _texts(*parts):
+    return [chunk.text for part in parts for chunk in part]
+
+
+def test_the_early_lines_are_replaced_by_what_is_heard_there(monkeypatch):
+    """The first copy goes, the second stays where it was, and the lines before it come on time."""
+    texts, starts, clips, _ = _repair(monkeypatch, WRITTEN, HEARD)
+    assert texts == _texts(BEFORE, HEARD, SECOND, AFTER)
+    assert starts == [0.0, 9.0, 12.0, 15.0, 18.0, 20.5, 24.0]
+    assert clips == [10.0]  # up to the second copy, which the clip can't hear
+
+
+def test_only_the_first_copy_goes_when_the_clip_loses_a_part_of_the_other_lines(monkeypatch):
+    """It heard two of the three, so it is a witness, but its text doesn't go in."""
+    texts, starts, _, _ = _repair(monkeypatch, WRITTEN, HEARD[:2])
+    assert texts == _texts(BEFORE, AHEAD, SECOND, AFTER)
+    assert starts[1:4] == [8.0, 10.0, 12.0]
+
+
+def test_a_scene_said_twice_stays(monkeypatch):
+    """The clip says the words as well, so both are real, and nothing at all changes."""
+    texts, starts, clips, _ = _repair(monkeypatch, WRITTEN, HEARD + [_chunk(8.4, 10.0, SCENE)])
+    assert (texts, starts) == (_texts(WRITTEN), [c.start_ts for c in WRITTEN])
+    assert len(clips) == 1
+
+
+@pytest.mark.parametrize("heard", ["Thank you.", "What kind?", "[Music]", "♪", "Somebody sings of the sea and the long way home."])
+def test_a_clip_that_misses_the_other_lines_is_no_witness(monkeypatch, heard):
+    """A refrain sung twice, a line shouted twice: a clip that hears something else there can't take one away."""
+    assert _repair(monkeypatch, WRITTEN, [_chunk(0.5, 2.0, heard)])[0] == _texts(WRITTEN)
+
+
+#: Bubble Guppies S01E08 as large-v3-turbo wrote it on the CPU (12-22): the line is sung four times.
+SUNG = [
+    _chunk(0.0, 2.0, "Uh-huh."),
+    _chunk(2.0, 4.0, "The x-ray."),
+    _chunk(4.0, 7.0, "You're welcome."),
+    _chunk(7.0, 9.0, "Excuse me, Doctor."),
+    _chunk(9.0, 11.0, "What time is it?"),
+    _chunk(11.0, 13.0, "It's time for lunch."),
+    _chunk(13.0, 14.0, "It's time for lunch!"),
+    _chunk(14.0, 15.0, "What time is it?"),
+    _chunk(15.0, 16.0, "It's time for lunch!"),
+    _chunk(16.0, 17.0, "What time is it?"),
+    _chunk(17.0, 18.0, "It's time for lunch!"),
+    _chunk(18.0, 19.0, "What time is it?"),
+    _chunk(19.0, 20.0, "It's time for lunch!"),
+    _chunk(20.0, 21.0, "It's lunch time!"),
+]
+
+
+@pytest.mark.parametrize(
+    "heard",
+    [
+        [_chunk(0.0, 2.0, "What kind?")],  # a clip of the 2 s from 13 to 15 s, which took a line that is really sung
+        [
+            _chunk(0.0, 6.0, "You're welcome! Excuse me, Doctor."),
+            _chunk(6.0, 10.0, "What time is it?"),
+            _chunk(10.0, 12.0, "It's time for lunch!"),
+        ],
+    ],
+)
+def test_a_line_sung_four_times_stays_four_times(monkeypatch, heard):
+    """Never loosen this: a real line lost is worse than an early copy that stays."""
+    texts, _, clips, _ = _repair(monkeypatch, SUNG, heard)
+    assert texts == _texts(SUNG)
+    assert len(clips) == 1 and clips[0] >= twice.CLIP_MIN_SEC
+
+
+def test_a_copy_with_nothing_before_it_stays(monkeypatch):
+    """There is no other line to hear, so there's no telling whether the clip is right."""
+    assert _repair(monkeypatch, FIRST + SECOND + AFTER, [_chunk(0.5, 2.0, "What kind?")])[0] == _texts(FIRST, SECOND, AFTER)
+
+
+@pytest.mark.parametrize("heard", [RuntimeError("the device is gone"), ValueError("no audio"), []])
+def test_a_clip_that_fails_or_has_no_text_changes_nothing(monkeypatch, heard):
+    """An error or an empty clip says nothing about the sound."""
+    assert _repair(monkeypatch, WRITTEN, heard)[0] == _texts(WRITTEN)
+
+
+def test_a_cancelled_job_ends(monkeypatch):
+    """Anything but a decode error goes up as it is."""
+    with pytest.raises(KeyboardInterrupt):
+        _repair(monkeypatch, WRITTEN, KeyboardInterrupt())
+
+
+def test_three_copies_end_as_one(monkeypatch):
+    """Two windows in a row ran ahead: one clip up to the last copy, which stays."""
+    texts, _, clips, _ = _repair(monkeypatch, AHEAD + FIRST + _later(FIRST, 4) + _later(SECOND, 4), HEARD)
+    assert texts == _texts(HEARD, SECOND)
+    assert clips == [14.0]
+
+
+def test_two_scenes_in_one_chunk_have_a_clip_each(monkeypatch):
+    """The later one is put right first, so the earlier one's place stays right."""
+    texts, _, clips, _ = _repair(monkeypatch, WRITTEN + _later(WRITTEN, 30), HEARD)
+    assert texts == 2 * _texts(BEFORE, HEARD, SECOND, AFTER)
+    assert clips == [10.0, 10.0]
+
+
+def test_the_words_of_the_second_copy_stay(monkeypatch):
+    """The decoder times the words of both copies where they are spoken, in the second one."""
+    spoken = [SimpleNamespace(start_ts=t, end_ts=t + 0.2, word=" w") for t in (9.1, 12.2, 18.3, 20.6, 24.1)]
+    result = _repair(monkeypatch, WRITTEN, HEARD[:2], words=spoken)[3]
+    assert [w.start_ts for w in result.words] == [9.1, 12.2, 18.3, 20.6, 24.1]
+
+
+def test_the_clip_takes_in_lines_on_fine_times_for_its_length(monkeypatch):
+    """Touching lines are enough for a copy, whole seconds aren't needed; a clip under 10 s mishears."""
+    fine = [_chunk(14.0, 16.4, FIRST[0].text), _chunk(16.4, 18.0, FIRST[1].text)]
+    lines = [_chunk(5.0, 7.9, "The night shift starts."), _chunk(9.3, 11.1, "Is he all right?"), _chunk(12.0, 13.7, "They took him up.")]
+    assert _repair(monkeypatch, lines + fine + SECOND, HEARD)[2] == [13.0]
+
+
+@pytest.mark.parametrize(
+    "written",
+    [
+        AHEAD + [_chunk(14.0, 15.0, "Come on, come on!"), _chunk(15.0, 16.0, "Come on, come on!")],  # too few words
+        [_chunk(float(t), t + 1.0, "I didn't do it.") for t in range(5)],  # a decoder loop
+        AHEAD + FIRST + _later(SECOND, 2),  # a pause before the second copy
+        AHEAD + FIRST + AFTER,  # said once
+        AHEAD + FIRST + [_chunk(18.0, 22.0, "Nobody has seen them since the summer, and he swears he gave them back.")] + _later(SECOND, 4),
+    ],
+)
+def test_other_repeats_are_not_decoded_again(monkeypatch, written):
+    """Short shouts, loops, and repeats after a pause or after other lines cost no clip."""
+    monkeypatch.setattr(config_intel, "INTEL_LOOP_REDECODE", False)
+    assert _repair(monkeypatch, written, HEARD)[2] == []
+
+
+def test_the_second_copy_may_be_cut_into_more_lines():
+    """One long line first, then the same words in five."""
+    parts = ["Where did you put", "the keys", "to the boat?", "Anna, we have to leave", "the house now."]
+    second = [_chunk(18.0 + n, 19.0 + n, part) for n, part in enumerate(parts)]
+    one = [_chunk(14.0, 18.0, " ".join(parts))]
+    assert [found[:3] for found in twice.copies(AHEAD + one + second)] == [(0, 4, 3)]
+
+
+def test_a_clip_is_at_most_one_window_long():
+    """Whole seconds can go on for minutes; a window can't."""
+    long = [_chunk(float(t), t + 1.0, f"Line number {t}.") for t in range(40)]
+    assert [found[:3] for found in twice.copies(long + _later(FIRST, 26) + _later(SECOND, 26))] == [(14, 42, 40)]
+
+
+def test_nothing_of_the_clip_starts_after_the_second_copy():
+    """The decoder can write times past the clip's end; intel_beam drops what starts there and holds the ends."""
+    heard = HEARD + [_chunk(9.6, 15.0, "And one more thing."), _chunk(10.4, 12.0, "Somebody else.")]
+    pipeline = SimpleNamespace(generate=lambda _audio, _config: SimpleNamespace(chunks=heard, words=None, language="en"))
+    audio, given = np.full(30 * RATE, 0.1, dtype=np.float32), SimpleNamespace(chunks=WRITTEN, words=None, language="en")
+    chunks = twice.repair(SimpleNamespace(pipeline=pipeline), audio, SimpleNamespace(hotwords=None, language="<|en|>"), given).chunks
+    assert [(c.start_ts, c.end_ts) for c in chunks[4:6]] == [(17.6, 18.0), (18.0, 20.5)]
+
+
+@pytest.mark.parametrize("switch, language", [(False, "<|en|>"), (True, None)])
+def test_off_or_before_the_language_is_fixed(monkeypatch, switch, language):
+    """``INTEL_TWICE_REDECODE=false``, or an auto-detected first chunk: as it was."""
+    monkeypatch.setattr(config_intel, "INTEL_TWICE_REDECODE", switch)
+    texts, _, clips, _ = _repair(monkeypatch, WRITTEN, HEARD, language=language)
+    assert (texts, clips) == (_texts(WRITTEN), [])
