@@ -10,10 +10,11 @@ With ``INTEL_TWICE_REDECODE`` on, touching segments whose words come again right
 (COPY_MIN_WORDS words, in rows of ROW_WORDS or more) are decoded again as their own clip, up to where
 the second copy starts and with lines from before the first: the whole-second ones, which are too early
 as well, and enough for CLIP_MIN_SEC. The sound decides, if the clip is a good witness: it has to hear
-those other lines, up to the last word before the copy. Then it replaces what it covers. When it says
-the copy's words too, they are really said twice, and everything stays. A clip that ends before those
-lines are spoken, that fails, or that hears nothing or something else, changes nothing: a line written
-twice is better than a line lost.
+those other lines, up to the last word before the copy, and later than the copy was written. Then it
+replaces what it covers. When it says some of the copy's words too, they are really said twice, and
+everything stays. So it does when the other lines were on time: then the clip only went quiet too soon.
+A clip that ends before those lines are spoken, that fails, or that hears nothing or something else,
+changes nothing: a line written twice is better than a line lost.
 """
 
 from difflib import SequenceMatcher
@@ -32,8 +33,8 @@ ROW_WORDS = 3
 COPY_SHARE = 0.8
 #: The second copy starts within this many words of the next window's first line.
 LEAD_WORDS = 5
-#: A clip with this share of some lines' words says them.
-SAID_SHARE = 0.5
+#: Lines that were written too early are heard at least this much after the place of the copy that followed them.
+LATER_SEC = 1.0
 #: Shorter clips mishear: a sung "What time is it? It's time for lunch!" of 2 s came back as "What kind?".
 CLIP_MIN_SEC = 10.0
 WINDOW_SEC = 30.0
@@ -128,20 +129,35 @@ def copies(chunks: List[Any]) -> List[tuple]:
 
 
 def _says(new: List[Any], words: List[str]) -> bool:
-    """Whether the clip has the words."""
-    return sum(row.size for row in _rows(words, flat.words(flat.joined_text(new)))) >= SAID_SHARE * len(words) > 0
+    """Whether the clip has a row of the words."""
+    return bool(_rows(words, flat.words(flat.joined_text(new))))
 
 
-def _hears_to_the_end(new: List[Any], before: List[str]) -> bool:
-    """Whether the clip has the last words ``before`` the copy. Without them it ended too early, and real lines would go."""
+def _word_start(chunk: Any, place: float) -> float:
+    """About when the word starts that has the share ``place`` of the line's words before it."""
+    return flat.start_of(chunk) + place * (flat.end_of(chunk) - flat.start_of(chunk))
+
+
+def _hears_later(new: List[Any], before: List[str], written: float) -> bool:
+    """Whether the clip has the last words ``before`` the copy, LATER_SEC or more after ``written``, where the copy stood.
+
+    Without those words the clip ended too early, and with them on time it only went quiet: real lines would go both times."""
+    heard = [index for _, index in _worded(new, 0, len(new))]
     rows = _rows(before, flat.words(flat.joined_text(new)))
-    return bool(rows) and rows[-1].a + rows[-1].size == len(before)
+    if not rows or rows[-1].a + rows[-1].size != len(before):
+        return False
+    last = rows[-1].b + rows[-1].size - 1
+    line = heard[last]
+    return _word_start(new[line], (last - heard.index(line)) / heard.count(line)) >= written + LATER_SEC
 
 
-def _accepted(words: List[str], before: List[str], new: List[Any], _old: List[Any]) -> bool:
-    """The clip doesn't say the copy, and keeps the words before it as a lowercase re-decode has to, the last ones in any case."""
+def _accepted(copy: tuple, new: List[Any], _old: List[Any]) -> bool:
+    """The clip has the words before the copy as a lowercase re-decode has to, the last ones in any case and later, and not the copy.
+
+    ``copy`` is ``(words, words before it, where it was written)``."""
+    words, before, written = copy
     kept = flat.accepted(new, [SimpleNamespace(text=" ".join(before))])
-    return kept and _hears_to_the_end(new, before) and not _says(new, words)
+    return kept and _hears_later(new, before, written) and not _says(new, words)
 
 
 def repair(engine: Any, audio: Any, gen_config: Any, result: Any) -> Any:
@@ -152,5 +168,6 @@ def repair(engine: Any, audio: Any, gen_config: Any, result: Any) -> Any:
     for first, stop, copy, words, lead in reversed(copies(chunks)):
         span = (first, stop, flat.start_of(chunks[first]), flat.start_of(chunks[stop]))
         before = flat.words(flat.joined_text(chunks[first:copy])) + lead
-        result = flat.repair_spans((engine, audio, gen_config), result, [span], ("scene written twice", partial(_accepted, words, before)))
+        accept = partial(_accepted, (words, before, flat.start_of(chunks[copy])))
+        result = flat.repair_spans((engine, audio, gen_config), result, [span], ("scene written twice", accept))
     return result

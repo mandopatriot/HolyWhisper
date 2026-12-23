@@ -116,6 +116,17 @@ def test_a_scene_said_twice_stays(monkeypatch):
     assert len(clips) == 1
 
 
+def test_a_clip_that_goes_quiet_takes_nothing_away(monkeypatch):
+    """Never loosen this: the lines before the scene are on time, so nothing was written early. The clip only missed its last 4 s."""
+    on_time = [_chunk(c.start_ts - 8, c.end_ts - 8, c.text) for c in AHEAD]
+    assert _repair(monkeypatch, WRITTEN, on_time)[0] == _texts(WRITTEN)
+
+
+def test_a_clip_with_a_part_of_the_scene_says_it(monkeypatch):
+    """Five of its 16 words are enough: they were heard before the second copy."""
+    assert _repair(monkeypatch, WRITTEN, HEARD + [_chunk(8.4, 10.0, "Where did you put the")])[0] == _texts(WRITTEN)
+
+
 @pytest.mark.parametrize("heard", ["Thank you.", "What kind?", "[Music]", "♪", "Somebody sings of the sea and the long way home."])
 def test_a_clip_that_misses_the_other_lines_is_no_witness(monkeypatch, heard):
     """A refrain sung twice, a line shouted twice: a clip that hears something else there can't take one away."""
