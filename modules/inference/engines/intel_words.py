@@ -168,7 +168,7 @@ def lead_marker(engine: str, segments: list[Any], lead: Optional[float] = None) 
     differ from ASR_ENGINE). Only answers with words get the marker: a segment-only answer has
     nothing the lead applies to, and another engine's words were never corrected. ``lead`` is
     the lead for the model that answered (:func:`lead_for`; ``INTEL_WORD_LEAD_SEC`` when not
-    given), the most it moved a word; one near the end of its audio moved less.
+    given), the most any word moved; a word near the end of its audio moved less.
     """
     if engine != "INTEL-WHISPER" or not any(isinstance(seg, dict) and seg.get("words") for seg in segments):
         return {}

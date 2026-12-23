@@ -126,23 +126,6 @@ def test_without_the_vad_the_extra_regions_change_nothing(engine):
     assert regions.call_args.args[1] == []
 
 
-@pytest.mark.parametrize(
-    ("mode", "vad_filter", "setting", "offset"),
-    [("mask", True, True, 0.0), ("mask", True, False, 0.0), ("mask", False, True, 0.0), ("compact", True, True, 0.5)],
-)
-def test_a_first_word_does_not_begin_in_the_pause_before_it(engine, monkeypatch, mode, vad_filter, setting, offset):
-    """The word " In" is half a second long: it keeps its end and 0.28 s, on the file's timeline, with large-v3's 0.17 s of lead."""
-    monkeypatch.setattr("modules.core.config_intel.INTEL_VAD_MODE", mode)
-    monkeypatch.setattr("modules.inference.engines.intel_words.built_for_words", lambda config: True)
-    chunk = SimpleNamespace(start_ts=1.0, end_ts=1.8, text=" In about")
-    words = [SimpleNamespace(start_ts=0.8, end_ts=1.3, word=" In"), SimpleNamespace(start_ts=1.3, end_ts=1.6, word=" about")]
-    engine.pipeline.generate.return_value = SimpleNamespace(chunks=[chunk], words=words, language="en")
-    regions = SPEECH if setting else [{"start": 0.5, "end": 2.5}]
-    (segment,) = _transcribe(engine, setting=setting, vad_filter=vad_filter, detect=mock.Mock(return_value=list(regions)))[0]
-    assert [(round(w.start - offset, 2), round(w.end - offset, 2)) for w in segment.words] == [(1.19, 1.47), (1.47, 1.77)]
-    assert segment.start - offset == pytest.approx(1.0)  # the segment's own start
-
-
 @pytest.mark.parametrize("why", ["the mask", "no vad_filter", "a failed scan"])
 def test_a_line_left_open_ends_within_its_window_when_nothing_follows_it(engine, why):
     """The last line of a film, then two minutes of music without text: the line ran to the end of the audio.

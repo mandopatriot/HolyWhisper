@@ -40,7 +40,7 @@ from typing import Any, Callable, Iterable, Iterator, List, Optional, Tuple
 import numpy as np
 
 from modules.core import config_intel_timing
-from modules.inference.engines import extra_speech, first_word
+from modules.inference.engines import extra_speech
 
 SAMPLE_RATE = 16000
 
@@ -128,16 +128,14 @@ def mask_audio(audio: np.ndarray, padded: Regions) -> np.ndarray:
 
 
 def corrected(stream: Iterable[Any], unpadded: Optional[Regions], *, vad_filter: bool, padded: Regions) -> Iterable[Any]:
-    """``stream`` with its segment times corrected where there is something to correct from, and its first words shortened.
+    """``stream`` with its times corrected, or untouched when there is nothing to correct from.
 
-    Segment times only where the mask applied: ``vad_filter`` on and VAD succeeded (``padded``
-    regions), and the setting on (``unpadded`` regions). The regions describe what the model
-    heard as silence. First words (first_word) always, and last: here they are on the file's
-    timeline with their lead added, and a re-decoded line has only the words it kept.
+    Only where the mask applied: ``vad_filter`` on and VAD succeeded (``padded`` regions), and
+    the setting on (``unpadded`` regions). The regions describe what the model heard as silence.
     """
     if will_correct(unpadded, vad_filter=vad_filter, padded=padded):
-        stream = correct_segments(stream, unpadded)
-    return first_word.in_stream(stream)
+        return correct_segments(stream, unpadded)
+    return stream
 
 
 def will_correct(unpadded: Optional[Regions], *, vad_filter: bool, padded: Regions) -> bool:
