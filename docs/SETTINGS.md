@@ -74,7 +74,6 @@ Write switches as `true` or `false`. An empty value turns most of them off, even
 | `INTEL_COMPACT_GAP_SEC` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `INTEL_LOOP_REDECODE` | — | Described in [TUNING.md, Decoder loops (`INTEL_LOOP_REDECODE`)](TUNING.md#decoder-loops-intel_loop_redecode). |
 | `INTEL_HOLE_REDECODE` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
-| `INTEL_TWICE_REDECODE` | — | Described in [TUNING.md, Scenes written twice (`INTEL_TWICE_REDECODE`)](TUNING.md#scenes-written-twice-intel_twice_redecode). |
 | `INTEL_FLAT_REDECODE` | — | Described in [TUNING.md, Lowercase streams (`INTEL_FLAT_REDECODE`)](TUNING.md#lowercase-streams-intel_flat_redecode). |
 | `INTEL_GPU_BEAM_SEARCH` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `INTEL_KEEP_DRIFTED_GRID_WORDS` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
