@@ -43,6 +43,10 @@ _CHANNELS_LOCK = threading.Lock()
 _CALL_TIMEOUT_SEC = config_paths.float_env("UVR_WORKER_CALL_TIMEOUT_SEC", 1800.0, minimum=0.0)
 
 
+#: The worker died, or the machine has no memory or no process left to start one.
+_LOST = (worker_channel.WorkerError, OSError)
+
+
 def channel_for(device_type: str) -> worker_channel.WorkerChannel:
     """Return (creating on first use) the single channel for ``device_type``."""
     channel = _CHANNELS.get(device_type)
@@ -252,15 +256,15 @@ class IsolatedPreprocessor:
             return self._separate_once(audio_path, force, yield_cb, stage)
         except worker_channel.WorkerReportedError:
             raise
-        except worker_channel.WorkerError as exc:
-            logger.warning("[Isolated] UVR %s worker died (%s); retrying once on a fresh worker.", self._device_type, exc)
+        except _LOST as exc:
+            logger.warning("[Isolated] UVR %s worker died or didn't start (%s); retrying once on a fresh worker.", self._device_type, exc)
             self._forget_worker()
         try:
             # The retry starts from the beginning; the bar holds where it was until the retry passes it.
             return self._separate_once(audio_path, force, yield_cb, stage)
         except worker_channel.WorkerReportedError:
             raise
-        except worker_channel.WorkerError as exc:
+        except _LOST as exc:
             self._forget_worker()  # else the offload after the job starts a worker only to ask it
             scheduler.abandoned.check()  # a stop can end the worker too, and a job nobody waits for has no skip to report
             stems.note_isolation_skipped(audio_path, f"separation failed twice: {exc}")
