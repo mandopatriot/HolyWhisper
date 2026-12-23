@@ -28,8 +28,7 @@ import anyio
 from fastapi import Response
 from fastapi.responses import JSONResponse
 
-from modules.api.support import path_window, source_resolution, temp_space
-from modules.api.support import request_utils as routes_utils
+from modules.api.support import path_window, request_utils, source_resolution, temp_space
 from modules.api.support.client_errors import ClientError
 from modules.api.support.local_path import FolderNotAnsweringError, approved_folder, ask_folder
 from modules.api.support.path_window import PathWindow
@@ -58,7 +57,7 @@ _TRACK_GRAPH = "[0:{index}]aformat=sample_rates=48000:channel_layouts={layout},a
 _CLOCK_GRAPH = "[track]aresample=48000:async=1:min_hard_comp=0.02:first_pts={first},asetpts=N/SR/TB[window]"
 
 
-class WindowCut(routes_utils.MaterializedUploadPath):
+class WindowCut(request_utils.MaterializedUploadPath):
     """The cut's path. ``original_filename`` is the name the client asked for, and ``answer`` what it's told about the window."""
 
     answer: dict
@@ -96,7 +95,7 @@ async def resolve_source(local_path, audio_file, file, form_data, request) -> tu
     """What resolve_and_materialize_upload gives. For a window that's its cut or a refusal, never the upload or ``video_file``."""
     wanted = path_window.from_query(request.query_params)
     if wanted is None:
-        return await routes_utils.resolve_and_materialize_upload(local_path, audio_file, file, form_data, request)
+        return await request_utils.resolve_and_materialize_upload(local_path, audio_file, file, form_data, request)
     source = await _cut_or_give_up(request, wanted)
     utils.THREAD_CONTEXT.audio_source_mode = f"Audio source: WINDOW {source.answer} of {source.original_filename}"
     return None, source
