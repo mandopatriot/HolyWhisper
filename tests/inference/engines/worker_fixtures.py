@@ -134,8 +134,11 @@ class ScanningEngine:
 
     device = "CPU"
 
+    def __init__(self, engine_type=""):
+        self.engine_type = engine_type
+
     def transcribe(self, _audio_path, **_params):
-        """One line, whose last word ends as the first stretch of speech does."""
+        """One line of two equally long words, whose last word ends as the first stretch of speech does."""
         sys.modules["faster_whisper.vad"].get_speech_timestamps(np.zeros(len(_SPEECH_VALUES) * _STEP, dtype=np.float32))
         info = SimpleNamespace(language="en", language_probability=1.0, duration=3.2)
         words = [SimpleNamespace(start=1.0, end=1.5, word=" Good"), SimpleNamespace(start=1.5, end=2.0, word=" one.")]
