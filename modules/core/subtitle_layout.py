@@ -86,6 +86,8 @@ SUNG_MARK = "\u266a"
 _GOES_ON = "goes_on"
 #: Keys a split cue gets its own value for; words are dropped, the cue's times come from them.
 _PER_CUE_KEYS = ("words", "text", "start", "end")
+#: A cue's key for what its text may be broken between, for a join. :func:`lay_out` removes it.
+_TOKENS = "layout_tokens"
 _STRIP = "\"'.,;:!?…—–()[]"
 
 
@@ -101,7 +103,7 @@ def lay_out(segments: list[dict], *, max_line_width: int, max_lines: int, speech
         cues = _merge_short(cues, max_line_width)
     cues = _whole_again(cues, max_line_width, max_lines)
     settle(cues, speech_starts)
-    return cues
+    return [{key: value for key, value in cue.items() if key != _TOKENS} for cue in cues]
 
 
 def _without_stacked_repeats(cues: list[dict]) -> list[dict]:
@@ -205,7 +207,7 @@ def _is_one_line(cue: dict, max_line_width: int) -> bool:
 
 
 def _fit_two_lines(first: dict, second: dict, max_line_width: int) -> bool:
-    lines = _on_lines(_text(first), _text(second), max_line_width).split("\n")
+    lines = _on_lines(first, second, max_line_width).split("\n")
     return len(lines) <= 2 and all(unspaced_text.width(line) <= max_line_width for line in lines)
 
 
@@ -215,17 +217,21 @@ def _text(cue: dict) -> str:
 
 def _joined(first: dict, second: dict, max_line_width: int) -> dict:
     joined = {key: value for key, value in first.items() if key != "words"}
-    text = _on_lines(_text(first), _text(second), _width_for(first, max_line_width))
-    joined.update({"text": text, "end": max(span(first)[1], span(second)[1])})
+    text = _on_lines(first, second, _width_for(first, max_line_width))
+    joined.update({"text": text, "end": max(span(first)[1], span(second)[1]), _TOKENS: _tokens_of_both(first, second)})
     joined[LAST_WORD_END] = second.get(LAST_WORD_END, span(second)[1])
     return joined
 
 
-def _on_lines(top: str, bottom: str, max_line_width: int) -> str:
+def _on_lines(first: dict, second: dict, max_line_width: int) -> str:
     """A line each. When one of them has two lines already, the two are broken again as one text."""
-    if "\n" in top + bottom:
-        return _format_lines(f"{top} {bottom}".split(), max_line_width, 2)
-    return f"{top}\n{bottom}"
+    if "\n" in _text(first) + _text(second):
+        return _format_lines(_tokens_of_both(first, second), max_line_width, 2)
+    return f"{_text(first)}\n{_text(second)}"
+
+
+def _tokens_of_both(first: dict, second: dict) -> list[str]:
+    return unspaced_text.chain(first.get(_TOKENS, []), second.get(_TOKENS, []))
 
 
 def wrap_lines(words: list[str], max_line_width: int, measure=unspaced_text.width) -> list[str]:
@@ -262,16 +268,20 @@ def _split(segment: dict, max_line_width: int, max_lines: int) -> list[dict]:
     tokens, word_times = _tokens(segment, text, max_line_width)
     chunks = _best_chunks(tokens, word_times, max_line_width, max_lines)
     if len(chunks) == 1:
-        return [{**segment, **_word_span(segment, word_times), "text": _format_lines(tokens, max_line_width, max_lines)}]
+        return [{**segment, **_word_span(segment, word_times), **_text_of(tokens, max_line_width, max_lines)}]
     shared = _shared_fields(segment)
     bounds = _chunk_times(segment, tokens, chunks, word_times)
     cues = [
-        {**shared, "start": start, "end": end, "text": _format_lines(_through(tokens, first, last), max_line_width, max_lines)}
+        {**shared, "start": start, "end": end, **_text_of(_through(tokens, first, last), max_line_width, max_lines)}
         for (first, last), (start, end) in zip(chunks, bounds)
     ]
     cues[-1].update(_last_word_end(word_times))
     _mark_going_on(cues, chunks, tokens, word_times)
     return cues
+
+
+def _text_of(tokens: list[str], max_line_width: int, max_lines: int) -> dict:
+    return {"text": _format_lines(tokens, max_line_width, max_lines), _TOKENS: tokens}
 
 
 def _tokens(segment: dict, text: str, max_line_width: int) -> tuple[list[str], list[tuple[float, float]] | None]:

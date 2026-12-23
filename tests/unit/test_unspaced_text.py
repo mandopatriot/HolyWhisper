@@ -2,7 +2,7 @@
 
 import pytest
 
-from modules.core import config_subtitles, subtitles, unspaced_text
+from modules.core import config_subtitles, config_sung, subtitle_layout, subtitles, unspaced_text
 
 JA = "今日はとても天気がいいですねと彼女は言ったけれど私はまだ昨日の夜に見た映画のことを考えていて何も答えることができなかったのでただ静かに窓の外を眺めていたのです"
 JA_MIXED = "「ちょっと待って」とジョン・スミスは言った。彼のiPhone 15には、3件のメッセージが届いていた。お母さんからだった。"
@@ -24,6 +24,7 @@ def _defaults(monkeypatch):
         "MAX_CPS": 20.0,
         "MAX_DURATION": 5.0,
         "MIN_GAP": 0.084,
+        "READABILITY": frozenset({"pauses", "hold", "fragments"}),
     }
     for name, value in values.items():
         monkeypatch.setattr(config_subtitles, f"SUBTITLE_{name}", value)
@@ -57,7 +58,7 @@ def test_a_japanese_segment_stays_up_while_it_is_spoken_and_breaks_between_phras
     cues = _cues(JA)
     assert cues[0][1] == ["今日はとても天気がいいですねと", "彼女は言ったけれど"]
     assert len(cues) == 3
-    assert cues[-1][0].endswith("--> 00:00:22,000")
+    assert cues[-1][0].endswith("--> 00:00:22,300")
 
 
 def test_cues_are_timed_from_the_engine_words_and_break_only_between_them():
@@ -107,6 +108,7 @@ def test_words_that_do_not_spell_the_text_are_not_used(words):
         ("彼のiPhone 15が3件", ["彼", "の", "iPhone", "15が", "3件"]),
         ("说：“好。”", ["说：", "“好。”"]),
         ("ကောင်းတယ်" * 9, ["ကောင်း", "တယ်"] * 9),
+        ("♪夢を♪見た♫", ["♪夢", "を♪", "見", "た♫"]),
     ],
 )
 def test_nothing_is_parted_that_belongs_together(text, tokens):
@@ -150,3 +152,68 @@ def test_a_client_width_wraps_in_characters_and_leaves_highlighting_alone():
     assert subtitles.wrap_text(JA, 20, 2).split("\n") == wrapped[:2]
     tagged = f'<font color="#E0E0E0">今日</font>{JA}'
     assert subtitles.wrap_text(tagged, 20) == tagged.replace(" ", "\n")
+
+
+def _shown(*segments, speech_starts=()):
+    """The cues of ``(start, end, text)``, each the same with its lines. A list of words instead of a text gives word times."""
+    given = []
+    for start, end, text in segments:
+        timed = {} if isinstance(text, str) else {"words": _words(text, start, (end - start) / len(text))}
+        given.append({"start": start, "end": end, "text": "".join(text)} | timed)
+    cues = subtitle_layout.lay_out(given, max_line_width=42, max_lines=2, speech_starts=speech_starts)
+    assert all(set(cue) <= {"start", "end", "text", "words"} for cue in cues)
+    return [(cue["start"], cue["end"], cue["text"].split("\n")) for cue in cues]
+
+
+@pytest.mark.parametrize(
+    "first, second, lines",
+    [
+        ("うん。", "帰りは線路を歩いて来るからいいよ。", ["うん。帰りは線路を", "歩いて来るからいいよ。"]),
+        ("ねえ!", ["帰り道", "で", "食べ物", "を", "New", " York", "で", "買った", "よ。"], ["ねえ!帰り道で食べ物を", "New Yorkで買ったよ。"]),
+        ("OK", "帰りは線路を歩いて来るからいいよ。", ["OK 帰りは線路を歩いて", "来るからいいよ。"]),
+        ("ครับ", "เมื่อคืนคุณทำอะไรอยู่ ผมไปดูหนังกับเพื่อนมานะครับ", ["ครับ เมื่อคืนคุณทำอะไรอยู่", "ผมไปดูหนังกับเพื่อนมานะครับ"]),
+    ],
+    ids=["Japanese", "engine words", "Latin and Japanese", "Thai"],
+)
+def test_a_fragment_joins_the_next_line_with_no_space_put_in(first, second, lines):
+    """Broken again as one text, between the engine's words. Only Thai gets a space there, and a name keeps its own."""
+    assert _shown((10.0, 10.3, first), (10.4, 13.0, second)) == [(10.0, 13.3, lines)]
+
+
+@pytest.mark.parametrize("start", [10.4, 10.7], ids=["fragment", "short line"])
+def test_a_squeezed_line_does_not_join_one_that_is_too_wide(start):
+    """20 katakana can't be parted. They are wider than a line, though fewer than 42."""
+    assert len(_shown((10.0, 10.3, "うわ"), (start, 13.0, "ア" * 20))) == 2
+
+
+def test_a_japanese_line_stays_up_as_long_as_it_takes_to_read():
+    """16 characters count as 42, so 2.1 s, and new speech doesn't cut that. A short line gets the hold."""
+    line = "帰りは線路を歩いて来るからいい。"
+    assert _shown((10.0, 11.0, line), (20.0, 21.0, "はい"), speech_starts=[11.2]) == [(10.0, 12.1, [line]), (20.0, 21.3, ["はい"])]
+
+
+def test_the_cues_of_a_split_japanese_segment_each_get_their_tail():
+    """0.3 s after their own last word, the second one's also where the segment ends before it."""
+    words = _words(["昨日の", "夜は", "映画を", "見て", "いたの。"], 10.0) + _words(["それから", "朝まで", "寝て", "いました。"], 16.0)
+    segment = {"start": 10.0, "end": 17.5, "text": "".join(word["word"] for word in words), "words": words}
+    cues = subtitle_layout.lay_out([segment], max_line_width=42, max_lines=2)
+    assert [(cue["start"], cue["end"], cue["text"]) for cue in cues] == [
+        (10.0, 12.3, "昨日の夜は映画を見ていたの。"),
+        (16.0, 17.9, "それから朝まで寝ていました。"),
+    ]
+
+
+def test_a_sung_japanese_line_leaves_room_for_its_notes(monkeypatch):
+    """14 characters and the two notes fill a line, and 15 become two lines."""
+    monkeypatch.setattr(config_sung, "SUNG_LINES_MARKS", True)
+    song = "いつも心躍る夢を見たいのです"
+    assert _cues(song, sung=True)[0][1] == [f"♪ {song} ♪"]
+    assert _cues(f"{song}ね", sung=True)[0][1] == ["♪ いつも心躍る夢を", "見たいのですね ♪"]
+
+
+def test_without_word_times_every_character_gets_the_same_share():
+    """A space counts where the text has one, not at every place it may be broken."""
+    assert _shown((10.0, 20.0, "彼のiPhone 15は昨日の夜に鳴った。それから朝まで誰もいない部屋で静かに待っていた。")) == [
+        (10.0, 14.699, ["彼のiPhone 15は昨日の夜に鳴った。"]),
+        (14.783, 19.783, ["それから朝まで誰もいない", "部屋で静かに待っていた。"]),
+    ]
