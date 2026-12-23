@@ -6,6 +6,7 @@ Threads stand in for the containers. Each opens the lock file for itself, and fl
 from __future__ import annotations
 
 import errno
+import fcntl
 import logging
 import os
 import stat
@@ -132,25 +133,41 @@ def test_a_share_without_locks_still_gets_its_model(tmp_path, monkeypatch, caplo
     assert "No file locks in the model folder" in caplog.text
 
 
-def test_a_container_with_another_user_can_lock_too(tmp_path):
-    """The usual umask would leave the file to its owner alone, and the other container's own download would fail."""
-    before = os.umask(0o022)
+def test_a_container_with_another_user_can_lock_too(tmp_path, monkeypatch):
+    """It may only read the first one's file. That has to be enough, for taking the lock and for keeping others out."""
+    lock, opened, read = tmp_path / ".whisper.lock", os.open, []
+
+    def as_another_user(file, flags, *args, **kwargs):
+        if str(file) == str(lock) and flags & os.O_RDWR:
+            raise PermissionError(errno.EACCES, "another user's file")
+        read.extend([file] if str(file) == str(lock) else [])
+        return opened(file, flags, *args, **kwargs)
+
+    lock.touch()
+    with open(lock, encoding="utf-8") as third:
+        monkeypatch.setattr(download_lock.os, "open", as_another_user)
+        with download_lock.held(tmp_path / "whisper"):
+            assert read == [lock]
+            with pytest.raises(BlockingIOError):
+                fcntl.flock(third, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        fcntl.flock(third, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+def test_only_its_owner_can_write_to_the_lock_file(tmp_path):
+    """Also where the umask would allow more."""
+    before = os.umask(0)
     try:
         with download_lock.held(tmp_path / "whisper"):
-            assert stat.S_IMODE((tmp_path / ".whisper.lock").stat().st_mode) == 0o666
+            assert stat.S_IMODE((tmp_path / ".whisper.lock").stat().st_mode) == 0o644
     finally:
         os.umask(before)
 
 
 def test_a_link_in_the_lock_files_place_opens_nothing(tmp_path):
-    """Others may write to the folder, and a link to a private file would have made that one writable for everybody."""
-    private = tmp_path / "private"
-    private.write_text("mine", encoding="utf-8")
-    private.chmod(0o600)
-    (tmp_path / ".whisper.lock").symlink_to(private)
+    """Others may write to the folder, and a link would have made an empty file wherever it points."""
+    (tmp_path / ".whisper.lock").symlink_to(tmp_path / "elsewhere")
     with download_lock.held(tmp_path / "whisper"):
-        assert stat.S_IMODE(private.stat().st_mode) == 0o600
-    assert private.read_text(encoding="utf-8") == "mine"
+        assert not (tmp_path / "elsewhere").exists()
 
 
 def test_a_lock_file_that_can_t_be_made_doesn_t_stop_the_download(tmp_path, monkeypatch):
