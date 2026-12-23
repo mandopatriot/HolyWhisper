@@ -307,6 +307,18 @@ function _historySpeedTag(h) {
     return `<span class="meta-tag" title="Transcription Speed"><span class="material-icons-sharp" style="font-size:12px">speed</span>Speed: ${_historySpeedText(h)}</span>`;
 }
 
+// The isolation didn't run on its card: it ran on the processor, which takes far longer, or not at all.
+function isolationTag(task) {
+    if (task.isolation === 'cpu') {
+        return _isolationTagMarkup('Isolated on the CPU', task.isolation_cpu_reason);
+    }
+    return task.isolation === 'skipped' ? _isolationTagMarkup('Not isolated', task.isolation_skip_reason) : '';
+}
+
+function _isolationTagMarkup(what, why) {
+    return `<span class="meta-tag" title="Vocal Isolation" style="color:var(--md-sys-color-warning);"><span class="material-icons-sharp" style="font-size:12px">warning</span>${what}: ${escapeHtml(why || 'see the log')}</span>`;
+}
+
 function _historySpeedText(h) {
     const elapsed = h.active_elapsed_sec || h.total_elapsed_sec;
     if (h.video_duration > 0 && elapsed > 0) {
@@ -478,6 +490,7 @@ function _renderHistoryCardHtml(card) {
                         <span class="meta-tag" title="Queue Time"><span class="material-icons-sharp" style="font-size:12px">hourglass_empty</span>Queue: ${formatDur(card.queueDuration)}</span>
                         ${card.speedTag}
                         ${card.hwTag}
+                        ${isolationTag(card.h)}
                         <span class="meta-tag" title="Processed Segments"><span class="material-icons-sharp" style="font-size:12px">segment</span>Segments: ${card.segmentsCount}</span>
                     </div>
                 </div>

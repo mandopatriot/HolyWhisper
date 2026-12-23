@@ -47,7 +47,7 @@ class UVRAcceleratorUnavailableError(RuntimeError):
 
 
 # --- [ENGINE CONFIGURATION] ---
-_DEFAULT_STAGE = "Vocal Separation"  # dashboard label unless a caller passes its own
+_DEFAULT_STAGE = preprocessing_stems.FILM_STAGE
 logging.getLogger("audio_separator").setLevel(logging.INFO)
 
 CACHE_DIR = Path(config.PREPROCESSING_CACHE_DIR)
@@ -269,6 +269,7 @@ class PreprocessingManager:
     """
 
     _loaded_elsewhere = False  # the model didn't load on the unit's own provider, so the CPU has it for this job
+    _cpu_because = ""  # and why, as text: the error itself would keep its frames, and with them the card's memory
 
     def unload_model(self):
         """Release the ONNX session and clear RAM."""
@@ -367,6 +368,7 @@ class PreprocessingManager:
                     type(e).__name__,
                     exc_info=True,
                 )
+                self._cpu_because = preprocessing_stems.card_failed(self._unit, self._device_id, e)
                 separator.onnx_execution_provider = ["CPUExecutionProvider"]
                 separator.load_model(config.VOCAL_SEPARATION_MODEL)
                 return
@@ -393,11 +395,8 @@ class PreprocessingManager:
             except (RuntimeError, ValueError, ImportError, OSError, TypeError, AttributeError, KeyError) as e:
                 if self._retry_openvino_separator_load(separator, e):
                     return
-                logger.warning(
-                    "[UVR] Accelerator '%s' unavailable after OpenVINO retries; falling back to CPU: %s",
-                    self._device_id,
-                    e,
-                )
+                logger.warning("[UVR] Accelerator '%s' unavailable after OpenVINO retries; falling back to CPU: %s", self._device_id, e)
+                self._cpu_because = preprocessing_stems.card_failed(self._unit, self._device_id, e)
                 separator.onnx_execution_provider = ["CPUExecutionProvider"]
                 utils.THREAD_CONTEXT.ov_options = None
                 separator.load_model(config.VOCAL_SEPARATION_MODEL)
@@ -501,6 +500,8 @@ class PreprocessingManager:
         _progress_target().update_task_progress(5, stage)
         _run_optional_yield_impl(yield_cb)
         sep = self._init_separator()
+        if self._loaded_elsewhere:
+            preprocessing_stems.tell_cpu_fallback(self._cpu_because, stage)
         stems, effective_sep = self._run_isolation_pipeline(sep, audio_path, yield_cb=yield_cb)
         voice = self._resolve_isolation_output_path(stems, effective_sep, audio_path)
         _run_optional_yield_impl(yield_cb)  # after the voice is on the job's list, so a cancelled job doesn't leave it behind
@@ -543,11 +544,10 @@ class PreprocessingManager:
 
     def _run_cpu_fallback(self, audio_path, yield_cb, error: Exception, stage=_DEFAULT_STAGE):
         logger.warning("[UVR] Falling back to CPU preprocessing after %s failed: %s", self._device_id, error)
-        original_device_id = self._device_id
-        original_device_type = self._device_type
+        preprocessing_stems.tell_cpu_fallback(preprocessing_stems.card_failed(self._unit, self._device_id, error), stage)
+        original_device_id, original_device_type = self._device_id, self._device_type
         self.separator = None
-        self._device_id = "CPU"
-        self._device_type = "CPU"
+        self._device_id = self._device_type = "CPU"
         try:
             return self._run_preprocess_pipeline(audio_path, yield_cb=yield_cb, stage=stage)
         except (AttributeError, ImportError, MemoryError, OSError, RuntimeError, TypeError, ValueError) as cpu_error:

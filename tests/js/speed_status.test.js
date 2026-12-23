@@ -104,17 +104,18 @@ describe("speed_status.js", () => {
       expect(expected.expectedAsrSpeed).toBeCloseTo((4.0 + 2.0) / 2, 5);
     });
 
-    it("leaves a skipped isolation out of the isolation's speed, and its decode counts", () => {
+    it("leaves a skipped isolation, and one on the processor, out of the isolation's speed, and their decode counts", () => {
       const film = { status: "completed", video_duration: 5400 };
       const history = [
         { ...film, result: { performance: { inference_sec: 540, isolation_sec: 900 } } }, // 6.0x
         { ...film, isolation: "skipped", result: { performance: { inference_sec: 270, isolation_sec: 1 } } }, // 5400x
+        { ...film, isolation: "cpu", result: { performance: { inference_sec: 360, isolation_sec: 5400 } } }, // 1x
       ];
 
       const expected = context.calculateHistoricalSpeeds(history);
 
       expect(expected.expectedUvrSpeed).toBeCloseTo(6.0, 5);
-      expect(expected.expectedAsrSpeed).toBeCloseTo((10.0 + 20.0) / 2, 5);
+      expect(expected.expectedAsrSpeed).toBeCloseTo((10.0 + 20.0 + 15.0) / 3, 5);
     });
   });
 
