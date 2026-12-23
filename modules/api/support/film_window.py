@@ -194,10 +194,13 @@ def cut(film: str, wanted: PathWindow, read: Optional[_Read] = None) -> WindowCu
     seek_ms = _seek_ms(probe, window.start_ms)
     seek = ["-ss", f"{seek_ms / 1000:.3f}"] if seek_ms else []
     track_graph = _TRACK_GRAPH.format(index=track["index"], layout=_layout(probe, track, window))
-    clock_graph = _CLOCK_GRAPH.format(first=(window.start_ms - seek_ms) * 48)
-    # Without -seek_timestamp, ffmpeg counts from the file's first timestamp instead of from zero.
-    arguments = ["-seek_timestamp", "1", *seek, "-i", film, "-filter_complex", track_graph, "-filter_complex", clock_graph]
-    result = WindowCut(_to_wav([*arguments, "-map", "[window]"], (window.end_ms - window.start_ms) / 1000, read))
+    clock_graph = _CLOCK_GRAPH.format(first=window.start_ms * 48)
+    # Without -seek_timestamp, ffmpeg counts from the file's first timestamp instead of from zero. Without -copyts it takes the
+    # clock of a recording or a Blu-ray's .m2ts, which starts minutes or hours in, for a jump and moves it. With it, an accurate
+    # seek would add that start once more and cut the window away. The clock graph drops what comes before the window anyway.
+    source = ["-seek_timestamp", "1", "-copyts", "-noaccurate_seek", *seek, "-i", film]
+    graphs = ["-filter_complex", track_graph, "-filter_complex", clock_graph, "-map", "[window]"]
+    result = WindowCut(_to_wav([*source, *graphs], (window.end_ms - window.start_ms) / 1000, read))
     if _look(film) != before:
         raise _unreadable()
     result.answer = {**vars(window), "file_size": before[0]}

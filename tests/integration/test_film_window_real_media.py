@@ -151,6 +151,20 @@ def test_truehd_lies_where_the_film_has_it(library, window):
     assert max(abs(_late_by_ms(cut, _noise(library, window), at)) for at in (300, 6500)) <= 20
 
 
+@pytest.mark.parametrize("from_ms", [0, 6100, 12345])
+@pytest.mark.parametrize("name, more", [("recording.ts", ["-muxdelay", "0"]), ("disc.m2ts", ["-muxdelay", "0", "-mpegts_m2ts_mode", "1"])])
+def test_a_clock_that_starts_hours_in(library, name, more, from_ms):
+    """A recording and a Blu-ray keep the clock they were cut from. Windows are asked for on that clock."""
+    film = library / name
+    if not film.exists():
+        _ffmpeg(*PICTURE, "-i", library / "noise.wav", *BOTH[:-1], "mpeg2video", "-c:a", "ac3", *more, "-output_ts_offset", "9000", film)
+    window = PathWindow(9_000_000 + from_ms, 9_008_000 + from_ms)
+    cut = _standardized(film_window.cut(str(film), window))
+    assert len(cut) == 8 * RATE
+    late = [_late_by_ms(cut, _noise(library, PathWindow(from_ms, from_ms + 8000)), at) for at in (300, 6500)]
+    assert max(map(abs, late)) <= 20, late
+
+
 def test_the_wanted_track_is_cut(library):
     """audio_stream counts the audio tracks only, from 0."""
     arguments = [*PICTURE, "-f", "lavfi", "-i", f"sine=duration={SECONDS}", "-i", "noise.wav", "-map", "0:v", "-map", "1:a", "-map", "2:a"]
