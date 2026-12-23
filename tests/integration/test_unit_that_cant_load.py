@@ -88,6 +88,40 @@ def test_no_vocal_isolation_is_set_up_for_a_unit_that_cant_load(server, monkeypa
     assert (server.ran, set(made)) == (["GPU", "GPU"], {"GPU"})
 
 
+def test_a_unit_whose_worker_ended_and_cant_load_again_rests_too(server, monkeypatch):
+    """The pool still had the engine of the worker that was gone, so each job went there and got a 500."""
+
+    class _Isolated:
+        """As far as the pool sees one: its worker can end, and then it loads the model again."""
+
+        IS_ISOLATED_ENGINE, engine_type = True, "FASTER-WHISPER"
+
+        def __init__(self, unit):
+            self.unit = unit
+
+        def load_again_if_ended(self):
+            """The card's memory may be gone by then."""
+            server.loads.append(self.unit["id"])
+            if self.unit["id"] in server.broken:
+                raise RuntimeError("CUDA failed with error out of memory")
+
+        def transcribe(self, _path, **_call):
+            """One line, from a unit that works."""
+            self.load_again_if_ended()
+            server.ran.append(self.unit["id"])
+            return iter([SimpleNamespace(start=0.0, end=1.0, text="a line", words=None)]), SimpleNamespace(
+                language="en", language_probability=1.0, duration=2.0
+            )
+
+    monkeypatch.setattr(model_manager, "_build_engine", lambda _engine, _model, unit: _Isolated(unit))
+    server.broken.clear()
+    assert server.send().status_code == 200
+    server.broken.add("cuda:0")
+    assert [server.send().status_code for _ in range(3)] == [200] * 3
+    assert server.ran == ["cuda:0"] + ["GPU"] * 3
+    assert "cuda:0" not in model_manager.MODEL_POOL
+
+
 def test_a_card_that_comes_back_is_used_again(server, monkeypatch):
     """It's tried again after a while. A job that finds it still broken goes on to the other one."""
     monkeypatch.setattr(unit_rest, "REST_SEC", 0.2)

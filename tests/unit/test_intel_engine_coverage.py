@@ -2,8 +2,8 @@
 
 import importlib
 import os
-import shutil
 import types
+from pathlib import Path
 from unittest import mock
 
 import numpy as np
@@ -118,111 +118,43 @@ def _corrupt_download(tmp_path, monkeypatch):
     return corrupt_dir
 
 
-def test_intel_engine_init_corrupt_model_dir_purged(tmp_path, monkeypatch):
-    """Test corrupted Intel model directory is detected and purged after initial load fails."""
-    corrupt_dir = _corrupt_download(tmp_path, monkeypatch)
-    (corrupt_dir / "openvino_encoder_model.xml").write_text("<xml/>")
-    # Missing .bin files
+_PIPELINE = mock.MagicMock()
 
-    mock_genai = mock.MagicMock()
-    mock_genai.WhisperPipeline.side_effect = RuntimeError("Invalid model format")
 
-    # ensure_openvino_whisper is mocked out for two reasons: it is the step under test here,
-    # and left real it would attempt a multi-gigabyte download from the network in a unit test.
-    with mock.patch("importlib.import_module", return_value=mock_genai):
-        with mock.patch.object(intel_engine.model_provisioning, "ensure_openvino_whisper", return_value=True) as provision:
+def _whole_download(*, local_dir, **_request):
+    """huggingface_hub's part: a model the verifier takes. The .bin files are sparse, sized from its own threshold."""
+    folder = Path(local_dir)
+    folder.mkdir()
+    for part in ("encoder_model", "decoder_model"):
+        (folder / f"openvino_{part}.xml").write_text("<xml/>")
+        _sparse_file(folder / f"openvino_{part}.bin", model_integrity.MIN_OPENVINO_BIN_BYTES + 1)
+    for part in ("tokenizer", "detokenizer"):
+        (folder / f"openvino_{part}.xml").write_text("<xml/>")
+        (folder / f"openvino_{part}.bin").write_bytes(b"x" * 10)
+    (folder / "generation_config.json").write_text('{"max_length": 448}')
+
+
+@pytest.mark.parametrize(
+    ("download", "loads", "works"),
+    [
+        (_whole_download, [RuntimeError("Invalid model format"), _PIPELINE], True),
+        (_whole_download, [RuntimeError("Invalid model format"), RuntimeError("still broken")], False),
+        (OSError("no network"), [RuntimeError("Invalid model format")], False),
+    ],
+)
+def test_a_damaged_model_is_fetched_again_and_loaded_once_more(tmp_path, monkeypatch, download, loads, works):
+    """Only the network is made up here. Without new weights there's no second try, and the first error is the one that counts."""
+    folder = _corrupt_download(tmp_path, monkeypatch)
+    (folder / "openvino_encoder_model.xml").write_text("<xml/>")  # and no .bin files
+    library = mock.MagicMock()
+    library.WhisperPipeline.side_effect = loads
+    library.snapshot_download.side_effect = download
+    with mock.patch("importlib.import_module", return_value=library):
+        if works:
+            assert intel_engine.IntelWhisperEngine(model_path=str(folder), device="NPU").pipeline is _PIPELINE
+        else:
             with pytest.raises(RuntimeError, match="Invalid model format"):
-                intel_engine.IntelWhisperEngine(model_path=str(corrupt_dir), device="NPU")
-
-    # Initial load failed, corruption was verified, the directory was purged, the IR was
-    # re-fetched, and the one bounded retry then failed too -- so the original error stands.
-    assert not corrupt_dir.exists()
-    provision.assert_called_once()
-    assert mock_genai.WhisperPipeline.call_count == 2
-
-
-def test_intel_engine_does_not_retry_a_load_it_cannot_reprovision_for(tmp_path, monkeypatch):
-    """Purging deletes the weights, so a retry without re-provisioning cannot succeed.
-
-    Retrying anyway spends a load attempt to reach a guaranteed "path does not exist",
-    burying the real initialization error under a second, less informative one.
-    """
-    corrupt_dir = _corrupt_download(tmp_path, monkeypatch)
-    (corrupt_dir / "openvino_encoder_model.xml").write_text("<xml/>")
-
-    mock_genai = mock.MagicMock()
-    mock_genai.WhisperPipeline.side_effect = RuntimeError("Invalid model format")
-
-    with mock.patch("importlib.import_module", return_value=mock_genai):
-        with mock.patch.object(intel_engine.model_provisioning, "ensure_openvino_whisper", return_value=False):
-            with pytest.raises(RuntimeError, match="Invalid model format"):
-                intel_engine.IntelWhisperEngine(model_path=str(corrupt_dir), device="NPU")
-
-    assert not corrupt_dir.exists()
-    assert mock_genai.WhisperPipeline.call_count == 1, "no second load attempt when there are no weights to load"
-
-
-def test_intel_engine_init_successful_retry_after_recovery(tmp_path, monkeypatch):
-    """Test Intel engine succeeds on single bounded retry if model becomes valid."""
-    monkeypatch.setattr("modules.core.config.OV_CACHE_DIR", str(tmp_path))
-    # Named as the default export's directory: recovery refills only directories whose export it knows.
-    model_dir = tmp_path / "whisper-openvino-turbo"
-    model_dir.mkdir()
-
-    (model_dir / "openvino_encoder_model.xml").write_text("<xml/>")
-    # Initially missing bin files so invalid
-
-    mock_genai = mock.MagicMock()
-    call_count = 0
-    mock_pipeline = mock.MagicMock()
-
-    def fake_pipeline(_path, _device):
-        nonlocal call_count
-        call_count += 1
-        if call_count == 1:
-            raise RuntimeError("Corrupted on first load")
-        return mock_pipeline
-
-    mock_genai.WhisperPipeline.side_effect = fake_pipeline
-
-    with (
-        mock.patch("importlib.import_module", return_value=mock_genai),
-        mock.patch.object(intel_engine.model_integrity, "purge_corrupted_path") as mock_purge,
-    ):
-        purge_calls = []
-
-        def fake_purge(target_path, description=""):
-            # Recorded, not asserted here. An AssertionError raised inside this side effect is
-            # caught by IntelWhisperEngine's own `except (RuntimeError, ValueError, ...)`
-            # handling around the purge, so a wrong target_path would surface as a generic
-            # init failure -- or be swallowed entirely -- instead of failing this test.
-            purge_calls.append((target_path, description))
-            # Simulate purge and background restore/redownload with valid files.
-            shutil.rmtree(model_dir)
-            model_dir.mkdir()
-            # The .bin files are created sparse and sized from the verifier's own
-            # threshold: writing 51MB twice cost real time and disk, and a hardcoded size
-            # would silently stop clearing the bar if the constant ever rose.
-            (model_dir / "openvino_encoder_model.xml").write_text("<xml/>")
-            _sparse_file(model_dir / "openvino_encoder_model.bin", model_integrity.MIN_OPENVINO_BIN_BYTES + 1)
-            (model_dir / "openvino_decoder_model.xml").write_text("<xml/>")
-            _sparse_file(model_dir / "openvino_decoder_model.bin", model_integrity.MIN_OPENVINO_BIN_BYTES + 1)
-            (model_dir / "openvino_tokenizer.xml").write_text("<xml/>")
-            (model_dir / "openvino_tokenizer.bin").write_bytes(b"x" * 10)
-            (model_dir / "openvino_detokenizer.xml").write_text("<xml/>")
-            (model_dir / "openvino_detokenizer.bin").write_bytes(b"x" * 10)
-            (model_dir / "generation_config.json").write_text('{"max_length": 448}')
-            return True
-
-        mock_purge.side_effect = fake_purge
-
-        engine = intel_engine.IntelWhisperEngine(model_path=str(model_dir), device="NPU")
-        assert engine.pipeline is mock_pipeline
-        assert call_count == 2
-        mock_purge.assert_called_once()
-
-    # Asserted out here, on the main thread, where a failure cannot be caught by the engine.
-    assert len(purge_calls) == 1, "the purge must run exactly once"
-    purged_path, reason = purge_calls[0]
-    assert purged_path == str(model_dir), "the purge must target the model directory"
-    assert reason, "the purge must carry a description, which is what the operator sees in the log"
+                intel_engine.IntelWhisperEngine(model_path=str(folder), device="NPU")
+    assert library.WhisperPipeline.call_count == len(loads)
+    assert model_integrity.verify_openvino_model_dir(folder) is (download is _whole_download)
+    assert folder.exists() is (download is _whole_download), "the damaged one is gone in any case"
