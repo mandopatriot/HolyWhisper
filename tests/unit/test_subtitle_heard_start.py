@@ -73,3 +73,27 @@ def test_only_the_first_cue_of_a_long_segment_moves():
 def test_a_line_joined_to_the_one_before_starts_with_that_one():
     """Two short lines share a cue. The second one's start isn't the cue's."""
     assert _cues(_segment(10.0, 10.4, "What's up?"), _segment(10.6, 11.6, "Uh, wait.", heard=10.1)) == [(10.0, 11.9)]
+
+
+def test_a_line_with_room_from_its_heard_start_keeps_a_cue_of_its_own():
+    """By the late start it had under 1 s and shared a cue with the next line, whose text then came up seconds early with it."""
+    line = _segment(14.5, 15.3, "Oh, no.", heard=11.0)
+    assert _cues(line, _segment(15.4, 16.3, "He's behind you.")) == [(11.0, 15.316), (15.4, 16.6)]
+
+
+def test_a_short_line_of_a_real_answer_is_not_joined_either():
+    """From an RTX 5080. The heard start gives it 1.04 s, and the next line is no longer 1.1 s early."""
+    line = _segment(791.75, 792.55, "Excuse me.", heard=791.444)
+    assert _cues(line, _segment(792.57, 793.49, "We is here first.")) == [(791.444, 792.486), (792.57, 793.79)]
+
+
+def test_a_line_without_that_room_is_joined_as_before():
+    """It would be gone before it can be read, so it shares the next line's time, from the heard start on."""
+    line, after = _segment(14.5, 15.3, "Oh, no.", heard=14.4), _segment(15.4, 16.3, "He's behind you.")
+    assert _cues(line, after) == [(14.4, 16.6)]
+
+
+def test_the_line_before_can_take_that_room():
+    """Heard long before, but the line before is still up then."""
+    line, after = _segment(14.5, 15.3, "Oh, no.", heard=11.0), _segment(15.4, 16.3, "He's behind you.")
+    assert _cues(_segment(13.0, 14.3, "What's up with you?"), line, after) == [(13.0, 14.416), (14.5, 16.6)]
