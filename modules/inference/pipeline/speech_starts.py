@@ -28,9 +28,10 @@ _SPEECH, _SILENCE, _SILENT_STEPS = 0.5, 0.35, 2
 _WARNED: list[bool] = []
 
 
-def begin() -> None:
-    """Forget the last decode's times and listen to this process's detector, if it can be reached."""
+def begin(engine_type: str = "") -> None:
+    """Forget the last decode's times and listen to this process's detector, if it can be reached. ``engine_type`` decodes."""
     utils.THREAD_CONTEXT.speech_starts = None
+    utils.THREAD_CONTEXT.speech_starts_engine = engine_type
     try:
         detector = importlib.import_module("faster_whisper.vad")
     except ImportError:
@@ -84,6 +85,11 @@ def note(found: Any) -> None:
 def heard() -> tuple[float, list[float]] | None:
     """What :func:`note` kept for this request, or None when no scan was heard."""
     return getattr(utils.THREAD_CONTEXT, "speech_starts", None)
+
+
+def engine() -> str:
+    """The engine whose decode the times are from, or "" when that isn't known."""
+    return getattr(utils.THREAD_CONTEXT, "speech_starts_engine", "")
 
 
 def times() -> list[float]:

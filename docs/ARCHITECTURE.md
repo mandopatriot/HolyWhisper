@@ -339,6 +339,7 @@ graph TD
 │   │   │   ├── language_detection_core.py
 │   │   │   ├── speech_check.py
 │   │   │   ├── speech_starts.py # When speech starts again, for the subtitle layout
+│   │   │   ├── late_first_words.py # Lines that faster-whisper's rule for the word after a pause starts late
 │   │   │   ├── sung_lines.py    # SUNG_LINES: flags sung segments, drops background songs on isolated requests
 │   │   │   ├── sung_rule.py     # The rule: sung by tagger ratio, runs matched to the file's dialogue speakers
 │   │   │   ├── sound_tagger.py  # Speech/Singing per second (PANNs MobileNetV2, numpy)

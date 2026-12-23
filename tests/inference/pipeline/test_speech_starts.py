@@ -55,9 +55,13 @@ def test_the_detectors_run_is_listened_to_once(monkeypatch):
 
 def test_a_new_decode_forgets_the_last_one():
     """The worker serves many requests, and a shorter film after a longer one must get its own times."""
+    speech_starts.begin("FASTER-WHISPER")
     speech_starts.note((60.0, [1.0]))
-    speech_starts.begin()
+    speech_starts.begin("INTEL-WHISPER")
     assert speech_starts.heard() is None
+    assert speech_starts.engine() == "INTEL-WHISPER"
+    speech_starts.begin()
+    assert speech_starts.engine() == ""
     assert speech_starts.times() == []
 
 
