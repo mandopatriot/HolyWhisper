@@ -1,13 +1,14 @@
 """What a stop cuts off goes into a small file of its own. Rewriting a full history takes longer than a stop has."""
 
 import json
+import os
 import threading
 from pathlib import Path
 
 import pytest
 
 from modules.inference import stopping
-from modules.monitoring import history_manager
+from modules.monitoring import history_manager, stopped_jobs
 
 _OLD = [{"task_id": f"old-{number}", "filename": f"Film {number}.mkv", "status": "completed"} for number in range(3)]
 
@@ -80,6 +81,26 @@ def test_a_save_that_ends_during_the_stop_leaves_the_jobs_added_meanwhile(histor
     monkeypatch.setattr(history_manager, "_persist_history_data", persist)
     _restart(monkeypatch)
     assert _shown() == ["cut off", "finished", "old-0", "old-1", "old-2"]
+
+
+def test_a_stop_that_comes_while_the_file_is_deleted_loses_nothing(history, monkeypatch):
+    """The job's line has to wait for the deletion. It went into the file that was just being deleted."""
+    remove, saves = os.remove, []
+
+    def _the_stop_comes_here(path):
+        stopping.REQUESTED.set()
+        saves.append(threading.Thread(target=history_manager.log_completed_task, args=(_job("cut off"),), daemon=True))
+        saves[0].start()
+        saves[0].join(0.3)
+        remove(path)
+
+    (history.parent / f"{history.name}.stopped").write_text(json.dumps(_job("earlier")) + "\n", encoding="utf-8")
+    monkeypatch.setattr(stopped_jobs.os, "remove", _the_stop_comes_here)
+    history_manager.log_completed_task(_job("finished"))
+    saves[0].join(5)
+    monkeypatch.setattr(stopped_jobs.os, "remove", remove)
+    _restart(monkeypatch)
+    assert _shown() == ["cut off", "finished", "earlier", "old-0", "old-1", "old-2"]
 
 
 def test_the_first_job_ever_can_be_one_that_a_stop_cut_off(history, monkeypatch):

@@ -474,8 +474,7 @@ def flush_history() -> None:
         disk_history = _load_disk_history()
         merged = _merge_history_cache(module.HISTORY_CACHE, disk_history)
         _persist_history_data(merged[:MAX_HISTORY_DISK])
-        if not stopping.REQUESTED.is_set():  # a job added since the look at the disk isn't in the history yet
-            stopped_jobs.remove(HISTORY_FILE)
+        stopped_jobs.remove(HISTORY_FILE)
 
         module.UNSAVED_COUNT = 0
         module.LAST_SYNC = time.time()

@@ -6,7 +6,13 @@ A save reads and rewrites the whole history. With 1000 films in it that takes se
 import contextlib
 import json
 import os
+import threading
 from typing import Any
+
+from modules.inference import stopping
+
+#: A job is only added once a stop was requested, and the file is only deleted before that. The lock keeps the two apart.
+_LOCK = threading.Lock()
 
 
 def _file(history_file: str) -> str:
@@ -15,7 +21,7 @@ def _file(history_file: str) -> str:
 
 def add(history_file: str, job: dict[str, Any]) -> None:
     """Write ``job`` to the end of the file in one piece, so that jobs ending at the same moment don't mix."""
-    with open(_file(history_file), "ab", buffering=0) as file:
+    with _LOCK, open(_file(history_file), "ab", buffering=0) as file:
         file.write(json.dumps(job).encode() + b"\n")
 
 
@@ -30,6 +36,10 @@ def read(history_file: str) -> list[dict[str, Any]]:
 
 
 def remove(history_file: str) -> None:
-    """Delete the file, once the history has its jobs. If it stays, they are told apart by their ids."""
-    with contextlib.suppress(OSError):
-        os.remove(_file(history_file))
+    """Delete the file, once the history has its jobs. If it stays, they are told apart by their ids.
+
+    It stays during a stop: a job added since the history was read isn't in there yet.
+    """
+    with _LOCK, contextlib.suppress(OSError):
+        if not stopping.REQUESTED.is_set():
+            os.remove(_file(history_file))
