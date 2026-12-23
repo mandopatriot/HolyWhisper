@@ -134,7 +134,7 @@ Transcribe audio to SRT/VTT/JSON. All incoming media is automatically standardiz
 
 **Concurrency Semantics**:
 
-- ASR tasks follow FIFO order within standard-priority tier.
+- Transcriptions start in the order they came, except that one of up to `SHORT_REQUEST_MAX_SEC` (130 s) of audio goes ahead of the longer ones that wait, three in a row at most. `SHORT_REQUESTS_FIRST=off` keeps the order they came in. It works for the first 40 transcriptions, the running ones included. `tasks` in `/status` stays sorted by arrival, so it doesn't show who is next.
 - ASR can be temporarily paused/resumed to honor queued high-priority detect-language requests.
 - Cooperative preemption checkpoints exist before vocal separation, during HQ-prep FFmpeg progress, and before inference starts.
 - Hardware acquisition waits until a unit is available; scheduler timeouts do not terminate queued work.
@@ -207,6 +207,8 @@ When using vocal isolation (UVR), the request parameter precedence is:
 4. `ENABLE_VOCAL_SEPARATION` (runtime default when no request params are provided)
 
 This precedence only controls whether the vocal isolation/prep stage runs; it does not change the `encode` raw-PCM behavior.
+
+When the isolation itself fails, also because the disk is full at that point, the request goes on with the original sound. The answer is still a `200` then and doesn't say so. `GET /history` does, with `"isolation": "skipped"`.
 
 **Subtitle Customization**:
 Use `max_line_width` and `max_line_count` to control subtitle layout for SRT and VTT formats:
@@ -332,14 +334,14 @@ These things differ from OpenAI:
 
 ## Error responses
 
-The transcription and language-detection routes (`/asr`, `/v1/audio/*`, `/detect-language` and its `/detectlang` alias) and, for the exceptions they handle, the log download and the settings update (`GET /logs/download`, `POST /system/settings`) turn an exception into JSON, `{"error": "<message>"}`, with the HTTP status below. Other refusals keep their own bodies, such as authentication, request validation, size limits, a route's own 404 for an unknown id, or the log download's `Log file not found` when no log file exists yet (no exception and nothing internal in it).
+The transcription and language-detection routes (`/asr`, `/v1/audio/*`, `/detect-language` and its `/detectlang` alias) and, for the exceptions they handle, the log download and the settings update (`GET /logs/download`, `POST /system/settings`) turn an exception into JSON, `{"error": "<message>"}`, with the HTTP status below. Other refusals keep their own bodies, such as authentication, request validation, size limits, a route's own 404 for an unknown id, or the log download's `Log file not found` when no log file exists yet (no exception and nothing internal in it). [A part of a film](#a-part-of-a-film) has more codes of its own.
 
 | status | when | message |
 | --- | --- | --- |
 | `400` | something the caller can fix, such as an empty upload, a path the server can't read, or `task=translate` on a server that can't translate; transcription and language detection only | what to fix |
 | `404` | a file the server needs is missing (`FileNotFoundError`). A path in the request that isn't there, with no upload beside it, answers `400` | `Not found (error id 1a2b3c4d)` |
 | `500` | anything else | `Service error (error id 1a2b3c4d)` |
-| `503` | the engine isn't initialised, or the film's folder gave a read error or didn't answer for 30 seconds; transcription and language detection only | what happened; in plain text from language detection when the engine isn't initialised |
+| `503` | the engine isn't initialised, the film's folder gave a read error or didn't answer for 30 seconds, or the server's temp folder and its disk are full (mostly with `"reason": "no_temp_space"`, see [`/asr`](#post-asr)); transcription and language detection only | what happened; in plain text from language detection when the engine isn't initialised |
 
 Since 2026-12-15, `404` and `500` bodies carry no exception text: it could name internal paths. The 8-character error id appears in the service log: a `500` at ERROR with the full exception and traceback; a `404`, a client-side condition, at WARNING with the exception (its traceback at DEBUG). Quote it when reporting a problem. Before that change, those bodies were `Service Error: <exception>` and the bare exception text.
 
