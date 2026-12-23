@@ -226,7 +226,7 @@ Coverage policy for monitored dashboard and analytics JavaScript files (`modules
 
 ### Advanced Intelligence
 
-- **FIFO Fairness with Priority Yielding**: Tasks are processed in arrival order within the same priority tier. High-priority language detection still preempts ASR when needed, but detect-language requests are also processed FIFO among themselves.
+- **FIFO Fairness with Priority Yielding**: Tasks are processed in arrival order within the same priority tier, except that a short transcription goes ahead of the longer ones that wait (`SHORT_REQUESTS_FIRST`). High-priority language detection still preempts ASR when needed, but detect-language requests are also processed FIFO among themselves.
 - **Deterministic Dashboard Ordering**: Active and historical task cards are rendered in arrival order (`start_time`) so operators see the same sequence tasks entered the system.
 - **Intel ASR Chunking & Streaming**: Refactored OpenVINO engine transcription to split long media files dynamically into structured chunks guided by speech VAD timestamps, ensuring stability on very long movies.
 - **UVR Chunk Progress Tracking**: Computes and emits real-time preprocessing progress updates per UVR chunk to keep the dashboard progress bar fluid during vocal separation.
