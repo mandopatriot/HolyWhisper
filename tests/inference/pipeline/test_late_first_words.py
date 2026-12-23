@@ -67,6 +67,14 @@ def test_the_line_starts_where_somebody_was_heard_to_start():
     assert _times(_answer(line)) == ["00:00:49,524 --> 00:00:54,219"]
 
 
+@pytest.mark.parametrize(("heard", "start"), [(48.9, "00:00:48,600"), (48.7, "00:00:50,000")], ids=["1.4 s before", "1.6 s before"])
+def test_a_start_heard_long_before_the_first_word_belongs_to_another_sound(heard, start):
+    """The detector missed the quiet beginning of the line itself, so its last start is some other sound's."""
+    line = ("Well, that's the last of them.", [(50.0, 50.4), (50.4, 50.8), (50.8, 51.0), (51.0, 51.2), (51.2, 51.3), (51.3, 51.6)])
+    _decoded_by(engine_registry.ENGINE_FASTER_WHISPER, [heard, 53.0])
+    assert _times(_answer(line))[0].startswith(start)
+
+
 def test_the_line_before_stays_up_as_long():
     """ "Uh" was heard at 98.836 s, and the line before stays until 99.052 s, so the start goes back to the gap after that."""
     _decoded_by(engine_registry.ENGINE_FASTER_WHISPER, STARTS)
