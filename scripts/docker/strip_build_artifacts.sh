@@ -67,9 +67,15 @@ find / -xdev -type f \( -name "*.pyc" -o -name "*.pyo" -o -name "*.a" \) -delete
 
 # Torch ships its C++ test binaries (~83MB) and the headers needed to compile custom
 # extensions (~62MB). This service only calls torch from Python, so neither is reachable.
-# torch/bin is deliberately kept: torch_shm_manager backs shared-memory tensor passing.
 rm -rf /opt/venv/lib/python3*/site-packages/torch/test \
 	/opt/venv/lib/python3*/site-packages/torch/include 2>/dev/null || true
+
+# torch/bin holds more test programs and protoc (~52MB in the CPU wheel). libshm.so starts one program from
+# there, torch_shm_manager (shared-memory tensors), so that one stays. The NVIDIA images keep them all for now.
+if ! compgen -G "/opt/venv/lib/python3*/site-packages/nvidia" >/dev/null; then
+	find /opt/venv/lib/python3*/site-packages/torch/bin -type f ! -name torch_shm_manager -delete \
+		2>/dev/null || true
+fi
 
 # Test suites bundled inside installed wheels (~55MB) are never imported at runtime.
 find /opt/venv/lib/python3*/site-packages -maxdepth 3 -type d \( -name tests -o -name test \) \
