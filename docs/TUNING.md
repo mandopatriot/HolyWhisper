@@ -45,8 +45,8 @@ The scheduler uses queued waiting and cooperative yielding under contention. Tun
 
 | Issue | Fix |
 | ------- | ----- |
-| NPU preprocessing fails or hangs | Use `ASR_PREPROCESS_DEVICE=CPU`, or reduce `UVR_CHUNK_DURATION` so each separation pass fits the NPU's static-shape memory budget. `ASR_BEAM_SIZE` is a decoder setting and does not affect UVR. The NPU is not an ASR execution target. |
-| Model load fails | Reduce `ASR_BEAM_SIZE` to 4 |
+| NPU preprocessing fails or hangs | Leave the NPU out with `MAX_NPU_UNITS=0`, or reduce `UVR_CHUNK_DURATION` so each separation pass fits the NPU's static-shape memory budget. `ASR_BEAM_SIZE` is a decoder setting and does not affect UVR. The NPU is not an ASR execution target. |
+| Model load fails | The log says why. If memory is short, free some or set a smaller `ASR_MODEL` |
 | Build fails | Check disk space/RAM (~17GB needed) |
 | Slow first run | Normal — OpenVINO compilation for Intel GPU/NPU preprocessing can take 2–5 min |
 
@@ -60,7 +60,7 @@ As of v1.0.4, you can control exactly how many hardware units the service utiliz
 
 - **`MAX_CUDA_UNITS`**: Caps NVIDIA GPUs utilized.
 - **`MAX_GPU_UNITS` / `MAX_NPU_UNITS`**: Caps Intel Silicon units.
-- **`MAX_CPU_UNITS`**: Caps concurrent multi-threaded CPU tasks (VAD, FFmpeg). Set to `AUTO` to run as many at once as fit in `CPU_CORE_LIMIT` (default 4).
+- **`MAX_CPU_UNITS`**: Leave it at 1. A higher number doesn't run more jobs at once on the CPU, it divides `CPU_CORE_LIMIT` (default 4) and leaves each job fewer threads.
 
 ## 🧠 Model Lifecycle Management
 
@@ -99,8 +99,8 @@ The service supports multiple ASR backend engines to run inference. You can conf
 
 - **`AUTO`** (Default): The configured default value of `ASR_ENGINE`. Always resolves to `FASTER-WHISPER`, for reproducible decoding across hardware.
   Hardware selection still chooses the task's unit; CUDA accelerates Faster-Whisper, while
-  Intel units remain available for preprocessing. An explicit `ASR_DEVICE` constrains
-  that unit selection, and an explicit engine selects an engine-specific backend.
+  Intel units remain available for preprocessing. `ASR_DEVICE=GPU` or `NPU` leaves only
+  that kind of unit in use, and an explicit engine selects an engine-specific backend.
 - **`FASTER-WHISPER`**: Uses the CTranslate2 engine, and is what `AUTO` resolves to. This is the recommended choice for general CPU and NVIDIA CUDA environments, offering extremely fast processing and low memory footprint.
 - **`INTEL-WHISPER`**: Uses the Intel Whisper engine (`IntelWhisperEngine`) on Intel Integrated/Arc GPUs. Intel NPUs accelerate vocal isolation only. With no Intel GPU or NPU in the host, and on a CPU unit of any host, `ASR_ENGINE=INTEL-WHISPER` decodes with `FASTER-WHISPER` instead (logged at startup); OpenVINO on the CPU cannot be selected, and happens only as the fallback of an NPU unit that cannot execute the model.
 - **`PARAKEET`**: NVIDIA NeMo models on onnx-asr, with a Whisper companion for language detection and the languages they do not cover (see [REFERENCE.md](REFERENCE.md)). Tuning knobs:
@@ -686,7 +686,7 @@ It recovers 8–11 lines but adds more wrong text than it finds. The kept text i
 
 ### Speech in a language Whisper doesn't know (known limit)
 
-A transcription request that names its language (Bazarr sends `language=en`) decodes every passage as that language, unless `ASR_FORCE_TRANSCRIPTION` (or the request's `force_transcription`) is on. Translation requests, and transcriptions with forced transcription on, follow the language of each passage instead (see `ASR_FORCE_TRANSCRIPTION` in the README), and this paragraph doesn't apply to them. For a language Whisper knows, that mostly works out: Spanish dialogue comes out as an English translation, close to what forced subtitles give, and some lines stay in their own language. For a language it barely knows or an invented one (Arapaho, Scottish Gaelic, a film's alien language), it writes invented words or plausible English that was never said, such as "He na know a man." or "DINGRAR!". There is no setting for this. A check was measured on 2026-12-13 and not built: Whisper's language identification can't tell an unknown language from accented or noisy English on short lines (at any model size, it tagged about half of such passages while also tagging up to 1.5% of ordinary English lines), and the one combination that looked safe needs the decoder's word confidence, which OpenVINO GenAI does not report. In ten ordinary English titles (6.85 hours) there was one such passage.
+A transcription request that names its language (Bazarr sends `language=en`) decodes every passage as that language, unless `ASR_FORCE_TRANSCRIPTION` (or the request's `force_transcription`) is on. Translation requests, and transcriptions with forced transcription on, follow the language of each passage instead (see `ASR_FORCE_TRANSCRIPTION` in [REFERENCE.md](REFERENCE.md#configuration-reference)), and this paragraph doesn't apply to them. For a language Whisper knows, that mostly works out: Spanish dialogue comes out as an English translation, close to what forced subtitles give, and some lines stay in their own language. For a language it barely knows or an invented one (Arapaho, Scottish Gaelic, a film's alien language), it writes invented words or plausible English that was never said, such as "He na know a man." or "DINGRAR!". There is no setting for this. A check was measured on 2026-12-13 and not built: Whisper's language identification can't tell an unknown language from accented or noisy English on short lines (at any model size, it tagged about half of such passages while also tagging up to 1.5% of ordinary English lines), and the one combination that looked safe needs the decoder's word confidence, which OpenVINO GenAI does not report. In ten ordinary English titles (6.85 hours) there was one such passage.
 
 ### Cue timing from word times (`SUBTITLE_LAYOUT_WORDS`)
 

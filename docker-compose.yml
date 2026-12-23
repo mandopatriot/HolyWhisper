@@ -118,7 +118,7 @@ services:
 
       # --- [ENGINE CONFIGURATION] ---
       # Hardware Target: AUTO (Resolves CUDA -> Intel GPU -> Intel NPU -> CPU),
-      # or explicit: CPU, CUDA, GPU, NPU.
+      # or explicit: CPU, CUDA, GPU, NPU. CPU doesn't keep jobs off a card, MAX_CUDA_UNITS=0 or MAX_GPU_UNITS=0 does.
       # ASR_DEVICE, ASR_ENGINE, INTEL_WORD_TIMESTAMPS and ENABLE_VOCAL_SEPARATION are left out
       # on purpose: each image sets its own defaults, and any line naming them here (even a bare
       # `- ASR_ENGINE` with nothing set on the host) replaces the image's value. Uncomment one to
@@ -188,13 +188,13 @@ services:
       # large-v3-turbo on a GPU), then others.
       - INTEL_MAX_NEW_TOKENS_EN=${INTEL_MAX_NEW_TOKENS_EN:-}
       - INTEL_MAX_NEW_TOKENS=${INTEL_MAX_NEW_TOKENS:-448}
-      # Decode lowercase streams again as their own clip: 3+ segments in a row, each with 3+ words,
-      # lowercase letters and no capitals or sentence punctuation.
       # In-request GPU memory guard for English word-timestamp requests: off, speed or bounded
       # (docs/TUNING.md, "In-request memory guard"); bounded's room (MiB) and fallback cap.
       - INTEL_TOKEN_GUARD=${INTEL_TOKEN_GUARD:-off}
       - INTEL_TOKEN_GUARD_LOOP_MB=${INTEL_TOKEN_GUARD_LOOP_MB:-1600}
       - INTEL_TOKEN_GUARD_SAFE_CAP=${INTEL_TOKEN_GUARD_SAFE_CAP:-224}
+      # Decode lowercase streams again as their own clip: 3+ segments in a row, each with 3+ words,
+      # lowercase letters and no capitals or sentence punctuation.
       - INTEL_FLAT_REDECODE=${INTEL_FLAT_REDECODE:-true}
       # The same for FASTER-WHISPER (docs/TUNING.md, "Lowercase streams on FASTER-WHISPER").
       - FW_FLAT_REDECODE=${FW_FLAT_REDECODE:-true}
@@ -286,12 +286,9 @@ services:
       - ASR_BEAM_SIZE=5
 
       # --- [PREPROCESSING (UVR / MDX-NET)] ---
-      # Target Device: AUTO (recommended), CPU, CUDA (NVIDIA), GPU (Intel), NPU (Intel)
+      # Target Device: AUTO (recommended), CPU, CUDA (NVIDIA), GPU (Intel), NPU (Intel).
+      # CPU doesn't move isolation off a card or an NPU (docs/REFERENCE.md).
       - ASR_PREPROCESS_DEVICE=${ASR_PREPROCESS_DEVICE:-AUTO}
-      # Both isolation switches, which config and bootstrap both read but compose never
-      # exposed -- so setting them on a `docker compose up` line did nothing at all and
-      # the container silently kept the defaults. Isolation decides whether UVR and the
-      # ASR engine run out-of-process, which changes which ONNX Runtime is loadable.
       # Decode by VAD speech region so a decode window cannot span a language change.
       # Declared here because a knob compose does not forward is a knob nobody can turn:
       # an A/B of it silently compared the default against itself.
@@ -315,6 +312,8 @@ services:
       - SEGMENT_RUN_MIN_SWITCH_SEC=${SEGMENT_RUN_MIN_SWITCH_SEC:-3.0}
       - SEGMENT_RUN_MIN_SWITCH_SHARE=${SEGMENT_RUN_MIN_SWITCH_SHARE:-0.2}
       - SEGMENT_CLIP_MERGE_GAP_SEC=${SEGMENT_CLIP_MERGE_GAP_SEC:-0.3}
+      # Whether the ASR engine and vocal isolation run in processes of their own (0 or false = in the
+      # server's). It changes which ONNX Runtime is loadable.
       - ASR_ISOLATE_ENGINES=${ASR_ISOLATE_ENGINES:-1}
       - ASR_ISOLATE_PREPROCESSING=${ASR_ISOLATE_PREPROCESSING:-${ASR_ISOLATE_ENGINES:-1}}
       # Isolation Model Filename
@@ -430,7 +429,7 @@ services:
     volumes:
       # Persistent cache for AI models and pre-compiled hardware binaries (NPU)
       - ./model_cache:/app/model_cache
-      # Persistent storage for task history, telemetry, and system logs
+      # Persistent storage for task history, analytics and logs
       - ./data:/app/data
       # Recommended: Mirror your Bazarr media mappings here for instant (0-copy) local processing
       # If paths match, Whisper Pro reads files directly instead of requiring uploads.
