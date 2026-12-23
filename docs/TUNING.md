@@ -291,7 +291,9 @@ With openvino-genai 2026.5.1, `INTEL-WHISPER` runs beam search (`ASR_BEAM_SIZE`,
 | Cars (2006) | human subtitle / Parakeet | 0.323 → 0.304 / 0.175 → 0.163 | 0.60 → 1.13 s / 6 → 11 | 654 → 1076 s |
 | Bubble Guppies S01E01 | roll-up captions | 0.375 → 0.396 (spoken lines kept 357 → 325 of 504) | – | 115 → 204 s |
 
-Beam search helps dialogue, but on the children's show it lost lines, its line starts were less exact on both films, and it took 1.5–1.8× as long. For subtitles, where timing and turnaround count, greedy stays the default; turn beam search on for dialogue-heavy material where the words matter most.
+With large-v3, beam search helps dialogue, but on the children's show it lost lines, its line starts were less exact on both films, and it took 1.5–1.8× as long. For subtitles, where timing and turnaround count, greedy stays the default; turn beam search on for dialogue-heavy material where the words matter most.
+
+**With the default model, large-v3-turbo, it doesn't pay.** On nine titles (6 hours, the same A380, a build of 16 December, without vocal isolation) the WER against human subtitles was 0.183 with and without it. Beam search kept 39 fewer of 5,264 spoken lines, wrote 118 lines in lowercase without punctuation where the normal decode wrote none, and took 44% longer.
 
 **Loop guards.** Beam search cannot use an active `INTEL_REPETITION_PENALTY` (OpenVINO GenAI rejects any value but 1.0 with it, including the default 1.15), and without a guard it wrote segments repeating one phrase hundreds of times (Cars: 21 repeated cues; Bubble Guppies: "a," 220 times). `HALLUCINATION_COMPRESSION_RATIO` (default 4.0) drops those segments; the loops compressed 26–44 times, no real line went above 2.83, and repeated phrases said twice within 30 s kept both copies as often as greedy did (97% / 93% / 69%).
 
