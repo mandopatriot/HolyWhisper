@@ -22,10 +22,10 @@ _MARKS = "".join(
 
 #: A music note stays with the text before it, and one that opens the text with what follows.
 _NOTES = "♪♫♬"
-#: Never first on a line: closing punctuation, small kana, vowel signs and tone marks.
+#: Never first on a line: closing punctuation, small kana and "ん", vowel signs and tone marks.
 _NOT_FIRST = (
     "、。，．・：；？！゛゜ヽヾゝゞ々ー〜～」』】〕〉》〗〙）］｝｡､･｣ﾞﾟｰ％℃…‥—–·”’"
-    "ぁぃぅぇぉっゃゅょゎゕゖァィゥェォッャュョヮヵヶㇰ-ㇿｧ-ｯ" + r"""!%),.:;?\]}"'""" + "ะาำๅๆฯະາຳຽໆ។-ៗ၊။" + _MARKS + _NOTES
+    "ぁぃぅぇぉっゃゅょゎゕゖんァィゥェォッャュョヮヵヶㇰ-ㇿｧ-ｯ" + r"""!%),.:;?\]}"'""" + "ะาำๅๆฯະາຳຽໆ។-ៗ၊။" + _MARKS + _NOTES
 )
 #: Never last on a line: opening punctuation, a number before its counter, vowels written before
 #: their consonant, and the signs that need the next consonant.
@@ -33,6 +33,7 @@ _NOT_LAST = "「『【〔〈《〖〘（［｛｢“‘￥＄" + r"""(\[{$¥#"'"
 _BREAK = re.compile(
     rf"(?<=.)(?=.)(?<!^[{_NOTES}])"
     rf"(?<![{_NOT_LAST}])(?![{_NOT_FIRST}])(?!(?<=[{_KATAKANA}])[{_KATAKANA}])"
+    rf"(?!(?<=つ)目|(?<=[おご])[^{_HIRAGANA}])"  # "6つ目", and the prefixes of "お金" and "ご無礼"
     r"(?![\u1000-\u1021]\u1037?[\u1039\u103a]|[\u1780-\u17a2]\u17cb)"  # a Burmese or Khmer consonant that closes its syllable
     rf"(?:(?<=[{_CJK}{_THAI_LAO_BURMESE_KHMER}])|(?=[{_CJK}{_THAI_LAO_BURMESE_KHMER}]))"
 )
@@ -42,10 +43,12 @@ _CJK_CHARACTER = re.compile(f"[{_CJK}]")
 _HANGUL = re.compile("[\u1100-\u11ff\u3130-\u318f\uac00-\ud7af]")
 _SOUTHEAST_ASIAN = re.compile(f"[{_THAI_LAO_BURMESE_KHMER}]")
 _FULL_WIDTH = re.compile("[\u3001-\u30ff\u31f0-\u31ff\uff01-\uff60\uffe0-\uffe6" + _HAN + "]")
-#: Japanese phrases mostly end in hiragana, so the next kanji, katakana or Latin letter starts one ("お" and "ご" are prefixes).
-_JAPANESE_PHRASE = re.compile(rf"(?![おご])[{_HIRAGANA}][^{_HIRAGANA}]")
+#: Japanese phrases mostly end in hiragana, so the next kanji, katakana or Latin letter starts one. A verb's stem often
+#: goes on with a kanji, as in "引き入れる" and "買い物", and "を" always ends a phrase.
+_JAPANESE_PHRASE = re.compile(rf"を|(?![いきしちひみりぎじびえけせめげべっ][{_HAN}])[{_HIRAGANA}][おご]?[^{_HIRAGANA}]")
 #: Hiragana goes on from what is before it (an ending or a particle), and the others show no word ends.
-_MID_PHRASE = re.compile(f"[{_HIRAGANA}{_THAI_LAO_BURMESE_KHMER}]")
+_MID_PHRASE = re.compile(f".[{_HIRAGANA}{_THAI_LAO_BURMESE_KHMER}]")
+_SEAMS = ((_JAPANESE_PHRASE, "phrase"), (_MID_PHRASE, "inside"), (re.compile(f"[{_HAN}]{{2}}"), "compound"))
 
 #: What a character counts against the 42 of a Latin line, from Netflix's limits: 16 full-width
 #: characters a line (Chinese; Japanese for the hard of hearing), 35 Thai ones without the marks.
@@ -91,12 +94,10 @@ def width(text: str) -> float:
 
 def break_kind(word: str, following: str) -> str:
     """How good a break between two tokens is where no punctuation or Latin word decides it."""
-    pair = word[-1:] + following[:1]
+    seam = word[-1:] + following
     if gap(following):  # a space these scripts didn't need marks a phrase or a sentence
-        return "clause" if _UNSPACED_PAIR.match(pair) else "other"
-    if _JAPANESE_PHRASE.match(pair):
-        return "phrase"
-    return "inside" if _MID_PHRASE.match(following) else "other"
+        return "clause" if _UNSPACED_PAIR.match(seam) else "other"
+    return next((kind for pattern, kind in _SEAMS if pattern.match(seam)), "other")
 
 
 def split(text: str, max_line_width: int, measure=width, words=()) -> tuple[list[str], list[tuple[float, float]] | None]:

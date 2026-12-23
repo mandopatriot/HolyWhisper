@@ -109,11 +109,26 @@ def test_words_that_do_not_spell_the_text_are_not_used(words):
         ("说：“好。”", ["说：", "“好。”"]),
         ("ကောင်းတယ်" * 9, ["ကောင်း", "တယ်"] * 9),
         ("♪夢を♪見た♫", ["♪夢", "を♪", "見", "た♫"]),
+        ("お金は6つ目なんだ。", ["お金", "は", "6つ目", "なん", "だ。"]),
     ],
 )
 def test_nothing_is_parted_that_belongs_together(text, tokens):
     """Closing marks and small kana don't start a token, opening ones don't end one, names and numbers stay whole."""
     assert unspaced_text.split(text, 42)[0] == tokens
+
+
+@pytest.mark.parametrize(
+    "lines",
+    [
+        ["ユバーバはセンが", "引き入れたっていうんだ"],
+        ["千尋の元気が出るようにまじないを", "かけて作ったんだ"],
+        ["それとも一番つらいきつい仕事を", "死ぬまでやらせてやろう"],
+        ["ユバーバーがカンカンになって", "お前のこと探してるぞ!"],
+    ],
+)
+def test_a_japanese_line_ends_with_a_phrase_not_inside_a_word(lines):
+    """Not nearer to the middle: after "引き", inside "まじない" and "仕事", or before "なって"."""
+    assert _cues("".join(lines))[0][1] == lines
 
 
 def test_thai_that_fits_a_line_breaks_at_its_spaces_only():
@@ -169,7 +184,11 @@ def _shown(*segments, speech_starts=()):
     "first, second, lines",
     [
         ("うん。", "帰りは線路を歩いて来るからいいよ。", ["うん。帰りは線路を", "歩いて来るからいいよ。"]),
-        ("ねえ!", ["帰り道", "で", "食べ物", "を", "New", " York", "で", "買った", "よ。"], ["ねえ!帰り道で食べ物を", "New Yorkで買ったよ。"]),
+        (
+            "ねえ!",
+            ["帰り道", "で", "食べ物", "を", "New", " York", "で", "買った", "よ。"],
+            ["ねえ!帰り道で食べ物を", "New Yorkで買ったよ。"],
+        ),
         ("OK", "帰りは線路を歩いて来るからいいよ。", ["OK 帰りは線路を歩いて", "来るからいいよ。"]),
         ("ครับ", "เมื่อคืนคุณทำอะไรอยู่ ผมไปดูหนังกับเพื่อนมานะครับ", ["ครับ เมื่อคืนคุณทำอะไรอยู่", "ผมไปดูหนังกับเพื่อนมานะครับ"]),
     ],
@@ -184,6 +203,13 @@ def test_a_fragment_joins_the_next_line_with_no_space_put_in(first, second, line
 def test_a_squeezed_line_does_not_join_one_that_is_too_wide(start):
     """20 katakana can't be parted. They are wider than a line, though fewer than 42."""
     assert len(_shown((10.0, 10.3, "うわ"), (start, 13.0, "ア" * 20))) == 2
+
+
+def test_a_word_parted_by_a_pause_in_its_times_is_one_line_again():
+    """A pause makes more cues of a segment, and the two of a word that are joined again don't get a line each."""
+    words = [{"word": word, "start": start, "end": start + 0.3} for word, start in (("え", 10.0), ("好", 21.0), ("可愛", 21.3))]
+    cues = subtitle_layout.lay_out([{"start": 10.0, "end": 22.0, "text": "え好可愛", "words": words}], max_line_width=42, max_lines=2)
+    assert [cue["text"] for cue in cues] == ["え", "好可愛"]
 
 
 def test_a_japanese_line_stays_up_as_long_as_it_takes_to_read():

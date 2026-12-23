@@ -67,7 +67,7 @@ _WEAK_ENDINGS = frozenset(
 )
 #: A full stop that ends an abbreviation, not a sentence: "U.S.", "Mr.", "Dr.", "etc.".
 _ABBREVIATION = re.compile(r"^(?:[A-Za-z]\.){2,}$|^(?:mr|mrs|ms|dr|st|jr|sr|vs|etc|mt|lt|sgt|capt|gen|col)\.$", re.IGNORECASE)
-_BREAK_COST = {"sentence": 0.0, "clause": 1.0, "phrase": 2.0, "other": 4.0, "inside": 8.0}
+_BREAK_COST = {"sentence": 0.0, "clause": 1.0, "phrase": 2.0, "other": 4.0, "compound": 5.0, "inside": 8.0}
 _WEAK_ENDING_COST = 4.0
 #: How much uneven cue lengths cost against a poorer break: a squared relative deviation.
 _FILL_WEIGHT = 6.0
@@ -103,7 +103,9 @@ def lay_out(segments: list[dict], *, max_line_width: int, max_lines: int, speech
         cues = _merge_short(cues, max_line_width)
     cues = _whole_again(cues, max_line_width, max_lines)
     settle(cues, speech_starts)
-    return [{key: value for key, value in cue.items() if key != _TOKENS} for cue in cues]
+    for cue in cues:
+        cue.pop(_TOKENS, None)
+    return cues
 
 
 def _without_stacked_repeats(cues: list[dict]) -> list[dict]:
@@ -224,8 +226,9 @@ def _joined(first: dict, second: dict, max_line_width: int) -> dict:
 
 
 def _on_lines(first: dict, second: dict, max_line_width: int) -> str:
-    """A line each. When one of them has two lines already, the two are broken again as one text."""
-    if "\n" in _text(first) + _text(second):
+    """A line each. When one of them has two lines already, or goes on inside a Japanese text, the two are broken again as one."""
+    goes_on = any(not unspaced_text.gap(token) for token in second.get(_TOKENS, [])[:1])
+    if goes_on or "\n" in _text(first) + _text(second):
         return _format_lines(_tokens_of_both(first, second), max_line_width, 2)
     return f"{_text(first)}\n{_text(second)}"
 
