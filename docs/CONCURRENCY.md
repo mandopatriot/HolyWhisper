@@ -145,7 +145,7 @@ Whisper Pro implements a **Zero-Wait Detection** system that allows high-priorit
 >
 > - **Arrival Tracking**: The scheduler records per-task arrival timestamps (`task_arrival_order`) at early registration.
 > - **Same-Tier FIFO**: Resource acquisition blocks only when an earlier task of the same priority tier is still waiting for hardware.
-> - **Short Requests First**: Transcriptions of up to `SHORT_REQUEST_MAX_SEC` (130 s by default) go ahead of waiting films, three in a row at most. `SHORT_REQUESTS_FIRST=off` keeps the order they came in. It works for the first 40 waiting transcriptions.
+> - **Short Requests First**: Transcriptions of up to `SHORT_REQUEST_MAX_SEC` (130 s by default) go ahead of waiting films, three in a row at most. `SHORT_REQUESTS_FIRST=off` keeps the order they came in. It works for the first 40 transcriptions, the running ones included.
 > - **A Unit That Can't Load**: With more than one unit, one whose engine doesn't load rests for 5 minutes, and its jobs go to the others. The log says so. `/status` still shows it as `ready`.
 > - **No False Blocking**: Earlier tasks already running on a unit do not block later same-tier tasks from taking other available units.
 > - **Priority Preserved**: Detect-language (priority) tasks are never blocked by earlier standard ASR tasks.

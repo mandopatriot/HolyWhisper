@@ -132,14 +132,25 @@ def test_a_share_without_locks_still_gets_its_model(tmp_path, monkeypatch, caplo
     assert "No file locks in the model folder" in caplog.text
 
 
-def test_a_container_with_another_user_of_the_group_can_lock_too(tmp_path):
-    """The umask decides who may, as for every other file in the folder."""
-    before = os.umask(0o002)
+def test_a_container_with_another_user_can_lock_too(tmp_path):
+    """The usual umask would leave the file to its owner alone, and the other container's own download would fail."""
+    before = os.umask(0o022)
     try:
         with download_lock.held(tmp_path / "whisper"):
-            assert stat.S_IMODE((tmp_path / ".whisper.lock").stat().st_mode) == 0o664
+            assert stat.S_IMODE((tmp_path / ".whisper.lock").stat().st_mode) == 0o666
     finally:
         os.umask(before)
+
+
+def test_a_link_in_the_lock_files_place_opens_nothing(tmp_path):
+    """Others may write to the folder, and a link to a private file would have made that one writable for everybody."""
+    private = tmp_path / "private"
+    private.write_text("mine", encoding="utf-8")
+    private.chmod(0o600)
+    (tmp_path / ".whisper.lock").symlink_to(private)
+    with download_lock.held(tmp_path / "whisper"):
+        assert stat.S_IMODE(private.stat().st_mode) == 0o600
+    assert private.read_text(encoding="utf-8") == "mine"
 
 
 def test_a_lock_file_that_can_t_be_made_doesn_t_stop_the_download(tmp_path, monkeypatch):
