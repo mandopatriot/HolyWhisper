@@ -235,6 +235,23 @@ def test_a_film_that_is_cancelled_while_another_job_waits_leaves_that_job_alone(
     _assert_as_made(manager, folders)
 
 
+def test_a_film_goes_on_when_its_separator_is_unloaded_in_a_pause(folders, film, tmp_path):
+    """The film keeps the one it has, and the next job gets a new one, which nothing of the film's reaches."""
+    manager = _manager()
+
+    def unload():
+        if _Separator.made and _Separator.made[0].pieces and manager.separator is _Separator.made[0]:
+            manager.offload()
+
+    assert manager.preprocess_audio(film, force=True, yield_cb=unload) == str(folders.disk / "film_(Vocals).wav")
+    assert manager.separator is None
+    assert manager.preprocess_audio(_file(tmp_path / "short.wav", SHORT), force=True) == str(folders.cache / "short_(Vocals).wav")
+    first, second = _Separator.made
+    assert (first.pieces, second.pieces) == ([PIECE, PIECE, LONG % PIECE], [SHORT])
+    _assert_put_back(first, folders)
+    _assert_put_back(second, folders)
+
+
 def test_a_full_cache_sends_the_same_separator_to_the_disk(folders, tmp_path, monkeypatch, caplog):
     """By its size there was room for the film, but the finished vocals didn't fit any more: once more, with the vocals on disk."""
     monkeypatch.setattr(_Separator, "full", (str(folders.cache),))
