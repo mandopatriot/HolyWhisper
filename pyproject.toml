@@ -29,6 +29,10 @@ optional = true
 
 [tool.poetry.group.ml.dependencies]
 faster-whisper = "1.2.1"
+# Here for its upper limit only: faster-whisper takes any av, but its decode_audio passes
+# metadata_errors to av.open(), which av 19 no longer has, so it can't decode a file with it.
+# Raise it once faster-whisper works with av 19 (scripts/docker/verify_audio_decoding.sh tries it).
+av = ">=18,<19"
 tokenizers = "0.23.3"
 ctranslate2 = "4.9.0"
 # HELD at 2.13.0/0.28.0 deliberately -- do not "update" this pair without re-running the
