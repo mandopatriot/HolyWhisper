@@ -5,6 +5,7 @@ where a line starts after its first word.
 """
 
 import json
+import re
 import sys
 from types import SimpleNamespace
 from unittest import mock
@@ -93,7 +94,7 @@ def test_the_times_stay_out_of_the_answer_and_the_history(served, engine):
     assert "Good one." in json.dumps(served.history, default=str)
     assert "speech_starts" not in kept
     assert "heard_start" not in kept
-    assert "2.24" not in kept
+    assert "2.24" not in re.findall(r"[\d.]+", kept)  # whole numbers: a time of day can hold these digits
     assert "voiced" not in kept
 
 
