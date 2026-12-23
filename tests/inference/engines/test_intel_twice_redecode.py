@@ -125,6 +125,30 @@ def test_a_line_sung_four_times_stays_four_times(monkeypatch, heard):
     assert len(clips) == 1 and clips[0] >= twice.CLIP_MIN_SEC
 
 
+def test_a_loop_is_left_to_its_own_re_decode(monkeypatch):
+    """Cars, as large-v3-turbo wrote it on the CPU (12-22): a line that really comes once, and then twelve times more in a loop."""
+    said = [
+        _chunk(30.0, 31.0, "I think McQueen is out of the race!"),
+        _chunk(31.0, 32.0, "McQueen's safe!"),
+        _chunk(32.0, 33.0, "He's back on the track!"),
+        _chunk(33.0, 37.0, "Float like a Cadillac, sting like a Beamer!"),
+        _chunk(37.0, 38.0, "Gotcha!"),
+        _chunk(38.0, 39.0, "Gotcha!"),
+        _chunk(39.0, 43.0, "Lightning McQueen is gonna win the best!"),
+    ]
+    again = [_chunk(43.0 + n, 44.0 + n, "I think McQueen is out of the race!") for n in range(3)]
+    again += [_chunk(46.0 + n, 47.0 + n, "McQueen is out of the race!") for n in range(11)]
+    heard = [
+        _chunk(0.0, 1.0, "I think McQueen is out of the race!"),
+        _chunk(1.0, 3.0, "McQueen's safe! He's back on the track!"),
+        _chunk(3.0, 7.0, "Float like a Cadillac? Sting like a Beamer!"),
+        _chunk(7.0, 9.0, "Gotcha! Gotcha!"),
+    ]
+    texts, _, clips, _ = _repair(monkeypatch, said + again, heard)
+    assert texts == _texts(said + again[:3], heard)  # the loop's clip, from where the eleven begin
+    assert clips[1:] == [11.0]
+
+
 def test_a_copy_with_nothing_before_it_stays(monkeypatch):
     """There is no other line to hear, so there's no telling whether the clip is right."""
     assert _repair(monkeypatch, FIRST + SECOND + AFTER, [_chunk(0.5, 2.0, "What kind?")])[0] == _texts(FIRST, SECOND, AFTER)
