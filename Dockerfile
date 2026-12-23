@@ -279,7 +279,9 @@ COPY --from=ort-builder /out/cpu /app/libs/cpu
 USER root
 RUN /usr/local/build/strip_build_artifacts.sh && /usr/local/build/verify_mdx_without_diffq.sh \
   && /usr/local/build/verify_no_openvino_telemetry.sh \
-  && python3 -B /usr/local/build/verify_package_files.py --removed nvidia --removed triton
+  && python3 -B /usr/local/build/verify_package_files.py --removed nvidia --removed triton \
+    --gone openvino/libs/libopenvino_intel_gpu_plugin.so --gone openvino/libs/libopenvino_intel_npu_plugin.so \
+    --gone openvino/libs/cache.json
 ENTRYPOINT ["/usr/local/bin/holywhisper-entrypoint"]
 EXPOSE 9000
 # The commit this image was built from (shown as "build" in / and /status). Last, so a new
@@ -298,7 +300,7 @@ COPY --from=ort-builder /out/intel-once /app/libs/intel
 USER root
 RUN /usr/local/build/strip_build_artifacts.sh && /usr/local/build/verify_mdx_without_diffq.sh \
   && /usr/local/build/verify_no_openvino_telemetry.sh \
-  && python3 -B /usr/local/build/verify_package_files.py --removed nvidia --removed triton
+  && python3 -B /usr/local/build/verify_package_files.py --removed nvidia --removed triton --copies onnxruntime/capi
 ENTRYPOINT ["/usr/local/bin/holywhisper-entrypoint"]
 EXPOSE 9000
 # The commit this image was built from (shown as "build" in / and /status). Last, so a new
