@@ -269,7 +269,7 @@ class PreprocessingManager:
     """
 
     _loaded_elsewhere = False  # the model didn't load on the unit's own provider, so the CPU has it for this job
-    _cpu_because = ""  # and why, as text: the error itself would keep its frames, and with them the card's memory
+    _cpu_because = ""  # why it's the CPU, as text: the error itself would keep its frames, and with them the card's memory
 
     def unload_model(self):
         """Release the ONNX session and clear RAM."""
@@ -380,11 +380,7 @@ class PreprocessingManager:
 
     def _load_separator_model_openvino_serialized(self, separator):
         with _openvino_init_lock_for(self._device_id, self._device_type):
-            logger.info(
-                "[UVR] Acquired OpenVINO init lock for %s (requested=%s)",
-                self._device_id,
-                self._device_type,
-            )
+            logger.info("[UVR] Acquired OpenVINO init lock for %s (requested=%s)", self._device_id, self._device_type)
             logger.info(
                 "[UVR] OpenVINO runtime context providers=%s available_devices=%s",
                 ort.get_available_providers() if ort is not None else [],
@@ -407,6 +403,7 @@ class PreprocessingManager:
     def _load_separator_model(self, separator):
         seen_before = onnx_session_watch.sessions_seen()
         own_provider = getattr(separator, "onnx_execution_provider", None)
+        self._cpu_because = ""
         try:
             if openvino_resolver.is_openvino_target(self._device_type):
                 self._load_separator_model_openvino_serialized(separator)
@@ -500,7 +497,7 @@ class PreprocessingManager:
         _progress_target().update_task_progress(5, stage)
         _run_optional_yield_impl(yield_cb)
         sep = self._init_separator()
-        if self._loaded_elsewhere:
+        if self._cpu_because:
             preprocessing_stems.tell_cpu_fallback(self._cpu_because, stage)
         stems, effective_sep = self._run_isolation_pipeline(sep, audio_path, yield_cb=yield_cb)
         voice = self._resolve_isolation_output_path(stems, effective_sep, audio_path)
