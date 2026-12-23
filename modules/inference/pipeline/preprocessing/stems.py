@@ -50,10 +50,14 @@ def take_isolation_skip() -> str | None:
     return reason
 
 
+class SeparationDiskFullError(OSError):
+    """The disk was full in the separation itself, and the job has that reason already (resumable_decode)."""
+
+
 def input_given_back() -> Exception:
     """The error for a separation that just gave its input back on this thread: a full disk, or another failure."""
     if getattr(utils.THREAD_CONTEXT, "isolation_disk_full", False):
-        return OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+        return SeparationDiskFullError(errno.ENOSPC, os.strerror(errno.ENOSPC))
     return RuntimeError("UVR returned its input")
 
 

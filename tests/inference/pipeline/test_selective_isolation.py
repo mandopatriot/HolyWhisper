@@ -267,6 +267,35 @@ def test_a_disk_that_fills_up_at_the_splice_ends_it_too(on, monkeypatch, tmp_pat
     assert not list(tmp_path.iterdir()), "the joined file and the stem are removed"
 
 
+@pytest.mark.parametrize("step", ["_cut", "_write_wav", "separation"], ids=["at the cut", "at the splice", "in the separation"])
+def test_a_disk_that_fills_up_is_a_skipped_isolation_in_the_history(on, monkeypatch, tmp_path, step):
+    """The job has the mark and the reason, wherever it happened. The separation's own reason names the folder, and stays."""
+    monkeypatch.setattr(utils.THREAD_CONTEXT, "isolation_disk_full", True, raising=False)  # left by the thread's last job
+    task = {}
+    stem = tmp_path / "stem.wav"
+    stem.write_bytes(b"x")
+
+    def preprocess_audio(path, **_kwargs):
+        full = step == "separation" and stems.skip_if_disk_is_full(OSError(errno.ENOSPC, "No space left on device", "/data/tmp"))
+        return path if full else str(stem)
+
+    def run(path, _unit_id, force):
+        manager = mock.Mock(preprocess_audio=preprocess_audio)
+        return resumable_decode.separate(manager, path, force=force, stage="Vocal Separation", preemption_check=mock.Mock())
+
+    monkeypatch.setattr(si.scheduler, "update_task_metadata", task.update)
+    monkeypatch.setattr(si.config, "TEMP_DIR", str(tmp_path))
+    monkeypatch.setattr(si.vad, "decode_audio", lambda path: np.zeros(40 * RATE, dtype=np.float32))
+    monkeypatch.setattr(si.sound_tagger, "tags", lambda *a, **k: _steps([10], 40))
+    monkeypatch.setattr(si, "_cut", lambda source, spans, out: open(out, "wb").close())
+    if step != "separation":
+        monkeypatch.setattr(si, step, mock.Mock(side_effect=OSError(errno.ENOSPC, "No space left on device")))
+    assert si.isolate("/a.wav", "GPU.0", run) == "/a.wav"
+    assert (task["isolation"], task["selective_isolation"]["outcome"]) == ("skipped", "skipped: the disk is full")
+    folder = ": '/data/tmp'" if step == "separation" else ""
+    assert task["isolation_skip_reason"] == f"the disk is full: [Errno 28] No space left on device{folder}"
+
+
 def test_the_tagger_reads_music_from_the_same_pass(monkeypatch):
     """music=True adds AudioSet's Music as a third column; without it the tags are unchanged."""
     probabilities = np.zeros((4, 527), dtype=np.float32)
