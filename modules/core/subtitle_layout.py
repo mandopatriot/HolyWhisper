@@ -172,7 +172,7 @@ def _is_next_piece(first: dict, second: dict) -> bool:
 def _as_one(first: dict, second: dict, max_line_width: int, max_lines: int) -> dict | None:
     """The two broken into lines as one text, or ``None`` if it's too long for a cue."""
     joined = _joined(first, second, max_line_width)
-    tokens = first[_TOKENS] + second[_TOKENS]  # not chained: a space between two pieces of one text stays
+    tokens = first.get(_TOKENS, []) + second.get(_TOKENS, [])  # not chained: a space between two pieces of one text stays
     max_line_width = _width_for(joined, max_line_width)
     too_long = joined[LAST_WORD_END] - start_of(joined) > config_subtitles.SUBTITLE_MAX_DURATION
     if too_long or not _fits(tokens, max_line_width, max_lines):
