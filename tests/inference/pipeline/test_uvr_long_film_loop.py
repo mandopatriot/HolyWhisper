@@ -1,6 +1,7 @@
-"""A film too long for the cache folder gets a second separator, and its model runs the server's own MDX loop too.
+"""A film too long for the cache folder runs the server's own MDX loop, like every other one.
 
-It ran audio-separator's loop before, half as fast on an RTX 5080. A file's size stands for the room it needs.
+It had a separator of its own once, whose model ran audio-separator's loop, half as fast on an RTX 5080. A file's
+size stands for the room it needs.
 """
 
 import shutil
@@ -22,8 +23,8 @@ class _Mdx:
 
     invert_using_spec = False
 
-    def __init__(self, ran):
-        self.ran = ran
+    def __init__(self, ran, output_dir):
+        self.ran, self.output_dir = ran, output_dir
 
     def initialize_model_settings(self):
         """The library sets the window's size here."""
@@ -38,7 +39,7 @@ class _Mdx:
 
 
 class _Separator:
-    """audio-separator's Separator: every new one builds its model anew, and a separation asks for both passes."""
+    """audio-separator's Separator: every new one builds its model anew. The model writes to its own folder, in two passes."""
 
     made: list = []
 
@@ -48,7 +49,7 @@ class _Separator:
 
     def load_model(self, _name):
         """Build the model."""
-        self.model_instance = _Mdx(self.ran)
+        self.model_instance = _Mdx(self.ran, self.output_dir)
 
     def separate(self, path):
         """Separate the file. The preprocessing wraps the inner step."""
@@ -57,14 +58,14 @@ class _Separator:
     def _separate_file(self, path, _names=None):
         self.model_instance.demix("mix")
         self.model_instance.demix("mix", is_match_mix=True)
-        stem = Path(self.output_dir, f"{Path(path).stem}_(Vocals).wav")
+        stem = Path(self.model_instance.output_dir, f"{Path(path).stem}_(Vocals).wav")
         stem.write_bytes(b"x")
         return [str(stem)]
 
 
 @pytest.fixture(name="film")
 def _film(tmp_path, monkeypatch):
-    """Isolate a film of a size, and give back the separators that were made."""
+    """Isolate a film of a size, and give back the one separator that was made and the voice's folder."""
     cache, disk = tmp_path / "cache", tmp_path / "disk"
     cache.mkdir()
     disk.mkdir()
@@ -90,20 +91,15 @@ def _film(tmp_path, monkeypatch):
         audio.write_bytes(b"x" * size)
         manager = preprocessing.PreprocessingManager({"id": "CPU", "type": "CPU", "name": "CPU"})
         voice = manager.preprocess_audio(str(audio), force=True)
-        assert Path(voice).parent == (cache if len(_Separator.made) == 1 else disk)
-        return _Separator.made
+        (separator,) = _Separator.made
+        return separator, Path(voice).parent.name
 
     return isolate
 
 
-def test_a_short_film_uses_the_units_own_separator(film):
-    """It has room in the cache folder: one separator, with the server's loop."""
-    (own,) = film(SHORT)
-    assert own.ran == ["the server's loop"]
-
-
-def test_a_long_films_own_separator_runs_the_servers_loop_too(film):
-    """The second separator's model is a new one, so it needs the loop as well, and no second pass."""
-    own, second = film(LONG)
-    assert not own.ran
-    assert second.ran == ["the server's loop"]
+@pytest.mark.parametrize(("size", "folder"), [(SHORT, "cache"), (LONG, "disk")], ids=["short", "long"])
+def test_every_film_runs_the_servers_loop_on_the_units_own_separator(film, size, folder):
+    """One separator however long the film is, the server's loop, and no second pass that nobody reads."""
+    separator, voice_in = film(size)
+    assert separator.ran == ["the server's loop"]
+    assert voice_in == folder

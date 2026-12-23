@@ -4,6 +4,7 @@ It got a separator of its own before, with a second model on the card, 2.3 GB on
 A file's size stands for its length in seconds here, and for the room it needs.
 """
 
+import errno
 import os
 import shutil
 import tempfile
@@ -16,7 +17,7 @@ import pytest
 
 from modules.core import config, utils
 from modules.inference.pipeline import preprocessing
-from modules.inference.pipeline.preprocessing import helpers
+from modules.inference.pipeline.preprocessing import helpers, stems
 
 PIECE = 10
 SHORT, LONG = 5, 25  # LONG is three pieces, and doesn't fit in the cache
@@ -26,18 +27,27 @@ class _Cancelled(Exception):
     """What the worker's callback raises when the job is cancelled."""
 
 
+def _no_room(path):
+    """audio-separator's AudioExportError for a full folder: it has the file's path, and the OSError as its cause."""
+    error = RuntimeError(f"Failed to publish audio output {path}")
+    setattr(error, "path", str(path))
+    error.__cause__ = OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+    return error
+
+
 class _Separator:
-    """audio-separator 0.48.0's use of its folder.
+    """audio-separator's use of its folder, the same in 0.48.0 and 0.49.1.
 
     The model gets a copy when it is loaded, and writes there. While a long file goes through in pieces, both point at a
     temporary folder and the piece length is off, and the finished vocals go to the separator's folder.
     """
 
     made: list = []
+    full: tuple = ()  # the folders without room for the finished vocals
 
     def __init__(self, output_dir, chunk_duration, **_settings):
         self.output_dir, self.chunk_duration = output_dir, chunk_duration
-        self.model_instance, self.pieces, self.fails = None, [], False
+        self.model_instance, self.pieces, self.limits, self.fails = None, [], [], False
         self.made.append(self)
 
     def load_model(self, _name):
@@ -55,6 +65,7 @@ class _Separator:
         if self.fails:
             raise RuntimeError("the card failed")
         self.pieces.append(length)
+        self.limits.append(self.chunk_duration)
         name = f"{Path(path).stem}_(Vocals).wav"
         Path(self.model_instance.output_dir, name).write_bytes(b"x" * length)
         return [name]
@@ -73,6 +84,8 @@ class _Separator:
                 finally:
                     self.output_dir, self.model_instance.output_dir, self.chunk_duration = before
             merged = Path(self.output_dir, f"{Path(path).stem}_(Vocals).wav")
+            if self.output_dir in self.full:
+                raise _no_room(merged)
             merged.write_bytes(b"x" * length)
             return [str(merged)]
         finally:
@@ -82,8 +95,10 @@ class _Separator:
 @pytest.fixture(name="folders")
 def _folders(tmp_path, monkeypatch):
     """The cache, and the disk folder for what is too long for it."""
-    cache, disk = tmp_path / "cache", tmp_path / "disk"
+    cache, disk, system = tmp_path / "cache", tmp_path / "disk", tmp_path / "system"
     cache.mkdir()
+    system.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(system))
     monkeypatch.setattr(_Separator, "made", [])
     monkeypatch.setattr(preprocessing, "Separator", _Separator)
     monkeypatch.setattr(preprocessing, "CACHE_DIR", cache)
@@ -95,7 +110,7 @@ def _folders(tmp_path, monkeypatch):
     monkeypatch.setattr(utils, "get_audio_duration", os.path.getsize)
     onnxruntime = mock.MagicMock(__version__="1", **{"get_available_providers.return_value": ["CPUExecutionProvider"]})
     monkeypatch.setattr(preprocessing, "ort", onnxruntime)
-    return types.SimpleNamespace(cache=cache, disk=disk)
+    return types.SimpleNamespace(cache=cache, disk=disk, system=system)
 
 
 @pytest.fixture(name="film")
@@ -116,6 +131,11 @@ def _assert_as_made(manager, folders):
     """The unit has its one separator, as the next job expects it."""
     (separator,) = _Separator.made
     assert manager.separator is separator
+    _assert_put_back(separator, folders)
+
+
+def _assert_put_back(separator, folders):
+    """It writes to the cache again, in pieces of the normal length."""
     assert (separator.output_dir, separator.model_instance.output_dir) == (str(folders.cache), str(folders.cache))
     assert separator.chunk_duration == PIECE
 
@@ -179,5 +199,77 @@ def test_a_job_that_runs_while_the_film_waits_gets_the_separator_as_it_was(folde
     assert seen["path"] == str(folders.cache / "other_(Vocals).wav")
     assert os.path.getsize(seen["path"]) == 2 * PIECE
     assert _Separator.made[0].pieces == [PIECE, PIECE, PIECE, PIECE, LONG % PIECE]
+    assert _Separator.made[0].limits == [None] * 5, "a piece would be cut again"
     assert os.listdir(folders.cache) == ["other_(Vocals).wav"], "a piece of the film went to the cache after a pause"
     _assert_as_made(manager, folders)
+
+
+def test_a_film_that_is_cancelled_while_another_job_waits_leaves_that_job_alone(folders, film, tmp_path):
+    """Both are between two pieces, on one separator. The film ends there, and the other job goes on with its own folder."""
+    manager, other, seen = _manager("CUDA"), _file(tmp_path / "other.wav", 2 * PIECE), {}
+    other_waits, film_is_gone = threading.Event(), threading.Event()
+
+    def other_pauses():
+        if len(_Separator.made[0].pieces) == 2 and not other_waits.is_set():
+            other_waits.set()
+            seen["in time"] = film_is_gone.wait(timeout=20)
+
+    def other_job():
+        seen["path"] = manager.preprocess_audio(other, force=True, yield_cb=other_pauses)
+
+    thread = threading.Thread(target=other_job)
+
+    def cancelled_later():
+        if _Separator.made and _Separator.made[0].pieces:
+            thread.start()
+            assert other_waits.wait(timeout=20)
+            raise _Cancelled
+
+    with pytest.raises(_Cancelled):
+        manager.preprocess_audio(film, force=True, yield_cb=cancelled_later)
+    film_is_gone.set()
+    thread.join(timeout=20)
+    assert seen == {"in time": True, "path": str(folders.cache / "other_(Vocals).wav")}
+    assert os.path.getsize(seen["path"]) == 2 * PIECE
+    assert os.listdir(folders.cache) == ["other_(Vocals).wav"]
+    _assert_as_made(manager, folders)
+
+
+def test_a_full_cache_sends_the_same_separator_to_the_disk(folders, tmp_path, monkeypatch, caplog):
+    """By its size there was room for the film, but the finished vocals didn't fit any more: once more, with the vocals on disk."""
+    monkeypatch.setattr(_Separator, "full", (str(folders.cache),))
+    manager, film = _manager(), _file(tmp_path / "film.wav", 2 * PIECE)
+    assert manager.preprocess_audio(film, force=True) == str(folders.disk / "film_(Vocals).wav")
+    assert f"No space left on {folders.cache} " in caplog.text
+    assert _Separator.made[0].pieces == [PIECE] * 4
+    assert not os.listdir(folders.cache)
+    _assert_as_made(manager, folders)
+
+
+def test_with_every_folder_full_the_job_goes_on_and_the_separator_is_put_back(folders, film, tmp_path, monkeypatch):
+    """The film runs unseparated, and the short file after it is separated as always."""
+    monkeypatch.setattr(_Separator, "full", (str(folders.disk), str(folders.system)))
+    manager = _manager()
+    assert manager.preprocess_audio(film, force=True) == film
+    assert stems.take_isolation_skip().startswith("the disk is full")
+    _assert_as_made(manager, folders)
+    assert manager.preprocess_audio(_file(tmp_path / "short.wav", SHORT), force=True) == str(folders.cache / "short_(Vocals).wav")
+
+
+def test_the_cpu_goes_on_with_a_long_film_that_failed_on_the_card(folders, film, tmp_path):
+    """The CPU's separator goes to the disk and back the same way. Neither is kept, and the next job gets a new one on the card."""
+    manager = _manager("CUDA")
+
+    def the_card_fails_after_the_first_piece():
+        if _Separator.made and _Separator.made[0].pieces:
+            _Separator.made[0].fails = True
+
+    voice = manager.preprocess_audio(film, force=True, yield_cb=the_card_fails_after_the_first_piece)
+    assert voice == str(folders.disk / "film_(Vocals).wav")
+    card, cpu = _Separator.made
+    assert (card.pieces, cpu.pieces) == ([PIECE], [PIECE, PIECE, LONG % PIECE])
+    _assert_put_back(card, folders)
+    _assert_put_back(cpu, folders)
+    assert manager.separator is None
+    assert manager.preprocess_audio(_file(tmp_path / "short.wav", SHORT), force=True) == str(folders.cache / "short_(Vocals).wav")
+    assert manager.separator is _Separator.made[2]

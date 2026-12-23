@@ -304,8 +304,8 @@ class _Separator:
         self.patched = types.MethodType(lambda self: self, self)
 
 
-class _LongFilmManager:
-    """Makes a separator for the one job, as a film too long for the RAM folder does. The patch makes it refer to itself."""
+class _DroppingManager:
+    """Drops a separator with the job, as the CPU try after a failed card does with both. The patch makes it refer to itself."""
 
     def __init__(self, ending: str):
         self._ending = ending
@@ -324,9 +324,9 @@ class _LongFilmManager:
 
 
 @pytest.mark.parametrize("ending", ["finished", "failed", "cancelled"])
-def test_the_separator_of_a_long_film_is_gone_after_the_job(install_manager, ending):
-    """It held 2.3 GB on the card until the next film's first piece, so that one ran with three separators on it."""
-    manager = _LongFilmManager(ending)
+def test_a_dropped_separator_is_gone_after_the_job(install_manager, ending):
+    """One held 2.3 GB on the card until the next film's first piece."""
+    manager = _DroppingManager(ending)
     install_manager("u9", manager)
     gc.disable()  # an automatic collection would hide it
     try:
