@@ -88,7 +88,8 @@ def test_no_vocal_isolation_is_set_up_for_a_unit_that_cant_load(server, monkeypa
     assert (server.ran, set(made)) == (["GPU", "GPU"], {"GPU"})
 
 
-def test_a_unit_whose_worker_ended_and_cant_load_again_rests_too(server, monkeypatch):
+@pytest.mark.parametrize("error", [RuntimeError("CUDA failed with error out of memory"), OSError(12, "Cannot allocate memory")])
+def test_a_unit_whose_worker_ended_and_cant_load_again_rests_too(server, monkeypatch, error):
     """The pool still had the engine of the worker that was gone, so each job went there and got a 500."""
 
     class _Isolated:
@@ -103,7 +104,7 @@ def test_a_unit_whose_worker_ended_and_cant_load_again_rests_too(server, monkeyp
             """The card's memory may be gone by then."""
             server.loads.append(self.unit["id"])
             if self.unit["id"] in server.broken:
-                raise RuntimeError("CUDA failed with error out of memory")
+                raise error
 
         def transcribe(self, _path, **_call):
             """One line, from a unit that works."""

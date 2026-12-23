@@ -6,10 +6,16 @@ normalisation and the proxy's iterator contract are all genuinely exercised with
 loading multi-gigabyte weights.
 """
 
+import contextlib
+import os
+import resource
+import signal
+
 import pytest
 
 from modules.inference.engines import isolated_engine, worker_channel, worker_runtime
 from modules.inference.engines.base import InferenceInfo, SegmentWrapper
+from modules.inference.runtime import init_failures, model_manager
 from tests.inference.engines import worker_fixtures
 
 UNIT = {"id": "test:0", "type": "GPU", "name": "Test Accelerator"}
@@ -112,3 +118,32 @@ def test_worker_crash_is_survived_by_reloading_the_model(engine):
     segments, info = engine.transcribe("/tmp/audio.wav")
     assert info.language == "es"
     assert len(list(segments)) == 3
+
+
+@contextlib.contextmanager
+def _no_free_file_handle():
+    """The process can't open anything more, so it can't start another one either."""
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    resource.setrlimit(resource.RLIMIT_NOFILE, (3, hard))
+    try:
+        yield
+    finally:
+        resource.setrlimit(resource.RLIMIT_NOFILE, (soft, hard))
+
+
+def test_a_unit_whose_worker_was_killed_and_cant_start_again_leaves_the_pool(engine, monkeypatch):
+    """The kernel ended the worker, and the machine has no room for a new one. The unit was free again at once and took each job."""
+    monkeypatch.setattr(model_manager, "MODEL_POOL", {UNIT["id"]: engine})
+    monkeypatch.setattr(init_failures, "LAST_INIT_ERROR", {})
+    worker = engine._channel._state["process"]
+    os.kill(worker.pid, signal.SIGKILL)
+    worker.join(10)
+    assert worker.exitcode == -signal.SIGKILL
+
+    with _no_free_file_handle():
+        model_manager.bring_back(UNIT)
+    assert model_manager.MODEL_POOL == {}
+    assert "OSError: [Errno 24]" in init_failures.LAST_INIT_ERROR[UNIT["id"]]
+
+    engine.load_again_if_ended()  # with room again, the same engine works
+    assert len(list(engine.transcribe("/tmp/audio.wav")[0])) == 3
