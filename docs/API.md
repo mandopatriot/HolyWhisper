@@ -280,7 +280,7 @@ When the server can read your library itself, a client can ask for one part of a
 
 - **The times in the answer count from `start_ms`.** Add it to get the film's times.
 - **The answer says what was read.** The `X-Window` header has `{"start_ms": 60000, "end_ms": 180000, "audio_stream": 0, "file_size": 7340032}`, and a JSON answer has the same under `window`. Compare `end_ms` and `file_size` with yours to notice a shorter film or another file.
-- **The language isn't used to choose the track,** as it is for a whole film. Sound that starts late or has holes is filled with silence, so the times stay right.
+- **The language isn't used to choose the track,** as it is for a whole film. Sound that starts late or has holes is filled with silence, so the times stay right. The answer doesn't say where.
 - **Check first that the server can do it.** `GET /status` has `path_window` in `features`. An older server ignores `start_ms` and takes the whole film. All of this holds for `/detect-language` and `/detectlang` too.
 - **Temp space:** the part is cut into a WAV in the temp dir before its job waits for its turn, about 70 MB for two minutes of 5.1 sound. Four are cut at the same moment, but there is no limit on how many finished ones wait.
 
