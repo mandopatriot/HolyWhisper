@@ -236,10 +236,6 @@ INTEL_LOOP_REDECODE = os.environ.get("INTEL_LOOP_REDECODE", "true").strip().lowe
 #: clip (intel_hole_redecode). On by default; ``false`` turns it off.
 INTEL_HOLE_REDECODE = os.environ.get("INTEL_HOLE_REDECODE", "true").strip().lower() not in ("0", "false", "no", "off")
 
-#: Decode a window that ran ahead of the speech and wrote a scene twice again (intel_twice_redecode).
-#: On by default; ``false`` turns it off.
-INTEL_TWICE_REDECODE = os.environ.get("INTEL_TWICE_REDECODE", "true").strip().lower() not in ("0", "false", "no", "off")
-
 #: Decode FASTER-WHISPER's lowercase streams again as their own clip (fw_flat_redecode), with
 #: INTEL_FLAT_REDECODE's tests plus at most 20% added words. On by default; ``false`` turns it off.
 #: Measured in docs/TUNING.md ("Lowercase streams on FASTER-WHISPER").
