@@ -1,6 +1,7 @@
 """The speech detector's times reach the subtitle layout through /asr, from the engine's worker too, and nothing else shows them.
 
-So does the engine that answered: only FASTER-WHISPER's lines start earlier where its own rule made them late.
+So does the engine that answered: FASTER-WHISPER's lines start earlier where its own rule made them late, and INTEL-WHISPER's
+where a line starts after its first word.
 """
 
 import json
@@ -73,6 +74,14 @@ def test_only_a_faster_whisper_line_starts_where_it_was_heard(served, engine, st
     assert served.ask("srt").data.decode().splitlines()[1] == f"00:00:{start} --> 00:00:02,156"
 
 
+@pytest.mark.parametrize(("engine", "start"), [("INTEL-WHISPER", "01,000"), ("PARAKEET", "01,600")])
+def test_only_an_intel_line_goes_back_to_a_first_word_before_it(served, engine, start):
+    """The detector hears speech from the word at 1.0 s to the line's own start at 1.6 s. The JSON answer keeps that start."""
+    served.engine = engine
+    assert _first_start(served.ask("srt", more="&initial_prompt=late")) == start
+    assert served.ask("json", more="&initial_prompt=late").json()["segments"][0]["start"] == 1.6
+
+
 @pytest.mark.parametrize("engine", ENGINES)
 def test_the_times_stay_out_of_the_answer_and_the_history(served, engine):
     """The JSON answer and the kept task have the transcript and nothing of the scan."""
@@ -85,6 +94,7 @@ def test_the_times_stay_out_of_the_answer_and_the_history(served, engine):
     assert "speech_starts" not in kept
     assert "heard_start" not in kept
     assert "2.24" not in kept
+    assert "voiced" not in kept
 
 
 def _first_start(answer):

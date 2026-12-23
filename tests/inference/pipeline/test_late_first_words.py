@@ -45,7 +45,7 @@ def _decoded_by(engine, starts=None, seconds=SECONDS + 0.031):
     """This request's decode ran on ``engine``, and its scan heard ``starts``. The detector fills its last step up."""
     speech_starts.begin(engine)
     if starts is not None:
-        speech_starts.note((seconds, starts))
+        speech_starts.note((seconds, starts, []))
 
 
 def _srt(answer):
@@ -79,6 +79,15 @@ def test_the_line_before_stays_up_as_long():
     """ "Uh" was heard at 98.836 s, and the line before stays until 99.052 s, so the start goes back to the gap after that."""
     _decoded_by(engine_registry.ENGINE_FASTER_WHISPER, STARTS)
     assert _times(_answer(BEFORE, LATE)) == ["00:01:37,890 --> 00:01:39,052", "00:01:39,135 --> 00:01:41,099"]
+
+
+def test_the_setting_switches_it_off(monkeypatch):
+    """The line starts at its first word again, and the answer is handed on as it is."""
+    _decoded_by(engine_registry.ENGINE_FASTER_WHISPER, STARTS)
+    monkeypatch.setattr(config_subtitles, "SUBTITLE_REPAIR_LATE_STARTS", False)
+    answer = _answer(BEFORE, LATE)
+    assert late_first_words.for_layout(answer) is answer
+    assert _times(answer)[1].startswith("00:01:39,810")
 
 
 def test_the_answer_itself_keeps_its_times():

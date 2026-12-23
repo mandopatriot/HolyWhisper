@@ -67,6 +67,10 @@ SUBTITLE_MIN_GAP = config_paths.float_env("SUBTITLE_MIN_GAP", 0.084, minimum=0.0
 #: moved starts after a pause early, so this was off.
 SUBTITLE_LAYOUT_WORDS = _layout_words(os.environ.get("SUBTITLE_LAYOUT_WORDS", "auto"))
 
+#: Start a line that its engine timed late where the speech detector heard the voice (``pipeline/late_first_words.py``).
+#: Only the lines the server lays out itself, on FASTER-WHISPER and INTEL-WHISPER, and only with word timings.
+SUBTITLE_REPAIR_LATE_STARTS = config_paths.bool_env("SUBTITLE_REPAIR_LATE_STARTS", True)
+
 #: The names ``SUBTITLE_READABILITY`` takes, each one rule of the default layout:
 #: ``pauses`` keeps a cue up over a pause of at most 0.5 s before the next one;
 #: ``hold`` holds a short cue a fifth past ``SUBTITLE_MIN_DURATION``, and every cue 0.3 s past its last word, where there is room;
