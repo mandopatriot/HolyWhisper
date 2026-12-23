@@ -502,8 +502,9 @@ class PreprocessingManager:
         _run_optional_yield_impl(yield_cb)
         sep = self._init_separator()
         stems, effective_sep = self._run_isolation_pipeline(sep, audio_path, yield_cb=yield_cb)
-        _run_optional_yield_impl(yield_cb)
-        return self._resolve_isolation_output_path(stems, effective_sep, audio_path)
+        voice = self._resolve_isolation_output_path(stems, effective_sep, audio_path)
+        _run_optional_yield_impl(yield_cb)  # after the voice is on the job's list, so a cancelled job doesn't leave it behind
+        return voice
 
     def preprocess_audio(self, audio_path, force=False, yield_cb=None, stage=_DEFAULT_STAGE):
         """Perform vocal isolation on a file using the unit's separator.
