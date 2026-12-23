@@ -68,6 +68,7 @@ services:
       - API_KEY=${API_KEY:-}
       - WHISPER_API_KEY=${WHISPER_API_KEY:-}  # older name for API_KEY, used when API_KEY is empty
       - ADMIN_API_KEY=${ADMIN_API_KEY:-}
+      - TRUSTED_HOSTS=${TRUSTED_HOSTS:-}  # this server's domain name, if the dashboard answers 403 and asks for it
       # --- [SSD WRITE PROTECTION] ---
       - WHISPER_TEMP_DIR=/tmp/whisper
 
@@ -472,7 +473,7 @@ The service is highly tunable via environment variables in `docker-compose.yml`.
 | **Security & Access Control** | | |
 | `API_KEY` / `WHISPER_API_KEY` | *(empty)* | Optional API key to authenticate transcription, language-ID, and telemetry API routes, and everything `ADMIN_API_KEY` covers when that one isn't set. Leave it empty when Bazarr uses the server, since Bazarr can't send a key. |
 | `ADMIN_API_KEY` | *(empty)* | Distinct admin API key for task history and detail, `/system/settings`, log downloads, and the clearing routes. With it set, `API_KEY` doesn't open them. |
-| `TRUSTED_HOSTS` | *(empty)* | Comma-separated host names of this server, such as `whisper.example.org`, whole names without a port and without wildcards. Needed when no key is set and the dashboard is opened by a real domain name over plain http. See [API.md](API.md#requests-from-web-pages-trusted_hosts). |
+| `TRUSTED_HOSTS` | *(empty)* | Comma-separated host names of this server, such as `whisper.example.org`, whole names without a port and without wildcards. Needed when a page is opened by a real domain name over plain http: without any key for the dashboard's history and settings, and without `API_KEY` for jobs started from a page, such as `/docs`. See [API.md](API.md#requests-from-web-pages-trusted_hosts). |
 | `CORS_ORIGINS` | *(empty)* | Comma-separated list of allowed CORS origins (e.g. `http://localhost:3000`). Without a key, these pages may also start jobs and use the settings. |
 | `CORS_ALLOW_ALL` | `false` | Enables wildcard CORS (`*`). Defaults to `false` for cross-origin security. |
 
@@ -586,6 +587,7 @@ services:
       # Set ADMIN_API_KEY in .env. API_KEY only if every client can send a key (Bazarr can't).
       - API_KEY=${API_KEY:-}
       - ADMIN_API_KEY=${ADMIN_API_KEY:-}
+      - TRUSTED_HOSTS=${TRUSTED_HOSTS:-}  # this server's domain name, if the dashboard answers 403 and asks for it
  
       # --- [ENGINE CONFIGURATION] ---
       # Hardware Target: AUTO (Automated detection), CUDA (NVIDIA), GPU (Intel GPU), NPU (Intel NPU), CPU

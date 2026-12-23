@@ -16,9 +16,9 @@ logger = logging.getLogger(__name__)
 
 
 def _is_wildcard_cors_enabled() -> bool:
+    """CORS_ALLOW_ALL, or a ``*`` anywhere in CORS_ORIGINS: Starlette opens CORS to everyone for one among other entries too."""
     allow_all = os.environ.get("CORS_ALLOW_ALL", "false").strip().lower() in ("true", "1", "yes")
-    cors_env = os.environ.get("CORS_ORIGINS", os.environ.get("CORS_ALLOWED_ORIGINS", "")).strip()
-    return allow_all or cors_env == "*"
+    return allow_all or "*" in _listed_cors_origins()
 
 
 def _listed_cors_origins() -> list[str]:
@@ -125,11 +125,14 @@ MISSING_ADMIN_KEY_WARNING = (
 def log_unauthenticated_exposure_warning() -> None:
     """Warn at startup about the routes that no key guards, naming the key to set."""
     web_pages.log_unusable_hosts()
-    if not get_api_key():
-        logger.warning(MISSING_API_KEY_WARNING)
-    if not get_api_key() and not get_admin_api_key():
-        logger.warning(MISSING_ADMIN_KEY_WARNING)
-        web_pages.log_names()
+    if get_api_key():
+        return
+    logger.warning(MISSING_API_KEY_WARNING)
+    if get_admin_api_key():
+        web_pages.log_names("API_KEY", "web pages such as /docs can start jobs")
+        return
+    logger.warning(MISSING_ADMIN_KEY_WARNING)
+    web_pages.log_names("ADMIN_API_KEY", "the dashboard's history and settings work")
 
 
 API_KEY_PROTECTED_PATHS = frozenset(

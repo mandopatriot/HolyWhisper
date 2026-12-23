@@ -471,14 +471,14 @@ Letters, digits and plain punctuation are safest in a key, because some clients 
 
 Where no key protects a route, the server looks at the page a request comes from, which browsers name in `Origin` or `Referer`:
 
-- **New jobs** (`POST` to `/asr`, `/v1/audio/*`, `/detect-language`, `/detectlang`): a request that names a page needs one of the server's own pages. Programs such as Bazarr and the HolyArrs plugin name none, and need no setting. With wildcard CORS any page may start jobs.
+- **New jobs** (`POST` to `/asr`, `/v1/audio/*`, `/detect-language`, `/detectlang`): a request that names a page needs one of the server's own pages. Programs such as Bazarr and the HolyArrs plugin name none, and need no setting. With wildcard CORS (`CORS_ALLOW_ALL=true`, or a `*` in `CORS_ORIGINS`) any page may start jobs.
 - **Everything listed for `ADMIN_API_KEY`**: the request has to name a page, and it has to be one of the server's own.
 
 A page is the server's own when one of these is true. Anything else gets a `403` that names the setting to change.
 
 - It was opened at the address the request goes to, by an IP address, a name without a dot (`nas`), or a name ending in `.local`, `.lan`, `.home`, `.internal`, `.localdomain`, `.localhost`, `.home.arpa` or `.fritz.box`.
-- It was opened at that address by https.
-- `TRUSTED_HOSTS` lists its name, for example `TRUSTED_HOSTS=whisper.example.org`. That's needed for a real domain name over plain http, and behind a proxy that doesn't pass the name on. Write whole names with commas between them. An entry with a `*`, a port or `http://` is left out, and the log says so at startup.
+- It was opened at that address by https, and the request came by https too. The server takes the browser's word for that (`Sec-Fetch-Site: same-origin`) or the proxy's (`X-Forwarded-Proto: https`). A browser from before 2023 behind a proxy that sends neither needs `TRUSTED_HOSTS`.
+- `TRUSTED_HOSTS` lists its name, for example `TRUSTED_HOSTS=whisper.example.org`. That's needed for a real domain name over plain http, and behind a proxy that doesn't pass on the name the page was opened at, or its port when that isn't the usual one (nginx with a bare `proxy_pass` passes on neither, see [SETUP.md](SETUP.md)). Write whole names with commas between them. An entry with a `*`, a port or `http://` is left out, and the log says so at startup.
 - `CORS_ORIGINS` lists its address.
 
 ---

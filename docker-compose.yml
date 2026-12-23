@@ -113,8 +113,8 @@ services:
       # Older name for API_KEY, used when API_KEY is empty (security.get_api_key).
       - WHISPER_API_KEY=${WHISPER_API_KEY:-}
       - ADMIN_API_KEY=${ADMIN_API_KEY:-}
-      # The names you open the dashboard by, when that is a real domain name over plain http and no
-      # key is set: whisper.example.org. IP addresses, container names and .lan or .local need nothing.
+      # The names you open this server's pages by, when that is a real domain name over plain http and API_KEY
+      # isn't set: whisper.example.org. IP addresses, container names and .lan or .local need nothing.
       - TRUSTED_HOSTS=${TRUSTED_HOSTS:-}
 
       # --- [ENGINE CONFIGURATION] ---

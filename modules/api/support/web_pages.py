@@ -3,6 +3,10 @@
 A browser says in Origin or Referer which page a request comes from. A program such as Bazarr sends neither and isn't
 asked. A page is ours when TRUSTED_HOSTS or CORS_ORIGINS lists it, or when it was opened at this server's own address,
 by https or by a name that belongs to a home network.
+
+The page's https isn't enough. A stranger's page can come by https from the stranger's own server, whose name then
+leads here (DNS rebinding), and what it asks for here comes by plain http. A browser says ``Sec-Fetch-Site: same-origin``
+only when the request went by https too, and a proxy says ``X-Forwarded-Proto: https``. No page can write either.
 """
 
 import functools
@@ -79,16 +83,22 @@ def _is_own_address(page: _Address, host: str) -> bool:
     return page.scheme in _DEFAULT_PORTS and page == _address(f"{page.scheme}://{host}")
 
 
-def _is_our_name(page: _Address, cors_origins: list[str]) -> bool:
+def _by_https(page: _Address, request: Request) -> bool:
+    """Whether the page was opened by https and the request itself went by https too, up to the proxy at least."""
+    first_proxy = request.headers.get("x-forwarded-proto", "").split(",")[0].strip().lower()
+    return page.scheme == "https" and (first_proxy == "https" or request.headers.get("sec-fetch-site") == "same-origin")
+
+
+def _is_our_name(page: _Address, cors_origins: list[str], by_https: bool) -> bool:
     """For a page at our own address. A browser has checked the certificate of a name it opened by https."""
-    if page.scheme == "https" or is_home_name(page.name):
+    if by_https or is_home_name(page.name):
         return True
     return page.name in {listed.name for listed in map(_address, cors_origins) if listed}
 
 
 def _shown(text: str) -> str:
     """A name from a header, fit for an answer and a log line."""
-    return re.sub(r"[^A-Za-z0-9.\-:\[\]/]", "", text)[:100]
+    return re.sub(r"[^A-Za-z0-9._\-:\[\]/]", "", text)[:100]
 
 
 def _refusal_without_a_page(request: Request, page_required: bool) -> Optional[str]:
@@ -109,16 +119,16 @@ def _other_page(name: str, address: str) -> str:
     )
 
 
-def _refusal_of_page(source: str, host: str, cors_origins: list[str], key: str) -> Optional[str]:
+def _refusal_of_page(source: str, request: Request, cors_origins: list[str], key: str) -> Optional[str]:
     page = _address(source)
     if not page:
         return _NO_ADDRESS
     name = _shown(page.name.removesuffix("."))
     if _is_listed(page, cors_origins):
         return None
-    if not _is_own_address(page, host):
+    if not _is_own_address(page, request.headers.get("host", "").strip()):
         return _other_page(name, _shown("/".join(source.split("/")[:3])))
-    return None if _is_our_name(page, cors_origins) else _unknown_name(name, key)
+    return None if _is_our_name(page, cors_origins, _by_https(page, request)) else _unknown_name(name, key)
 
 
 @functools.lru_cache(maxsize=256)
@@ -134,7 +144,7 @@ def refusal(request: Request, cors_origins: list[str], page_required: bool = Fal
     """
     source = request.headers.get("origin", "").strip() or request.headers.get("referer", "").strip()
     if source:
-        text = _refusal_of_page(source, request.headers.get("host", "").strip(), cors_origins, key)
+        text = _refusal_of_page(source, request, cors_origins, key)
     else:
         text = _refusal_without_a_page(request, page_required)
     if text:
@@ -142,12 +152,14 @@ def refusal(request: Request, cors_origins: list[str], page_required: bool = Fal
     return text
 
 
-def log_names() -> None:
-    """Say at startup which names the dashboard works under without a key."""
+def log_names(key: str, what: str) -> None:
+    """Say at startup under which names ``what`` works without ``key``."""
     names = ", ".join(filter(_is_whole_name, _host_entries())) or "none"
     logger.info(
-        "[Security] Without ADMIN_API_KEY, the dashboard's history and settings work when it is opened by https, by an IP address, "
-        "by a name without a dot or by a name ending in %s. Any other name has to be in TRUSTED_HOSTS, which now has: %s.",
+        "[Security] Without %s, %s when opened by https, by an IP address, by a name without a dot or by a name ending in %s. "
+        "Any other name has to be in TRUSTED_HOSTS, which now has: %s.",
+        key,
+        what,
         ", ".join(HOME_ENDINGS),
         names,
     )
