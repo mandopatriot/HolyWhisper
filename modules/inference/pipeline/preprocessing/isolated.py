@@ -5,8 +5,8 @@ rest of the app -- ``preprocess_audio``, ``offload``, ``unload_model``, the ``se
 probe used by telemetry and metrics, and the unit/device properties -- so the runtime
 cannot tell the difference while UVR actually runs in its own process.
 
-Channels are keyed by **device type**, not unit: all CUDA units share one worker, all
-Intel units another. That keeps the resident UVR model count identical to the in-process
+Channels are keyed by **device type**, not unit: all Intel units share one worker. Only a
+second NVIDIA card has one of its own (``worker_runtime.worker_name``). That keeps the resident UVR model count identical to the in-process
 design while letting different vendors' execution providers live in different processes,
 which is the whole point -- an OpenVINO GPU context and a CUDA context cannot coexist in
 one interpreter, and neither can ROCm-torch and CUDA-torch.
@@ -114,7 +114,7 @@ class IsolatedPreprocessor:
         self._unit = assigned_unit
         self._device_id = assigned_unit["id"] if assigned_unit else "CPU"
         self._device_type = assigned_unit["type"] if assigned_unit else "CPU"
-        self._channel = channel_for(self._device_type)
+        self._channel = channel_for(worker_runtime.worker_name(self._device_type, assigned_unit or {}))
         self._handle: Optional[str] = None
         #: Snapshot of the worker's model state; see the `separator` property for why
         #: this is cached rather than fetched on demand.
@@ -202,7 +202,7 @@ class IsolatedPreprocessor:
     def _ensure_loaded(self) -> str:
         """Create the worker-side manager, reloading transparently after a crash."""
         unit = self._unit or {"id": self._device_id, "type": self._device_type, "name": self._device_id}
-        self._handle = self._channel.call("load", unit=unit, env=self._worker_env())
+        self._handle = self._channel.call("load", **worker_runtime.on_own_card(unit, self._worker_env()))
         return self._handle
 
     def preprocess_audio(self, audio_path, force=False, yield_cb=None, stage="Vocal Separation"):

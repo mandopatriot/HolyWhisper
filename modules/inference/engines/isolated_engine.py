@@ -4,11 +4,11 @@
 transcription pipeline treat it exactly like an in-process engine while the model
 actually lives in a worker owned by :mod:`worker_channel`.
 
-Channels are keyed by *engine type*, not hardware unit: one CUDA worker holds every CUDA
-unit's model, one Intel worker holds every Intel unit's. That keeps the resident-model
-count identical to the in-process design -- isolation moves the models, it does not
-copy them -- while still letting mutually exclusive runtimes (CUDA vs OpenVINO, CUDA
-torch vs ROCm torch) coexist in one deployment.
+Channels are keyed by *engine type*, not hardware unit: one Intel worker holds every Intel
+unit's model. Only a second NVIDIA card has a worker of its own (``worker_runtime.worker_name``).
+That keeps the resident-model count identical to the in-process design -- isolation moves
+the models, it does not copy them -- while still letting mutually exclusive runtimes (CUDA
+vs OpenVINO, CUDA torch vs ROCm torch) coexist in one deployment.
 """
 
 import importlib
@@ -104,7 +104,7 @@ class IsolatedEngine(BaseASREngine):
         # Through importlib for the reason _worker_env gives: a module-level import of
         # modules.core here closes an import cycle at load.
         registry = importlib.import_module("modules.core.engine_registry")
-        worker_key = registry.worker_key(engine_type, unit.get("type", ""))
+        worker_key = worker_runtime.worker_name(registry.worker_key(engine_type, unit.get("type", "")), unit)
         self._channel = channel_for(worker_key)
         self._recycle = worker_recycle.policy_for(worker_key, engine_type)
         self.handle, self._generation = self._load()
@@ -160,8 +160,7 @@ class IsolatedEngine(BaseASREngine):
             "load_model",
             engine_type=self.engine_type,
             model_id=self.model_id,
-            unit=self.unit,
-            env=self._worker_env(),
+            **worker_runtime.on_own_card(self.unit, self._worker_env()),
         )
 
     def _ensure_loaded(self) -> None:
