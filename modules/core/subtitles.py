@@ -8,12 +8,15 @@ SUNG_MARK = subtitle_layout.SUNG_MARK
 
 
 def wrap_text(text, max_line_width, max_line_count=None):
-    """Wraps text to max_line_width characters per line, up to max_line_count lines."""
+    """Wraps text to max_line_width characters per line, up to max_line_count lines.
+
+    A text with characters of a language written without spaces keeps all its lines: the lines past the count would be lost.
+    """
     if not text or not max_line_width:
         return text
 
     lines = subtitle_layout.wrap_lines(_wrap_tokens(text, max_line_width), max_line_width, len)
-    return "\n".join(_truncate_wrapped_lines(lines, max_line_count))
+    return "\n".join(_truncate_wrapped_lines(lines, None if unspaced_text.applies(text) else max_line_count))
 
 
 def _wrap_tokens(text: str, max_line_width: int) -> list[str]:
