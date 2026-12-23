@@ -92,8 +92,13 @@ def wrong(path: Path, brought: dict[str, dict[Version, str]]) -> str:
     actual = digest_of(path)
     if actual in wanted.values():
         return ""
-    older = [f"{name} {version}" for name, versions in brought.items() for version, digest in versions.items() if digest == actual]
+    older = _with_digest(brought, actual)
     return f"comes from {older[0]}, not from {', '.join(wanted)}" if older else f"matches no package that brings it ({', '.join(wanted)})"
+
+
+def _with_digest(brought: dict[str, dict[Version, str]], digest: str) -> list[str]:
+    """The packages, with their versions, that bring the file with this checksum."""
+    return [f"{name} {version}" for name, versions in brought.items() for version, theirs in versions.items() if theirs == digest]
 
 
 def check(site: Path, removed: tuple[str, ...], changed: set[str], result: Result) -> None:
@@ -104,11 +109,21 @@ def check(site: Path, removed: tuple[str, ...], changed: set[str], result: Resul
             _missing(path, removed, result)
             continue
         result.checked += 1
-        if any(len(set(versions.values())) > 1 for versions in brought.values()):
+        if _in_two_versions(brought):
             result.twice.append(path)
-        reason = "" if path in changed else wrong(file, brought)
-        if reason:
-            result.errors.append(f"{path}: {reason}")
+        if path not in changed:
+            _compare(path, file, brought, result)
+
+
+def _compare(path: str, file: Path, brought: dict[str, dict[Version, str]], result: Result) -> None:
+    reason = wrong(file, brought)
+    if reason:
+        result.errors.append(f"{path}: {reason}")
+
+
+def _in_two_versions(brought: dict[str, dict[Version, str]]) -> bool:
+    """Whether two versions of one package bring the file with different contents."""
+    return any(len(set(versions.values())) > 1 for versions in brought.values())
 
 
 def _missing(path: str, removed: tuple[str, ...], result: Result) -> None:
@@ -124,7 +139,7 @@ def default_sites() -> list[Path]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Check the folders and report. 1 when a file is wrong or missing, or when there was nothing to check."""
+    """Check the folders and report, with :func:`_report`'s exit code."""
     parser = argparse.ArgumentParser(description="Compare installed package files with their packages' checksums.")
     parser.add_argument("sites", nargs="*", type=Path, metavar="SITE")
     parser.add_argument("--removed", action="append", default=[], metavar="DIR")
@@ -133,6 +148,11 @@ def main(argv: list[str] | None = None) -> int:
     result, removed = Result(), tuple(f"{folder}/" for folder in args.removed)
     for site in args.sites or default_sites():
         check(site, removed, set(args.changed), result)
+    return _report(result)
+
+
+def _report(result: Result) -> int:
+    """Print what was found. 1 when a file is wrong or missing, or when there was nothing to check."""
     for error in result.errors:
         print(f"verify_package_files: {error}", file=sys.stderr)
     print(
