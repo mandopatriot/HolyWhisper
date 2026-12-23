@@ -172,12 +172,12 @@ def _is_next_piece(first: dict, second: dict) -> bool:
 def _as_one(first: dict, second: dict, max_line_width: int, max_lines: int) -> dict | None:
     """The two broken into lines as one text, or ``None`` if it's too long for a cue."""
     joined = _joined(first, second, max_line_width)
-    words = joined["text"].split()
+    tokens = first[_TOKENS] + second[_TOKENS]  # not chained: a space between two pieces of one text stays
     max_line_width = _width_for(joined, max_line_width)
     too_long = joined[LAST_WORD_END] - start_of(joined) > config_subtitles.SUBTITLE_MAX_DURATION
-    if too_long or not _fits(words, max_line_width, max_lines):
+    if too_long or not _fits(tokens, max_line_width, max_lines):
         return None
-    return {**joined, "text": _format_lines(words, max_line_width, max_lines)}
+    return {**joined, **_text_of(tokens, max_line_width, max_lines)}
 
 
 def _can_merge(first: dict, second: dict, max_line_width: int) -> bool:
@@ -304,7 +304,10 @@ def _mark_going_on(cues: list[dict], chunks: list[tuple[int, int]], tokens: list
 
 
 def _small_ones(chunks: list[tuple[int, int]], word_times) -> list[bool]:
-    """Whether each chunk is one or two words, or said in under ``SUBTITLE_MIN_DURATION``. Empty without a long pause in the segment."""
+    """Whether each chunk is one or two words, or said in under ``SUBTITLE_MIN_DURATION``. Empty without a long pause in the segment.
+
+    In a text without spaces a word is what stands between two possible breaks, in Japanese one to three characters as a rule.
+    """
     if not _has_long_pause(word_times):
         return []
     shortest = config_subtitles.SUBTITLE_MIN_DURATION
