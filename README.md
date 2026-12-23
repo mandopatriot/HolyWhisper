@@ -13,6 +13,14 @@ OpenAI `/v1/audio/transcriptions` API.
 HolyWhisper builds on [Whisper Pro ASR](https://github.com/ventura8/Whisper-Pro-ASR) by
 Sergiu Alexandrescu, and the full history of both is kept here.
 
+<p>
+<a href="docs/assets/dashboard-active.png"><img src="docs/assets/dashboard-active.png" width="32%" alt="The dashboard with a film being transcribed: its progress, its speed, the time left and the graphics card it runs on"></a>
+<a href="docs/assets/dashboard-history.png"><img src="docs/assets/dashboard-history.png" width="32%" alt="The history: finished jobs with their length, the time they took and their subtitles to download"></a>
+<a href="docs/assets/dashboard-charts.png"><img src="docs/assets/dashboard-charts.png" width="32%" alt="The charts: the processor's load over the last ten minutes"></a>
+</p>
+
+A running job, the history and the charts. Click one to see it full size.
+
 ## Highlights
 
 - **Subtitles timed from the words.** Each cue starts on its first spoken word, and long lines
@@ -97,6 +105,8 @@ isolation is off there, and `ENABLE_VOCAL_SEPARATION=true` turns it on.
 **Unraid.** Don't run the command above in its terminal, where you're root.
 [These fields](docs/SETUP.md#unraid) go into **Add Container**.
 
+The dashboard is at `http://<server's IP>:9000`.
+
 **Keys.** Always set `ADMIN_API_KEY`. Without it, any client on your network can get at the settings, the
 logs and the task history with its live text. To see them on the dashboard, type the key into its
 Settings. `API_KEY` would also guard transcription, but neither Bazarr's Whisper provider nor the Whisper
@@ -106,7 +116,7 @@ your own network, never forwarded from the internet. OpenAI-style clients that s
 ### Connect Bazarr
 
 1. Under **Settings > Providers**, add **Whisper** with the endpoint `http://<server's IP>:9000`.
-   `127.0.0.1` doesn't work when Bazarr runs in a container.
+   `127.0.0.1` usually doesn't work when Bazarr runs in a container.
 2. Set **Transcription/translation timeout in seconds** to `54000`, because the time in the queue counts
    too. **Test Connection** then shows HolyWhisper's version.
 3. A Whisper subtitle's score is below Bazarr's default minimum, so Bazarr never fetches one by itself.
@@ -128,8 +138,8 @@ your own network, never forwarded from the internet. OpenAI-style clients that s
 | Older Intel iGPU, such as the UHD 630 | `cpu` | CPU | The `intel` image's driver doesn't support it |
 | Intel NPU | `intel` | CPU; the NPU runs vocal isolation | Not yet tested on HolyWhisper |
 | No GPU | `cpu` | CPU, large-v3-turbo | **Yes** |
-| NVIDIA GPU, GTX 16, RTX 20 or newer ([older ones](docs/REFERENCE.md#prerequisites)) | `nvidia` | GPU (CUDA) | Not yet tested on HolyWhisper |
-| NVIDIA GPU and Intel iGPU | `nvidia-intel` | either GPU | Not yet tested on HolyWhisper |
+| NVIDIA GPU, GTX 16, RTX 20 or newer ([older ones](docs/REFERENCE.md#prerequisites)) | `nvidia` | GPU (CUDA), large-v3 | **Yes**, RTX 5080 |
+| NVIDIA GPU and Intel iGPU | `nvidia-intel` | either GPU | Not yet tested on HolyWhisper. Its CUDA part is built like the one in `nvidia` |
 | AMD GPU | `cpu` | CPU | AMD GPUs aren't supported for now |
 
 Each tag above follows releases, so it moves to a new release's image when one comes out. `ghcr.io/mandopatriot/holywhisper:2.1.0-intel` and the like pin one release. `:latest` is the latest release's `full` image, with every engine in one and the largest download. Builds of `main` between releases are `main-intel` and the like.
