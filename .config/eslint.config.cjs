@@ -33,6 +33,7 @@ module.exports = [
         persistDashboardApiKeys: "readonly",
         loadDashboardApiKeys: "readonly",
         escapeHtml: "readonly",
+        isolationTag: "readonly",
         downloadSrt: "readonly",
         downloadSrtById: "readonly",
         formatDur: "readonly",
