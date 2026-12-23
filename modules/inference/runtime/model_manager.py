@@ -205,6 +205,18 @@ def init_unit(unit):
             init_failures.record_init_failure(engine_type, unit, e)
 
 
+def bring_back(unit):
+    """Load the unit's engine again when its worker ended since. If it can't, the pool drops it, as after a failed first load."""
+    engine = MODEL_POOL[unit["id"]]
+    if getattr(type(engine), "IS_ISOLATED_ENGINE", False) is not True:
+        return
+    try:
+        engine.load_again_if_ended()
+    except RuntimeError as e:
+        MODEL_POOL.pop(unit["id"], None)
+        init_failures.record_init_failure(engine.engine_type, unit, e)
+
+
 @sung_lines.early_tags()
 def run_transcription(
     audio_path,
