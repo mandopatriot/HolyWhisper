@@ -153,6 +153,7 @@ Write switches as `true` or `false`. An empty value turns most of them off, even
 | `SUBTITLE_MIN_DURATION` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `SUBTITLE_MIN_GAP` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `SUBTITLE_READABILITY` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `SUBTITLE_REPAIR_LATE_STARTS` | `true` | Some lines are timed late by the engine. This starts them where the speech detector heard the voice, at most 1.5 s earlier. It covers both `FASTER-WHISPER` and `INTEL-WHISPER`, where the server lays the subtitle out from word timings. JSON answers don't change. |
 | `TRANSLATE_WITH_LARGE_V3` | `true` | A translate request on a unit running large-v3-turbo, which can't translate, runs on large-v3 instead: the unit's engine is swapped for the request and back afterwards, and large-v3's weights are fetched once, pinned. `false` refuses such requests with HTTP 400. |
 
 ## Sung lines

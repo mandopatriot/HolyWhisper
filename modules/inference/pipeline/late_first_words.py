@@ -16,7 +16,7 @@ from bisect import bisect_left
 from collections.abc import Sequence
 from typing import Any
 
-from modules.core import engine_registry
+from modules.core import config_subtitles, engine_registry
 from modules.core.subtitle_layout import HEARD_START
 from modules.core.subtitle_times import span
 from modules.inference.pipeline import intel_first_words, speech_starts
@@ -35,7 +35,7 @@ _SAME_LENGTH_SEC = 0.1
 
 def for_layout(result: dict[str, Any]) -> dict[str, Any]:
     """``result``, or a copy of it with the late starts of FASTER-WHISPER or INTEL-WHISPER corrected for the subtitle layout."""
-    correct = _CORRECTIONS.get(speech_starts.engine())
+    correct = _CORRECTIONS.get(speech_starts.engine()) if config_subtitles.SUBTITLE_REPAIR_LATE_STARTS else None
     starts, voiced = _heard_in_all_of(result)
     if correct is None or not (starts or voiced):
         return result
