@@ -221,9 +221,12 @@ class IsolatedPreprocessor:
 
     def _ensure_loaded(self) -> str:
         """Create the worker-side manager, reloading transparently after a crash."""
-        unit = self._unit or {"id": self._device_id, "type": self._device_type, "name": self._device_id}
-        self._handle = self._channel.call("load", **worker_runtime.on_own_card(unit, self._worker_env()))
+        self._handle = self._channel.call("load", **self._load_request())
         return self._handle
+
+    def _load_request(self) -> dict[str, Any]:
+        unit = self._unit or {"id": self._device_id, "type": self._device_type, "name": self._device_id}
+        return worker_runtime.on_own_card(unit, self._worker_env())
 
     def preprocess_audio(self, audio_path, force=False, yield_cb=None, stage="Vocal Separation"):
         """Separate vocals in the worker, retrying once if the worker dies, and giving ``audio_path`` back if that one dies too.
@@ -272,6 +275,7 @@ class IsolatedPreprocessor:
         result_path = audio_path
         job_dir = job_temp.task_dir(config.PERSISTENT_DIR)  # the worker has no task of its own to name one by
         request = {"handle": handle, "audio_path": audio_path, "force": force, "stage": stage, "job_dir": job_dir}
+        request["load"] = self._load_request()  # another unit's job can lose the worker that loaded it before this one's turn
         stream = _without_leftovers(self._channel.stream("separate", **request))
         try:
             for event in stream:

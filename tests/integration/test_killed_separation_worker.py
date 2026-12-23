@@ -197,6 +197,22 @@ def test_no_copy_of_the_film_stays_behind(separator, monkeypatch, tmp_path, kill
     assert (copies, list(temp.glob("*.wav"))) == ([1] * kills, [])
 
 
+def test_a_job_of_another_unit_goes_on_after_the_worker_was_killed(separator, monkeypatch, tmp_path):
+    """Units of one kind share a worker. This job's separator was in the one that another job lost before this one's turn."""
+    film, load = tmp_path / "film.wav", vars(isolated.IsolatedPreprocessor)["_ensure_loaded"]
+    film.write_bytes(b"RIFF")
+
+    def _loads_and_waits(manager):
+        handle = load(manager)
+        for worker in _workers():
+            _kill(worker)
+        assert poll_until(lambda: not _workers())
+        return handle
+
+    monkeypatch.setattr(isolated.IsolatedPreprocessor, "_ensure_loaded", _loads_and_waits)
+    assert os.path.basename(separator.manager.preprocess_audio(str(film), force=True)) == "stem_(Vocals).wav"
+
+
 def test_an_error_from_the_second_worker_is_still_raised(separator, monkeypatch):
     """The worker is alive and says what's wrong, so this is no killed one."""
     errors = iter([worker_channel.WorkerError("killed"), worker_channel.WorkerReportedError("KeyError: 'x'")])

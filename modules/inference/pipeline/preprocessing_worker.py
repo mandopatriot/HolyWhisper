@@ -163,17 +163,24 @@ def remove_intermediates(tracked: list, keep: tuple) -> None:
 
 
 def _separate(
-    handle: str, audio_path: str, force: bool = False, stage: str = "Vocal Separation", job_dir: Optional[str] = None
+    handle: str,
+    audio_path: str,
+    force: bool = False,
+    stage: str = "Vocal Separation",
+    job_dir: Optional[str] = None,
+    *,
+    load: Optional[dict[str, Any]] = None,
 ) -> Iterator[dict[str, Any]]:
     """Run separation on a thread, heartbeating so cancellation still works.
 
     ``job_dir`` is the request's own folder on persistent storage, removed with its task (job_temp).
+    ``load`` is what _load takes, for a worker that has started since the request loaded ``handle``.
 
     Yields ``tick`` while the thread runs and finally ``result`` with the output path.
     Closing the generator (which the runtime does on cancel) sets the abort flag and
     joins the thread, so a cancelled request does not leave UVR running on the device.
     """
-    manager = _get(handle)
+    manager = _get(_load(**load) if load else handle)
     abort = threading.Event()
     outcome: dict[str, Any] = {}
     relay = ProgressRelay()
