@@ -111,9 +111,14 @@ def test_jobs_that_wait_for_a_real_unit_take_it_in_this_order(monkeypatch):
     assert order == ["short 1", "short 2", "short 3", "film", "short 4"]
 
 
-@pytest.mark.parametrize(("value", "mode", "warns"), [("Off", "off", False), ("", "queue", False), ("interrupt", "queue", True)])
+@pytest.mark.parametrize(
+    ("value", "mode", "warns"),
+    [("queue", "queue", False), ("Off", "off", False), ("", "queue", False), ("interrupt", "queue", True)]
+    + [(word, "off", False) for word in ("false", "False", "0", "no")]
+    + [(word, "queue", False) for word in ("true", "1", "yes", "on")],
+)
 def test_an_unknown_value_is_the_default_and_says_so(monkeypatch, caplog, value, mode, warns):
-    """Like every other setting with a fixed list of values."""
+    """Like every other setting with a fixed list of values. A plain true or false is known."""
     monkeypatch.setenv("SHORT_REQUESTS_FIRST", value)
     assert importlib.reload(config_short_first).SHORT_REQUESTS_FIRST == mode
     assert ("is not one of queue, off; using queue" in caplog.text) is warns
