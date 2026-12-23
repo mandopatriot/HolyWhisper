@@ -164,9 +164,37 @@ def test_a_client_width_wraps_in_characters_and_leaves_highlighting_alone():
     wrapped = subtitles.wrap_text(JA, 20).split("\n")
     assert [len(line) for line in wrapped] == [20, 20, 20, 19]
     assert "".join(wrapped) == JA
-    assert subtitles.wrap_text(JA, 20, 2).split("\n") == wrapped[:2]
     tagged = f'<font color="#E0E0E0">今日</font>{JA}'
     assert subtitles.wrap_text(tagged, 20) == tagged.replace(" ", "\n")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        JA,
+        ZH,
+        TH,
+        "彼のiPhone 15には、John Smithからのメッセージが3件届いていた。",
+        "We had 寿司 and then we walked all the way back to the hotel.",
+    ],
+    ids=["Japanese", "Chinese", "Thai", "Japanese with English names", "English with a Japanese word"],
+)
+@pytest.mark.parametrize("sung", [False, True])
+def test_a_clients_line_count_cuts_nothing_in_a_text_without_spaces(monkeypatch, text, sung):
+    """One such character is enough. The lines past the count would be lost."""
+    monkeypatch.setattr(config_sung, "SUNG_LINES_MARKS", True)
+    result = {"segments": [{"start": 10.0, "end": 14.0, "text": text, "sung": sung}]}
+    for writer in (subtitles.generate_srt, subtitles.generate_vtt):
+        lines = writer(result, max_line_width=12, max_line_count=2, default_layout=True).strip().split(" --> ")[1].split("\n")[1:]
+        assert len(lines) > 2 and max(map(len, lines)) <= 12
+        assert "".join(lines).replace(" ", "").strip("♪") == text.replace(" ", "")
+
+
+@pytest.mark.parametrize("text", ["We walked all the way back to the hotel in the rain.", KO], ids=["English", "Korean"])
+def test_a_clients_line_count_cuts_a_text_with_spaces_as_before(text):
+    """Two lines are asked for, and two are kept."""
+    assert subtitles.wrap_text(text, 12, 2) == "\n".join(subtitles.wrap_text(text, 12).split("\n")[:2])
+    assert len(subtitles.wrap_text(text, 12).split("\n")) > 2
 
 
 def _shown(*segments, speech_starts=()):
