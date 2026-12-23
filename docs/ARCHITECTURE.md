@@ -25,6 +25,7 @@ All core runtime modules are consolidated under `modules/core/` for improved org
 | `modules/core/utils.py` | Managed FFmpeg normalization, **16kHz WAV Standardization**, subtitle generation with `wrap_text()` layout control, and cross-platform utilities. |
 | `modules/core/subtitles.py` | Subtitle format generation (SRT, VTT, TSV, TXT) with text wrapping and layout customization. |
 | `modules/core/subtitle_layout.py` | Default SRT/VTT cue layout for `/asr` requests without `max_line_width`: professional-rule targets: 2 balanced lines of 42, phrase-aware breaks, word-timed splits when words are available, cues targeting 1–5 s and ≤20 cps as cue spacing allows, 84 ms gaps (settings in `config_subtitles.py`). |
+| `modules/core/unspaced_text.py` | Where text in Japanese, Chinese, Thai, Lao, Khmer and Burmese may break, and how wide it is, for the layout and `wrap_text()`. |
 
 ### Application Modules
 
@@ -296,6 +297,7 @@ graph TD
 │   │   ├── subtitles.py     # Subtitle formatting (SRT/VTT wrapping, promo card)
 │   │   ├── subtitle_layout.py  # Default SRT/VTT cue layout (no max_line_width)
 │   │   ├── subtitle_times.py   # How long each of its cues stays up
+│   │   ├── unspaced_text.py    # Line breaks and widths for scripts without spaces
 │   │   ├── config_subtitles.py # SUBTITLE_DEFAULT_LAYOUT and its limits
 │   │   ├── config_sung.py      # SUNG_LINES, its thresholds and tagger step; SUNG_LINES_MARKS
 │   │   ├── config_loop_guards.py # HALLUCINATION_COMPRESSION_RATIO
