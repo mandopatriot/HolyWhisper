@@ -1,0 +1,87 @@
+"""INTEL-WHISPER's segments for the subtitle layout, with a late start put back to where the voice was heard.
+
+Two things make a line start after its first word was said, and the speech detector tells both (``speech_starts``):
+
+- "Oh, ... look at that": a pause follows the first word, and the decoder puts the word after the pause. The segment's own
+  start was right, and speech was heard to start there. The word goes back to it.
+- The segment starts after its first word, although somebody speaks for most of the time between. It starts at the word.
+
+Neither goes to before the last word of the segment before it, whose line would have to go off while it's still said, and
+neither goes back by more than 1.5 s. A word or a voice further away belongs to something else more often than to the line.
+The times of a JSON answer stay as they are.
+"""
+
+from __future__ import annotations
+
+from bisect import bisect_left
+from collections.abc import Sequence
+from typing import Any
+
+from modules.inference.pipeline.speech_starts import STEP_SEC
+
+#: The detector hears a start this long after the voice begins.
+_LAG_SEC = 0.25
+#: A first word that ends with one of these was said by itself.
+_MARKS = tuple(",.?!…-—")
+#: A first word is late from this long after its segment's start.
+_LATE_WORD_SEC = 0.3
+#: Speech that starts from this long before to this long after the segment's start is the segment's first word.
+_BEFORE_SEC, _AFTER_SEC = 0.15, 0.6
+#: A segment is late from this long after its first word, with speech for at least this share of the time between.
+_LATE_SEGMENT_SEC, _SPOKEN_SHARE = 0.2, 0.6
+#: A start goes back by at most this much, else it stays.
+_LONGEST_MOVE_SEC = 1.5
+#: Two segments' words may overlap by this much.
+_OVERLAP_SEC = 0.05
+
+_NO_WORD_YET = -1.0
+
+
+def corrected(segments: list[dict[str, Any]], starts: Sequence[float], voiced: Sequence[Sequence[int]]) -> list[dict[str, Any]]:
+    """``segments``, the late ones as corrected copies. ``starts`` in seconds, ``voiced`` in the detector's steps."""
+    out, before = [], _NO_WORD_YET
+    for segment in segments:
+        if segment.get("words"):
+            segment = _with_its_start(_with_its_first_word(segment, before, starts), before, voiced)
+            before = segment["words"][-1]["end"]
+        out.append(segment)
+    return out
+
+
+def _with_its_first_word(segment: dict[str, Any], before: float, starts: Sequence[float]) -> dict[str, Any]:
+    """The segment with a first word that was said alone at the segment's start put back there."""
+    first, *others = segment["words"]
+    said_alone = bool(others) and first["word"].strip().endswith(_MARKS)
+    start = _heard_at(segment["start"], first["start"], starts) if said_alone else None
+    if start is None or start < before - _OVERLAP_SEC:
+        return segment
+    return {**segment, "words": [{**first, "start": start}, *others]}
+
+
+def _heard_at(start: float, word: float, starts: Sequence[float]) -> float | None:
+    """When the voice began that was heard around ``start`` and clearly, but not long before ``word``. Never before ``start``."""
+    if word - start <= _LATE_WORD_SEC:
+        return None
+    low = max(start - _BEFORE_SEC, word - _LONGEST_MOVE_SEC) + _LAG_SEC
+    high = min(start + _AFTER_SEC + _LAG_SEC, word - _LATE_WORD_SEC + _LAG_SEC)
+    index = bisect_left(starts, low)
+    return max(start, starts[index] - _LAG_SEC) if index < len(starts) and starts[index] <= high else None
+
+
+def _with_its_start(segment: dict[str, Any], before: float, voiced: Sequence[Sequence[int]]) -> dict[str, Any]:
+    """The segment starting at its first word, if that was said shortly before it."""
+    first, start = segment["words"][0]["start"], segment["start"]
+    if not _LATE_SEGMENT_SEC < start - first <= _LONGEST_MOVE_SEC or first < before - _OVERLAP_SEC:
+        return segment
+    return {**segment, "start": first} if _spoken_share(voiced, first, start) >= _SPOKEN_SHARE else segment
+
+
+def _spoken_share(voiced: Sequence[Sequence[int]], low: float, high: float) -> float:
+    """The share of the detector's steps from ``low`` to ``high`` seconds that are speech."""
+    first, end = int(low / STEP_SEC), int(high / STEP_SEC) + 1
+    index = max(bisect_left(voiced, [first]) - 1, 0)
+    spoken = 0
+    while index < len(voiced) and voiced[index][0] < end:
+        spoken += max(0, min(voiced[index][1], end) - max(voiced[index][0], first))
+        index += 1
+    return spoken / (end - first)

@@ -1,11 +1,11 @@
-"""Finds the lines faster-whisper's rule for the word after a pause starts late, and says where they were heard to start.
+"""Corrects the starts of late lines for the subtitle layout: here FASTER-WHISPER's, in ``intel_first_words`` INTEL-WHISPER's.
 
 faster-whisper shortens a long first and second word after a pause (transcribe.py, ``add_word_timestamps``). It takes
 the silence to lie before both words and puts the first right before the second. In "Uh, ... here's the thing" the
 pause comes after the first word, so that word and its subtitle line start late by the whole pause.
 
 The rule leaves a mark, two first words of the same length. INTEL-WHISPER and PARAKEET give their words in fixed steps,
-where equal lengths mean nothing, so only FASTER-WHISPER's answers are looked at. The line then starts where the speech
+where equal lengths mean nothing, so this is only for FASTER-WHISPER's answers. The line then starts where the speech
 detector last heard somebody start to speak (``speech_starts``), as far as the layout has room for it. If that is long
 before the first word, the line stays. The word times of a JSON answer stay faster-whisper's own.
 """
@@ -19,7 +19,7 @@ from typing import Any
 from modules.core import engine_registry
 from modules.core.subtitle_layout import HEARD_START
 from modules.core.subtitle_times import span
-from modules.inference.pipeline import speech_starts
+from modules.inference.pipeline import intel_first_words, speech_starts
 
 #: The mark: a first word at least this long and a second one of the same length, but for the rounding of four times.
 _SHORTEST_SEC, _ROUNDING_SEC = 0.3, 0.0121
@@ -34,20 +34,25 @@ _SAME_LENGTH_SEC = 0.1
 
 
 def for_layout(result: dict[str, Any]) -> dict[str, Any]:
-    """``result``, or a copy of it whose late segments carry :data:`HEARD_START` for the subtitle layout."""
-    starts = _starts_for(result)
-    if not starts:
+    """``result``, or a copy of it with the late starts of FASTER-WHISPER or INTEL-WHISPER corrected for the subtitle layout."""
+    correct = _CORRECTIONS.get(speech_starts.engine())
+    starts, voiced = _heard_in_all_of(result)
+    if correct is None or not (starts or voiced):
         return result
-    segments = result.get("segments", [])
-    ends = [0.0, *(span(segment)[1] for segment in segments)]
-    return {**result, "segments": [{**segment, **_heard(segment, before, starts)} for before, segment in zip(ends, segments)]}
+    return {**result, "segments": correct(result.get("segments", []), starts, voiced)}
 
 
-def _starts_for(result: dict[str, Any]) -> list[float]:
-    """The detector's starts, if FASTER-WHISPER made ``result`` and all of its audio was scanned. Else none."""
-    seconds, starts = speech_starts.heard() or (0.0, [])
+def _heard_in_all_of(result: dict[str, Any]) -> tuple[list[float], list[list[int]]]:
+    """What the detector heard, if it scanned all of the audio. The times of a part count from the part's beginning."""
+    seconds, starts, voiced = speech_starts.heard() or (0.0, [], [])
     whole = abs(seconds - (result.get("video_duration_sec") or 0.0)) < _SAME_LENGTH_SEC
-    return starts if whole and speech_starts.engine() == engine_registry.ENGINE_FASTER_WHISPER else []
+    return (starts, voiced) if whole else ([], [])
+
+
+def _marked_as_heard(segments: list[dict[str, Any]], starts: Sequence[float], _voiced: Any) -> list[dict[str, Any]]:
+    """FASTER-WHISPER's segments, the marked ones with :data:`HEARD_START`."""
+    ends = [0.0, *(span(segment)[1] for segment in segments)]
+    return [{**segment, **_heard(segment, before, starts)} for before, segment in zip(ends, segments)]
 
 
 def _heard(segment: dict[str, Any], before: float, starts: Sequence[float]) -> dict[str, float]:
@@ -64,3 +69,9 @@ def _heard(segment: dict[str, Any], before: float, starts: Sequence[float]) -> d
 def _marked(words: list[dict[str, Any]]) -> bool:
     lengths = [end - start for start, end in map(span, words[:2])]
     return len(lengths) == 2 and lengths[0] >= _SHORTEST_SEC and abs(lengths[0] - lengths[1]) <= _ROUNDING_SEC
+
+
+_CORRECTIONS = {
+    engine_registry.ENGINE_FASTER_WHISPER: _marked_as_heard,
+    engine_registry.ENGINE_INTEL_WHISPER: intel_first_words.corrected,
+}

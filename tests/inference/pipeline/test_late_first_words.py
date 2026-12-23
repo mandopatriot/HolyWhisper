@@ -45,7 +45,7 @@ def _decoded_by(engine, starts=None, seconds=SECONDS + 0.031):
     """This request's decode ran on ``engine``, and its scan heard ``starts``. The detector fills its last step up."""
     speech_starts.begin(engine)
     if starts is not None:
-        speech_starts.note((seconds, starts))
+        speech_starts.note((seconds, starts, []))
 
 
 def _srt(answer):
