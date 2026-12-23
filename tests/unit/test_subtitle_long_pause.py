@@ -64,10 +64,42 @@ def test_a_word_that_lasts_far_too_long_leaves_the_others_together():
 
 
 def test_long_speech_without_a_long_pause_is_cut_as_before():
-    """The words last 5.7 s. Shown from the segment's start on they would fit 5 s, but there's no pause to blame for the cut."""
-    segment = _segment("Clean up your room, stand up straight, pick up your feet, take it like a man.", lasting={"up": 0.6})
+    """The words last 5.5 s. Shown from the segment's start on they would fit 5 s, but there's no pause to blame for the small piece."""
+    timed = {**dict.fromkeys(["they", "came", "home", "with", "me,"], 0.8), "before": 0.75, "dinner": 0.75}
+    segment = _segment("they came home with me, before dinner", lasting=timed)
     segment["start"] += 0.8
-    assert _texts(segment) == ["Clean up your room, stand up straight,", "pick up your feet, take it like a man."]
+    assert _texts(segment) == ["they came home with me,", "before dinner"]
+
+
+@pytest.mark.parametrize(
+    ("last_words", "joined"),
+    [
+        ({"before": 0.75, "dinner": 0.75}, True),  # two words
+        ({"before": 0.5, "dinner": 0.5, "time": 0.5}, False),  # three
+        ({"before": 0.25, "dinner": 0.25, "time": 0.49}, True),  # three words in under a second
+        ({"before": 0.25, "dinner": 0.25, "time": 0.5}, False),  # in a second
+    ],
+)
+def test_only_a_small_piece_is_joined(last_words, joined):
+    """One or two words, or words said in under SUBTITLE_MIN_DURATION. Two full neighbours stay as they were cut."""
+    timed = {**dict.fromkeys(["We", "were", "there."], 0.25), **dict.fromkeys(["they", "came", "home", "with", "me,"], 0.5)}
+    ending = " ".join(last_words)
+    texts = _texts(_segment(f"We were there. [9] they came home with me, {ending}", lasting={**timed, **last_words}))
+    assert texts == ["We were there.", *([f"they came home with me, {ending}"] if joined else ["they came home with me,", ending])]
+
+
+def test_a_small_piece_is_joined_with_the_one_after_it_as_well():
+    """The first of the two can be the small one."""
+    slow = dict.fromkeys(["Oh", "anyway,", "they", "all", "came", "home", "with", "me"], 0.6)
+    segment = _segment("We were there. [6] Oh anyway, they all came home with me", lasting=slow)
+    assert _texts(segment) == ["We were there.", "Oh anyway, they all came home with me"]
+
+
+def test_the_joins_run_from_left_to_right():
+    """Both "anyway," and "that night" are small. The first join leaves no room in five seconds for the second."""
+    slow = dict.fromkeys(["nobody", "ever", "me,", "about", "dinner", "that", "night"], 0.75)
+    segment = _segment("We were there. [14] nobody ever told me, anyway, about the dinner that night", lasting=slow)
+    assert _texts(segment) == ["We were there.", "nobody ever told me, anyway, about the dinner", "that night"]
 
 
 def test_two_sentences_cut_apart_stay_apart():
