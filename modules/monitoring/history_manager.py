@@ -82,7 +82,7 @@ def _load_history_cache_from_disk() -> tuple[List[Dict[str, Any]], bool]:
 
     legacy_loaded = _load_legacy_history_entries()
     if legacy_loaded is None:
-        return [], False
+        return stopped_jobs.read(HISTORY_FILE), False
 
     legacy_path, legacy_entries = legacy_loaded
     if legacy_entries:
