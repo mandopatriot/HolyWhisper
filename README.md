@@ -34,16 +34,16 @@ Sergiu Alexandrescu, and the full history of both is kept here.
 
 The image is `ghcr.io/mandopatriot/holywhisper`. Container image names must be lowercase, so
 it's `holywhisper` there, though the project is HolyWhisper. Pick the tag for your hardware
-from the table below. Models download on first start into `./model_cache` (about 3 GB for an
-Intel GPU).
+from the [table below](#hardware). Models download on first start into `./model_cache` (about
+1.7 GB, or 3.2 GB for an NVIDIA GPU).
 
-Intel Arc or iGPU, with `docker run`. `PUID` and `PGID` are your user (`id -u`, `id -g`): the
+Intel Arc or iGPU, with `docker run`. `PUID` and `PGID` are your user (`id -u`, `id -g`, never 0): the
 container gives its two folders to that user, joins the groups of the GPU's device nodes
 (`/dev/dri/renderD*`) by itself, and then runs the service as that user with no root powers left:
 
 ```bash
 mkdir -p model_cache data
-export ADMIN_API_KEY="$(openssl rand -hex 32)"   # keep it, the settings page asks for it
+export ADMIN_API_KEY="$(openssl rand -hex 32)"; echo "$ADMIN_API_KEY"   # keep it, the dashboard asks for it
 docker run -d --name holywhisper --restart unless-stopped -p 9000:9000 -e PUID="$(id -u)" -e PGID="$(id -g)" \
   -e ADMIN_API_KEY="${ADMIN_API_KEY:?set it first}" \
   --device /dev/dri:/dev/dri \
@@ -77,25 +77,9 @@ services:
     restart: unless-stopped
 ```
 
-`ADMIN_API_KEY` guards the settings, log and purge routes, and the task history and live text
-(the dashboard's History tab and live panel need it typed into Settings when it's set). Set it.
-Without it, the history and live text need `API_KEY` when that's set, and otherwise only an
-`Origin` or `Referer` matching the server's host or `CORS_ORIGINS`, headers any client can send, so
-set `ADMIN_API_KEY` to keep them private. `API_KEY` would also guard
-transcription, but neither Bazarr's Whisper provider nor the Whisper Subtitles plugin can send a
-key yet. So with either of them leave `API_KEY` empty and keep port 9000 on your own network,
-never forwarded from the internet. OpenAI-style clients that send a key work with it set.
-
-The `intel` image already transcribes on the Intel GPU (`INTEL-WHISPER`) with word timings and
-vocal isolation on. No GPU? Use the `:cpu` tag and remove the GPU device lines (usually `/dev/dri:/dev/dri`),
-which are `--device /dev/dri:/dev/dri` in `docker run` and the `devices:` block with
-`- /dev/dri:/dev/dri` in Compose. Vocal
-isolation is off there, and `ENABLE_VOCAL_SEPARATION=true` turns it on. In Bazarr, add the Whisper provider with the address `http://<host>:9000`. The status page is at
-`http://<host>:9000`.
-
-On an NVIDIA GPU, install the NVIDIA Container Toolkit on the host and use the `nvidia` tag. In
-`docker run`, put `--gpus all` in place of `--device /dev/dri:/dev/dri`. In Compose, put this in
-place of the `devices:` block:
+**NVIDIA GPU.** Install the NVIDIA Container Toolkit and driver 580 or newer on the host, and use the
+`nvidia` tag. In `docker run`, put `--gpus all` in place of `--device /dev/dri:/dev/dri`. In Compose,
+put this in place of the `devices:` block:
 
 ```yaml
     deploy:
@@ -107,23 +91,44 @@ place of the `devices:` block:
               capabilities: [gpu]
 ```
 
-`PUID` and `PGID` can't be 0. If you're logged in as root, use the ID of a normal user, such as
-1000. Without `PUID`, the service runs as `nobody` (65534). A container started with `user:` (or
-`--user`) as a non-root user is run as that user unchanged, as before, and then needs `group_add`
-for the GPU. The
-entrypoint needs Docker's default `CHOWN`, `SETUID` and `SETGID` capabilities; under rootless Docker
-or Podman, or Kubernetes with `runAsNonRoot`, use `user:` instead.
+**No GPU.** Use the `cpu` tag and leave out the `--device` line or the `devices:` block. Vocal
+isolation is off there, and `ENABLE_VOCAL_SEPARATION=true` turns it on.
+
+**Unraid.** Don't run the command above in its terminal, where you're root.
+[These fields](docs/SETUP.md#unraid) go into **Add Container**.
+
+**Keys.** Always set `ADMIN_API_KEY`. Without it, any client on your network can get at the settings, the
+logs and the task history with its live text. To see them on the dashboard, type the key into its
+Settings. `API_KEY` would also guard transcription, but neither Bazarr's Whisper provider nor the Whisper
+Subtitles plugin can send a key yet. So with either of them leave `API_KEY` empty and keep port 9000 on
+your own network, never forwarded from the internet. OpenAI-style clients that send a key work with it set.
+
+### Connect Bazarr
+
+1. Under **Settings > Providers**, add **Whisper** with the endpoint `http://<server's IP>:9000`.
+   `127.0.0.1` doesn't work when Bazarr runs in a container.
+2. Set **Transcription/translation timeout in seconds** to `54000`, because the time in the queue counts
+   too. **Test Connection** then shows HolyWhisper's version.
+3. A Whisper subtitle's score is below Bazarr's default minimum, so Bazarr never fetches one by itself.
+   Under **Settings > Subtitles**, on the **Processing** tab, open **Whisper As Fallback** and turn on
+   **Use Whisper as Fallback for Automated Searches** (Bazarr 1.6 and newer). Single series and new imports
+   have switches of their own there. Or
+   [lower the minimum scores](https://wiki.bazarr.media/Additional-Configuration/Whisper-Provider/).
+4. To try it, search manually for an episode's subtitles and pick the Whisper one. The job shows on
+   the dashboard, `http://<server's IP>:9000`, and waits there while the models download.
+
+[Setup](docs/SETUP.md#check-that-it-works) has the checks for your GPU and the usual first errors.
 
 ## Hardware
 
 | Hardware | Tag | Transcription | Tested on HolyWhisper |
 | --- | --- | --- | --- |
 | Intel Arc GPU | `intel` | GPU (OpenVINO), large-v3-turbo | **Yes**, Arc A380 |
-| Intel iGPU, 11th-generation Core or newer | `intel` | GPU (OpenVINO), large-v3-turbo | Not yet tested on HolyWhisper ([check yours](docs/SETUP.md#check-that-the-intel-gpu-is-used)) |
+| Intel iGPU, 11th-generation Core, N100 or newer | `intel` | GPU (OpenVINO), large-v3-turbo | Not yet tested on HolyWhisper ([check yours](docs/SETUP.md#check-that-the-intel-gpu-is-used)) |
 | Older Intel iGPU, such as the UHD 630 | `cpu` | CPU | The `intel` image's driver doesn't support it |
 | Intel NPU | `intel` | CPU; the NPU runs vocal isolation | Not yet tested on HolyWhisper |
 | No GPU | `cpu` | CPU, large-v3-turbo | **Yes** |
-| NVIDIA GPU | `nvidia` | GPU (CUDA) | Not yet tested on HolyWhisper |
+| NVIDIA GPU, GTX 16, RTX 20 or newer ([older ones](docs/REFERENCE.md#prerequisites)) | `nvidia` | GPU (CUDA) | Not yet tested on HolyWhisper |
 | NVIDIA GPU and Intel iGPU | `nvidia-intel` | either GPU | Not yet tested on HolyWhisper |
 | AMD GPU | `cpu` | CPU | AMD GPUs aren't supported for now |
 
@@ -155,7 +160,7 @@ docker buildx imagetools inspect ghcr.io/mandopatriot/holywhisper:intel --format
 | --- | --- | --- |
 | `ASR_ENGINE` | `INTEL-WHISPER` in the `intel` image, `AUTO` (faster-whisper) in the others | The ASR engine. |
 | `ENABLE_VOCAL_SEPARATION` | `true` in the GPU images, `false` in `cpu` | Isolates the voices before decoding. About 0.1 s per second of audio extra, for more lines kept and fewer errors under music. |
-| `CENTER_CHANNEL` | `true` | Decodes a 5.1, 7.1 or Atmos track from its centre channel, where films put the dialogue. It needs the source file, so in Bazarr turn on "Pass video filename to Whisper". Bazarr's default upload is already mixed down to mono, and stereo is never touched. |
+| `CENTER_CHANNEL` | `true` | Decodes a 5.1, 7.1 or Atmos track from its centre channel, where films put the dialogue. It needs the source file, so [share your media folders](docs/REFERENCE.md#-bazarr-configuration) with it. Bazarr's default upload is already mixed down to mono, and stereo is never touched. |
 | `INTEL_WORD_TIMESTAMPS` | `true` in the `intel` image | Word timings on Intel. Needed for word-timed cues there. |
 | `ASR_MODEL` | large-v3-turbo on the CPU and an Intel GPU, large-v3 on an NVIDIA GPU | Other Whisper weights. Turbo can't translate, so a `task=translate` request swaps to large-v3 for that request and back afterwards (`TRANSLATE_WITH_LARGE_V3`, on by default). |
 | `API_KEY`, `ADMIN_API_KEY` | (empty) | `ADMIN_API_KEY`: always set it. `API_KEY`: set it only when every client can send a key. Bazarr and the Whisper Subtitles plugin can't. |
@@ -165,7 +170,7 @@ Every setting: [docs/SETTINGS.md](docs/SETTINGS.md) and [docs/REFERENCE.md](docs
 
 ## How it compares
 
-Against [subgen](https://github.com/McCloudS/subgen) 2026.12.7, the other self-hosted Whisper
+Against [subgen](https://github.com/McCloudS/subgen) 2026.12.7, another self-hosted Whisper
 server for Bazarr, on the same hardware with the same audio. Each run is scored against the
 human subtitles of ten TV episodes and films, about 6.8 hours of audio. HolyWhisper runs its
 defaults, with vocal isolation and word timing on for the A380 (on by default in the GPU
@@ -253,9 +258,9 @@ subtitles.
 
 ## More
 
-- [Reference](docs/REFERENCE.md): features, every setting, the full Compose file, the API, Bazarr setup.
+- [Setup](docs/SETUP.md): every `docker run` command, first checks and errors, building images, validation.
+- [Reference](docs/REFERENCE.md): features, every setting, the full Compose file, the API, media folders for Bazarr.
 - [Tuning](docs/TUNING.md): every default and the measurements behind it.
-- [Setup](docs/SETUP.md): building images and running the validation checks.
 - [API](docs/API.md) and [architecture](docs/ARCHITECTURE.md).
 - [Security](.github/SECURITY.md): reporting a vulnerability.
 - [Contributing](.github/CONTRIBUTING.md): pull requests, the check suite and the licence for contributions.
