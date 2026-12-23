@@ -25,7 +25,7 @@ from typing import Any, Optional
 
 import numpy as np
 
-from modules.core import config_nemo
+from modules.core import config_nemo, memory_errors
 from modules.inference.engines import nemo_chunking, nemo_routing, nemo_runtime, nemo_segments
 from modules.inference.engines.base import BaseASREngine, InferenceInfo, SegmentWrapper
 
@@ -139,7 +139,7 @@ class NemoOnnxEngine(BaseASREngine):
 
     def _recover(self, exc: Exception, chunks: list) -> list:
         """Steps 2 and 3 of :meth:`_recognize`, for a batch that failed on an accelerator."""
-        if _is_out_of_memory(exc):
+        if memory_errors.is_out_of_memory(exc):
             return self._recover_out_of_memory(chunks)
         logger.error("[NeMo] %s failed on %s mid-decode (%s); continuing on the CPU.", self.spec.name, self.device, exc)
         # The spare a one-off OOM chunk loaded becomes the engine's model: never two CPU copies.
@@ -177,13 +177,3 @@ class NemoOnnxEngine(BaseASREngine):
             del self.model
         self._cpu_spare = None
         gc.collect()
-
-
-#: How ONNX Runtime reports an exhausted device: its arena allocator, or CUDA itself.
-_OUT_OF_MEMORY_MARKERS = ("failed to allocate memory", "out of memory", "bfcarena")
-
-
-def _is_out_of_memory(exc: Exception) -> bool:
-    """Whether ``exc`` is a device-memory shortage rather than a graph the provider cannot run."""
-    text = str(exc).lower()
-    return any(marker in text for marker in _OUT_OF_MEMORY_MARKERS)
