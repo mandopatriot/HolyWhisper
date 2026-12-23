@@ -10,9 +10,8 @@ each leans differently:
   large-v3-turbo against Parakeet). INTEL-WHISPER and FASTER-WHISPER (the companion included)
   already move their words later by their model's lead (intel_words.lead_for and
   fw_word_lead.lead_for: the engine's setting when it is set, else the model's own) and say so
-  in ``word_lead_corrected_sec``: that lead is the most it moves a word, since a word near the
-  end of its audio moves only as far as that end. A segment's first word can start later still
-  (first_word), which isn't part of the lead.
+  in ``word_lead_corrected_sec``: that lead is the most any word moved, since a word near the
+  end of its audio moves only as far as that end.
 - ``"asr"``: the model's own token timestamps (PARAKEET on its own model, which tags those
   segments; base.SegmentWrapper.word_timing).
 - ``"mixed"``: a PARAKEET answer whose language runs went to both its own model and its
