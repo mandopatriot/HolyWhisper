@@ -39,7 +39,7 @@ def _on(monkeypatch):
         monkeypatch.setattr(config_intel, name, True)
 
 
-def _repair(monkeypatch, written, heard, language="<|en|>", words=None):
+def _repair(monkeypatch, written, heard, language="<|en|>", words=None, masked=False):
     """``(texts, starts, clips, result)`` of a chunk with ``written``, its clips decoded as ``heard`` (or raising it)."""
     clips = []
 
@@ -52,7 +52,7 @@ def _repair(monkeypatch, written, heard, language="<|en|>", words=None):
     monkeypatch.setattr(intel_beam, "generate", fake)
     audio = np.full(60 * RATE, 0.1, dtype=np.float32)
     given = SimpleNamespace(chunks=written, words=words, language="en")
-    result = loop.redecoded(SimpleNamespace(), audio, SimpleNamespace(hotwords=None, language=language), given)
+    result = loop.redecoded(SimpleNamespace(), audio, SimpleNamespace(hotwords=None, language=language), given, masked)
     return [c.text for c in result.chunks], [c.start_ts for c in result.chunks], clips, result
 
 
@@ -284,3 +284,12 @@ def test_off_or_before_the_language_is_fixed(monkeypatch, switch, language):
     monkeypatch.setattr(config_intel, "INTEL_TWICE_REDECODE", switch)
     texts, _, clips, _ = _repair(monkeypatch, WRITTEN, HEARD, language=language)
     assert (texts, clips) == (_texts(WRITTEN), [])
+
+
+def test_a_clip_that_ends_open_doesnt_have_the_lines_after_it_decoded_again(monkeypatch):
+    """The clip's last line can come back without an end (a loop). It ends where the next line begins, not with the chunk."""
+    later = [_chunk(float(k), k + 1.0, f"Line number {k} of the talk.") for k in range(26, 60)]
+    heard = [*HEARD[:2], _chunk(7.0, -1, "I can't say more.")]
+    texts, _starts, clips, _result = _repair(monkeypatch, WRITTEN + later, heard, masked=True)
+    assert clips == [10.0]
+    assert texts == _texts(BEFORE, heard, SECOND, AFTER, later)
