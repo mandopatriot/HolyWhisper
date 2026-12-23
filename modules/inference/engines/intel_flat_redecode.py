@@ -254,18 +254,23 @@ def _dress(state: dict, span: tuple, new: List[Any], bounds: tuple, lead: float)
     _write_words(state["words"], " ".join(texts), bounds, lead)
 
 
+def _spoken_in(items: List[Any], bounds: tuple, lead: float) -> List[int]:
+    """The places of the words spoken within ``bounds``."""
+    return [index for index, word in enumerate(items) if bounds[0] <= start_of(word) + lead < bounds[1]]
+
+
 def _write_words(items: List[Any], text: str, bounds: tuple, lead: float) -> None:
     """The words spoken within ``bounds`` written as in ``text``, the dressed segments: a good segment's words stay as they are."""
-    mine = [index for index, word in enumerate(items) if bounds[0] <= start_of(word) + lead < bounds[1]]
+    mine = _spoken_in(items, bounds, lead)
     looks = flat_dress.dress([str(items[index].word) for index in mine], text)
     for index, look in zip(mine, looks):
         items[index] = _with(items[index], "word", look)
 
 
-def _lost_shape(state: dict, new_result: Any, new: List[Any], old: List[Any]) -> bool:
-    """One long segment for several, or no word times where the original had them."""
-    timed = bool(getattr(new_result, "words", None)) or not state["words"]
-    return not timed or lost_its_lines(new, end_of(old[-1]) - start_of(old[0]), old)
+def _lost_shape(new_result: Any, old: List[Any], old_words: List[int]) -> bool:
+    """One long segment for several, or no word times where the original had them (``old_words``)."""
+    untimed = bool(old_words) and not getattr(new_result, "words", None)
+    return untimed or lost_its_lines(new_result.chunks or [], end_of(old[-1]) - start_of(old[0]), old)
 
 
 class Kind(NamedTuple):
@@ -292,7 +297,7 @@ def _repair_one(context: tuple, state: dict, span: tuple, kind: Kind) -> None:
     bounds = span[2:] or (start_of(state["chunks"][first]), end_of(state["chunks"][stop - 1]))
     new_result, lead = _decode(engine, audio, gen_config, *bounds), getattr(engine, "word_lead", 0.0)
     new, old = _shifted(getattr(new_result, "chunks", None), bounds[0]), state["chunks"][first:stop]
-    if kind.replaces(new, old, lambda: _lost_shape(state, new_result, new, old)):
+    if kind.replaces(new, old, lambda: _lost_shape(new_result, old, _spoken_in(state["words"], bounds, lead))):
         logger.info("[Intel] Re-decoded a %s at %.1f-%.1f s: %d segments -> %d.", kind.label, *bounds, len(old), len(new))
         _replace(state, span, new_result, bounds, lead)
     elif kind.dresses(new, old):

@@ -142,6 +142,13 @@ def test_a_second_decode_without_the_lines_or_the_word_times_does_not_replace_th
     assert [w.start_ts for w in out.words] == [3.0, 5.0]
 
 
+def test_word_times_elsewhere_in_the_chunk_do_not_count_for_a_stream_without_them(monkeypatch):
+    """The stream had no word times to lose, so a second decode without them replaces it."""
+    out = _short_on(monkeypatch, REDECODED, None, STREAM, [_word(11.2, 11.5, " Why?")])
+    assert [c.end_ts for c in out.chunks] == [c.end_ts for c in REDECODED] + [12.0]
+    assert [w.word for w in out.words] == [" Why?"]
+
+
 @pytest.mark.parametrize("keep_words, lines", [(False, 1), (True, 5)])
 def test_a_second_decode_without_the_lines_is_let_in_as_before_without_keep_words(monkeypatch, keep_words, lines):
     """Only FLAT_REDECODE_KEEP_WORDS refuses one long segment; without it nothing changes for streams found today."""
