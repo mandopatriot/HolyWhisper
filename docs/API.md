@@ -38,6 +38,9 @@ field distinguishes them.
 `WHISPER_BUILD` build arg (the fork's image workflow sets it), else `""`. It's also in the JSON
 answer of `GET /`. Use it to confirm which build a server runs.
 
+`features` lists what a client may use beyond the basic requests. So far that is `path_window`,
+[a part of a film](#a-part-of-a-film) without an upload.
+
 Each entry in `hardware_units` carries `asr_execution` and `uvr_execution`, describing where
 that stage actually runs on that unit — `device`, `accelerated`, `fallback` (an accelerator
 unit whose work landed on the CPU), and `measured` (read from a loaded engine, rather than
@@ -141,7 +144,7 @@ Transcribe audio to SRT/VTT/JSON. All incoming media is automatically standardiz
 - If `local_path` is unavailable, a readable `video_file` inside the approved roots is used directly without upload materialization.
 - Media volume mounts are optional. When neither mapped path resolves, the uploaded `audio_file` is materialized under a writable temp dir (`TEMP_DIR`, falling back to `PERSISTENT_TEMP_DIR` if needed).
 - If neither path is usable, the service falls back to the uploaded payload (`audio_file`/`file`) when present.
-- A window of a film (`start_ms` and `end_ms` next to `local_path` in the query) is cut into a WAV in the temp dir before its job waits for its turn, about 70 MB for two minutes of 5.1 sound, and there is no limit on how many of them wait.
+- With `start_ms` and `end_ms` in the query, the server reads only that part of the film and never uses an upload. See [A part of a film](#a-part-of-a-film).
 
 **Approved roots**. A `local_path` or `video_file` is only read when it resolves under an
 approved root, so this is what a request may ask the service to open on its behalf. Client paths
@@ -263,6 +266,34 @@ curl -X POST -F "audio_file=@video.mp4" "http://localhost:9000/asr?output=vtt&ma
 
 # With ASR tuning
 curl -X POST -F "audio_file=@video.mp4" "http://localhost:9000/asr?initial_prompt=Medical%20terminology&vad_filter=true&word_timestamps=true"
+```
+
+#### A part of a film
+
+When the server can read your library itself, a client can ask for one part of a film without uploading anything. Put these next to `local_path` in the query. They aren't read from the form.
+
+| Param | Type | Default | Description |
+| --- | --- | --- | --- |
+| `start_ms`, `end_ms` | int | - | Where the part begins and ends, in milliseconds from zero on the film's own clock. At most 15 minutes. An end past the film's is moved back to it. |
+| `audio_stream` | int | `0` | Which audio track, counted among the audio tracks only. |
+
+- **The times in the answer count from `start_ms`.** Add it to get the film's times.
+- **The answer says what was read.** The `X-Window` header has `{"start_ms": 60000, "end_ms": 180000, "audio_stream": 0, "file_size": 7340032}`, and a JSON answer has the same under `window`. Compare `end_ms` and `file_size` with yours to notice a shorter film or another file.
+- **The language isn't used to choose the track,** as it is for a whole film. Sound that starts late or has holes is filled with silence, so the times stay right.
+- **Check first that the server can do it.** `GET /status` has `path_window` in `features`. An older server ignores `start_ms` and transcribes the whole film. `/detect-language` doesn't take a part.
+- **Temp space:** the part is cut into a WAV in the temp dir before its job waits for its turn, about 70 MB for two minutes of 5.1 sound. Four are cut at the same moment, but there is no limit on how many finished ones wait.
+
+| Status | `error` | When |
+| --- | --- | --- |
+| `400` | what to fix | A number that isn't whole, a start at or after the end, more than 15 minutes, no `local_path` in the query, a start past the film's end, or sound FFmpeg can't read |
+| `404` | `The film can't be read.` with `"reason": "not_readable"` | The film is missing, isn't a film, lies outside the approved roots, or was replaced while it was read. The answer doesn't say which. |
+| `404` | the same with `"reason": "folder_not_answering"` | The folder gave a read error or hasn't answered for 30 seconds. While it hangs, further requests for it are refused at once and other folders go on. Try again later. |
+| `422` | `The film has no audio track 3.` | `audio_stream` is too high |
+| `503` | `The server's temp folder is full.` with `"reason": "no_temp_space"` | The temp folder and its disk are full |
+
+```bash
+# Minutes 10 to 12 of the second audio track
+curl -X POST "http://localhost:9000/asr?local_path=/movies/avatar.mkv&start_ms=600000&end_ms=720000&audio_stream=1&language=en"
 ```
 
 ### `POST /v1/audio/translations`
