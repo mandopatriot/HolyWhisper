@@ -26,6 +26,8 @@ ERRORS = {
 #: error the step waits instead, until its file in the folder WAITING is gone. The file is named by the process's id.
 SETTING = "TEST_SEPARATION_FAILS"
 WAITING = "TEST_SEPARATION_WAITING"
+#: The providers onnxruntime has in the worker process, the unit's own first.
+PROVIDERS = "TEST_SEPARATION_PROVIDERS"
 #: The steps that ran in this process, each with its provider.
 RAN = []
 
@@ -110,6 +112,6 @@ def _copy_for_uvr(path, **_kwargs):
 
 def worker_main(conn):
     """The real worker process with the stand-ins in it."""
-    install()
+    install(providers=os.environ.get(PROVIDERS, "CPUExecutionProvider").split())
     utils.prepare_for_uvr = _copy_for_uvr
     REAL_WORKER_MAIN(conn)

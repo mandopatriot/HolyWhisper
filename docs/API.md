@@ -208,7 +208,9 @@ When using vocal isolation (UVR), the request parameter precedence is:
 
 This precedence only controls whether the vocal isolation/prep stage runs; it does not change the `encode` raw-PCM behavior.
 
-When the isolation itself fails, the request goes on with the original sound. The answer is still a `200` and doesn't say so. `GET /history` does, with `"isolation": "skipped"`. That includes a disk that fills up during the isolation. In the other steps a full disk is a [`503`](#error-responses).
+When the isolation itself fails, the request goes on with the original sound. The answer is still a `200` and doesn't say so. `GET /history` does, with `"isolation": "skipped"` and the reason in `isolation_skip_reason`. That includes a disk that fills up during the isolation. In the other steps a full disk is a [`503`](#error-responses).
+
+When the card fails, or its memory is full, the isolation can start over on the processor. The voice is as good, but a film can take hours. `GET /history` then has `"isolation": "cpu"` and the reason in `isolation_cpu_reason`, and so has a job that still runs in `GET /system/tasks/{task_id}`. The dashboard shows both cases on the job's row.
 
 **Subtitle Customization**:
 Use `max_line_width` and `max_line_count` to control subtitle layout for SRT and VTT formats:

@@ -63,6 +63,7 @@ function _renderActiveTaskCard(task, now, historicalSpeeds, domKey) {
                         <span class="meta-tag speed-tag" style="display:${vm.speedDisplay};"><span class="material-icons-sharp" style="font-size:12px">speed</span>Speed: <span class="speed-text">${vm.speedText}</span></span>
                         <span class="meta-tag eta-tag" style="display:${vm.etaDisplay};"><span class="material-icons-sharp" style="font-size:12px">schedule</span>ETA: <span class="eta-text">${vm.etaText}</span></span>
                         <span class="meta-tag hw-tag"><span class="material-icons-sharp hw-icon" style="font-size:12px;color:var(--md-sys-color-primary)">${vm.hw.icon}</span><span class="hw-text">${vm.hw.label}</span></span>
+                        ${isolationTag(task)}
                     </div>
                 </div>
                 <span class="badge badge-${vm.normalizedStatus}">${vm.statusBadgeLabel}</span>

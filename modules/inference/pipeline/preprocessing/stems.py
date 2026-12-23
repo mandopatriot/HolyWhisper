@@ -9,13 +9,15 @@ import errno
 import logging
 import os
 
-from modules.core import utils
+from modules.core import memory_errors, utils
 
 from .chunk_folder import full_disk_code, release_frames
-from .helpers import existing_stem_candidates, is_inside_any
+from .helpers import existing_stem_candidates, is_inside_any, progress_target
 
 logger = logging.getLogger(__name__)
 
+#: The dashboard's label for the isolation of a film or of its stretches, unless a caller passes its own.
+FILM_STAGE = "Vocal Separation"
 #: How the reason for a full disk begins. A worker process passes only that text on, not the error.
 _DISK_FULL = "the disk is full: "
 
@@ -73,6 +75,23 @@ def skip_if_disk_is_full(error: BaseException) -> bool:
     utils.THREAD_CONTEXT.isolation_skip_reason = f"{_DISK_FULL}{error}"
     release_frames(error)
     return True
+
+
+def card_failed(unit: dict | None, device_id: str, error: BaseException) -> str:
+    """What went wrong on the unit's card, in a few words for the job. The log has the error itself."""
+    what = "ran out of memory" if memory_errors.is_out_of_memory(error) else f"failed ({type(error).__name__})"
+    return f"{unit['name'] if unit else device_id} {what}"
+
+
+def tell_cpu_fallback(why: str, stage: str) -> None:
+    """The isolation runs on the processor after its card failed, and a film can take hours there. The job is told at once.
+
+    /history has it as ``isolation: cpu``, and the dashboard's row shows it while the job runs. Language detection's
+    short clip has a stage of its own and says nothing about the film.
+    """
+    if stage != FILM_STAGE:
+        return
+    progress_target().update_task_metadata(isolation="cpu", isolation_cpu_reason=why)
 
 
 def give_up(audio_path, error, message: str) -> None:

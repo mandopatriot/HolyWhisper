@@ -233,6 +233,7 @@ def test_the_whole_files_isolation_decides_the_mark_in_the_history(on, monkeypat
         tried.append(path)
         if len(tried) == 2 and whole_file_works:
             return "/iso.wav"
+        task["isolation_cpu_reason"] = task.get("isolation_cpu_reason", "NVIDIA ran out of memory")  # the stretches' card
         stems.give_up(path, RuntimeError("no"), "[UVR] Processing failed on GPU.0")
         return path
 
@@ -247,7 +248,7 @@ def test_the_whole_files_isolation_decides_the_mark_in_the_history(on, monkeypat
     monkeypatch.setattr(si, "_cut", lambda source, spans, out: open(out, "wb").close())
     assert si.isolate("/a.wav", "GPU.0", run) == ("/iso.wav" if whole_file_works else "/a.wav")
     assert len(tried) == 2 and task["isolation"] == mark
-    assert (task["isolation_skip_reason"] is None) == whole_file_works
+    assert (task["isolation_skip_reason"] is None, task["isolation_cpu_reason"]) == (whole_file_works, None)
 
 
 def test_a_full_disk_earlier_in_the_request_does_not_count(on, monkeypatch, tmp_path):
