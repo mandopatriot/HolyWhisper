@@ -45,22 +45,27 @@ def held(target: str | Path) -> Iterator[None]:
 
 
 def _open(path: Path) -> int | None:
-    """The lock file, beside the model because an unfinished model's folder gets deleted. It stays there, empty.
-
-    Open to every user, whatever the umask: a container that runs as somebody else has to lock it too.
-    A link in its place is refused, or its target would be opened to everybody.
-    """
+    """The lock file, beside the model because an unfinished model's folder gets deleted. It stays there, empty."""
     if fcntl is None:
         return None
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        descriptor = os.open(path.with_name(f".{path.name}.lock"), os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o666)
+        return _opened(path.with_name(f".{path.name}.lock"))
     except OSError as exc:
         logger.debug("[Integrity] No lock file for %s: %s", path, exc)
         return None
-    with contextlib.suppress(OSError):  # somebody else's file, and they have opened it already
-        os.fchmod(descriptor, 0o666)
-    return descriptor
+
+
+def _opened(file: Path) -> int:
+    """Its descriptor. A link in its place is refused, or the file would be made wherever that points.
+
+    A container that runs as somebody else may only read the file, which is enough for a lock on a disk. A network share
+    can want a file open for writing, and then the download runs without the lock.
+    """
+    try:
+        return os.open(file, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o644)
+    except PermissionError:
+        return os.open(file, os.O_RDONLY | os.O_NOFOLLOW)
 
 
 def _wait(descriptor: int, path: Path) -> None:
