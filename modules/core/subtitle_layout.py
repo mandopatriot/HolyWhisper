@@ -80,7 +80,7 @@ _FRAGMENT_SEC = 0.4
 _MIN_LINE_WIDTH = 10
 #: The note the writers put either side of a cue flagged ``sung`` (config_sung.SUNG_LINES_MARKS).
 SUNG_MARK = "\u266a"
-#: A cue's key while it's laid out: a pause elsewhere in the segment had it cut from the cue before, and one of the two is small.
+#: A cue's key while it's laid out, for the end of the piece before it. A pause elsewhere in the segment had the two cut, and one is small.
 _GOES_ON = "goes_on"
 #: Keys a split cue gets its own value for; words are dropped, the cue's times come from them.
 _PER_CUE_KEYS = ("words", "text", "start", "end")
@@ -150,12 +150,17 @@ def _whole_again(cues: list[dict], max_line_width: int, max_lines: int) -> list[
     """
     whole: list[dict] = []
     for cue in cues:
-        joined = _as_one(whole[-1], cue, max_line_width, max_lines) if cue.pop(_GOES_ON, False) else None
+        joined = _as_one(whole[-1], cue, max_line_width, max_lines) if whole and _is_next_piece(whole[-1], cue) else None
         if joined:
             whole[-1] = joined
         else:
             whole.append(cue)
     return whole
+
+
+def _is_next_piece(first: dict, second: dict) -> bool:
+    """Whether ``second`` is marked and ``first`` ends with the piece before it, not with a line of an overlapping segment."""
+    return second.pop(_GOES_ON, None) == span(first)[1]
 
 
 def _as_one(first: dict, second: dict, max_line_width: int, max_lines: int) -> dict | None:
@@ -164,7 +169,7 @@ def _as_one(first: dict, second: dict, max_line_width: int, max_lines: int) -> d
     words = joined["text"].split()
     max_line_width = _width_for(joined, max_line_width)
     too_long = joined[LAST_WORD_END] - start_of(joined) > config_subtitles.SUBTITLE_MAX_DURATION
-    if too_long or not _both_sung_or_spoken(first, second) or not _fits(words, max_line_width, max_lines):
+    if too_long or not _fits(words, max_line_width, max_lines):
         return None
     return {**joined, "text": _format_lines(words, max_line_width, max_lines)}
 
@@ -260,20 +265,18 @@ def _split(segment: dict, max_line_width: int, max_lines: int) -> list[dict]:
 
 
 def _mark_going_on(cues: list[dict], chunks: list[tuple[int, int]], tokens: list[str], word_times) -> None:
-    """In a segment with a long pause, mark the cues to join with the one before.
-
-    They go on with a sentence without a long pause, and one of the two is too small to stand alone.
-    """
-    if not _has_long_pause(word_times):
-        return
+    """Mark the cues to join with the one before: one of the two is small, and the sentence goes on without a long pause."""
     small = _small_ones(chunks, word_times)
-    for cue, (first, _), pair in zip(cues[1:], chunks[1:], zip(small, small[1:])):
-        if any(pair) and _pause_before(word_times, first) <= CLOSED_PAUSE_SEC:
-            cue[_GOES_ON] = _break_kind(tokens[first - 1], tokens[first]) != "sentence"
+    for before, cue, (first, _), pair in zip(cues, cues[1:], chunks[1:], zip(small, small[1:])):
+        goes_on = _break_kind(tokens[first - 1], tokens[first]) != "sentence"
+        if goes_on and any(pair) and _pause_before(word_times, first) <= CLOSED_PAUSE_SEC:
+            cue[_GOES_ON] = span(before)[1]
 
 
-def _small_ones(chunks: list[tuple[int, int]], word_times: list[tuple[float, float]]) -> list[bool]:
-    """Whether each chunk is one or two words, or said in under ``SUBTITLE_MIN_DURATION``."""
+def _small_ones(chunks: list[tuple[int, int]], word_times) -> list[bool]:
+    """Whether each chunk is one or two words, or said in under ``SUBTITLE_MIN_DURATION``. Empty without a long pause in the segment."""
+    if not _has_long_pause(word_times):
+        return []
     shortest = config_subtitles.SUBTITLE_MIN_DURATION
     return [last - first < 2 or word_times[last][1] - word_times[first][0] < shortest for first, last in chunks]
 

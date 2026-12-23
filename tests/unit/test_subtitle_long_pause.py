@@ -136,12 +136,14 @@ def test_the_sung_notes_count_in_the_width():
     assert [len(spoken), len(sung)] == [2, 3]
 
 
-def test_a_sung_line_in_between_is_not_joined():
-    """The cue before can be another segment's, when two of them overlap."""
-    spoken = _segment("Well [16] we should all go home before dark", lasting={"should": 0.8, "home": 0.8})
-    apart = _cues(spoken)
-    sung = {"start": apart[1]["start"] + 0.1, "end": apart[1]["end"], "text": "La la la", "sung": True}
-    assert "La la la" in _texts(spoken, sung)
+@pytest.mark.parametrize("sung", [True, False])
+def test_a_piece_is_never_joined_with_another_segments_line(sung):
+    """Two segments can overlap, and a cue of the other one then stands between the two pieces."""
+    timed = {**dict.fromkeys(["they", "came", "home", "with", "me,"], 0.5), "before": 0.75, "dinner": 0.75}
+    paused = _segment("We were there. [9] they came home with me, before dinner", lasting=timed)
+    between = {"start": 21.1, "end": 22.3, "text": "Good night then.", "sung": sung}
+    assert _texts(paused) == ["We were there.", "they came home with me, before dinner"]
+    assert _texts(paused, between) == ["We were there.", "they came home with me,", "Good night then.", "before dinner"]
 
 
 @pytest.mark.parametrize("lines", [1, 2])
