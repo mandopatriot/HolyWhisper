@@ -10,6 +10,5 @@ services:
     environment:
       - ASR_DEVICE=CPU
       - ASR_PREPROCESS_DEVICE=CPU
-      # AUTO honors ASR_DEVICE, so this remains Faster-Whisper even if a host exposes
-      # Intel devices through the base compose file.
+      # AUTO is Faster-Whisper on every host.
       - ASR_ENGINE=${ASR_ENGINE:-AUTO}

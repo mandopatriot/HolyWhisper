@@ -38,7 +38,7 @@ The scheduler uses queued waiting and cooperative yielding under contention. Tun
 - **Intel ASR Chunking & Streaming**: For Intel Whisper runtime workloads, set `INTEL_ASR_CHUNK_DURATION` (default `300` seconds) to chunk audio processing. This keeps long jobs bounded and preserves continuous progress metrics. `INTEL-WHISPER` accelerates ASR on Intel GPUs; Intel NPUs are for vocal isolation, so ASR falls back to CPU when no Intel GPU is available.
 - **Intel segment timing**: see [Intel segment timing](#intel-segment-timing) below.
 - **UVR Preprocessing Chunking**: Set `UVR_CHUNK_DURATION` (default `600` seconds / 10 minutes) to segment vocal separation. This caps peak RAM utilization and enables periodic chunk-level progress updates on the dashboard.
-- **Bazarr timeout**: Set to `54000` (15 hours) for high reliability.
+- **Bazarr's transcription/translation timeout**: Set to `54000` (15 hours) for high reliability.
 - **RAM**: 32GB recommended for language detection on extremely large libraries.
 
 ## Troubleshooting
