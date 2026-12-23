@@ -339,7 +339,9 @@ def _initialize_unit_model_and_preprocessor(unit: dict):
     scheduler.update_task_metadata(status="active", start_active=time.time(), unit_id=unit["id"])
     model_manager = sys.modules["modules.inference.runtime.model_manager"]
     model_pool, preprocessor_pool = model_manager.MODEL_POOL, model_manager.PREPROCESSOR_POOL
-    if unit["id"] not in model_pool:
+    if unit["id"] in model_pool:
+        model_manager.bring_back(unit)
+    else:
         model_manager.init_unit(unit)
 
     model = model_pool.get(unit["id"])
