@@ -196,7 +196,12 @@ RUN --mount=type=cache,target=/root/.cache \
   # pip's openvino wheel (~183MB) is shadowed: the OpenVINO base puts its own copy first on
   # PYTHONPATH. Dropped only there; verify_openvino_versions.py then checks the base's release
   # against the one openvino-tokenizers pins.
-  if [ -d /opt/intel/openvino/python/openvino ]; then python3 -m pip uninstall -y openvino; fi && \
+  # The cpu image keeps the wheel, INTEL-WHISPER runs on a CPU too. Its GPU and NPU plugins (~61MB)
+  # go: they need Intel's drivers, which only the OpenVINO base has.
+  if [ -d /opt/intel/openvino/python/openvino ]; then python3 -m pip uninstall -y openvino; \
+  else rm -f /opt/venv/lib/python3*/site-packages/openvino/libs/libopenvino_intel_gpu_plugin.so \
+    /opt/venv/lib/python3*/site-packages/openvino/libs/libopenvino_intel_npu_plugin.so \
+    /opt/venv/lib/python3*/site-packages/openvino/libs/cache.json; fi && \
   # Swap the CUDA-bundling torch for the CPU build, in this same layer.
   # Versions come from the installed distributions, not from parsing pyproject.toml. That
   # grep returned the raw declaration, so it only ever worked because these two happen to
