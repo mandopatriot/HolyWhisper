@@ -16,8 +16,9 @@ Applied by the writers only when the request leaves the layout to the server (no
    it at the last word made one cue in four shorter than 1.2 s). Without words, the first cue
    keeps the segment's start as well. A long pause in a segment counts as speech here: it gets
    its break, but the words around it are cut into more cues than they need. The neighbours
-   that belong together are joined again afterwards (:func:`_whole_again`). Counting without
-   the pause would move the other breaks too, and lines would start later.
+   that belong together are joined again afterwards where one of the two is a word or two or is
+   said in under ``SUBTITLE_MIN_DURATION`` (:func:`_whole_again`). Counting without the pause
+   would move the other breaks too, and lines would start later.
 2. **Lines.** A cue that does not fit one line is broken into two of balanced length, at the
    best break available, slightly bottom-heavy (:func:`_line_break`).
 3. **Times** (``subtitle_times``). Cues are sorted by start, and a cue that repeats the one before it within
@@ -79,7 +80,7 @@ _FRAGMENT_SEC = 0.4
 _MIN_LINE_WIDTH = 10
 #: The note the writers put either side of a cue flagged ``sung`` (config_sung.SUNG_LINES_MARKS).
 SUNG_MARK = "\u266a"
-#: A cue's key while it's laid out: the words go on from the cue before it, and a pause elsewhere had them cut.
+#: A cue's key while it's laid out: a pause elsewhere in the segment had it cut from the cue before, and one of the two is small.
 _GOES_ON = "goes_on"
 #: Keys a split cue gets its own value for; words are dropped, the cue's times come from them.
 _PER_CUE_KEYS = ("words", "text", "start", "end")
@@ -143,7 +144,7 @@ def _merge_short(cues: list[dict], max_line_width: int) -> list[dict]:
 
 
 def _whole_again(cues: list[dict], max_line_width: int, max_lines: int) -> list[dict]:
-    """Join the neighbours that only a pause elsewhere in their segment had cut apart, where they fit one cue.
+    """Join the marked cues (:func:`_mark_going_on`) with the one before, from left to right, where the two fit one cue.
 
     A cue here only ever takes on the text after it, so no text comes later than without this step.
     """
@@ -259,12 +260,22 @@ def _split(segment: dict, max_line_width: int, max_lines: int) -> list[dict]:
 
 
 def _mark_going_on(cues: list[dict], chunks: list[tuple[int, int]], tokens: list[str], word_times) -> None:
-    """In a segment with a long pause, mark the cues that go on with a sentence and have no long pause before them."""
+    """In a segment with a long pause, mark the cues to join with the one before.
+
+    They go on with a sentence without a long pause, and one of the two is too small to stand alone.
+    """
     if not _has_long_pause(word_times):
         return
-    for cue, (first, _) in zip(cues[1:], chunks[1:]):
-        if _pause_before(word_times, first) <= CLOSED_PAUSE_SEC:
+    small = _small_ones(chunks, word_times)
+    for cue, (first, _), pair in zip(cues[1:], chunks[1:], zip(small, small[1:])):
+        if any(pair) and _pause_before(word_times, first) <= CLOSED_PAUSE_SEC:
             cue[_GOES_ON] = _break_kind(tokens[first - 1], tokens[first]) != "sentence"
+
+
+def _small_ones(chunks: list[tuple[int, int]], word_times: list[tuple[float, float]]) -> list[bool]:
+    """Whether each chunk is one or two words, or said in under ``SUBTITLE_MIN_DURATION``."""
+    shortest = config_subtitles.SUBTITLE_MIN_DURATION
+    return [last - first < 2 or word_times[last][1] - word_times[first][0] < shortest for first, last in chunks]
 
 
 def _has_long_pause(word_times) -> bool:
