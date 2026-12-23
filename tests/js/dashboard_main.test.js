@@ -616,6 +616,24 @@ describe("main.js", () => {
     expect(html).not.toContain("Intel GPU (GPU.0)");
   });
 
+  it("says on the job's row that the isolation ran on the processor or not at all, and why", () => {
+    expect(context.isolationTag({ isolation: "cpu", isolation_cpu_reason: "NVIDIA RTX ran out of memory" })).toContain(
+      "Isolated on the CPU: NVIDIA RTX ran out of memory"
+    );
+    expect(context.isolationTag({ isolation: "skipped", isolation_skip_reason: "the disk is full: <b>" })).toContain(
+      "Not isolated: the disk is full: &lt;b&gt;"
+    );
+    expect(context.isolationTag({ isolation: "skipped" })).toContain("Not isolated: see the log");
+    expect(context.isolationTag({})).toBe("");
+
+    const job = { filename: "film.mkv", type: "Transcription", isolation: "cpu", isolation_cpu_reason: "NVIDIA RTX ran out of memory" };
+    evalInContext(context, `fullTaskHistory = ${JSON.stringify([{ ...job, task_id: "done", status: "completed", completed_at: "now", result: { text: "ok" } }])}`);
+    context.renderHistory();
+    expect(dom.window.document.getElementById("history-list").textContent).toContain("Isolated on the CPU");
+    context._renderActiveTaskList({ tasks: [{ ...job, task_id: "runs", status: "active" }] }, 1000, null);
+    expect(dom.window.document.getElementById("task-list").textContent).toContain("Isolated on the CPU");
+  });
+
   it("keeps a malformed task id out of the history card's inline handlers and escapes completed_at", () => {
     evalInContext(
       context,
