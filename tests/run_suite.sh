@@ -513,7 +513,7 @@ if [[ "$STAGE" = "real-audio-stress" ]]; then
 	echo "--- Running Full Real-Audio Matrix (live service, ~2h) ---"
 	run_real_audio -m "real_audio and not slow"
 	echo ""
-	echo "--- Running Long-Form Stress (skipped unless RUN_GPU_LONG_ASR=1; runs on any supported accelerator, Intel and AMD included) ---"
+	echo "--- Running Long-Form Stress (skipped unless RUN_GPU_LONG_ASR=1; runs on any supported accelerator, Intel included) ---"
 	run_real_audio -m "real_audio and slow"
 fi
 

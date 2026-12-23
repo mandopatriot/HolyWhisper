@@ -19,8 +19,7 @@ in-process path cannot:
 * **Cross-vendor safety.** An OpenVINO GPU context and a CUDA context cannot share an
   interpreter (see ``modules/core/config.py``), which is why preprocessing was forced
   onto the ASR vendor. Separate processes lift that restriction, so an Intel iGPU can do
-  UVR while CUDA does ASR -- the case AMD deployments care about most, since ROCm-torch
-  and CUDA-torch equally cannot coexist.
+  UVR while CUDA does ASR.
 * **Crash containment.** A native fault in a vendor execution provider kills a worker
   rather than the API.
 

@@ -832,13 +832,6 @@ describe("main.js", () => {
     expect(npu.label).toBe("Intel NPU");
   });
 
-  it("selects AMD hardware kind and bolt icon", () => {
-    expect(context._hardwareKind({ type: "AMD", id: "amd:0", name: "AMD GPU 0" })).toBe("amd");
-    expect(context._amdVisual(true, {}).icon).toBe("bolt");
-    expect(context.getHwIconAndLabel("amd:0").label).toContain("AMD GPU");
-    expect(context._normalizeHardwareFamily({ id: "amd:1", type: "AMD" })).toBe("amd");
-  });
-
   it("renders hardware in history cards using history unit metadata when IDs are missing", () => {
     evalInContext(
       context,
@@ -879,6 +872,10 @@ describe("main.js", () => {
     });
     expect(typeOnlyTag).toContain("CPU");
     expect(typeOnlyTag).toContain("settings_input_component");
+
+    // A job from before 2.2 can still name an AMD unit.
+    const amdTag = context._historyHardwareTag({ history_unit_id: "amd:0", history_unit_type: "AMD", history_unit_name: "AMD GPU 0" });
+    expect(amdTag).toContain("amd:0");
 
     expect(context._historyHardwareIconForType("CUDA")).toBe("rocket_launch");
     expect(context._historyHardwareIconForType("NPU")).toBe("psychology_alt");

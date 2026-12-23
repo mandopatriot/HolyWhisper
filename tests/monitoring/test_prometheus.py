@@ -152,6 +152,29 @@ def test_busy_time_grows_while_a_unit_is_held(monkeypatch):
     assert [*seen, page()['holywhisper_unit_busy_seconds_total{unit="CPU"}']] == [30, 60, 60]
 
 
+def test_the_page_of_a_host_with_nvidia_and_intel_units(monkeypatch):
+    """Somebody's Prometheus rules and dashboards name these. A device is where the job decodes, a unit is what it held."""
+    units = [{"type": "CUDA", "id": "cuda:0"}, {"type": "GPU", "id": "GPU.0"}, {"type": "NPU", "id": "NPU"}, {"type": "CPU", "id": "CPU"}]
+    monkeypatch.setattr(config, "HARDWARE_UNITS", units)
+    monkeypatch.setattr(config, "engine_for_unit", lambda unit: {"CUDA": "FASTER-WHISPER"}.get(unit["type"], "INTEL-WHISPER"))
+    monkeypatch.setattr(model_manager, "MODEL_POOL", {})
+    kinds = ("transcription", "translation", "language_detection")
+    runs = (("FASTER-WHISPER", "CUDA"), ("INTEL-WHISPER", "Intel GPU"), ("INTEL-WHISPER", "Intel NPU"), ("INTEL-WHISPER", "CPU"))
+    work = [f'{{type="{kind}",engine="{engine}",device="{device}"}}' for kind in kinds for engine, device in runs]
+    per_job = ("job_duration_seconds_count", "job_duration_seconds_sum", "job_audio_seconds_total")
+    results = [f'{{type="{kind}",result="{end}"}}' for kind in (*kinds, "other") for end in ("completed", "failed", "cancelled")]
+    assert page() == dict.fromkeys(
+        [
+            "holywhisper_jobs_queued",
+            "holywhisper_jobs_running",
+            *(f"holywhisper_jobs_total{labels}" for labels in results),
+            *(f"holywhisper_{name}{labels}" for name in per_job for labels in work),
+            *(f'holywhisper_unit_busy_seconds_total{{unit="{unit}"}}' for unit in ("cuda:0", "GPU.0", "NPU", "CPU")),
+        ],
+        0,
+    )
+
+
 def test_a_unit_id_is_escaped(monkeypatch):
     """Quotes, backslashes and line ends in a label value can't break the page."""
     monkeypatch.setattr(config, "HARDWARE_UNITS", [{"type": "CPU", "id": 'a"b\\c\nd', "name": "odd"}])

@@ -279,9 +279,10 @@ If nodes are visible but `OpenVINO target probe` reports GPU/NPU unavailable, th
 ## AMD GPUs
 
 HolyWhisper ships no AMD (ROCm) image for now: no AMD host has been available to validate
-one. On an AMD host, run the `cpu` image. The detection code is still in the service: with
-`/dev/kfd` and `/dev/dri` mapped into the container it can report the AMD GPU on the status page,
-but nothing runs on it. Without those mappings it isn't seen at all.
+one. On an AMD host, run the `cpu` image. The service doesn't look for an AMD card, so mapping
+`/dev/kfd` or `/dev/dri` into the container changes nothing. AMD settings from an older compose
+file (`MAX_AMD_UNITS`, `ROCM_PATH`, `HIP_VISIBLE_DEVICES`, or `AMD` as a device) are ignored, and
+the log names them once at the start.
 
 ## Runtime notes
 
@@ -473,10 +474,9 @@ engine everywhere makes a deployment reproducible across a fleet.
 **Device.** The hardware still decides which *unit* runs the task, in this order:
 
 1. **NVIDIA CUDA**
-2. **AMD GPU** (detected and reported, but no HolyWhisper image drives it: on the `cpu` image everything runs on the CPU)
-3. **Intel GPU (Arc/iGPU)**
-4. **Intel NPU**
-5. **CPU (Fallback)**
+2. **Intel GPU (Arc/iGPU)**
+3. **Intel NPU**
+4. **CPU (Fallback)**
 
 CTranslate2 has CUDA and CPU backends and nothing else. When the selected unit is one it
 cannot drive -- Intel GPU, Intel NPU -- the ASR device is reported as **CPU** rather
@@ -511,7 +511,7 @@ Device memory is the constraint to plan for. The NeMo model, its companion and -
 `modules/core/nemo_catalog.py`.
 
 **Hybrid engines.** `HYBRID_ENGINES` is `false` by default. On a host carrying both a
-CUDA/AMD GPU *and* an Intel GPU/NPU, setting it to `true` lets each unit run its native
+CUDA GPU *and* an Intel GPU/NPU, setting it to `true` lets each unit run its native
 engine in its own worker process, so both accelerators work at once. It is opt-in because
 it reintroduces exactly the per-unit engine variation the single default engine removes.
 It is ignored on single-vendor hosts, where it cannot apply.

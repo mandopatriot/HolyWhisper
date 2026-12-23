@@ -97,7 +97,7 @@ services:
 > then prints the recommended `BUILD_TARGET` and `docker compose` command. Add `--env`
 > (`-Env` in PowerShell) to write `BUILD_TARGET`/`HOST_INTEL_RENDER_GID` straight into `.env`.
 >
-> **Autonomous Hardware Resolution**: The engine automatically detects and adapts to your specific hardware (NVIDIA CUDA, Intel NPU, or Integrated GPU), optimizing the processing pipeline without requiring manual intervention. On WSL2 `/dev/dxg`, AMD detection still works, but UVR falls back to CPU in this Linux container.
+> **Autonomous Hardware Resolution**: The engine automatically detects and adapts to your specific hardware (NVIDIA CUDA, Intel NPU, or Integrated GPU), optimizing the processing pipeline without requiring manual intervention.
 
 ## First Start
 
@@ -321,7 +321,7 @@ Coverage policy for monitored dashboard and analytics JavaScript files (`modules
 - **Interactive Documentation**: Full OpenAPI/Swagger interface available at `/docs` for testing and endpoint exploration.
 - **Live SRT Streaming**: Features a real-time, auto-scrolling SubRip (SRT) display during processing, providing immediate visual feedback identical to the final output.
 - **Persistent History Dashboard**: Maintains a durable log of all ASR and Language Detection tasks, including the hardware unit used for each completed task. The most recent 1,000 completed tasks are kept on disk (a fixed limit), and their transcriptions can be downloaded as `.srt` files directly from the dashboard.
-- **Industrial Telemetry**: Real-time progress monitoring, including completion percentages (%), segment counts (`Seg 11 | 01:20 / 05:00`), active processing stages (e.g., UVR Preprocessing, Transcribing), and detailed hardware state reporting. NVIDIA usage is sourced from `nvidia-smi`; AMD GPU utilization is tracked by task and preprocessor activity inference (reporting `100%` when busy, `0%` when idle); Intel GPU and NPU utilization prefer native device counters before falling back to Windows performance counters or task/activity inference when needed.
+- **Industrial Telemetry**: Real-time progress monitoring, including completion percentages (%), segment counts (`Seg 11 | 01:20 / 05:00`), active processing stages (e.g., UVR Preprocessing, Transcribing), and detailed hardware state reporting. NVIDIA usage is sourced from `nvidia-smi`; Intel GPU and NPU utilization prefer native device counters before falling back to Windows performance counters or task/activity inference when needed.
 - **Granular Performance Auditing**: Every task provides a detailed breakdown of its execution phases, including exact time spent in **Queue**, **Vocal Isolation**, and **AI Inference**.
 - **Material 3 Expressive Dashboard**: `/dashboard` and `/analytics` share one Material 3 Expressive layer (`modules/monitoring/templates/m3_expressive.css`, merged last by `template_loader`): the M3 color roles the dashboard uses, with tonal surface containers, the expressive shape scale (up to 48px corners, shape-morph on press), spring-approximated motion via CSS `linear()` easing, Roboto Flex emphasized typography, Material Symbols Rounded icons with animated FILL, a connected button-group tab bar, wavy busy progress, and `prefers-reduced-motion` support. A comprehensive monitoring interface at `/dashboard` (or the root `/` when accessed via browser) featuring live task progress bars, system resource visualization, real-time auto-scrolling logs, and a **Live Refresh** toggle with fixed polling intervals (1s, 2s, 5s, 10s).
 - **Bazarr Optimized**: Purpose-built for high-volume subtitle automation with stable SRT, VTT, and verbose JSON output formats.
@@ -353,8 +353,7 @@ UVR runs on `Intel(R) AI Boost` while ASR goes to the iGPU or CPU per the table 
 
 > [!IMPORTANT]
 > **AMD GPUs aren't supported for now.** HolyWhisper ships no ROCm image, so an AMD host runs
-> the `cpu` image and everything runs on its CPU. The detection and metrics code is still in
-> the service.
+> the `cpu` image and everything runs on its CPU. The service doesn't look for the card.
 
 ### System Architecture
 
@@ -381,7 +380,7 @@ The service is highly tunable via environment variables in `docker-compose.yml`.
 | Variable | Default | Purpose |
 | :--- | :--- | :--- |
 | **Runtime Control** | | |
-| `ASR_DEVICE` | `AUTO` | Inference target: `AUTO`, `CUDA`, `GPU` (an Intel GPU), `NPU` (an Intel NPU) or `CPU`. `AMD` is accepted too, but no HolyWhisper image drives an AMD GPU. Any other value works like `AUTO`. The device is fixed at start, so the settings API refuses to change it. |
+| `ASR_DEVICE` | `AUTO` | Inference target: `AUTO`, `CUDA`, `GPU` (an Intel GPU), `NPU` (an Intel NPU) or `CPU`. Any other value works like `AUTO`. The device is fixed at start, so the settings API refuses to change it. |
 | `ASR_PREPROCESS_DEVICE` | `AUTO` | Inference target: `AUTO`, `CUDA`, `NPU`, `GPU`, or `CPU`. AUTO uses the next available accelerator (CUDA, then an Intel NPU or GPU reported by OpenVINO) and falls back to CPU when needed. |
 | `ASR_MODEL` | `Systran/faster-whisper-large-v3`; `large-v3-turbo` when it's unset (or empty) and `FASTER-WHISPER` runs on the CPU; `OpenVINO/whisper-large-v3-turbo-fp16-ov` for `INTEL-WHISPER` when unset | Model ID (HuggingFace) or local path. Left unset or empty on a host whose ASR runs with `FASTER-WHISPER` on the CPU, the default is large-v3-turbo. Two `INTEL-WHISPER` cases differ: (1) on a host with no Intel GPU or NPU, `INTEL-WHISPER` falls back to `FASTER-WHISPER` on the CPU and gets turbo; (2) `INTEL-WHISPER` itself uses OpenVINO weights: by default large-v3-turbo's fp16 export (`OpenVINO/whisper-large-v3-turbo-fp16-ov`, pinned to one revision, cached in `whisper-openvino-turbo`), on an Intel GPU, an NPU, or the CPU after an NPU that can't run the model. Setting `ASR_MODEL=Systran/faster-whisper-large-v3` keeps `INTEL-WHISPER` on the earlier default, large-v3 (`OpenVINO/whisper-large-v3-fp16-ov`, pinned, in `whisper-openvino`, where an existing cache already has it). On the Arc A380, turbo decoded nine titles about 3.2× faster than large-v3 with its worker at about 2 GB instead of 5–6.7 GB, at WER 0.187 against 0.178 ([docs/TUNING.md](TUNING.md#large-v3-turbo-on-an-intel-gpu)). The `PARAKEET` Whisper companion keeps large-v3. **Turbo can't translate**: it was trained to transcribe only, and asked to translate it returns the source language. So a translate request (`task=translate`, `/v1/audio/translations`) on a unit running turbo, the CPU or INTEL default, runs on large-v3 instead: the unit swaps to large-v3 for the request and back afterwards (`TRANSLATE_WITH_LARGE_V3`, on by default). With the swap off, it's refused with HTTP 400 and a message saying so, never answered in the wrong language. `FASTER-WHISPER`'s default weights are pinned to one revision too; a Hugging Face model you name yourself isn't. On `FASTER-WHISPER` (CPU), turbo is kept in its own CTranslate2 cache directory (`whisper-turbo`) and runs with a 0.3 speech threshold unless `VAD_THRESHOLD` is set: on five CPU titles, 2189 spoken lines of 2400 kept against large-v3's 2153 at WER 0.142 against 0.148. Turbo was about 3x faster than large-v3 (measured at 0.5; 0.3 decodes more speech) ([docs/TUNING.md](TUNING.md#large-v3-turbo-on-the-cpu)). Set `ASR_MODEL` to any value, `Systran/faster-whisper-large-v3` included, to choose the weights yourself. With `PARAKEET` this is the **Whisper companion** that answers language detection and every language the NeMo model does not cover. |
 | `ASR_ENGINE` | `INTEL-WHISPER` in the `intel` images, else `AUTO` | Selects ASR backend engine. Options: `AUTO`, `FASTER-WHISPER`, `INTEL-WHISPER`, `PARAKEET`. `AUTO` resolves to `FASTER-WHISPER` on every host. `OPENAI-WHISPER`, `WHISPERX` and `CANARY` were removed in 2.1. For one release the first two are accepted as `FASTER-WHISPER` and `CANARY` as `PARAKEET`, with a warning at startup. Invalid values fail startup. |
@@ -537,19 +536,19 @@ the smallest image for the most likely one.
 
 The service supports multiple ASR backend engines to run inference. You can configure this using the `ASR_ENGINE` environment variable. The following options are available:
 
-- **`AUTO`** (default): Always resolves to **`FASTER-WHISPER`**, on every host. The engine no longer varies with the accelerators present, so the same deployment decodes identically across the fleet. Hardware still selects which *unit* the task runs on, in the order `CUDA` -> `AMD` -> `Intel GPU` -> `Intel NPU` -> `CPU`; when the chosen unit is one CTranslate2 cannot drive (AMD, Intel GPU/NPU), ASR reports and runs on the CPU while that unit stays available for vocal isolation. To use an accelerator-specific engine, ask for it explicitly.
+- **`AUTO`** (default): Always resolves to **`FASTER-WHISPER`**, on every host. The engine no longer varies with the accelerators present, so the same deployment decodes identically across the fleet. Hardware still selects which *unit* the task runs on, in the order `CUDA` -> `Intel GPU` -> `Intel NPU` -> `CPU`; when the chosen unit is one CTranslate2 cannot drive (Intel GPU/NPU), ASR reports and runs on the CPU while that unit stays available for vocal isolation. To use an accelerator-specific engine, ask for it explicitly.
   - On every device, including an Intel GPU, AUTO picks `FASTER-WHISPER`; set `INTEL-WHISPER` to decode on the Intel GPU. An Intel NPU stays free for vocal isolation.
   - An explicit `ASR_DEVICE` constrains this choice. For example,
     `ASR_DEVICE=CPU` always resolves `AUTO` to `FASTER-WHISPER`, even when
     Intel hardware is visible to the container.
-- **`FASTER-WHISPER`**: Uses the CTranslate2 engine, and is what `AUTO` resolves to everywhere. Extremely fast with a low memory footprint on NVIDIA CUDA and CPU. CTranslate2 has no ROCm or OpenVINO backend, so on AMD or Intel hosts it decodes on the CPU -- the startup banner says so rather than naming a device it cannot address.
+- **`FASTER-WHISPER`**: Uses the CTranslate2 engine, and is what `AUTO` resolves to everywhere. Extremely fast with a low memory footprint on NVIDIA CUDA and CPU. CTranslate2 has no OpenVINO backend, so on Intel hosts it decodes on the CPU -- the startup banner says so rather than naming a device it cannot address.
 - **`INTEL-WHISPER`**: Uses the OpenVINO-based Intel Whisper engine (`IntelWhisperEngine`) on Intel Integrated/Arc GPUs, and is **the only engine that accelerates ASR on Intel** -- set `ASR_ENGINE=INTEL-WHISPER` to use it, as `AUTO` will not select it for you. Intel NPU is a vocal-isolation target, not an ASR target. On a host with no Intel GPU or NPU, or only ones OpenVINO can't use (a startup warning says why), and on a CPU unit of any host, `ASR_ENGINE=INTEL-WHISPER` decodes with `FASTER-WHISPER` instead, and says so in the log: OpenVINO on the CPU cannot be selected. The engine itself runs on a CPU only as the fallback of an NPU unit that cannot execute the model. Word-level timestamps are opt-in on this engine (`INTEL_WORD_TIMESTAMPS=true`); without it, `word_timestamps=true` returns segment timings only and logs a warning once.
 - **`PARAKEET`** (opt-in): the NVIDIA NeMo model Parakeet-TDT-0.6B-v3 runs through [onnx-asr](https://github.com/istupakov/onnx-asr) on the ONNX Runtime build every image already ships. It covers **25 European languages** (bg, cs, da, de, el, en, es, et, fi, fr, hr, hu, it, lt, lv, mt, nl, pl, pt, ro, ru, sk, sl, sv, uk); the optional `NEMO_MODEL=nemo-parakeet-tdt-0.6b-v2` covers English only, and routing follows the selected model's set. Neither has a language-identification head, so the engine carries a **Whisper companion** (`ASR_MODEL`, on Faster-Whisper) that:
   - answers every language detection -- `/detect-language`, gap filling and per-region detection behave exactly as on `FASTER-WHISPER`;
   - transcribes every language outside the 25, and every request whose language could not be determined;
   - translates, since Parakeet has no translation. A translate request for English audio stays on Parakeet as a transcription.
 
-  The routing is per decode call and logged as `[NeMo] route=nemo|whisper reason=...`. Parakeet is a transducer: much faster than Whisper and structurally free of Whisper's decoder loops; its token timings become word timestamps. Runs on CUDA and on an Intel GPU (OpenVINO execution provider); NPU and AMD units run it on the CPU. **Not the default**, and not a drop-in for Bazarr on multilingual libraries -- see [docs/ASR_ENGINE_EVALUATION.md](ASR_ENGINE_EVALUATION.md) for why, and for the measurements.
+  The routing is per decode call and logged as `[NeMo] route=nemo|whisper reason=...`. Parakeet is a transducer: much faster than Whisper and structurally free of Whisper's decoder loops; its token timings become word timestamps. Runs on CUDA and on an Intel GPU (OpenVINO execution provider); NPU units run it on the CPU. **Not the default**, and not a drop-in for Bazarr on multilingual libraries -- see [docs/ASR_ENGINE_EVALUATION.md](ASR_ENGINE_EVALUATION.md) for why, and for the measurements.
 
 When `ASR_ENGINE` is set explicitly, unsupported values are rejected at startup with a clear validation error.
 
@@ -611,7 +610,7 @@ services:
       - ASR_MODEL=
  
       # AUTO always resolves to FASTER-WHISPER, on every host. Hardware detection is a
-      # separate decision: it selects the execution UNIT (CUDA > AMD > Intel GPU > NPU >
+      # separate decision: it selects the execution UNIT (CUDA > Intel GPU > NPU >
       # CPU), not the engine. An explicit ASR_DEVICE constrains which unit is chosen.
       # PARAKEET runs NVIDIA NeMo models for 25 European languages, with ASR_MODEL as
       # its Whisper companion for language detection and every other language.

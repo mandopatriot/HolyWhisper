@@ -34,7 +34,6 @@ describe("utils.js", () => {
     expect(context.getHwIconAndLabel("CUDA:0").label).toContain("NVIDIA GPU");
     expect(context.getHwIconAndLabel("NPU.0").label).toContain("Intel NPU");
     expect(context.getHwIconAndLabel("GPU.0").label).toContain("Intel GPU");
-    expect(context.getHwIconAndLabel("AMD:0").label).toContain("AMD GPU");
     expect(context.getHwIconAndLabel("CPU").label).toContain("Host CPU");
     expect(context.getHwIconAndLabel("ASIC-1").label).toBe("ASIC-1");
     expect(context.getHwIconAndLabel(null).label).toBe("Queued");

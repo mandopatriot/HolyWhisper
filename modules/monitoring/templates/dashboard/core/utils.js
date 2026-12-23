@@ -15,8 +15,7 @@ function _resolveHwPrefixMatch(uid, unitId) {
     const mapping = [
         ['cuda', 'rocket_launch', 'NVIDIA GPU'],
         ['npu', 'psychology_alt', 'Intel NPU'],
-        ['gpu', 'developer_board', 'Intel GPU'],
-        ['amd', 'bolt', 'AMD GPU']
+        ['gpu', 'developer_board', 'Intel GPU']
     ];
     const match = mapping.find(([prefix]) => uid.startsWith(prefix));
     if (!match) {
@@ -54,7 +53,7 @@ function _statusDataForHardwareLabeling() {
     return null;
 }
 
-const _HARDWARE_FAMILY_PREFIXES = ['cuda', 'npu', 'gpu', 'amd'];
+const _HARDWARE_FAMILY_PREFIXES = ['cuda', 'npu', 'gpu'];
 
 function _normalizeHardwareFamily(unit) {
     const source = String((unit && (unit.id || unit.type)) || '').toLowerCase();

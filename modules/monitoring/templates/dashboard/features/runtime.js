@@ -318,8 +318,7 @@ function _hardwareKind(unit) {
     const fixedKinds = {
         NPU: 'npu',
         CPU: 'cpu',
-        CUDA: 'cuda',
-        AMD: 'amd'
+        CUDA: 'cuda'
     };
     if (fixedKinds[unit.type]) {
         return fixedKinds[unit.type];
@@ -342,17 +341,12 @@ const _HARDWARE_KIND_VISUAL_BUILDERS = {
     'intel-gpu': (unit, isUsed, telemetry) => _intelGpuVisual(isUsed, telemetry),
     npu: (unit, isUsed, telemetry) => _npuVisual(isUsed, telemetry),
     cuda: (unit, isUsed, telemetry) => _cudaVisual(unit, isUsed, telemetry),
-    amd: (unit, isUsed, telemetry) => _amdVisual(isUsed, telemetry),
     cpu: (unit, isUsed, telemetry, tasks) => _cpuVisual(isUsed, tasks)
 };
 
 function _hardwareKindVisual(kind, unit, isUsed, telemetry, tasks) {
     const builder = _HARDWARE_KIND_VISUAL_BUILDERS[kind];
     return builder ? builder(unit, isUsed, telemetry, tasks) : { icon: 'memory', isUsed };
-}
-
-function _amdVisual(isUsed, telemetry) {
-    return { icon: 'bolt', isUsed };
 }
 
 function _intelGpuVisual(isUsed, telemetry) {

@@ -195,7 +195,6 @@ describe("runtime.js", () => {
       expect(context._hardwareKind({ type: "NPU" })).toBe("npu");
       expect(context._hardwareKind({ type: "CPU" })).toBe("cpu");
       expect(context._hardwareKind({ type: "CUDA" })).toBe("cuda");
-      expect(context._hardwareKind({ type: "AMD" })).toBe("amd");
     });
 
     it("classifies GPU units as cuda or intel-gpu based on name", () => {
@@ -238,7 +237,6 @@ describe("runtime.js", () => {
     it("dispatches visuals per kind via _hardwareKindVisual", () => {
       expect(context._hardwareKindVisual("npu", {}, true, {}, []).icon).toBe("psychology_alt");
       expect(context._hardwareKindVisual("cpu", {}, false, {}, []).icon).toBe("settings_input_component");
-      expect(context._hardwareKindVisual("amd", {}, true, {}, []).icon).toBe("bolt");
       expect(context._hardwareKindVisual("intel-gpu", {}, true, {}, []).icon).toBe("developer_board");
       expect(context._hardwareKindVisual("cuda", { id: "CUDA:0" }, true, {}, []).icon).toBe("rocket_launch");
       expect(context._hardwareKindVisual("other", {}, false, {}, []).icon).toBe("memory");

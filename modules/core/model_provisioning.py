@@ -377,7 +377,7 @@ def ensure_sung_models(target_dir, with_voice: bool = True) -> bool:
 def _engines_to_provision(config) -> list:
     """Every engine this deployment will load.
 
-    A hybrid host runs Faster-Whisper on its CUDA/AMD units and Intel-Whisper on its
+    A hybrid host runs Faster-Whisper on its CUDA units and Intel-Whisper on its
     Intel units, so it needs both weight formats present -- provisioning only the
     "primary" engine would leave half the pool unable to initialise.
     """

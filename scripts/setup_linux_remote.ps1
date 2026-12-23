@@ -10,7 +10,7 @@
 # single paste rather than a sequence of round trips.
 #
 # Linux is the only target platform where every accelerator is reachable from a container:
-# NVIDIA, AMD ROCm, Intel GPU and Intel NPU. See docs/REMOTE_VALIDATION.md.
+# NVIDIA, Intel GPU and Intel NPU. See docs/REMOTE_VALIDATION.md.
 #
 #   .\setup_linux_remote.ps1 -RemoteHost 10.0.0.5
 #   .\setup_linux_remote.ps1 -RemoteHost 10.0.0.5 -User alice
@@ -46,8 +46,7 @@ block, because once I am on the machine over SSH I cannot answer a sudo prompt.
 It installs the SSH server (a desktop install usually has none, which is why the
 connection is refused rather than rejected), installs Docker if missing, adds the NVIDIA
 container toolkit when an NVIDIA card is present, authorises the key, and puts you in the
-groups that reach the GPUs: docker for all of them, plus render and video, which are what
-an AMD card needs for /dev/kfd and /dev/dri.
+groups that reach the GPUs: docker for all of them, plus render and video for /dev/dri.
 
 set -e
 sudo apt-get update
@@ -112,7 +111,7 @@ $hasNpu = $audit -match '"intel_npu":true'
 if ($hasNpu) {
     @"
 
-  This host has an Intel NPU. AUTO ranks CUDA > AMD > GPU > NPU, so it will never be
+  This host has an Intel NPU. AUTO ranks CUDA > GPU > NPU, so it will never be
   chosen on its own -- ask for it explicitly:
 
     scripts/remote_validate.sh $User@$RemoteHost --target $target --device NPU --full
