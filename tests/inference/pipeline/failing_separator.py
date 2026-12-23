@@ -2,6 +2,7 @@
 
 import os
 import sys
+import time
 from types import ModuleType, SimpleNamespace
 
 from modules.core import utils
@@ -17,9 +18,12 @@ class Fail(Exception):
 ERRORS = {
     "onnxruntime": lambda: Fail("[ONNXRuntimeError] : 1 : FAIL : Failed to allocate memory for requested buffer of size 1"),
     "memory": lambda: MemoryError("Unable to allocate 1.18 GiB for an array"),
+    "exit": lambda: getattr(os, "_exit")(3),
 }
-#: "<error> <step> <provider or any>", in the environment because the worker process gets it too.
+#: "<error> <step> <provider or any>", in the environment because the worker process gets it too. With "waits" for the
+#: error the step waits instead, until its file in the folder WAITING is gone. The file is named by the process's id.
 SETTING = "TEST_SEPARATION_FAILS"
+WAITING = "TEST_SEPARATION_WAITING"
 #: The steps that ran in this process, each with its provider.
 RAN = []
 
@@ -54,7 +58,18 @@ class _Separator:
         RAN.append((step, provider))
         error, failing_step, failing_provider = os.environ.get(SETTING, "no no no").split()
         if step == failing_step and failing_provider in (provider, "any"):
-            raise ERRORS[error]()
+            if error == "waits":
+                _wait()
+            else:
+                raise ERRORS[error]()
+
+
+def _wait():
+    file = os.path.join(os.environ[WAITING], str(os.getpid()))
+    with open(file, "wb"):
+        pass
+    while os.path.exists(file):
+        time.sleep(0.02)
 
 
 def install(put=setattr, put_module=sys.modules.__setitem__, providers=("CPUExecutionProvider",)):
