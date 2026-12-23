@@ -212,7 +212,7 @@ def bring_back(unit):
         return
     try:
         engine.load_again_if_ended()
-    except RuntimeError as e:
+    except (RuntimeError, OSError) as e:  # OSError: the machine has no memory or no process left for the worker
         MODEL_POOL.pop(unit["id"], None)
         init_failures.record_init_failure(engine.engine_type, unit, e)
 
