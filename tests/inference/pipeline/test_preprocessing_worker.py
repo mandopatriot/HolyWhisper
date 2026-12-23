@@ -130,9 +130,11 @@ def test_closing_separation_stream_aborts_the_manager_yield_callback(fake_manage
     assert fake_manager.started.is_set()
     closer = real_threading.Thread(target=stream.close, daemon=True)
     closer.start()
-    assert abort_set.wait(timeout=1)
+    # The thread collects its garbage before it ends, over a second in a full run on a busy machine. Under the 30 s that
+    # _separate waits itself, or a thread that hangs would look closed.
+    assert abort_set.wait(timeout=20)
     fake_manager.release.set()
-    closer.join(timeout=1)
+    closer.join(timeout=20)
 
     assert not closer.is_alive(), "stream closure must not strand the worker thread"
     assert fake_manager.cancelled.is_set()
