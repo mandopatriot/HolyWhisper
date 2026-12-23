@@ -160,11 +160,11 @@ def test_a_lock_nobody_works_under_is_passed_over(tmp_path, monkeypatch, caplog)
 
 def test_a_slow_download_is_waited_for_as_long_as_it_writes(tmp_path, monkeypatch):
     """Only the pause since the last write counts, not the whole time."""
-    monkeypatch.setattr(download_lock, "STALL_SEC", 0.5)
+    monkeypatch.setattr(download_lock, "STALL_SEC", 1.5)  # a second more than a start takes, for a busy machine
     first, second = _Container(tmp_path / "whisper").start(), _Container(tmp_path / "whisper").start()
-    for size in range(5, 13):
+    for size in range(5, 16):
         (tmp_path / "whisper" / "model.bin.incomplete").write_bytes(b"x" * size)
-        assert not second.halfway.wait(0.1)
+        assert not second.halfway.wait(0.2)
     assert first.finish() is True
     assert second.finish() is True
     assert second.downloads == 0
