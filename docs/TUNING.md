@@ -451,6 +451,27 @@ Otherwise the loop stays, and the repeat filter collapses it as before.
 
 Under compact + 0.3 there are few loops left to repair; it costs nothing where there are none.
 
+### Scenes written twice (`INTEL_TWICE_REDECODE`)
+
+OpenVINO GenAI decodes 30 s windows, and each window starts at the last timestamp of the one before. Now and then a window writes a line a second, faster than the people speak. Its last timestamp then lies before the speech it has written already, so the next window hears that speech again and writes it a second time, now on time. The first copy comes too early, and so do the lines right before it.
+
+**Measured** on a two-minute piece of a film, large-v3-turbo on a CPU: the window's lines were 8 s ahead of the speech after 21 s, by the engine's own word times, and its last five lines came again 8 s later. In the subtitle the distance can be far longer, because the pauses the speech detector cut out are added again: 47 s in one film on the Arc A380.
+
+With `INTEL_TWICE_REDECODE` on (the default), touching segments whose words come again right after them are decoded again as their own clip. That takes at least eight words in rows of three or more, six of them different and at least 80% of what stands there, and the second copy has to begin within five words. The clip ends where the second copy starts. It takes in the whole-second lines before the first copy, which are too early as well, and is at least 10 s long where there are lines to fill it. Several copies in a row share one clip. Then the sound decides:
+
+- it says the copy's words too, or three of them in a row: the line is really said twice, and everything stays;
+- it hears the lines before the copy, at least 80% of their words and the last ones in any case, hears those last ones at least a second after the place where the copy was written, and doesn't say the copy: it replaces them all, so those lines come on time too;
+- anything else, a clip that fails, that goes quiet before its end or that hears nothing or something different: everything stays.
+
+Languages without capital letters, such as Korean, Arabic or Hindi, aren't repaired yet: the clip has to have a capital letter, as in the lowercase re-decode.
+
+**Two real lines set these limits.** A real line lost is worse than an early copy that stays, and earlier versions lost one each:
+
+- Bubble Guppies: "What time is it? It's time for lunch!" is sung four times in a row, and one of the four went, because a clip of 2 s came back as "What kind?".
+- Derry Girls: the next window skipped the speech from 24 to 27 s, so a line said there stood only in the early copy. The clip ended at 24 s and couldn't hear it. That's why it has to have the last words before the copy.
+
+**On whole titles** (15 titles, 14 hours, large-v3-turbo on a CPU) four places were decoded again, 81 s of sound in all, and nothing changed: three are really said twice, one is a decoder loop, which the loop re-decode then repairs. **On short pieces** (187 decodes of twelve pieces, each from many starts, because the fault hangs on where the windows fall) four places were wrongly written twice. Two were repaired, with the lines before them up to 12 s nearer to the speech. Two stayed: the Derry Girls place above and a single line of six words, which is too short to be looked at.
+
 ### Sung lines (`SUNG_LINES`)
 
 A character singing in the scene belongs in the subtitle; a song on the soundtrack doesn't. With vocal isolation on, the decoder hears both, and background lyrics turn up as lines (48 extra cues in silence on Cars). `SUNG_LINES=auto` (the default) finds the sung segments on requests that isolate vocals and flags them (`sung`, written `♪ … ♪`). With `SUNG_LINES_DROP_BACKGROUND=true` it also matches each sung run's voice to the people who speak in the file, keeps the runs that match and drops the ones that don't. It does nothing, and costs nothing, on a request that doesn't isolate.
