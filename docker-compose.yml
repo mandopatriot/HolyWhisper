@@ -1,4 +1,6 @@
 ---
+# Builds the image from a clone of this repository (docs/SETUP.md, Method 2). For the
+# published image, use the shorter Compose file in README.md.
 services:
   init-permissions:
     image: busybox:1.37
@@ -431,8 +433,8 @@ services:
       - ./model_cache:/app/model_cache
       # Persistent storage for task history, analytics and logs
       - ./data:/app/data
-      # Recommended: Mirror your Bazarr media mappings here for instant (0-copy) local processing
-      # If paths match, Whisper Pro reads files directly instead of requiring uploads.
-      # - /mnt/nas/media:/media
-      # - /tv:/tv
-      # - /movies:/movies
+      # Optional: your media at the same paths as in Bazarr, read-only. With Bazarr's "Pass video
+      # filename to Whisper" on, films are then read directly instead of uploaded.
+      # - /mnt/nas/media:/media:ro
+      # - /tv:/tv:ro
+      # - /movies:/movies:ro

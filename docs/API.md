@@ -541,9 +541,7 @@ Letters, digits and plain punctuation are safest in a key, because some clients 
 
 ## Bazarr Integration
 
-1. Settings → Providers → Whisper
-2. Endpoint: `http://<IP_OR_HOSTNAME>:9000`
-3. Read Timeout: `54000` (for long movies)
+The README has [the setup steps](../README.md#connect-bazarr).
 
 When Bazarr sends `encode=false` with an uploaded audio stream, the service expects raw 16 kHz mono s16le PCM and runs FFmpeg normalization using raw-PCM input flags. If a readable mapped `local_path` or `video_file` takes precedence, it is treated as a media container and uses FFmpeg format auto-detection instead.
 
