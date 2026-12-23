@@ -44,6 +44,8 @@ def _fake_manager(monkeypatch):
     manager = _FakeManager()
     preprocessing_worker._MANAGERS.clear()
     monkeypatch.setitem(preprocessing_worker._MANAGERS, "test:0", manager)
+    # No tick while the thread collects its garbage, which takes over 0.2 s in a full run. Tests about ticks set their own.
+    monkeypatch.setattr(preprocessing_worker, "_HEARTBEAT_SEC", 30)
     try:
         yield manager
     finally:
@@ -160,6 +162,7 @@ def _writing_manager(monkeypatch, tmp_path):
     manager = _WritingManager(tmp_path)
     preprocessing_worker._MANAGERS.clear()
     monkeypatch.setitem(preprocessing_worker._MANAGERS, "test:0", manager)
+    monkeypatch.setattr(preprocessing_worker, "_HEARTBEAT_SEC", 30)
     try:
         yield manager
     finally:

@@ -108,6 +108,9 @@ PROVISION_STARTED = threading.Event()
 #: Set by the first finished transcription. An engine fetches missing weights again when it loads, so
 #: a server whose startup download gave up can still work.
 TRANSCRIBED = threading.Event()
+#: Set before the first extra model (vocal isolation, sound tagger): the speech models are there, and a job
+#: goes on without an extra one.
+SPEECH_READY = threading.Event()
 _PROVISION_LOCK = threading.Lock()
 _STATE_LOCK = threading.Lock()
 PROGRESS = {"stage": "Idle", "percent": 0, "error": None}
@@ -125,8 +128,9 @@ def is_ready():
 
 
 def gave_up():
-    """Return True when the startup download failed and no transcription has worked since."""
-    return PROVISION_COMPLETE.is_set() and not MODEL_READY.is_set() and not TRANSCRIBED.is_set()
+    """Return True when the startup download of a speech model failed and no transcription has worked since."""
+    works = MODEL_READY.is_set() or SPEECH_READY.is_set() or TRANSCRIBED.is_set()
+    return PROVISION_COMPLETE.is_set() and not works
 
 
 def should_gate_tasks():
@@ -441,12 +445,17 @@ def _ct2_repo_id(config, engine: str) -> str:
     return config.MODEL_ID
 
 
-def _required_assets(config):
-    """Return the (label, callable) provisioning steps required by the active config."""
+def _speech_assets(config) -> list:
+    """The (label, callable) provisioning steps for the models that transcribe."""
     assets = [asset for asset in (_whisper_asset_for_engine(config, engine) for engine in _engines_to_provision(config)) if asset]
     # After the Whisper weights, which a NeMo engine also needs -- as its companion -- and
     # which are the smaller download, so a first start reaches language detection sooner.
-    assets.extend(_nemo_assets(config))
+    return assets + _nemo_assets(config)
+
+
+def _extra_assets(config) -> list:
+    """The steps for the models a job can do without: vocal isolation and the sound tagger."""
+    assets = []
     if getattr(config, "ENABLE_VOCAL_SEPARATION", False):
         assets.append(("UVR", lambda: ensure_uvr_model(config.UVR_MODEL_DIR, config.PERSISTENT_TEMP_DIR)))
     return assets + _sung_assets(config)
@@ -518,9 +527,11 @@ def provision_models(config):
     with _PROVISION_LOCK:
         if MODEL_READY.is_set():
             return True
-        assets = _required_assets(config)
-        total = len(assets)
-        for index, (label, provision) in enumerate(assets):
+        speech, extra = _speech_assets(config), _extra_assets(config)
+        total = len(speech) + len(extra)
+        for index, (label, provision) in enumerate(speech + extra):
+            if index == len(speech):
+                SPEECH_READY.set()
             _set_progress(f"Downloading {label}", int(index * 100 / total))
             if not _provision_one(label, provision):
                 return False

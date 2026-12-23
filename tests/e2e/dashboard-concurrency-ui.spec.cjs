@@ -25,9 +25,9 @@ test.describe("Dashboard Concurrency & Preemption UI E2E", () => {
     await expect(page.locator("#queued-val")).toHaveText("2");
 
     // Verify multi-unit hardware badges rendered in task list
-    await expect(page.locator("#task-list")).toContainText("NPU.0");
-    await expect(page.locator("#task-list")).toContainText("GPU.0");
-    await expect(page.locator("#task-list")).toContainText("CUDA.0");
+    await expect(page.locator("#task-list")).toContainText("Intel NPU");
+    await expect(page.locator("#task-list")).toContainText("Intel GPU");
+    await expect(page.locator("#task-list")).toContainText("NVIDIA GPU");
 
     // Verify task cards render properly
     await expect(page.locator("#task-list .task-card")).toHaveCount(5);
@@ -71,7 +71,7 @@ test.describe("Dashboard Concurrency & Preemption UI E2E", () => {
     const prioCard = taskCard(page, "conc-prio-ld-1");
     await expect(prioCard).toContainText("active");
     await expect(prioCard).toContainText("Language Detection");
-    await expect(prioCard).toContainText("NPU.0");
+    await expect(prioCard).toContainText("Intel NPU");
   });
 
   test("verifies zero placeholder strings rendered in DOM during concurrency", async ({ page, request }) => {

@@ -75,7 +75,7 @@ async def health() -> JSONResponse:
     """
     Health Check
     ---
-    200 while the server takes jobs, 503 when the models couldn't be downloaded. Needs no key, so it says nothing else.
+    200 while the server takes jobs, 503 when a speech model couldn't be downloaded. Needs no key, so it says nothing else.
     """
     # async: a plain def waits for one of the 40 threads that waiting transcriptions hold.
     if model_provisioning.gave_up():
@@ -252,8 +252,8 @@ def trigger_cleanup(request: Request):
         return JSONResponse(content={"error": auth_err[0]}, status_code=auth_err[1])
 
     security.audit_log_admin_action(request, "trigger_cleanup")
-    utils.purge_temporary_assets(scheduler.longest_job_sec())
-    utils.cleanup_old_files(config.LOG_DIR, days=config.LOG_RETENTION_DAYS)
+    utils.purge_temporary_assets(max(scheduler.longest_job_sec(), utils.oldest_upload_sec()))
+    utils.cleanup_old_logs(config.LOG_DIR, days=_log_retention_days_setting())
     return {"status": "success", "message": "Cleanup triggered"}
 
 
@@ -445,6 +445,7 @@ def _update_telemetry_retention_setting(data: dict):
     if "telemetry_retention_hours" in data:
         val = int(data["telemetry_retention_hours"])
         config.update_env("TELEMETRY_RETENTION_HOURS", val)
+        config.TELEMETRY_RETENTION_HOURS = val
         logger.info("[Settings] Telemetry retention updated to %sh", val)
 
 

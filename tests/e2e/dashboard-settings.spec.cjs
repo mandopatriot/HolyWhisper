@@ -1,5 +1,12 @@
 const { test, expect } = require("@playwright/test");
 
+async function moveSlider(page, selector, value) {
+  await page.locator(selector).evaluate((el, moved) => {
+    el.value = moved;
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  }, value);
+}
+
 test.describe("Dashboard settings tab", () => {
   test.beforeEach(async ({ request }) => {
     await request.post("/__reset");
@@ -53,6 +60,7 @@ test.describe("Dashboard settings tab", () => {
     await page.click("#tab-settings");
 
     await page.locator("#admin-api-key-input").fill("e2e_admin_key_123");
+    await moveSlider(page, "#retention-range", "96");
 
     page.on("dialog", (dialog) => dialog.accept());
     await page.getByRole("button", { name: "Save Configuration" }).click();
@@ -99,6 +107,7 @@ test.describe("Dashboard settings tab", () => {
 
     await page.goto("/dashboard");
     await page.click("#tab-settings");
+    await moveSlider(page, "#retention-range", "96");
 
     let dialogMessage = "";
     page.on("dialog", (dialog) => {

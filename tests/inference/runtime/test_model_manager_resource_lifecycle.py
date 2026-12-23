@@ -7,7 +7,6 @@ module-line-count threshold.
 
 import contextlib
 import threading
-import time
 from unittest import mock
 
 from modules.core import utils
@@ -235,38 +234,35 @@ def test_run_vocal_isolation_wrapper_and_aggressive_offload():
             pm.offload.assert_called()
 
 
-def _wait_until_empty(pool: dict, timeout: float) -> None:
-    """Poll `pool` until it's empty or `timeout` seconds elapse."""
-    deadline = time.time() + timeout
-    while time.time() < deadline and pool:
-        time.sleep(0.05)
-
-
 def test_model_idle_timeout_reclamation(monkeypatch):
-    """Verify that the background idle timeout thread successfully offloads models."""
+    """The last request to end sets a timer for MODEL_IDLE_TIMEOUT, and when it fires both kinds of model are unloaded.
+
+    The timer is a mock and the test fires it, so nothing here depends on how fast the machine is.
+    """
     pm = mock.MagicMock()
     model_manager.PREPROCESSOR_POOL["CPU"] = pm
-    model_manager.MODEL_POOL["CPU"] = mock.MagicMock()
+    model_manager.MODEL_POOL["CPU"] = engine = mock.MagicMock()
     monkeypatch.setattr(scheduler.STATE, "active_sessions", 1)
 
-    # Configure timeout of 1 second
     with (
-        mock.patch("modules.core.config.MODEL_IDLE_TIMEOUT", 1),
+        mock.patch("modules.core.config.MODEL_IDLE_TIMEOUT", 300),
         mock.patch("modules.inference.runtime.model_manager.utils.get_system_telemetry", return_value={}),
+        mock.patch.object(model_manager.threading, "Timer") as timer,
     ):
-        # Simulates task registration/completion lifecycle
         model_manager.decrement_active_session()
+
         assert scheduler.STATE.active_sessions == 0
+        timer.assert_called_once_with(300, mock.ANY)
+        timer.return_value.start.assert_called_once_with()
+        assert model_manager.MODEL_POOL == {"CPU": engine}, "kept until the timer fires"
 
-        # Model should still be in pool initially
-        assert len(model_manager.MODEL_POOL) == 1
+        fire = timer.call_args.args[1]
+        fire()
 
-        # Poll for the idle-timeout Timer thread to fire and trigger offload, instead of
-        # a fixed sleep -- bounded well above the 1s timeout to absorb CI scheduling jitter.
-        _wait_until_empty(model_manager.MODEL_POOL, timeout=10)
-
-        assert len(model_manager.MODEL_POOL) == 0, "idle timeout did not clear MODEL_POOL within 10s"
-        pm.unload_model.assert_called_once()
+    assert not model_manager.MODEL_POOL and not model_manager.PREPROCESSOR_POOL
+    engine.unload.assert_called_once_with()
+    pm.unload_model.assert_called_once_with()
+    assert model_manager.CLEANER_STATE["timer"] is None
 
 
 def _run_cleaner_vs_init_race(
