@@ -10,7 +10,8 @@ Applied by the writers only when the request leaves the layout to the server (no
    clause end, else before a conjunction or preposition, and not right after an article or
    a preposition. Each cue is timed from its words when the segment's words spell its text,
    and from its share of the characters otherwise. With words, the first cue starts at its
-   first word, never before the segment, so earlier timing corrections are never undone: a
+   first word, never before the segment (but for a first word that faster-whisper put after a
+   pause, see :func:`_start_where_heard`), so earlier timing corrections are never undone: a
    decoder segment that begins on noise before the speech no longer shows its text seconds
    early. The last cue keeps the segment's end, so the text stays up as long as before (ending
    it at the last word made one cue in four shorter than 1.2 s). Without words, the first cue
