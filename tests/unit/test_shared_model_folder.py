@@ -10,11 +10,13 @@ import logging
 import os
 import stat
 import threading
+from concurrent.futures import ThreadPoolExecutor, wait
 from pathlib import Path
 
 import pytest
 
 from modules.core import download_lock, model_integrity, model_provisioning, nemo_catalog
+from modules.inference.engines import faster_whisper_engine, intel_engine
 
 _PARAKEET = next(iter(nemo_catalog.CATALOG.values()))
 
@@ -81,6 +83,41 @@ def test_the_second_container_downloads_when_the_first_one_failed(tmp_path):
     assert first.finish() is False
     assert second.finish() is True
     assert (first.downloads, second.downloads) == (2, 1)
+
+
+@pytest.mark.parametrize("engine", ["FASTER-WHISPER", "INTEL-WHISPER"])
+def test_a_job_doesn_t_delete_what_another_container_is_downloading(tmp_path, monkeypatch, engine):
+    """Both started without network. Then one's job downloads the model, and the other's finds half of it."""
+    folder = tmp_path / "whisper"
+    first, second = _Container(folder).start(), _Container(folder)
+    for check in ("verify_ct2_model_dir", "verify_openvino_model_dir"):
+        monkeypatch.setattr(model_integrity, check, _is_whole)
+    monkeypatch.setattr(
+        model_provisioning,
+        "ensure_openvino_whisper",
+        lambda path: model_integrity.download_with_integrity_retry(second._download, _is_whole, path),
+    )
+
+    def _load(path, *_args):
+        if not _is_whole(path):
+            raise RuntimeError("Unable to open file 'model.bin'")
+        return "the model"
+
+    monkeypatch.setattr(faster_whisper_engine, "_init_whisper_model", _load)
+    monkeypatch.setattr(intel_engine, "_init_intel_pipeline", _load)
+
+    def _job():
+        if engine == "FASTER-WHISPER":
+            return faster_whisper_engine.FasterWhisperEngine(str(folder), device="cpu").model
+        return intel_engine.IntelWhisperEngine(str(folder), "GPU").pipeline
+
+    with ThreadPoolExecutor(1) as pool:
+        job = pool.submit(_job)
+        assert not wait([job], 0.5).done
+        assert (folder / "model.bin.incomplete").exists()
+        assert first.finish() is True
+        assert job.result(20) == "the model"
+    assert (first.downloads, second.downloads) == (1, 0)
 
 
 @pytest.mark.parametrize("answer", [errno.ENOLCK, errno.EOPNOTSUPP, errno.EACCES])

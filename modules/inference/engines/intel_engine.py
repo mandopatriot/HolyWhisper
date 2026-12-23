@@ -228,15 +228,12 @@ class IntelWhisperEngine:
 
     @staticmethod
     def _restore_model(model_path: str) -> bool:
-        """Fetch the IR when its directory is missing, or corrupted and purged first. False if it cannot.
+        """Fetch the IR when its directory is missing or corrupted. False if it cannot.
 
-        It's missing when the downloads at the start failed, on a first start without network. Purging deletes the
-        directory, so a retry that skipped the re-provision could only fail with "path does not exist" -- a bounded
-        retry guaranteed to spend an attempt and bury the real initialization error under a less informative one.
+        It's missing when the downloads at the start failed, on a first start without network. The download deletes a
+        corrupted one itself, under the lock: here it could be the half model another container is downloading.
         """
         if model_integrity.verify_openvino_model_dir(model_path):
-            return False
-        if not model_integrity.purge_corrupted_path(model_path, description=f"OpenVINO model ({model_path})"):
             return False
         if model_provisioning.ensure_openvino_whisper(model_path):
             return True
