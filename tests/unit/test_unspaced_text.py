@@ -131,6 +131,37 @@ def test_a_japanese_line_ends_with_a_phrase_not_inside_a_word(lines):
     assert _cues("".join(lines))[0][1] == lines
 
 
+@pytest.mark.parametrize(
+    "text, tokens",
+    [
+        ("ア" * 16 + "だ。", ["ア" * 16, "だ。"]),
+        ("ア" * 17 + "だ。", ["ア"] * 17 + ["だ。"]),
+        ("ギャ" + "ー" * 17, ["ギャー", *"ー" * 16]),
+        ("キャッ" * 8 + "とジョン・スミスは", ["キャッ"] * 8 + ["と", "ジョン・", "スミス", "は"]),
+    ],
+    ids=["as long as a line", "longer", "a long mark drawn out", "a laugh beside a name"],
+)
+def test_katakana_breaks_only_where_it_is_longer_than_a_line(text, tokens):
+    """A name never is, a scream or a laugh can be. A small kana still doesn't start a line."""
+    assert unspaced_text.split(text, 42)[0] == tokens
+
+
+@pytest.mark.parametrize("words", [None, ["うわ", "ア" * 30, "と", "叫んだ。"]], ids=["no word times", "one engine word"])
+def test_a_drawn_out_sound_is_shown_on_lines_that_fit(words):
+    """It was one line of 30 characters, and the word before it was gone after a quarter of a second."""
+    text = "うわ" + "ア" * 30 + "と叫んだ。"
+    cues = _shown((10.0, 14.0, words or text))
+    assert "".join(line for _, _, lines in cues for line in lines) == text
+    assert max(len(line) for _, _, lines in cues for line in lines) <= 16
+    assert min(end - start for start, end, _ in cues) >= 1.0
+
+
+def test_a_client_width_breaks_katakana_longer_than_that_width():
+    """Its own width counts, also for what is a name on a longer line."""
+    assert subtitles.wrap_text("ア" * 30, 12).split("\n") == ["ア" * 12, "ア" * 12, "ア" * 6]
+    assert subtitles.wrap_text("それはアレクサンドラだ", 9).split("\n") == ["それは", "アレクサンドラだ"]
+
+
 def test_thai_that_fits_a_line_breaks_at_its_spaces_only():
     """Nothing in the text shows where a Thai word ends, so a break inside a run is the last resort."""
     text = "วันนี้อากาศดีมากเลยนะครับ เมื่อคืนคุณทำอะไรอยู่ ผมไปดูหนังกับเพื่อนมา"
@@ -164,9 +195,37 @@ def test_a_client_width_wraps_in_characters_and_leaves_highlighting_alone():
     wrapped = subtitles.wrap_text(JA, 20).split("\n")
     assert [len(line) for line in wrapped] == [20, 20, 20, 19]
     assert "".join(wrapped) == JA
-    assert subtitles.wrap_text(JA, 20, 2).split("\n") == wrapped[:2]
     tagged = f'<font color="#E0E0E0">今日</font>{JA}'
     assert subtitles.wrap_text(tagged, 20) == tagged.replace(" ", "\n")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        JA,
+        ZH,
+        TH,
+        "彼のiPhone 15には、John Smithからのメッセージが3件届いていた。",
+        "We had 寿司 and then we walked all the way back to the hotel.",
+    ],
+    ids=["Japanese", "Chinese", "Thai", "Japanese with English names", "English with a Japanese word"],
+)
+@pytest.mark.parametrize("sung", [False, True])
+def test_a_clients_line_count_cuts_nothing_in_a_text_without_spaces(monkeypatch, text, sung):
+    """One such character is enough. The lines past the count would be lost."""
+    monkeypatch.setattr(config_sung, "SUNG_LINES_MARKS", True)
+    result = {"segments": [{"start": 10.0, "end": 14.0, "text": text, "sung": sung}]}
+    for writer in (subtitles.generate_srt, subtitles.generate_vtt):
+        lines = writer(result, max_line_width=12, max_line_count=2, default_layout=True).strip().split(" --> ")[1].split("\n")[1:]
+        assert len(lines) > 2 and max(map(len, lines)) <= 12
+        assert "".join(lines).replace(" ", "").strip("♪") == text.replace(" ", "")
+
+
+@pytest.mark.parametrize("text", ["We walked all the way back to the hotel in the rain.", KO], ids=["English", "Korean"])
+def test_a_clients_line_count_cuts_a_text_with_spaces_as_before(text):
+    """Two lines are asked for, and two are kept."""
+    assert subtitles.wrap_text(text, 12, 2) == "\n".join(subtitles.wrap_text(text, 12).split("\n")[:2])
+    assert len(subtitles.wrap_text(text, 12).split("\n")) > 2
 
 
 def _shown(*segments, speech_starts=()):
@@ -201,8 +260,8 @@ def test_a_fragment_joins_the_next_line_with_no_space_put_in(first, second, line
 
 @pytest.mark.parametrize("start", [10.4, 10.7], ids=["fragment", "short line"])
 def test_a_squeezed_line_does_not_join_one_that_is_too_wide(start):
-    """20 katakana can't be parted. They are wider than a line, though fewer than 42."""
-    assert len(_shown((10.0, 10.3, "うわ"), (start, 13.0, "ア" * 20))) == 2
+    """A number can't be parted. Its 20 full-width digits are wider than a line, though fewer than 42."""
+    assert len(_shown((10.0, 10.3, "うわ"), (start, 13.0, "７" * 20))) == 2
 
 
 def test_a_word_parted_by_a_pause_in_its_times_is_one_line_again():
