@@ -217,7 +217,7 @@ Use `max_line_width` and `max_line_count` to control subtitle layout for SRT and
 
 - `max_line_width=42` wraps text at 42 characters per line.
 - `max_line_count=2` limits each subtitle block to 2 lines maximum.
-- Japanese, Chinese, Thai, Lao, Khmer and Burmese text is wrapped between characters, and every character counts as one.
+- Japanese, Chinese, Thai, Lao, Khmer and Burmese text is wrapped between characters, and every character counts as one. `max_line_count` cuts nothing there: a text with any of these characters keeps all its lines, unless it is Korean.
 
 When a request sets no `max_line_width` and doesn't ask for word highlighting (Bazarr does neither), `/asr` lays the SRT/VTT cues out itself (`SUBTITLE_DEFAULT_LAYOUT`, on by default), following common professional subtitle rules. The limits below are configurable defaults, applied as far as the cue spacing and the words allow:
 
@@ -225,7 +225,7 @@ When a request sets no `max_line_width` and doesn't ask for word highlighting (B
   - A single word longer than the line gets a line of its own.
   - Text that fits one line stays on one line. A two-line cue is balanced and slightly bottom-heavy.
   - Lines are broken at punctuation or between phrases where possible; breaks right after an article or a preposition are avoided.
-  - Japanese, Chinese, Thai, Lao, Khmer and Burmese are written without spaces, so their text is broken between the engine's words when it returned words that spell the text, else at punctuation and between characters. No space is added, also where a short line is joined with the next one, but for Thai, Lao, Khmer and Burmese, which put one between sentences. A line never starts with closing punctuation or ends with opening punctuation, and Latin words, numbers and katakana names stay whole.
+  - Japanese, Chinese, Thai, Lao, Khmer and Burmese are written without spaces, so their text is broken between the engine's words when it returned words that spell the text, else at punctuation and between characters. No space is added, also where a short line is joined with the next one, but for Thai, Lao, Khmer and Burmese, which put one between sentences. A line never starts with closing punctuation or ends with opening punctuation, and Latin words, numbers and katakana names stay whole. Only katakana longer than a line, such as a drawn-out scream, is broken.
   - For their width, a full-width character counts as 2.6 and a Thai, Lao, Khmer or Burmese one as 1.2, vowel and tone marks as nothing. The default 42 is then 16 Japanese or Chinese characters or 35 Thai ones, and 20 characters per second is 7.6 Japanese or Chinese ones. Korean uses spaces and is laid out like English.
   - Thai, Lao, Khmer and Burmese text is broken at its own spaces where that fits. A stretch longer than a line can be broken inside a word, since nothing in the text shows where its words end.
 - **Cues:** a segment that doesn't fit is split into more cues at word boundaries, never cut.
@@ -244,7 +244,7 @@ When a request sets no `max_line_width` and doesn't ask for word highlighting (B
   - Before 2.2 there were no such rules. After an upgrade the same film's lines stay up a little longer and go off in the middle of a word less often, there are fewer short blinks between them, and a few very short lines share a cue with the next one. No words change. `off` takes only these three rules away. The joining of short cues around a long pause (see **Cues**) is new in 2.2 as well and has no switch. The same goes for the earlier start of a first word that faster-whisper put after a pause. Both only happen where cues are timed from words. On an NVIDIA GPU the server asks for word timings itself since 2.2, so there it takes `SUBTITLE_LAYOUT_WORDS=false` as well to get the layout of 2.1.
 - **Promo card:** it lasts `SUBTITLE_PROMO_DURATION` (3 s) but ends no later than the first cue's start, and is left out if that leaves it less than the minimum duration.
 
-A request that sets `max_line_width` gets exactly the old behaviour: one cue per segment, wrapped as asked. Word highlighting (`subtitle_highlight_words`) is never laid out.
+A request that sets `max_line_width` gets the old behaviour: one cue per segment, wrapped as asked. Since 2.2 text in the languages without spaces is wrapped as well, where it used to be one long line. Word highlighting (`subtitle_highlight_words`) is never laid out.
 
 **Subtitle Filename & Plex AI Tagging**:
 All subtitle responses are returned with a structured filename of the form `<source>.<language>-ai.<format>` (e.g. `movie.en-ai.srt`, `episode.es-ai.vtt`). The `-ai` regional suffix uses the ISO 3166-1 country code for **Anguilla** (`AI`), which Plex maps via its regional layout parser to display as **`<Language> (AI)`** — e.g. `English (AI)`, `Spanish (AI)`. This correctly labels both transcriptions and translations in all target languages without falling back to `xx (Unknown)`.
