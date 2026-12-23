@@ -61,6 +61,6 @@ def test_changes_need_the_strongest_key_set(client, path, key_mode):
         mock.patch("modules.api.routes.system._update_settings_impl", return_value={}),
         mock.patch("modules.api.routes.system.history_manager.clear_history"),
         mock.patch("modules.api.routes.system.telemetry_manager.clear_telemetry_history"),
-        mock.patch("modules.api.routes.system.utils"),
+        mock.patch("modules.api.routes.system.utils", **{"oldest_upload_sec.return_value": 0}),
     ):
         assert client.post(path, headers=headers).status_code == expected
