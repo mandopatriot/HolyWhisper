@@ -24,10 +24,13 @@ _PROBE_SEC = 0.5
 _PIECE = os.urandom(90 * 32000)
 #: The real port and the real serving. The first server never finishes a piece, the second one answers with its fingerprint.
 _SERVER = """
-import asyncio, hashlib, sys, time
+import asyncio, hashlib, logging, sys, time
 from modules import early_port
 early_port.PORT, finishes = int(sys.argv[1]), sys.argv[2] == "second"
 opened = early_port.open_port()
+print("opened" if opened else "later", flush=True)
+logging.getLogger("uvicorn.error").addHandler(logging.StreamHandler(sys.stdout))
+logging.getLogger("uvicorn.error").setLevel(logging.INFO)
 time.sleep(2 if finishes else 0)  # the libraries, so that the client asks during the start
 from fastapi import FastAPI, Request
 from modules.api.support import clean_stop
@@ -44,7 +47,6 @@ async def piece(request: Request):
     await asyncio.sleep(0 if finishes else 600)
     return hashlib.sha256(sound).hexdigest()
 
-print("opened" if opened else "later", flush=True)
 clean_stop.serve(app, "127.0.0.1", early_port.PORT, opened)
 """
 
@@ -99,7 +101,7 @@ def _server(port, which, first):
 
 @pytest.mark.parametrize("first", ["true", "false"])
 def test_a_piece_at_work_gets_one_answer_after_a_restart(first):
-    """It goes out twice, once to each server, and only the second one answers."""
+    """It goes out twice, once to each server, and only the second one answers. The log says that this one runs, as owners look for."""
     with socket.socket() as free:
         free.bind(("127.0.0.1", 0))
         port = free.getsockname()[1]
@@ -112,7 +114,8 @@ def test_a_piece_at_work_gets_one_answer_after_a_restart(first):
         with _server(port, "second", first) as server:
             assert answer.result(90) == hashlib.sha256(_PIECE).hexdigest()
             server.kill()
-            assert _until(server, "").count("piece") == 1
+            said = _until(server, "")
+    assert (said.count("piece"), said.count(f"Uvicorn running on http://127.0.0.1:{port} (Press CTRL+C to quit)")) == (1, 1)
     assert (plugin.sent, plugin.went_away <= 1) == (2, True)
 
 

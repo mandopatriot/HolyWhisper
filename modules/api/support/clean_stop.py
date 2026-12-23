@@ -62,6 +62,12 @@ class _Server(uvicorn.Server):
         self.deadline = threading.Timer(_STOP_SEC, _end_now)
         self.deadline.daemon = True
 
+    async def startup(self, sockets=None) -> None:
+        """uvicorn doesn't say where it runs when it is handed an open port."""
+        await super().startup(sockets)
+        if sockets is not None:
+            self._log_started_message(sockets)
+
     async def shutdown(self, sockets=None) -> None:
         """Close the port, drop the jobs and close their connections, then let uvicorn finish.
 
