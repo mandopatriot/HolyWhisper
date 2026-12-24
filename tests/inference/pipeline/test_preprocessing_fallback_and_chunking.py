@@ -25,65 +25,56 @@ class TestSeparateWithFallback:
         raise OSError(_errno.ENOSPC, "No space left on device")
 
     def test_primary_succeeds(self):
-        """Should return immediately on first try without calling sep_factory."""
+        """Should return immediately on first try, with the folder it wrote to."""
         mock_sep = mock.MagicMock()
         mock_sep.separate.return_value = ["/tmp/vocal.wav"]
-        factory = mock.MagicMock()
 
         with mock.patch("os.makedirs"):
-            stems, used_sep = preprocessing._separate_with_fallback(mock_sep, factory, "audio.wav")
+            stems, used = preprocessing._separate_with_fallback(mock_sep, "audio.wav")
 
         assert stems == ["/tmp/vocal.wav"]
-        assert used_sep is mock_sep
-        factory.assert_not_called()
+        assert used.output_dir == str(preprocessing.CACHE_DIR)
+        mock_sep.separate.assert_called_once_with("audio.wav")
 
     def test_fallback_on_enospc(self):
-        """Should retry with a new separator when ENOSPC is raised."""
+        """Should retry in the next folder when ENOSPC is raised."""
         import errno as _errno
 
         mock_sep = mock.MagicMock()
-        mock_sep.separate.side_effect = OSError(_errno.ENOSPC, "No space", f"{preprocessing.CACHE_DIR}/vocal.wav")
-
-        mock_fallback_sep = mock.MagicMock()
-        mock_fallback_sep.separate.return_value = ["/persistent/vocal.wav"]
-        factory = mock.MagicMock(return_value=mock_fallback_sep)
+        full = OSError(_errno.ENOSPC, "No space", f"{preprocessing.CACHE_DIR}/vocal.wav")
+        mock_sep.separate.side_effect = [full, ["/persistent/vocal.wav"]]
 
         candidates = [str(preprocessing.CACHE_DIR), "/persistent/tmp"]
         with (
             mock.patch("os.makedirs"),
             mock.patch("modules.inference.pipeline.preprocessing._candidate_output_dirs", return_value=candidates),
         ):
-            stems, used_sep = preprocessing._separate_with_fallback(mock_sep, factory, "audio.wav")
+            stems, used = preprocessing._separate_with_fallback(mock_sep, "audio.wav")
 
         assert stems == ["/persistent/vocal.wav"]
-        assert used_sep is mock_fallback_sep
-        factory.assert_called_once_with("/persistent/tmp")
+        assert used.output_dir == "/persistent/tmp"
 
     def test_non_enospc_propagates_immediately(self):
         """Non-ENOSPC OSError should not trigger fallback."""
         mock_sep = mock.MagicMock()
         mock_sep.separate.side_effect = OSError(5, "Input/output error")
-        factory = mock.MagicMock()
 
         with (
             mock.patch("os.makedirs"),
             mock.patch("modules.inference.pipeline.preprocessing._candidate_output_dirs", return_value=[str(preprocessing.CACHE_DIR)]),
         ):
             with pytest.raises(OSError) as exc_info:
-                preprocessing._separate_with_fallback(mock_sep, factory, "audio.wav")
+                preprocessing._separate_with_fallback(mock_sep, "audio.wav")
         assert exc_info.value.errno == 5
-        factory.assert_not_called()
+        mock_sep.separate.assert_called_once_with("audio.wav")
 
     def test_disk_usage_failure_during_enospc_logging(self):
         """shutil.disk_usage failing during error logging should not crash."""
         import errno as _errno
 
         mock_sep = mock.MagicMock()
-        mock_sep.separate.side_effect = OSError(_errno.ENOSPC, "No space", f"{preprocessing.CACHE_DIR}/vocal.wav")
-
-        mock_fallback_sep = mock.MagicMock()
-        mock_fallback_sep.separate.return_value = ["/ok/vocal.wav"]
-        factory = mock.MagicMock(return_value=mock_fallback_sep)
+        full = OSError(_errno.ENOSPC, "No space", f"{preprocessing.CACHE_DIR}/vocal.wav")
+        mock_sep.separate.side_effect = [full, ["/ok/vocal.wav"]]
 
         candidates = [str(preprocessing.CACHE_DIR), "/ok/dir"]
         with (
@@ -92,22 +83,17 @@ class TestSeparateWithFallback:
             mock.patch("modules.inference.pipeline.preprocessing.shutil.disk_usage", side_effect=OSError("stat failed")),
             mock.patch("modules.inference.pipeline.preprocessing.helpers._with_room", side_effect=lambda dirs, _path: dirs),
         ):
-            stems, used_sep = preprocessing._separate_with_fallback(mock_sep, factory, "audio.wav")
+            stems, used = preprocessing._separate_with_fallback(mock_sep, "audio.wav")
         assert stems == ["/ok/vocal.wav"]
-        assert used_sep is mock_fallback_sep
+        assert used.output_dir == "/ok/dir"
 
     def test_all_candidates_exhausted_raises(self):
         """Should raise ENOSPC OSError when every directory fails."""
         import errno as _errno
 
         mock_sep = mock.MagicMock()
-        mock_sep.separate.side_effect = OSError(_errno.ENOSPC, "No space", f"{preprocessing.CACHE_DIR}/vocal.wav")
-
-        mock_fallback_sep = mock.MagicMock()
-        mock_fallback_sep.separate.side_effect = OSError(_errno.ENOSPC, "No space", "/another/dir/vocal.wav")
-        factory = mock.MagicMock(return_value=mock_fallback_sep)
-
         candidates = [str(preprocessing.CACHE_DIR), "/another/dir"]
+        mock_sep.separate.side_effect = [OSError(_errno.ENOSPC, "No space", f"{folder}/vocal.wav") for folder in candidates]
         with (
             mock.patch("os.makedirs"),
             mock.patch("modules.inference.pipeline.preprocessing._candidate_output_dirs", return_value=candidates),
@@ -115,9 +101,9 @@ class TestSeparateWithFallback:
             mock.patch("modules.inference.pipeline.preprocessing.helpers._with_room", side_effect=lambda dirs, _path: dirs),
         ):
             with pytest.raises(OSError) as exc_info:
-                preprocessing._separate_with_fallback(mock_sep, factory, "audio.wav")
+                preprocessing._separate_with_fallback(mock_sep, "audio.wav")
         assert exc_info.value.args[0] == _errno.ENOSPC
-        factory.assert_called_once_with("/another/dir")
+        assert mock_sep.separate.call_count == 2
         assert all(folder in str(exc_info.value) for folder in candidates)
 
     def test_preserves_chunk_duration_for_non_priority_preemption(self):
@@ -133,7 +119,6 @@ class TestSeparateWithFallback:
             return ["/tmp/vocal.wav"]
 
         mock_sep.separate.side_effect = _separate
-        factory = mock.MagicMock()
 
         with (
             mock.patch("os.makedirs"),
@@ -141,7 +126,7 @@ class TestSeparateWithFallback:
             mock.patch("modules.inference.pipeline.preprocessing.utils.THREAD_CONTEXT") as mock_ctx,
         ):
             mock_ctx.is_priority = False
-            stems, _used_sep = preprocessing._separate_with_fallback(mock_sep, factory, "audio.wav", yield_cb=lambda: None)
+            stems, _used = preprocessing._separate_with_fallback(mock_sep, "audio.wav", yield_cb=lambda: None)
 
         assert stems == ["/tmp/vocal.wav"]
         assert captured["chunk_duration"] == 600
@@ -159,7 +144,6 @@ class TestSeparateWithFallback:
             return ["/tmp/vocal.wav"]
 
         mock_sep.separate.side_effect = _separate
-        factory = mock.MagicMock()
 
         with (
             mock.patch("os.makedirs"),
@@ -167,7 +151,7 @@ class TestSeparateWithFallback:
             mock.patch("modules.inference.pipeline.preprocessing.utils.THREAD_CONTEXT") as mock_ctx,
         ):
             mock_ctx.is_priority = True
-            stems, _used_sep = preprocessing._separate_with_fallback(mock_sep, factory, "audio.wav", yield_cb=lambda: None)
+            stems, _used = preprocessing._separate_with_fallback(mock_sep, "audio.wav", yield_cb=lambda: None)
 
         assert stems == ["/tmp/vocal.wav"]
         assert captured["chunk_duration"] == 600
@@ -251,14 +235,14 @@ def test_preprocess_audio_with_yield_cb(prep_manager):
                 assert mock_prepare.call_args.kwargs.get("yield_cb") is yield_cb
 
 
-def test_preprocess_audio_non_cpu_make_separator(prep_manager):
-    """Cover lines 370-379 (_make_separator) and 386 (non-CPU path)."""
+def test_preprocess_audio_non_cpu_next_folder(prep_manager):
+    """A card's separation that didn't fit in one folder is tried in the next one with the same separator."""
     with mock.patch("modules.inference.pipeline.preprocessing.config") as mock_cfg:
         mock_cfg.ENABLE_VOCAL_SEPARATION = True
         mock_sep = mock.MagicMock()
         import errno
 
-        mock_sep.separate.side_effect = OSError(errno.ENOSPC, "No space", "/dir1/vocal.wav")
+        mock_sep.separate.side_effect = [OSError(errno.ENOSPC, "No space", "/dir1/vocal.wav"), ["fallback_vocal.wav"]]
         prep_manager._init_separator = mock.MagicMock(return_value=mock_sep)
 
         mock_ort = mock.MagicMock()
@@ -268,18 +252,12 @@ def test_preprocess_audio_non_cpu_make_separator(prep_manager):
         with mock.patch("modules.inference.pipeline.preprocessing.ort", mock_ort):
             with mock.patch("modules.inference.pipeline.preprocessing.utils.prepare_for_uvr", side_effect=lambda path, **_: path):
                 with mock.patch("modules.inference.pipeline.preprocessing._lazy_import_separator") as mock_lazy_sep:
-                    mock_fallback_cls = mock.MagicMock()
-                    mock_lazy_sep.return_value = mock_fallback_cls
-                    mock_fallback_inst = mock.MagicMock()
-                    mock_fallback_inst.separate.return_value = ["fallback_vocal.wav"]
-                    mock_fallback_cls.return_value = mock_fallback_inst
-
                     with mock.patch("modules.inference.pipeline.preprocessing._candidate_output_dirs", return_value=["/dir1", "/dir2"]):
                         with mock.patch("os.makedirs"):
                             with mock.patch("shutil.disk_usage", return_value=mock.MagicMock(free=0)):
                                 res = prep_manager.preprocess_audio("test.wav")
                                 assert "fallback_vocal.wav" in res
-                                mock_fallback_cls.assert_called_once()
+                                mock_lazy_sep.assert_not_called()
 
 
 def test_preprocess_audio_no_stems(prep_manager):
@@ -304,6 +282,7 @@ def _make_chunking_separator():
 
     class _ChunkingSep:
         chunk_duration = 300
+        model_instance = mock.MagicMock()
 
     mock_sep = _ChunkingSep()
     mock_sep._separate_file = mock.MagicMock(return_value=["vocals.wav"])
@@ -330,11 +309,11 @@ def test_preprocess_audio_with_chunking_progress_metadata(prep_manager):
         mock.patch("modules.inference.scheduler.update_task_metadata") as mock_update_meta,
         mock.patch("modules.inference.scheduler.update_task_progress") as mock_update_prog,
     ):
-        stems, used_sep = preprocessing._separate_with_fallback(mock_sep, mock.MagicMock(), "test.wav")
+        stems, used = preprocessing._separate_with_fallback(mock_sep, "test.wav")
 
-    assert (stems, used_sep is mock_sep, mock_sep._chunk_paths_len, mock_sep._chunk_index, mock_sep._audio_dur) == (
+    assert (stems, used.output_dir, mock_sep._chunk_paths_len, mock_sep._chunk_index, mock_sep._audio_dur) == (
         ["vocals.wav"],
-        True,
+        str(preprocessing.CACHE_DIR),
         3,
         1,
         700.0,
@@ -361,7 +340,7 @@ def test_preprocess_audio_with_chunking_progress_scheduler_updates(prep_manager)
         mock.patch("modules.inference.scheduler.update_task_metadata") as mock_update_meta,
         mock.patch("modules.inference.scheduler.update_task_progress") as mock_update_prog,
     ):
-        preprocessing._separate_with_fallback(mock_sep, mock.MagicMock(), "test.wav")
+        preprocessing._separate_with_fallback(mock_sep, "test.wav")
 
     assert mock_update_meta.call_count == 2
     assert mock_update_prog.call_count == 2
@@ -372,6 +351,7 @@ def test_preprocess_audio_chunking_yields_at_segment_boundaries():
 
     class _ChunkingSep:
         chunk_duration = 300
+        model_instance = mock.MagicMock()
 
     mock_sep = _ChunkingSep()
     mock_sep._separate_file = mock.MagicMock(return_value=["vocals.wav"])
@@ -396,12 +376,9 @@ def test_preprocess_audio_chunking_yields_at_segment_boundaries():
         mock.patch("modules.inference.scheduler.update_task_metadata"),
         mock.patch("modules.inference.scheduler.update_task_progress"),
     ):
-        stems, used_sep = preprocessing._separate_with_fallback(
-            mock_sep, mock.MagicMock(), "test.wav", yield_cb=lambda: yield_calls.append("yield")
-        )
+        stems, _used = preprocessing._separate_with_fallback(mock_sep, "test.wav", yield_cb=lambda: yield_calls.append("yield"))
 
     assert stems == ["vocals.wav"]
-    assert used_sep is mock_sep
     assert mock_sep._chunk_index == 3
     assert len(yield_calls) == 6
 
