@@ -48,7 +48,7 @@ PAD_SEC, BRIDGE_SEC = 2.0, 5.0
 WHOLE_FILE_SHARE = 0.9
 #: Crossfade at each stretch edge, between the mix and the vocal stem.
 FADE_SEC = 0.05
-_LOAD_ERRORS = (OSError, RuntimeError, ValueError, KeyError, ImportError)
+_LOAD_ERRORS = (OSError, RuntimeError, ValueError, KeyError, ImportError, MemoryError)
 
 #: This request's tags: (mix path, step seconds, (steps, 3) Speech/Singing/Music, audio seconds).
 _TAGS: contextvars.ContextVar[Optional[tuple]] = contextvars.ContextVar("selective_isolation_tags", default=None)
@@ -81,6 +81,7 @@ def isolate(audio_path: str, unit_id: Any, run_isolation: Callable, pause: Optio
     try:
         mix, steps = _tag(audio_path, pause)
     except _LOAD_ERRORS as exc:
+        exc.__traceback__ = None  # it holds the film's samples, and the whole file needs that memory
         logger.warning("[SelectiveIso] Tagging failed (%s: %s); isolating the whole file.", type(exc).__name__, exc)
         _record(threshold=level, outcome=f"fallback: tagging {type(exc).__name__}", tag_sec=round(time.monotonic() - started, 1))
         return _whole(audio_path, unit_id, run_isolation)
@@ -104,6 +105,7 @@ def _isolate_by_share(audio_path: str, mix: np.ndarray, spans: list, share: floa
     try:
         path = _isolate_stretches(audio_path, mix, spans, *isolation)
     except _LOAD_ERRORS as exc:
+        exc.__traceback__ = None  # as above
         return _after_failure(audio_path, exc, isolation)
     _record(outcome="stretches")
     return path
