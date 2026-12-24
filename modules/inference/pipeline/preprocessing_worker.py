@@ -222,6 +222,7 @@ def _separate(
             utils.THREAD_CONTEXT.uvr_progress_sink = None
             utils.THREAD_CONTEXT.job_temp_dir = None
             if abort.is_set():  # the request stopped waiting, so its folder may have gone before this thread's last file
+                _remove_unclaimed(outcome, audio_path)  # the stream looked for it before it was there
                 importlib.import_module("modules.core.job_temp").remove_orphan(job_dir)
             # A long film gets a separator of its own, which refers to itself, so only a collection takes it off the card.
             gc.collect()
@@ -256,7 +257,11 @@ def _heartbeats(thread: threading.Thread, relay: ProgressRelay) -> Iterator[dict
 
 
 def _remove_unclaimed(outcome: dict[str, Any], audio_path: str) -> None:
-    """Remove a separated stem the parent never received (the stream closed before the result)."""
+    """Remove a separated stem the parent never received (the stream closed before the result).
+
+    Both sides look, the stream after its wait and the thread at its end, as either can be the last. A result is only handed
+    over once the thread has ended, so the thread never takes one from the parent.
+    """
     path = outcome.get("path")
     if path and path != audio_path and not outcome.get("handed_over"):
         with contextlib.suppress(OSError):
