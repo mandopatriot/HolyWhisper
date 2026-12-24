@@ -33,13 +33,14 @@ def _workers():
     return [process.pid for process in multiprocessing.active_children() if process.name.startswith("uvr-")]
 
 
-@pytest.fixture(name="separator")
-def fixture_separator(monkeypatch, tmp_path):
+@pytest.fixture(name="separator", params=["", "1"], ids=["one thread", "next window ahead"])
+def fixture_separator(request, monkeypatch, tmp_path):
     """The CPU unit's separator in a real worker process, which waits in the ``step`` that ``on_wait`` names.
 
     ``on_wait(step, *actions)`` calls each action with the process id of the next worker that waits there. A worker that starts
     after the last action's turn doesn't wait.
     """
+    monkeypatch.setenv(failing_separator.AHEAD, request.param)
     failing_separator.install(monkeypatch.setattr, lambda name, module: monkeypatch.setitem(sys.modules, name, module))
     monkeypatch.setattr(preprocessing_worker, "worker_main", failing_separator.worker_main)
     monkeypatch.setattr(preprocessing.config, "ISOLATE_PREPROCESSING", True)
