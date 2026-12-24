@@ -87,13 +87,18 @@ class ProgressRelay:
         with self._lock:
             self._pending.setdefault("metadata", {}).update(kwargs)
 
+    def only_file_left(self, path: Optional[str]) -> None:
+        """The others are removed. The parent hears of the voice too, for when it stops listening just before the result."""
+        with self._lock:
+            self.files[:], self._files_sent = [path] if path else [], 0
+
     def take(self) -> Optional[dict[str, Any]]:
         """Return the pending updates and the new files as one ``progress`` event, or None when there are none."""
         with self._lock:
             pending, self._pending = self._pending, {}
-        sent, self._files_sent = self._files_sent, len(self.files)
-        if sent < self._files_sent:
-            pending["files"] = self.files[sent:]
+            sent, self._files_sent = self._files_sent, len(self.files)
+            if sent < self._files_sent:
+                pending["files"] = self.files[sent:]
         return {"event": "progress", **pending} if pending else None
 
 
@@ -212,7 +217,7 @@ def _separate(
             outcome["error"] = f"{type(exc).__name__}: {exc}"
         finally:
             remove_intermediates(tracked, keep=(outcome.get("path"), audio_path))
-            tracked.clear()  # nothing left for the parent to remove
+            relay.only_file_left(outcome.get("path"))
             utils.REQUEST_TRACKED_FILES_VAR.reset(token)
             utils.THREAD_CONTEXT.uvr_progress_sink = None
             utils.THREAD_CONTEXT.job_temp_dir = None
