@@ -226,6 +226,21 @@ class IsolatedEngine(BaseASREngine):
             return self._phrases_only(audio_path, params)
         return self._with_phrase_fallback(self._iter_segments(stream, True, info), audio_path, params), info
 
+    def pause_before_next_piece(self) -> bool:
+        """Ask the worker to end the stream once a piece's lines are sent. False for an engine that hands over line by line."""
+        if self.engine_type != "INTEL-WHISPER":
+            return False
+        self._channel.cancel_in_stream("pause")
+        return True
+
+    def next_segment_is_ready(self, wait_sec: float) -> bool:
+        """Whether the running stream has more to read within ``wait_sec``."""
+        return self._channel.next_is_ready(wait_sec)
+
+    def stopped_early(self) -> bool:
+        """Whether the last stream ended because of a pause, with more left to decode."""
+        return self._channel.stopped_early()
+
     def _with_phrase_fallback(
         self, segments: Iterator[SegmentWrapper], audio_path: str, params: dict[str, Any]
     ) -> Iterator[SegmentWrapper]:

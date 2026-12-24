@@ -12,6 +12,7 @@ import numpy as np
 
 from modules.core import config, config_intel, model_integrity, model_provisioning, utils
 from modules.inference.engines import extra_speech, intel_beam, intel_compact, intel_loop_redecode, intel_timing, intel_tokens, intel_words
+from modules.inference.engines.worker_runtime import before_next_piece
 from modules.inference.pipeline import vad
 
 logger = logging.getLogger(__name__)
@@ -320,6 +321,7 @@ class IntelWhisperEngine:
 
         def segment_generator():
             for i in range(total_chunks):
+                before_next_piece(i)
                 chunk_start = split_points[i]
                 chunk_end = split_points[i + 1]
                 start_idx = int(chunk_start * 16000)

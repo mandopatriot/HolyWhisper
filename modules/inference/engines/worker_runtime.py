@@ -36,6 +36,23 @@ class CancelledByParent(Exception):
     """Raised inside a stream handler when the parent asks it to stop."""
 
 
+#: The running stream's pipe, and whether the parent has asked for a pause in it.
+_STREAM: dict[str, Any] = {"conn": None, "pause": False}
+
+#: How long a new piece waits for a pause the parent asks for at the first line of the piece before.
+_PAUSE_WAIT_SEC = 0.02
+
+
+def before_next_piece(number: int) -> None:
+    """For an engine that hands over a whole piece's lines at once: stop here, with all of them sent, if a pause is wanted."""
+    conn = _STREAM["conn"]
+    if not number or conn is None:
+        return
+    conn.poll(_PAUSE_WAIT_SEC)
+    if _cancel_requested(conn) or _STREAM["pause"]:
+        raise CancelledByParent
+
+
 #: Device-visibility overrides applied inside a worker *before* it imports any runtime.
 #: Blanking the other vendor's variable is what guarantees that, for example, an Intel
 #: worker never creates a CUDA context -- the pairing modules/core/config.py documents as
@@ -159,6 +176,7 @@ def _run_stream(
         return
 
     generator = None
+    _STREAM.update(conn=conn, pause=False)
     try:
         generator = handler(**request.get("args", {}))
         cancelled = _pump_events(conn, generator, request_id=request_id, cmd=cmd)
@@ -167,11 +185,14 @@ def _run_stream(
         # a partial result as a successful run -- so preemption looked indistinguishable
         # from completion on the wire. "done" now means exhausted, and only that.
         _send(conn, {"id": request_id, "event": _TERMINATOR[cancelled]})
+    except CancelledByParent:
+        _send(conn, {"id": request_id, "event": _TERMINATOR[True]})
     # Same rationale and same idiom as _dispatch above.
     except _ANY_EXCEPTION as exc:
         logger.exception("[Worker] Streaming command '%s' failed", cmd)
         _send(conn, {"id": request_id, "event": "error", "error": f"{type(exc).__name__}: {exc}"})
     finally:
+        _STREAM["conn"] = None
         _close_generator(generator)
 
 
@@ -223,9 +244,13 @@ def _cancel_requested(conn: Connection) -> bool:
             message = conn.recv()
         except (EOFError, OSError):
             return True
-        if isinstance(message, dict) and message.get("control") == "cancel":
-            cancelled = True
+        cancelled |= _asks_for(message, "cancel")
+        _STREAM["pause"] |= _asks_for(message, "pause")
     return cancelled
+
+
+def _asks_for(message: Any, control: str) -> bool:
+    return isinstance(message, dict) and message.get("control") == control
 
 
 def _send(conn: Connection, message: dict[str, Any]) -> None:

@@ -4,9 +4,11 @@ Lives in an importable module because ``spawn`` re-imports the target by referen
 the child; a locally-defined function could not be pickled.
 """
 
+import itertools
 import os
 import sys
 import time
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
@@ -102,6 +104,50 @@ def engine_worker_main(conn):
             "loaded_handles": inference_worker._loaded_handles,
             "isolation_env_seen": _isolation_env_seen,
         },
+        stream_handlers={"transcribe": inference_worker._transcribe},
+    )
+
+
+class PieceEngine:
+    """An engine that hands over the lines of one piece at once, a line a second, as INTEL-WHISPER does with a chunk.
+
+    The audio file holds the second of the film it begins at. The model id is ``lines:lines of a piece:held:tenths of a
+    second a piece takes``: with ``held`` the last line of a piece only comes with the next
+    piece, as intel_timing holds a line back until it knows the next start.
+    """
+
+    device = "CPU"
+
+    def __init__(self, model_id):
+        self.film, self.piece, self.held, seconds = (int(part) for part in model_id.split(":"))
+        self.seconds = seconds / 10
+
+    def transcribe(self, audio_path, **_params):
+        """The lines from where the file begins, on the file's own timeline."""
+        begin = int(float(Path(audio_path).read_text(encoding="utf-8")))
+        return self._lines(begin), SimpleNamespace(language="en", language_probability=1.0, duration=float(self.film - begin))
+
+    def _lines(self, begin):
+        waiting = []
+        for number, piece in enumerate(itertools.batched(range(begin, self.film), self.piece)):
+            worker_runtime.before_next_piece(number)
+            time.sleep(self.seconds)
+            waiting += piece
+            last = piece[-1] == self.film - 1
+            ready, waiting = (waiting, []) if last or not self.held else (waiting[:-1], waiting[-1:])
+            yield from (SimpleNamespace(start=float(i - begin), end=i - begin + 1.0, text=f"line {i}", words=None) for i in ready)
+
+
+def _load_piece_engine(engine_type, model_id, unit, env=None):
+    inference_worker._ENGINES[unit["id"]] = PieceEngine(model_id)
+    return unit["id"]
+
+
+def piece_worker_main(conn):
+    """A worker with a :class:`PieceEngine`."""
+    worker_runtime.serve(
+        conn,
+        handlers={"load_model": _load_piece_engine, "unload_all": inference_worker._unload_all},
         stream_handlers={"transcribe": inference_worker._transcribe},
     )
 
