@@ -7,14 +7,18 @@ the library's (0.48.0).
 import hashlib
 import os
 import shutil
+import signal
 import sys
 import tempfile
+import time
 from types import ModuleType
 
 from modules.core import config, utils
 from tests.inference.pipeline import failing_separator
 
 PIECE = 100
+#: For the worker process: the folder where it writes which pieces it makes, and what happens at which making, such as "2 asks 4 dies".
+FOLDER, HAPPENS = "TEST_PIECES_FOLDER", "TEST_PIECES_HAPPENS"
 
 
 class Separator:
@@ -97,3 +101,33 @@ def install(put=setattr, put_module=sys.modules.__setitem__, providers=("CPUExec
     put_module("audio_separator.separator", library)
     put(utils, "get_audio_duration", seconds)
     return separator
+
+
+def made():
+    """The pieces that the worker process has begun, in order."""
+    with open(os.path.join(os.environ[FOLDER], "made"), encoding="utf-8") as file:
+        return [int(line) for line in file]
+
+
+def asked():
+    """The file that is there while a question waits."""
+    return os.path.join(os.environ[FOLDER], "asked")
+
+
+def _in_the_worker(number, _provider):
+    with open(os.path.join(os.environ[FOLDER], "made"), "a", encoding="utf-8") as file:
+        file.write(f"{number}\n")
+    words = os.environ[HAPPENS].split()
+    happens = dict(zip(words[::2], words[1::2])).get(str(len(made())))
+    if happens == "dies":
+        os.kill(os.getpid(), signal.SIGKILL)
+    if happens == "asks":
+        with open(asked(), "wb"):
+            pass
+        time.sleep(1)  # the request hears of it within 0.2 s
+
+
+def worker_main(conn):
+    """The real worker process with the stand-in in it."""
+    install().on_piece = staticmethod(_in_the_worker)
+    failing_separator.REAL_WORKER_MAIN(conn)

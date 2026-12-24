@@ -248,7 +248,7 @@ def _settings(separator) -> str:
     """What a voice depends on beside the sound and the unit, as one short name."""
     model = os.path.join(config.UVR_MODEL_DIR, config.VOCAL_SEPARATION_MODEL)
     of_separator = ("arch_specific_params", "normalization_threshold", "amplification_threshold", "sample_rate")
-    known: list = [model, config.UVR_CHUNK_DURATION, *(getattr(separator, name, None) for name in of_separator)]
+    known: list = [config.VOCAL_SEPARATION_MODEL, config.UVR_CHUNK_DURATION, *(getattr(separator, name, None) for name in of_separator)]
     with contextlib.suppress(OSError):
         known += [os.stat(model).st_size, os.stat(model).st_mtime_ns]
     with contextlib.suppress(importlib.metadata.PackageNotFoundError):
