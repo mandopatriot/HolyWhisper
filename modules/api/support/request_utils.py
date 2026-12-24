@@ -537,5 +537,5 @@ def extract_video_file(form_data: dict, request: Request) -> str | None:
 
 
 def shown_fields(fields: dict) -> dict:
-    """The request's fields as the dashboard and the history keep them, each text up to 500 characters."""
+    """What a request sent, as the dashboard, the history and the log keep it: each text up to 500 characters."""
     return {name: value[:500] if isinstance(value, str) else value for name, value in fields.items()}

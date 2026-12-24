@@ -40,6 +40,15 @@ def test_any_other_field_leaves_little(client, kept, route, field):
 
 
 @pytest.mark.parametrize("route", _JOBS)
+def test_the_programs_name_is_cut(client, kept, route):
+    """The User-Agent, which a program can fill with anything."""
+    client.post(route, data={"audio_file": (io.BytesIO(b"no film"), "a.mkv")}, headers={"User-Agent": f"Bazarr {LONG[:900_000]}"})
+    callers = [entry["caller_info"] for entry in history_manager.get_history()]
+    assert callers and all(caller["user_agent"] == "Bazarr " + "A" * 493 for caller in callers)
+    assert kept() < 60_000
+
+
+@pytest.mark.parametrize("route", _JOBS)
 def test_the_uploads_name_is_cut(client, kept, route):
     """It's only shown."""
     client.post(route, data={"audio_file": (io.BytesIO(b"no film"), LONG[:900_000] + ".mkv")})

@@ -145,10 +145,12 @@ def _build_worker_context(
     if resolved_local_path:
         sanitized_params["local_path"] = resolved_local_path
     return {
-        "caller_info": {
-            "ip": request.client.host if request.client else "127.0.0.1",
-            "user_agent": request.headers.get("User-Agent", "Unknown"),
-        },
+        "caller_info": routes_utils.shown_fields(
+            {
+                "ip": request.client.host if request.client else "127.0.0.1",
+                "user_agent": request.headers.get("User-Agent", "Unknown"),
+            }
+        ),
         "request_json": routes_utils.shown_fields(sanitized_params),
         "endpoint": request.url.path,
         "clean_audio": params.get("clean_audio"),

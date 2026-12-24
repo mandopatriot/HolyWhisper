@@ -116,10 +116,7 @@ def _get_caller_info(request: Request) -> dict:
     ip = "127.0.0.1"
     if request.client:
         ip = request.client.host
-    return {
-        "ip": ip,
-        "user_agent": request.headers.get("User-Agent", "Unknown"),
-    }
+    return routes_utils.shown_fields({"ip": ip, "user_agent": request.headers.get("User-Agent", "Unknown")})
 
 
 async def _run_detection_without_dedupe(

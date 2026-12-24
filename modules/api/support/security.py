@@ -10,7 +10,7 @@ from typing import Optional
 from fastapi import Request
 from fastapi.responses import JSONResponse
 
-from modules.api.support import web_pages
+from modules.api.support import request_utils, web_pages
 
 logger = logging.getLogger(__name__)
 
@@ -210,12 +210,12 @@ def audit_log_admin_action(request: Request, action: str, details: str = "") -> 
     peer_ip = request.client.host if request.client else "unknown"
     forwarded_for = request.headers.get("X-Forwarded-For", "").strip() or "unknown"
     user_agent = request.headers.get("user-agent", "unknown")
-    details_str = f" | {details}" if details else ""
+    sent = request_utils.shown_fields({"forwarded_for": forwarded_for, "user_agent": user_agent, "details": details})
     logger.info(
         "[Security Audit] Admin action: '%s' | ClientPeer: %s | X-Forwarded-For: %s | UA: %s%s",
         action,
         peer_ip,
-        forwarded_for,
-        user_agent,
-        details_str,
+        sent["forwarded_for"],
+        sent["user_agent"],
+        f" | {sent['details']}" if details else "",
     )

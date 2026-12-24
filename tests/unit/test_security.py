@@ -242,6 +242,24 @@ def test_audit_log_admin_action_includes_client_metadata():
         assert token in logged_text
 
 
+@pytest.mark.parametrize("header", ["User-Agent", "X-Forwarded-For"])
+def test_audit_log_admin_action_cuts_a_long_header(header):
+    """A request writes no log line of any length."""
+    with mock.patch.object(security.logger, "info") as mock_info:
+        security.audit_log_admin_action(_create_mock_request({header: "A" * 900_000}), "test_action")
+    assert "A" * 500 in mock_info.call_args[0]
+    assert len(_logged_audit_text(mock_info)) < 1_000
+
+
+def test_audit_log_admin_action_cuts_long_details():
+    """They name the settings a request sent, unknown ones too."""
+    with mock.patch.object(security.logger, "info") as mock_info:
+        security.audit_log_admin_action(_create_mock_request({}), "update_settings", f"keys={['A' * 900_000]}")
+    logged = _logged_audit_text(mock_info)
+    assert " | keys=['AAA" in logged
+    assert len(logged) < 1_000
+
+
 def test_audit_log_admin_action_defaults_when_headers_missing():
     """Audit logs should fall back to loopback peer IP, unknown forwarded IP, and unknown user agent."""
     req = _create_mock_request({})

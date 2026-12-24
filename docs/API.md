@@ -88,7 +88,7 @@ Detect audio language with **High Priority**. All ingested audio is automaticall
 
 With no speech found, or a file FFmpeg can't read, the answer is `en` with a confidence of 0.0.
 
-**Observability**: Task status is visible on the dashboard with a `translate` icon and `/detect-language` label. The history keeps the request fields this route reads, up to 500 characters of each. A path of more than 4,096 characters is refused with `400`.
+**Observability**: Task status is visible on the dashboard with a `translate` icon and `/detect-language` label. The history keeps the request fields this route reads and the caller's `User-Agent`, up to 500 characters of each. A path of more than 4,096 characters is refused with `400`.
 
 ```bash
 curl -X POST -F "audio_file=@movie.mp4" http://localhost:9000/detect-language
@@ -478,7 +478,7 @@ A page is the server's own when one of these is true. Anything else gets a `403`
 
 - It was opened at the address the request goes to, by an IP address, a name without a dot (`nas`), or a name ending in `.local`, `.lan`, `.home`, `.internal`, `.localdomain`, `.localhost`, `.home.arpa` or `.fritz.box`.
 - It was opened at that address by https, and the request came by https too. The server takes the browser's word for that (`Sec-Fetch-Site: same-origin`) or the proxy's (`X-Forwarded-Proto: https`). A browser from before 2023 behind a proxy that sends neither needs `TRUSTED_HOSTS`.
-- `TRUSTED_HOSTS` lists its name, for example `TRUSTED_HOSTS=whisper.example.org`. That's needed for a real domain name over plain http, and behind a proxy that doesn't pass on the name the page was opened at, or its port when that isn't the usual one (nginx with a bare `proxy_pass` passes on neither, see [SETUP.md](SETUP.md)). Write whole names with commas between them. An entry with a `*`, a port or `http://` is left out, and the log says so at startup.
+- `TRUSTED_HOSTS` lists its name, for example `TRUSTED_HOSTS=whisper.example.org`. That's needed for a real domain name over plain http, such as a Tailscale name (`nas.example.ts.net`), and behind a proxy that doesn't pass on the name the page was opened at, or its port when that isn't the usual one (nginx with a bare `proxy_pass` passes on neither, see [SETUP.md](SETUP.md)). Write whole names with commas between them. An entry with a `*`, a port or `http://` is left out, and the log says so at startup.
 - `CORS_ORIGINS` lists its address.
 
 ---
