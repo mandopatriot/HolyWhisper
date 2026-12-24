@@ -20,7 +20,7 @@ import os
 import shutil
 from collections import Counter
 
-from modules.core import config, utils
+from modules.core import config, config_uvr, utils
 
 logger = logging.getLogger(__name__)
 
@@ -32,17 +32,24 @@ _SOUND = "sound"
 _VOICE = "voice"
 
 
-def name_start(job_dir: str) -> str:
-    """The path that the names of this start's pieces begin with. The next start gets another."""
+def for_worker(job_dir: str | None) -> dict[str, str]:
+    """What the worker is told of a start: the path that the names of its pieces begin with. Nothing when they aren't kept."""
+    if not config_uvr.UVR_KEEP_PIECES or not job_dir:
+        return {}
     context = utils.THREAD_CONTEXT
     context.finished_pieces_starts = getattr(context, "finished_pieces_starts", 0) + 1
     context.finished_pieces = os.path.join(job_dir, FOLDER, f"{context.finished_pieces_starts:04d}-")
-    return context.finished_pieces
+    return {"pieces": context.finished_pieces}
 
 
 def are_kept() -> bool:
     """Whether this job keeps its finished pieces, as far as the request knows."""
     return bool(getattr(utils.THREAD_CONTEXT, "finished_pieces", None))
+
+
+def if_kept(words: str, otherwise: str = "") -> str:
+    """The words for the log."""
+    return words if are_kept() else otherwise
 
 
 def this_start_has_one() -> bool:
@@ -134,12 +141,16 @@ class _Pieces:
 
         Nobody checks a voice for being bad. After a failure the last one is deleted too, as it was made just before.
         """
-        names = [name for name in _names(self._folder) if "-" in name]
-        failed = not self._forget_no_failure()
-        usable = [name for name in (names[:-1] if failed else names) if name.split("-")[2] == self._made_with]
-        for name in set(names).difference(usable) | {_UNFINISHED}:
+        names = self._all()
+        candidates = names if self._forget_no_failure() else names[:-1]
+        usable = [name for name in candidates if name.split("-")[2] == self._made_with]
+        for name in {_UNFINISHED, *names}.difference(usable):
             shutil.rmtree(os.path.join(self._folder, name), ignore_errors=True)
         return usable
+
+    def _all(self) -> list[str]:
+        """Every start's pieces, in the order they were made."""
+        return [name for name in _names(self._folder) if "-" in name]
 
     def _add(self, name: str) -> None:
         """Know a piece by its sound's checksum. The sound itself is deleted, before the film is cut again."""
@@ -165,37 +176,39 @@ class _Pieces:
 
     def _put_next_to(self, sound: str, piece: str) -> list[str]:
         stem = os.path.splitext(sound)[0]
-        voices = [name for name in _names(piece) if name.startswith(_VOICE)]
-        names = [stem + name.removeprefix(_VOICE) for name in voices]
-        for voice, name in zip(voices, names):
-            os.link(os.path.join(piece, voice), name)
+        voices = {name: stem + name.removeprefix(_VOICE) for name in _names(piece)}
+        for name, voice in voices.items():
+            os.link(os.path.join(piece, name), voice)
         self._taken.append(os.path.basename(stem))
         self._units[os.path.basename(piece).split("-")[3]] += 1
-        return [os.path.basename(name) for name in names]
+        return [os.path.basename(voice) for voice in voices.values()]
 
     def keep(self, sound: str, voices: list[str]) -> list[str]:
         """Put a finished piece aside, whole or not at all. Gives ``voices`` back."""
         self._units[self._unit] += 1
-        stem = os.path.splitext(os.path.basename(sound))[0]
-        if not self._keeps or not voices or not all(os.path.basename(voice).startswith(stem) for voice in voices):
-            return voices
-        unfinished = os.path.join(self._folder, _UNFINISHED)
-        try:
-            os.mkdir(unfinished)
-            os.link(sound, os.path.join(unfinished, _SOUND))
-            for voice in voices:
-                kept = _VOICE + os.path.basename(voice).removeprefix(stem)
-                os.link(os.path.join(os.path.dirname(sound), voice), os.path.join(unfinished, kept))
-            os.rename(unfinished, f"{self._start}{self._next_number():04d}-{self._made_with}-{self._unit}-")
-        except OSError as exc:
-            shutil.rmtree(unfinished, ignore_errors=True)
-            self._keep_none(exc)
+        if self._keeps and voices:
+            unfinished = os.path.join(self._folder, _UNFINISHED)
+            try:
+                self._link(sound, voices, unfinished)
+                os.rename(unfinished, f"{self._start}{self._next_number():04d}-{self._made_with}-{self._unit}-")
+            except OSError as exc:
+                shutil.rmtree(unfinished, ignore_errors=True)
+                self._keep_none(exc)
         return voices
+
+    @staticmethod
+    def _link(sound: str, voices: list[str], folder: str) -> None:
+        """The library names a voice after its sound. What it adds to that name is kept, as the sound has another name next time."""
+        os.mkdir(folder)
+        os.link(sound, os.path.join(folder, _SOUND))
+        stem = os.path.splitext(sound)[0]
+        for voice in voices:
+            path = os.path.join(os.path.dirname(sound), voice)
+            os.link(path, os.path.join(folder, _VOICE + path.removeprefix(stem)))
 
     def _next_number(self) -> int:
         """After the highest of all, so that the last name is the last one made."""
-        numbers = [int(name.split("-")[1]) for name in _names(self._folder) if "-" in name]
-        return max(numbers, default=0) + 1
+        return max((int(name.split("-")[1]) for name in self._all()), default=0) + 1
 
     def no_failure_in(self, yield_cb):
         """``yield_cb``, where a start can end by a pause or a cancel. It lets go of the lock, so the mark is there before."""

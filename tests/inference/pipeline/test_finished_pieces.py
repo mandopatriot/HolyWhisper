@@ -1,7 +1,7 @@
 """A film goes on with its finished pieces after a pause or a failure (``UVR_KEEP_PIECES``).
 
-Everything but the library is real here: the loop that starts the isolation again, the request's side, the worker's side and the manager with
-its card and its way back to the processor. Only the last test has the worker in a process of its own, which it kills.
+Everything but the library is real here: the loop that starts the isolation again, the request's side, the worker's side and the manager
+with its card and its way back to the processor. Only the last test has the worker in a process of its own, which it kills.
 """
 
 import errno
@@ -317,10 +317,11 @@ def _full_disk():
 @pytest.mark.parametrize("start", ["first", "second"])
 def test_nothing_is_left_behind(film, tmp_path, start, ends):
     """In the job's folder and the voices' folder, however the isolation ends. After an error the film goes on with its own sound."""
-    stop = {"cancelled": film.ask if start == "first" else film.wait_for_the_pause, "memory error": _memory_error, "full disk": _full_disk}[ends]
-    film.happens = {3: stop} if start == "first" else {1: film.ask, 3: stop}
-    if start == "second" and ends == "cancelled":
-        film.happens[2] = film.ask_in_vain
+    film.happens = {3: {"cancelled": film.ask, "memory error": _memory_error, "full disk": _full_disk}[ends]}
+    if start == "second":
+        film.happens[1] = film.ask
+        if ends == "cancelled":
+            film.happens.update({2: film.ask_in_vain, 3: film.wait_for_the_pause})
     answer = film.answer
 
     def _answer_or_cancel():
@@ -360,7 +361,7 @@ def test_the_disk_never_holds_a_sound_twice(film, whole):
 def test_with_the_setting_off_nothing_is_kept(film, monkeypatch):
     """The worker isn't told of it, no link is made and no checksum, and the film starts over once as before."""
     monkeypatch.setattr(config_uvr, "UVR_KEEP_PIECES", False)
-    for name in ("name_start", "_Pieces", "_checksum"):
+    for name in ("_Pieces", "_checksum", "_names"):
         monkeypatch.setattr(finished_pieces, name, None)
     film.happens = {2: film.ask, 3: film.ask_in_vain}
     film.isolate()

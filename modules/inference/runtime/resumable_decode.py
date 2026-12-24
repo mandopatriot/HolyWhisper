@@ -101,15 +101,17 @@ def _isolate_to_the_end() -> None:
     When the finished pieces are kept, a pause ends it too, but only after this start has put a new piece aside. So every
     interruption leaves the film at least one piece further on, however many questions come.
     """
-    if scheduler.abandoned.pending() or (finished_pieces.this_start_has_one() and preemption_pending()):
+    if scheduler.abandoned.pending():
         raise _PausePending
+    if finished_pieces.this_start_has_one():
+        _abandon_if_pause_pending()
     if not getattr(utils.THREAD_CONTEXT, "isolation_wait_logged", False) and preemption_pending():
         utils.THREAD_CONTEXT.isolation_wait_logged = True
         unit_id = _get_current_task_info()[2]
         logger.info(
             "[UVR] A language detection waits for %s: a film's vocal isolation is running there and won't be interrupted again%s",
             unit_id,
-            " before it has finished a new piece" if finished_pieces.are_kept() else "",
+            finished_pieces.if_kept(" before it has finished a new piece"),
         )
 
 
@@ -143,7 +145,7 @@ def separate(preprocessor, audio_path: str, *, force: bool, stage: str, preempti
             utils.THREAD_CONTEXT.isolation_given_up = True
             logger.info("[UVR] Paused during %s; the preprocessing worker is released for the priority task", stage)
             preemption_check()
-            logger.info("[UVR] Resuming %s %s", stage, "with its finished pieces" if finished_pieces.are_kept() else "from the start")
+            logger.info("[UVR] Resuming %s %s", stage, finished_pieces.if_kept("with its finished pieces", "from the start"))
 
 
 def _record_skip(path: str) -> str:
