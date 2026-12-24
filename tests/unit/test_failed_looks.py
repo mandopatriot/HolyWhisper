@@ -16,6 +16,8 @@ from modules.core import center_channel, process_exec, source_read, utils
 
 _ENGLISH_AND_GERMAN = json.dumps({"streams": [{"index": 1, "tags": {"language": "eng"}}, {"index": 2, "tags": {"language": "ger"}}]})
 _GOOD = process_exec.CommandResult(0, _ENGLISH_AND_GERMAN, "")
+#: A look that gets no answer from the folder, however long it waits.
+_SILENT = float("inf")
 #: An mp4 whose index can't be read says the same as one that is cut off.
 _INDEX = "[mov,mp4,m4a,3gp,3g2,mj2 @ 0x579c56fa8d00] moov atom not found\nfilm.mkv: Invalid data found when processing input"
 
@@ -38,7 +40,10 @@ def _kind(command):
 
 
 def _looks(**answers):
-    """The looks at the film. Each kind gets its answers in turn, the last one again and again. A text is what a failed one writes."""
+    """The looks at the film. Each kind gets its answers in turn, the last one again and again.
+
+    A text is what a failed one writes, a number how many seconds it needs until the tracks are there.
+    """
     answers = {"length": [process_exec.CommandResult(0, "660.0", "")], **answers}
     real = process_exec.run_capture
 
@@ -47,6 +52,10 @@ def _looks(**answers):
             return real(command, timeout=timeout, check=check)
         waiting = answers[_kind(command)]
         result = waiting.pop(0) if len(waiting) > 1 else waiting[0]
+        if isinstance(result, (int, float)):  # it needs this many seconds
+            if result > timeout:
+                raise process_exec.CommandTimeoutError(f"Command timed out after {timeout}s")
+            result = _GOOD
         if isinstance(result, str):
             result = process_exec.CommandResult(1, "{\n\n}", result)
         if check and result.returncode:
@@ -85,6 +94,40 @@ def test_a_read_that_works_again_gives_the_right_track(film):
     """One failed read, and the folder is back: the second look finds the German track."""
     with _looks(tracks=[_INDEX, _GOOD]):
         assert utils.get_stream_alignment_directives(str(film), "de") == (2, None)
+
+
+def test_a_folder_that_stays_silent_during_the_track_probe_fails_the_job(client, film):
+    """It gives no error, it just doesn't answer: a 503 too. The film isn't opened in this process, that could hang without end."""
+    with (
+        mock.patch("modules.api.support.source_resolution.get_approved_roots", return_value=[str(film.parent)]),
+        mock.patch("modules.api.routes.asr.model_manager.is_engine_initialized", return_value=True),
+        mock.patch("modules.api.routes.asr.model_manager.run_transcription") as model,
+        mock.patch("modules.core.utils.convert_to_wav") as conversion,
+        _looks(tracks=[_SILENT]),
+        mock.patch.object(source_read, "open", create=True) as opening,
+    ):
+        response = client.post(f"/asr?language=de&local_path={film}")
+    assert response.status_code == 503
+    assert response.json() == {"error": "The film couldn't be read in time: its folder or this server is too slow right now"}
+    for never in (opening, conversion, model):
+        never.assert_not_called()
+
+
+@pytest.mark.parametrize("seconds", [15, 30])
+def test_a_film_that_is_always_slow_still_gives_the_right_track(film, seconds):
+    """A cloud drive, or a server at its limit: every look takes this long. The second one waits for it."""
+    with _looks(tracks=[seconds]) as looks:
+        assert utils.get_stream_alignment_directives(str(film), "de") == (2, None)
+    assert [call.kwargs["timeout"] for call in looks.call_args_list if _kind(call.args[0]) == "tracks"] == [10, 30]
+
+
+@pytest.mark.parametrize("first", [_INDEX, _SILENT])
+def test_a_folder_is_only_given_up_when_the_second_look_is_silent(film, first):
+    """A disk that wakes up answers the second one. After a failed look, a silent one is the folder's too."""
+    with _looks(tracks=[_SILENT, _GOOD]):
+        assert utils.get_stream_alignment_directives(str(film), "de") == (2, None)
+    with _looks(tracks=[first, _SILENT]), pytest.raises(source_read.SlowReadError):
+        utils.get_stream_alignment_directives(str(film), "de")
 
 
 @pytest.mark.parametrize("words", [_INDEX, "film.mkv: Input/output error"])
@@ -152,3 +195,14 @@ def test_a_broken_film_keeps_its_mix(film):
         assert center_channel.plan(str(film)) == (None, None)
     with _looks(layout=[_SURROUND], window=["Invalid data found when processing input"]):
         assert center_channel.plan(str(film)) == (center_channel.PAN_FILTER, 1)
+
+
+@_needs_ffmpeg
+def test_a_slow_look_for_the_centre_keeps_the_mix(film):
+    """It's about how the film sounds, not about its track. Out of time it isn't done again and is no error, for an upload too."""
+    with _looks(layout=[_SILENT]) as looks:
+        assert center_channel.plan(str(film)) == (None, None)
+    assert looks.call_count == 1
+    with _looks(layout=[_SURROUND], window=[_SILENT]) as looks:
+        assert center_channel.plan(str(film)) == (center_channel.PAN_FILTER, 1)
+    assert [_kind(call.args[0]) for call in looks.call_args_list].count("window") == 6

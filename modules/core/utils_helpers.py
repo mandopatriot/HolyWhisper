@@ -187,7 +187,7 @@ def _probe_streams_and_packets(source_path: str) -> dict:
             "json",
             source_path,
         ]
-        return json.loads(source_read.look(lambda: process_exec.check_output_text(cmd, timeout=10), source_path))
+        return json.loads(source_read.look_patiently(lambda seconds: process_exec.check_output_text(cmd, timeout=seconds), source_path, 10))
     except SourceReadError:
         raise
     except _ANY_EXCEPTION as exc:
