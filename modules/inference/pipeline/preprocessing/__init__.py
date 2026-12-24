@@ -465,7 +465,9 @@ class PreprocessingManager:
                 try:
                     _cb()
                 finally:
-                    _lk.acquire()
+                    if not _lk.acquire(blocking=False):
+                        cpu_place.lend()  # whoever has the separator now may wait for this job's place
+                        _lk.acquire()
 
         return _unlocked_yield_cb
 

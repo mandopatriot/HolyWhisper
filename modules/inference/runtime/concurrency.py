@@ -423,6 +423,7 @@ def _handle_preemption_pause_resume(unit_id, u_sync, pause_req_evt, pause_genera
         _set_pause_confirmed(u_sync, pause_generation)
         try:
             if _is_resume_event_active(u_sync, pause_req_evt):
+                scheduler.mark_unit_preemptible(unit_id)  # not when the request was taken back just now: the film goes on, on this unit
                 _wait_for_resume_signal(unit_id, u_sync, pause_req_evt)
                 _reclaim_preempted_unit(unit_id)
         finally:
@@ -590,7 +591,6 @@ def _execute_preemption_flow(
     logger.debug("[Engine] Task marked as paused (status=queued, stage=Paused for Priority Task)")
 
     cpu_place.lend()  # a detection on the processor waited for it for good, and this job for the detection
-    scheduler.mark_unit_preemptible(unit_id)
 
     _handle_preemption_pause_resume(unit_id, u_sync, pause_req_evt, pause_generation=pause_generation)
 
