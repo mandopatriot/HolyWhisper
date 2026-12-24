@@ -11,7 +11,7 @@ import signal
 import sys
 import tempfile
 import time
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 
 from modules.core import config, utils
 from tests.inference.pipeline import failing_separator
@@ -34,8 +34,9 @@ class Separator:
         self.arch_specific_params = {"MDX": mdx_params}
 
     def load_model(self, name):
-        """The model's name is all there is of it."""
+        """The model's name is all there is of it, and the folder for its voices, as the library's models have one."""
         self.model = name
+        self.model_instance = SimpleNamespace(output_dir=self.output_dir)
 
     def separate(self, path, names=None):
         """The library's own entry."""
