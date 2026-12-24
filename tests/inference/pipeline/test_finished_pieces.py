@@ -436,7 +436,7 @@ def test_with_the_setting_off_nothing_is_kept(film, monkeypatch):
     ],
 )
 def test_a_worker_process(film, whole, tmp_path, monkeypatch, happens, made):
-    """Killed, it can't clean up. The new worker goes on, and only the last finished piece is made again beside the one that was running."""
+    """Killed, it can't clean up, the new worker does that. Only the last finished piece and the running one are made again."""
     monkeypatch.setenv(cutting_separator.FOLDER, str(tmp_path))
     monkeypatch.setenv(cutting_separator.HAPPENS, happens)
     channel = worker_channel.WorkerChannel(cutting_separator.worker_main, name="uvr-test-worker", log_tag="test", call_timeout_sec=60)
@@ -448,4 +448,4 @@ def test_a_worker_process(film, whole, tmp_path, monkeypatch, happens, made):
     finally:
         channel.shutdown()
     assert cutting_separator.made() == made
-    assert not [name for name in _job_files() if not name.startswith("audio-separator-chunks-")]
+    assert not _job_files()
