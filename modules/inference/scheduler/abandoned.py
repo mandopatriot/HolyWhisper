@@ -1,6 +1,7 @@
-"""Stops a transcription at its next check once its client has gone, so the client's retry doesn't queue behind it.
+"""Stops a job at its next check once its client has gone, so the client's retry doesn't queue behind it.
 
-A stopping server stops every job there, language detection included.
+Language detections that share one answer (detect_coalescing) run to their end, as somebody else may still wait for it. A stopping
+server stops every job.
 """
 
 import asyncio
