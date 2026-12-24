@@ -2,7 +2,7 @@
 
 import logging
 
-from modules.core import config, config_uvr, utils
+from modules.core import config, config_uvr, cpu_place, utils
 from modules.inference.pipeline import mdx_batching, onnx_session_watch, openvino_resolver
 
 from . import chunk_folder, provider
@@ -131,7 +131,7 @@ def separate_audio(
 
         try:
             if use_cpu_lock:
-                with utils.cpu_lock_ctx():
+                with cpu_place.cpu_lock_ctx():
                     return separate_with_fallback(sep, _make_separator, audio_path, yield_cb=active_yield_cb)
             return separate_with_fallback(sep, _make_separator, audio_path, yield_cb=active_yield_cb)
         finally:
