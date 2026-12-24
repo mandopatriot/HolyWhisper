@@ -1,6 +1,7 @@
 """Default subtitle layout (modules/core/subtitle_layout.py) and its use by the SRT/VTT writers."""
 
 import importlib
+import random
 from unittest import mock
 
 import pytest
@@ -167,11 +168,30 @@ class TestReview:
         assert subtitle_breaks.kind("No.", "Wait") == "sentence"
         assert subtitle_breaks.cost(["No.", "Wait"], 0) == 0.0
 
-    def test_an_over_width_word_lifts_the_bound(self):
+    def test_an_over_width_word_counts_as_one_line(self):
         """A cue holding a word longer than a line is still a candidate when it fits."""
         tokens = ["x" * 50, "y" * 40]
         context = subtitle_layout._ChunkContext(tokens, None, 42, 2, 91)
         assert not context.too_long(0, 1)
+
+    @pytest.mark.parametrize("long", ["きゃ" + "ぁ" * 20, "a" * 50, "…" * 50])
+    def test_the_bound_leaves_out_no_cue_that_fits(self, long):
+        """The same cues as a search that tries every start, with words longer than a line anywhere."""
+        for seed in range(25):
+            rng = random.Random(seed)
+            words = rng.choices(["the", "a", "walked", "hotel,", "never.", "because"], k=30) + [long] * rng.randint(1, 3)
+            rng.shuffle(words)
+            segment = {"start": 0.0, "end": 12.0, "text": " ".join(words)}
+            bounded = _cues([dict(segment)])
+            with mock.patch.object(subtitle_layout._ChunkContext, "too_long", return_value=False):
+                assert bounded == _cues([dict(segment)])
+
+    def test_a_word_longer_than_a_line_doesnt_make_the_search_long(self):
+        """Each end tries at most a cue's worth of starts. Without a bound it was over 7,000 tries here."""
+        text = "word " * 60 + "a" * 50 + " word" * 60
+        with mock.patch.object(subtitle_layout, "_fits", wraps=subtitle_layout._fits) as fits:
+            _cues([{"start": 0.0, "end": 60.0, "text": text}])
+        assert fits.call_count < 121 * 20
 
     def test_two_full_lines_are_a_candidate(self):
         """A cue of two full 42-character lines (85 characters joined) is not pruned."""
