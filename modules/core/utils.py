@@ -327,20 +327,10 @@ def clear_gpu_cache():
 
 
 # --- [GLOBAL CONCURRENCY CONTROL] ---
-# Semaphore to limit CPU-bound tasks (ASR, UVR on CPU, FFmpeg)
-_CPU_LOCK = threading.Semaphore(config.CPU_PARALLEL_LIMIT)
-
 # Track active standard (non-priority) FFmpeg processes to allow priority tasks to yield/wait appropriately
 STANDARD_FFMPEG_LOCK = threading.Lock()
 STANDARD_FFMPEG_STATE = {"count": 0}
 STANDARD_FFMPEG_COND = threading.Condition(STANDARD_FFMPEG_LOCK)
-
-
-@contextlib.contextmanager
-def cpu_lock_ctx():
-    """Context manager for CPU-heavy tasks to prevent core over-subscription."""
-    with _CPU_LOCK:
-        yield
 
 
 # --- [FFMPEG STANDARDS] ---

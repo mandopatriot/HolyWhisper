@@ -8,7 +8,7 @@ import threading
 import time
 from typing import Any, Optional
 
-from modules.core import config, model_provisioning, utils
+from modules.core import config, cpu_place, model_provisioning, utils
 from modules.inference import scheduler
 from modules.inference.pipeline import preprocessing
 from modules.inference.runtime import unit_rest, vad_threshold
@@ -589,6 +589,7 @@ def _execute_preemption_flow(
     scheduler.update_task_progress(progress, _PAUSED_STAGE, sample_temp=False)
     logger.debug("[Engine] Task marked as paused (status=queued, stage=Paused for Priority Task)")
 
+    cpu_place.lend()  # a detection on the processor waited for it for good, and this job for the detection
     scheduler.mark_unit_preemptible(unit_id)
 
     _handle_preemption_pause_resume(unit_id, u_sync, pause_req_evt, pause_generation=pause_generation)

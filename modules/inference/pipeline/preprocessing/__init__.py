@@ -11,7 +11,7 @@ import threading
 import time
 from pathlib import Path
 
-from modules.core import config, utils
+from modules.core import config, cpu_place, utils
 from modules.inference.pipeline import mdx_batching, onnx_session_watch, openvino_provider_dispatch, openvino_resolver
 
 from . import execution as preprocessing_execution
@@ -461,11 +461,12 @@ class PreprocessingManager:
         lock_ref = self._lock
 
         def _unlocked_yield_cb(*, _cb=yield_cb, _lk=lock_ref):
-            _lk.release()
-            try:
-                _cb()
-            finally:
-                _lk.acquire()
+            with cpu_place.back_after_pause():  # after the separator's lock, as every separation takes them
+                _lk.release()
+                try:
+                    _cb()
+                finally:
+                    _lk.acquire()
 
         return _unlocked_yield_cb
 
