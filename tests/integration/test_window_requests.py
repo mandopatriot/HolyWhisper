@@ -167,7 +167,7 @@ def test_a_window_without_speech_is_named_too(server, media, monkeypatch):
     monkeypatch.setattr(config, "ENABLE_LD_PREPROCESSING", False)
     monkeypatch.setattr(vad, "get_speech_timestamps", lambda *_, **__: [])
     answer = server.ask(media / "Film é.mkv", "/detect-language", **WINDOW).json()
-    assert (answer["detected_language"], answer["confidence"]) == ("en", 0.0)
+    assert (answer["detected_language"], answer["confidence"]) == ("und", 0.0)
     assert answer["window"] == WINDOW | {"file_size": (media / "Film é.mkv").stat().st_size}
 
 
