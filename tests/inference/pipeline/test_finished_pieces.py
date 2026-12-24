@@ -358,6 +358,64 @@ def test_the_disk_never_holds_a_sound_twice(film, whole):
     assert most[1] == most[0]
 
 
+class _WatchedLock:
+    """The manager's lock. ``look`` runs each time just before it is let go."""
+
+    def __init__(self, look):
+        self._lock, self._look = threading.Lock(), look
+        self.acquire = self._lock.acquire
+
+    def release(self):
+        """Let go of it."""
+        try:
+            self._look()
+        finally:
+            self._lock.release()
+
+    def __enter__(self):
+        self.acquire()
+
+    def __exit__(self, *_):
+        self.release()
+
+
+@pytest.mark.parametrize("pause", ["none", "at a piece", "while the voices are joined"])
+def test_everything_is_in_place_before_the_lock_is_let_go(film, whole, monkeypatch, pause):
+    """Another start or another job can have the separator from then on: with the finished pieces, the mark, its own folder and length."""
+    manager, seen = preprocessing_worker._MANAGERS[CARD["id"]], []
+
+    def _look():
+        separator, folder = manager.separator, os.path.dirname(utils.THREAD_CONTEXT.finished_pieces)
+        if os.path.isdir(folder):  # not yet when the model has just been loaded
+            folders = {separator.output_dir, separator.model_instance.output_dir}
+            aside = len(_kept("voice")) == len(film.made)
+            seen.append((aside, "no failure" in os.listdir(folder), folders, separator.chunk_duration))
+
+    monkeypatch.setattr(manager, "_lock", _WatchedLock(_look))
+    if pause == "at a piece":
+        film.happens[2] = film.ask
+    if pause == "while the voices are joined":
+        joins = iter([film.ask])
+        film.separator.on_join = staticmethod(lambda: next(joins, lambda: None)())
+    assert film.isolate() == whole
+    assert film.made == [1, 2, 3, 4, 5]
+    assert len(seen) >= 11  # before and after each piece, and at the end
+    assert all(state == (True, True, {str(helpers.CACHE_DIR)}, config.UVR_CHUNK_DURATION) for state in seen)
+
+
+def test_a_full_folder_for_the_voice_costs_only_the_last_piece(film, whole, tmp_path):
+    """The same separator goes on to the next folder, with the pieces that it has."""
+
+    def _full():
+        raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC), str(tmp_path / "voices" / "film.wav"))
+
+    joins = iter([_full])
+    film.separator.on_join = staticmethod(lambda: next(joins, lambda: None)())
+    assert film.isolate() == whole
+    assert film.made == [1, 2, 3, 4, 5, 5]
+    assert not _job_files()
+
+
 def test_with_the_setting_off_nothing_is_kept(film, monkeypatch):
     """The worker isn't told of it, no link is made and no checksum, and the film starts over once as before."""
     monkeypatch.setattr(config_uvr, "UVR_KEEP_PIECES", False)
