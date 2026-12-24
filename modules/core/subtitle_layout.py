@@ -389,17 +389,15 @@ class _ChunkContext:
         self.max_lines = max_lines
         self.target = max(target, 1.0)
         # The joined text also holds a space where each line break will go. A word longer
-        # than a line takes a line of its own and can push a fitting cue past that count, so
-        # a segment with one is searched without the bound.
-        longest = max((unspaced_text.width(token) for token in tokens), default=0)
-        self.capacity = max_line_width * max_lines + max_lines - 1 if longest <= max_line_width else math.inf
+        # than a line takes a line of its own, so it counts as one full line.
+        self.capacity = max_line_width * max_lines + max_lines - 1
         self.cost = functools.cache(self._cost)  # a cue costs the same whatever its place
         self.offsets = [0]
         for token in tokens:
-            self.offsets.append(self.offsets[-1] + unspaced_text.width(token) + unspaced_text.gap(token))
+            self.offsets.append(self.offsets[-1] + min(unspaced_text.width(token), max_line_width) + unspaced_text.gap(token))
 
     def too_long(self, first: int, last: int) -> bool:
-        """Whether tokens ``first``..``last`` hold more characters than any cue can, a long word aside."""
+        """Whether tokens ``first``..``last`` hold more characters than any cue can."""
         return first < last and self.offsets[last + 1] - self.offsets[first] - 1 > self.capacity
 
     def _cost(self, first: int, last: int) -> float | None:
