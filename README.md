@@ -6,9 +6,9 @@ NVIDIA GPU.
 
 It's built for [Bazarr](https://www.bazarr.media/)'s Whisper provider and for
 [HolyArrs](https://github.com/HolyArrs/HolyArrs). HolyArrs uses HolyWhisper through the
-[Whisper Subtitles](https://github.com/mandopatriot/whisper-subtitles) plugin, so you need both.
-The name is a nod to HolyArrs, which HolyWhisper was built to pair with. It also speaks the
-OpenAI `/v1/audio/transcriptions` API.
+[HolySubtitles](https://github.com/mandopatriot/HolySubtitles) plugin (formerly Whisper Subtitles),
+so you need both. HolyWhisper's name is a nod to HolyArrs, which it was built to pair with. It also
+speaks the OpenAI `/v1/audio/transcriptions` API.
 
 HolyWhisper builds on [Whisper Pro ASR](https://github.com/ventura8/Whisper-Pro-ASR) by
 Sergiu Alexandrescu, and the full history of both is kept here.
@@ -90,7 +90,7 @@ services:
 Without it, the history and live text need `API_KEY` when that's set, and otherwise only an
 `Origin` or `Referer` matching the server's host or `CORS_ORIGINS`, headers any client can send, so
 set `ADMIN_API_KEY` to keep them private. `API_KEY` would also guard
-transcription, but neither Bazarr's Whisper provider nor the Whisper Subtitles plugin can send a
+transcription, but neither Bazarr's Whisper provider nor the HolySubtitles plugin can send a
 key yet. So with either of them leave `API_KEY` empty and keep port 9000 on your own network,
 never forwarded from the internet. OpenAI-style clients that send a key work with it set.
 
@@ -156,7 +156,7 @@ Each tag above follows releases, so it moves to a new release's image when one c
 | --- | --- | --- |
 | `PUID`, `PGID` | `PUID`: `65534` (`nobody`). `PGID`: the same number as `PUID` | Your own user, from `id -u` and `id -g`. Never 0. Without `PUID`, the service runs as `nobody`. |
 | `ADMIN_API_KEY` | (empty) | Guards the settings, the logs and the task history. Always set it. |
-| `API_KEY` | (empty) | Guards transcription. Set it only when every client can send a key. Bazarr and the Whisper Subtitles plugin can't. |
+| `API_KEY` | (empty) | Guards transcription. Set it only when every client can send a key. Bazarr and the HolySubtitles plugin can't. |
 
 Everything else already has a good default for your image, so you can leave it alone. Every option is in
 [docs/SETTINGS.md](docs/SETTINGS.md) and [docs/REFERENCE.md](docs/REFERENCE.md#configuration-reference).
@@ -206,9 +206,9 @@ of about 35 lines came out as 7. `SUNG_LINES_RECOVER_SPEECH=0.3` brings most of 
 the stretches the sound tagger hears as speech. It's off by default because on an Intel GPU it also
 puts more made-up text over silence and starts some lines over 5 s early. A narrower version is planned ([#136](https://github.com/mandopatriot/HolyWhisper/issues/136)).
 
-## With the Whisper Subtitles plugin
+## With the HolySubtitles plugin
 
-[Whisper Subtitles](https://github.com/mandopatriot/whisper-subtitles) is the plugin
+[HolySubtitles](https://github.com/mandopatriot/HolySubtitles) is the plugin
 [HolyArrs](https://github.com/HolyArrs/HolyArrs) uses to talk to HolyWhisper, so you need both.
 It can write subtitles from scratch, and it can sync subtitles you already have to the audio.
 The numbers below are for syncing.
@@ -223,7 +223,7 @@ and left its lines further from the speech than before.
 HolyWhisper sends a time for every word, and that's what lets the plugin fix small shifts and
 jumps.
 
-Whisper Subtitles 2.0.0, against HolyWhisper's defaults on an Intel Arc A380
+HolySubtitles 2.0.0 (then called Whisper Subtitles), against HolyWhisper's defaults on an Intel Arc A380
 
 | | fixed or left alone |
 | --- | --- |
@@ -239,7 +239,7 @@ enough, the plugin leaves the subtitle as it is. The one released subtitle it mo
 Private Ryan subtitle file, turned out to be about 0.9 s off, so moving it was right.
 
 Whisper's answers vary a little from run to run, so these numbers do too. More about this test is in
-[docs/COMPARISON.md](docs/COMPARISON.md#the-whisper-subtitles-plugins-sync-test).
+[docs/COMPARISON.md](docs/COMPARISON.md#the-holysubtitles-plugins-sync-test).
 
 ## More
 

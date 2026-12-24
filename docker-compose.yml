@@ -63,7 +63,7 @@ services:
     restart: unless-stopped
     # Published on all interfaces. Set ADMIN_API_KEY (history, settings, logs, purge) in .env.
     # Set API_KEY (status, transcription) too only if every client can send a key. Bazarr and the
-    # Whisper Subtitles plugin can't. To keep it local, use "127.0.0.1:9000:9000".
+    # HolySubtitles plugin can't. To keep it local, use "127.0.0.1:9000:9000".
     ports:
       - "9000:9000"
     healthcheck:
@@ -107,7 +107,7 @@ services:
       - ZE_AFFINITY_MASK=${ZE_AFFINITY_MASK:-}
       - OCL_ICD_VENDORS=${OCL_ICD_VENDORS:-}
 
-      # Set ADMIN_API_KEY. Leave API_KEY empty with Bazarr or the Whisper Subtitles plugin, which
+      # Set ADMIN_API_KEY. Leave API_KEY empty with Bazarr or the HolySubtitles plugin, which
       # can't send a key. Passed through from .env / the shell; empty means unset.
       - API_KEY=${API_KEY:-}
       # Older name for API_KEY, used when API_KEY is empty (security.get_api_key).

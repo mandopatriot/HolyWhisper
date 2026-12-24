@@ -1,6 +1,6 @@
 # Setup Guide
 
-> **Network exposure:** with `-p 9000:9000` / `"9000:9000"` the service is reachable from other machines. In that case always set `ADMIN_API_KEY`. It protects task history and live text, settings, purge and log download, which otherwise rely on `API_KEY` for the history and only on an Origin/Referer check for the rest. `API_KEY` protects `/status`, transcription and language detection. Set it too only when every client can send a key. Bazarr's Whisper provider and the Whisper Subtitles plugin can't, so with either of them leave `API_KEY` empty and keep port 9000 on your own network. Startup logs a warning for each one that is missing. Publish `127.0.0.1:9000:9000` to keep the service local. The bundled `docker-compose.yml` passes `API_KEY` and `ADMIN_API_KEY` through from `.env` or the shell. If you use your own Compose file, list them under `environment:` too: a value in `.env` alone never reaches the container.
+> **Network exposure:** with `-p 9000:9000` / `"9000:9000"` the service is reachable from other machines. In that case always set `ADMIN_API_KEY`. It protects task history and live text, settings, purge and log download, which otherwise rely on `API_KEY` for the history and only on an Origin/Referer check for the rest. `API_KEY` protects `/status`, transcription and language detection. Set it too only when every client can send a key. Bazarr's Whisper provider and the HolySubtitles plugin can't, so with either of them leave `API_KEY` empty and keep port 9000 on your own network. Startup logs a warning for each one that is missing. Publish `127.0.0.1:9000:9000` to keep the service local. The bundled `docker-compose.yml` passes `API_KEY` and `ADMIN_API_KEY` through from `.env` or the shell. If you use your own Compose file, list them under `environment:` too: a value in `.env` alone never reaches the container.
 
 ## Prerequisites
 
@@ -30,7 +30,7 @@ The commands below publish port 9000 on every interface, so they pass `ADMIN_API
 export ADMIN_API_KEY="$(openssl rand -hex 32)"   # keep it, the settings page asks for it
 ```
 
-If `openssl` fails, the key stays empty and the `docker run` below stops with "ADMIN_API_KEY: set it first" instead of starting without it. If every client can send a key, add `-e API_KEY=...` with a second one. Bazarr and the Whisper Subtitles plugin can't. To keep the service on this machine only, publish `127.0.0.1:9000:9000`.
+If `openssl` fails, the key stays empty and the `docker run` below stops with "ADMIN_API_KEY: set it first" instead of starting without it. If every client can send a key, add `-e API_KEY=...` with a second one. Bazarr and the HolySubtitles plugin can't. To keep the service on this machine only, publish `127.0.0.1:9000:9000`.
 
 CPU-only (works on any host; the service auto-detects hardware and falls back to CPU when no accelerator device is mapped):
 
