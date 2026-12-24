@@ -6,6 +6,7 @@ import os
 import shutil
 import subprocess
 import wave
+import weakref
 from unittest import mock
 
 import numpy as np
@@ -118,9 +119,10 @@ def test_music_nearly_everywhere_isolates_the_whole_file(on, monkeypatch):
     whole.assert_called_once()
 
 
-def test_a_tagging_failure_isolates_the_whole_file(on, monkeypatch):
+@pytest.mark.parametrize("error", [OSError("no audio"), MemoryError()], ids=["no audio", "full memory"])
+def test_a_tagging_failure_isolates_the_whole_file(on, monkeypatch, error):
     """A failure before the decision falls back to today's full isolation."""
-    monkeypatch.setattr(si.vad, "decode_audio", mock.Mock(side_effect=OSError("no audio")))
+    monkeypatch.setattr(si.vad, "decode_audio", mock.Mock(side_effect=error))
     with mock.patch.object(si.full_band_isolation, "isolate_from_best_input", return_value="/iso.wav") as whole:
         assert si.isolate("/a.wav", "GPU.0", "run") == "/iso.wav"
     whole.assert_called_once()
@@ -256,6 +258,23 @@ def test_a_full_disk_earlier_in_the_request_does_not_count(on, monkeypatch, tmp_
     monkeypatch.setattr(utils.THREAD_CONTEXT, "isolation_disk_full", True, raising=False)
     run = mock.Mock(side_effect=RuntimeError("the worker died"))
     assert _isolate_music(monkeypatch, tmp_path, run) == ("/iso.wav", "fallback: RuntimeError", 1)
+
+
+@pytest.mark.parametrize("step", ["tagging", "splice"])
+def test_a_full_memory_isolates_the_whole_file(on, monkeypatch, tmp_path, step):
+    """The samples the failed step held are free again before the whole file's isolation starts."""
+    held, stem = [], tmp_path / "stem.wav"
+    stem.write_bytes(b"x")
+
+    def out_of_memory(*_args, **_kwargs):
+        samples = np.zeros(10, dtype=np.float32)
+        held.append(weakref.ref(samples))
+        raise MemoryError
+
+    monkeypatch.setattr(si, {"tagging": "_tag", "splice": "splice"}[step], out_of_memory)
+    monkeypatch.setattr(si, "_whole", lambda *_args: "/iso.wav" if held[0]() is None else "still held")
+    path, outcome, _ = _isolate_music(monkeypatch, tmp_path, mock.Mock(return_value=str(stem)))
+    assert (path, outcome) == ("/iso.wav", "fallback: tagging MemoryError" if step == "tagging" else "fallback: MemoryError")
 
 
 def test_a_disk_that_fills_up_at_the_splice_ends_it_too(on, monkeypatch, tmp_path):
