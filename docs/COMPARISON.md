@@ -1,6 +1,6 @@
 # How HolyWhisper compares with subgen
 
-The numbers behind the README's "How it compares", with the method. Everything here was measured on 2026-12-16 and 17.
+The numbers behind the README's "How it compares", with the method. All of it was measured on 2026-12-16 and 17. The last section is about something else, the Whisper Subtitles plugin's sync test.
 
 ## What ran
 
@@ -127,3 +127,12 @@ Time for the five episodes (2.27 h of audio) on a quiet machine, four cores each
 | The Office (US) S01E01 | HolyWhisper | 86.3% | 476/518 | 0/0 | 53% | 0 | 1 |
 | The Office (US) S01E01 | subgen turbo | 89.0% | 491/518 | 0/0 | 34% | 1 | 6 |
 | The Office (US) S01E01 | subgen large-v3 | 88.4% | 491/518 | 0/0 | 43% | 6 | 1 |
+
+## The Whisper Subtitles plugin's sync test
+
+The README's section "With the Whisper Subtitles plugin" has the table. This is the rest.
+
+- **What ran.** whisper-subtitles 7a55e6d, four commits before its 2.0.0 tag. The release adds no change to sync or to the written subtitles.
+- **Partly fixed subtitles.** In the earlier 1.7 runs, three subtitles with two jumps (Edge of Tomorrow, Whiplash and an X-Files episode) were only partly fixed and ended up worse. 2.0 refuses a sync like that. Replaying those runs' HolyWhisper answers through 2.0 left all three alone and changed nothing else. They didn't come up in the 2.0 run under either version, so the evidence for that change is the replay.
+- **Differences from the 1.7 numbers.** Whisper's answers vary a little from run to run, and that accounts for most of the other differences.
+- **Japanese and Korean.** Three titles were scored separately and aren't in the table. None of them was made worse.
