@@ -54,10 +54,12 @@ def _fake_manager(monkeypatch):
 
 
 def test_separate_yields_result_for_completed_manager(fake_manager):
-    """A completed manager emits exactly one terminal result with its output path."""
+    """A completed manager emits exactly one terminal result with its output path. The file is told of before, as one to remove
+    when nobody takes the result."""
     events = list(preprocessing_worker._separate("test:0", "/tmp/clip.wav", force=True, stage="Isolation"))
 
-    assert events == [{"event": "result", "path": "/tmp/clip.wav.vocals.wav"}]
+    voice = "/tmp/clip.wav.vocals.wav"
+    assert events == [{"event": "progress", "files": [voice]}, {"event": "result", "path": voice}]
     assert fake_manager.calls == [("/tmp/clip.wav", True, "Isolation")]
 
 
@@ -85,8 +87,9 @@ def test_separate_emits_heartbeat_while_manager_is_running(fake_manager, monkeyp
     # The heartbeat is 1 ms, so a busy machine can emit more ticks between release and the
     # result; what matters is that the result comes, once, and last.
     rest = list(stream)
-    assert rest[-1] == {"event": "result", "path": "/tmp/long.wav.vocals.wav"}
-    assert all(event == {"event": "tick"} for event in rest[:-1])
+    voice = "/tmp/long.wav.vocals.wav"
+    assert rest[-1] == {"event": "result", "path": voice}
+    assert [event for event in rest[:-1] if event != {"event": "tick"}] == [{"event": "progress", "files": [voice]}]
 
 
 def test_closing_separation_stream_aborts_the_manager_yield_callback(fake_manager, monkeypatch):
@@ -177,7 +180,8 @@ def test_the_prep_copy_is_removed_and_the_returned_stem_kept(writing_manager, tm
     source = tmp_path / "audio.wav"
     source.write_bytes(b"source")
     events = list(preprocessing_worker._separate("test:0", str(source)))
-    assert events == [{"event": "result", "path": str(tmp_path / "tmpprep_(Vocals).wav")}]
+    voice = str(tmp_path / "tmpprep_(Vocals).wav")
+    assert events == [{"event": "progress", "files": [voice]}, {"event": "result", "path": voice}]
     assert not (tmp_path / "tmpprep.wav").exists()
     assert (tmp_path / "tmpprep_(Vocals).wav").exists() and source.exists()
 
