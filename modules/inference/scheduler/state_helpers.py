@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from typing import Any, Optional
 
 from modules.core import config
+from modules.inference.scheduler import abandoned
 from modules.inference.scheduler import ordering as scheduler_ordering
 
 TaskKey = str | int
@@ -293,8 +294,9 @@ def wait_for_pause_confirmation(state: Any, target_unit_id: Optional[str], expec
     last_wait_log_at = 0.0
     with state.cond:
         # Indefinite by design (priority wait semantics): the loop ends only once the pause is
-        # confirmed or no longer needed, so the result is always True.
+        # confirmed or no longer needed, so the result is always True. A lost client or a stop ends the job here.
         while not _pause_wait_over(state, target_unit_id, expected_generation):
+            abandoned.check()
             last_wait_log_at = log_waiting_status_periodically(target_unit_id, expected_generation, last_wait_log_at)
             state.cond.wait(timeout=0.1)
     return True

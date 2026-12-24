@@ -130,7 +130,7 @@ Whisper Pro implements a **Zero-Wait Detection** system that allows high-priorit
 3. **Saturation Signal**: If all units are busy, the scheduler marks a targeted hardware unit as paused in `STATE.unit_sync[unit_id]`.
 4. **Cooperative Yield**: The active transcription thread owning that unit checks the unit pause event at yield boundaries, releases its claimed hardware unit, confirms pause for the matching generation token, and waits on that same unit's resume event.
 5. **Priority Execution**: The priority task claims the now-free unit and executes its batch montage pipeline.
-6. **Automated Resumption**: Once the priority task completes, the `release_priority()` function is called (integrated into the `early_task_registration` cleanup). This clears the targeted unit pause request and sets that unit's resume event. The transcription thread re-acquires its unit and continues exactly where it left off.
+6. **Automated Resumption**: Once the priority task completes, the `release_priority()` function is called (integrated into the `early_task_registration` cleanup). This clears the targeted unit pause request and sets that unit's resume event. The transcription thread re-acquires its unit and continues exactly where it left off. Only a vocal isolation in a worker process starts over, once at most.
 
 > [!NOTE]
 > **Current Priority Yielding Behavior**:
@@ -209,6 +209,10 @@ Whisper Pro implements a **Zero-Wait Detection** system that allows high-priorit
 >   which the manager's contract turns into a cancelled worker-side separation and a freed
 >   channel, the ordinary wait runs, and the separation is started again
 >   (`resumable_decode.separate`). An in-process manager keeps its blocking yield.
+> - A transcription gives up its isolation once at most, or it would never be done with a
+>   detection every minute. From its second start on, only a lost client or a stop ends it.
+>   The pause stays asked for: the detection takes a unit that gets free, or this one right
+>   after the isolation, before the transcript (`test_film_isolation_starts_over_once.py`).
 > - Nothing already consumed is decoded twice, and the priority task's own detection runs
 >   on a free channel. `tests/inference/runtime/test_resumable_decode.py` pins the invariant;
 >   `test_resumable_decode_tail.py` and `test_resume_tail.py` pin the slice resume.

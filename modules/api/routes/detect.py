@@ -72,9 +72,11 @@ async def detect_language(
                 run_detection_internal=_run_detection_internal,
             )
 
-        answer = await _run_detection_without_dedupe(
-            resolved_local_path, uploaded_file, filename, start_time, worker_context=worker_context
-        )
+        # A question that shares its answer isn't watched: when its client leaves, another one may still wait.
+        async with abandoned.watching(request) as utils.THREAD_CONTEXT.client_gone:
+            answer = await _run_detection_without_dedupe(
+                resolved_local_path, uploaded_file, filename, start_time, worker_context=worker_context
+            )
         return film_window.finish_answer(uploaded_file, answer)
     except _ANY_EXCEPTION as e:
         return routes_utils.error_response(e, "LD")
