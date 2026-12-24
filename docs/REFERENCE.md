@@ -443,7 +443,7 @@ The service is highly tunable via environment variables in `docker-compose.yml`.
 | `HOLYWHISPER_EXTRA_GIDS` | (empty) | More supplementary groups for the service, as numeric GIDs separated by commas. GID 0 is never added from a device node, only from here. |
 | `WHISPER_TEMP_MIN_FREE_MB` | `256` | Free space the RAM-disk keeps; a file that needs more (its estimate × 1.5) goes to disk. |
 | **Preprocessing** | | |
-| `ENABLE_VOCAL_SEPARATION` | `true` in the GPU images, `false` in `cpu` | UVR background removal. On clean test speech it gains nothing: measured on an RTX 5090 as 76% slower (RTF 0.063 -> 0.110), with no gain on clean speech and 1.7 points lost on harder audio. On for the GPU images because films carry music and effects under the dialogue. |
+| `ENABLE_VOCAL_SEPARATION` | `true` in the GPU images, `false` in `cpu` | UVR background removal. On clean test speech it gains nothing: measured on an RTX 5090 as 76% slower (RTF 0.063 -> 0.110), with no gain on clean speech and 1.7 points lost on harder audio. On for the GPU images because films carry music and effects under the dialogue: there it keeps more lines and makes fewer errors. On an Arc A380 a two-hour film takes about 17 minutes with it and about four without. |
 | `UVR_CHUNK_DURATION` | `600` | Chunk duration in seconds for UVR separation (0 to disable). |
 | `UVR_MDX_BATCH_SIZE` | `1` | Overlapping windows per separation model call (whole number, 1–16). audio-separator itself never batches, so above 1 the server's own demix loop stacks the windows; the stem is the same up to float rounding. Leave at 1: on an Intel Arc A380, batching was slower. Isolating a 37-minute episode took 157 s at 1, 307 s at 4 (about 2x), and 217 s at 4 with a static shape (about 1.4x). To try batching on an OpenVINO GPU, fix the shape with `UVR_OPENVINO_OPTIONS=reshape_input=input[N,4,3072,256]`, where N is the batch size (shape for the default UVR-MDX-NET-Inst_HQ_3; other models differ); without it the GPU plugin compiles for a dynamic batch axis and runs much slower. |
 | `UVR_MDX_OVERLAP` | `0.1` | Overlap between separation segments (0.05–0.75). audio-separator's own default is 0.25; 0.1 means fewer model calls (about 15% less isolation time on an Arc A380, 18% on a CPU) with equal or better accuracy in our tests. Raise it if seams are heard. |
@@ -712,7 +712,7 @@ To use this service with **Bazarr**:
 1. **Provider**: Choose **Whisper** (or `whisper-asr-webservice`).
 2. **Endpoint**: `http://<YOUR_DOCKER_IP>:9000`
 3. **Timeouts**: Should be set very high (54000) for long movies
-4. **Pass video filename to Whisper**: Should be enabled for volume mapping to work correctly
+4. **Pass video filename to Whisper**: Turn it on. Volume mapping needs it, and so does decoding a 5.1, 7.1 or Atmos track from its centre channel, where films put the dialogue ([`CENTER_CHANNEL`](TUNING.md#centre-channel-on-surround-audio-center_channel), on by default). Bazarr's default upload is already mixed down to mono.
 5. **Volume Mapping (Highly Recommended)**:
 
 - Ensure your Bazarr and Whisper-Pro-ASR containers share the same media paths (e.g., both map `/tv` to the same actual folder).

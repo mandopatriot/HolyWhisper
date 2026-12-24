@@ -150,19 +150,16 @@ or Podman, or Kubernetes with `runAsNonRoot`, use `user:` instead.
 
 Each tag above follows releases, so it moves to a new release's image when one comes out. `ghcr.io/mandopatriot/holywhisper:2.1.0-intel` and the like pin one release. `:latest` is the latest release's `full` image, with every engine in one and the largest download. Builds of `main` between releases are `main-intel` and the like.
 
-## Settings you'll likely change
+## Settings to set
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `ASR_ENGINE` | `INTEL-WHISPER` in the `intel` image, `AUTO` (faster-whisper) in the others | The ASR engine. |
-| `ENABLE_VOCAL_SEPARATION` | `true` in the GPU images, `false` in `cpu` | Isolates the voices before decoding. About 0.1 s per second of audio extra, for more lines kept and fewer errors under music. |
-| `CENTER_CHANNEL` | `true` | Decodes a 5.1, 7.1 or Atmos track from its centre channel, where films put the dialogue. It needs the source file, so in Bazarr turn on "Pass video filename to Whisper". Bazarr's default upload is already mixed down to mono, and stereo is never touched. |
-| `INTEL_WORD_TIMESTAMPS` | `true` in the `intel` image | Word timings on Intel. Needed for word-timed cues there. |
-| `ASR_MODEL` | large-v3-turbo on the CPU and an Intel GPU, large-v3 on an NVIDIA GPU | Other Whisper weights. Turbo can't translate, so a `task=translate` request swaps to large-v3 for that request and back afterwards (`TRANSLATE_WITH_LARGE_V3`, on by default). |
-| `API_KEY`, `ADMIN_API_KEY` | (empty) | `ADMIN_API_KEY`: always set it. `API_KEY`: set it only when every client can send a key. Bazarr and the Whisper Subtitles plugin can't. |
-| `VAD_SPEECH_PAD_MS` | 400 ms (faster-whisper), 500 ms (Intel) | Silence kept around each stretch of speech. More keeps more short lines and costs time ([TUNING](docs/TUNING.md)). |
+| `PUID`, `PGID` | `PUID`: `65534` (`nobody`). `PGID`: the same number as `PUID` | Your own user, from `id -u` and `id -g`. Never 0. Without `PUID`, the service runs as `nobody`. |
+| `ADMIN_API_KEY` | (empty) | Guards the settings, the logs and the task history. Always set it. |
+| `API_KEY` | (empty) | Guards transcription. Set it only when every client can send a key. Bazarr and the Whisper Subtitles plugin can't. |
 
-Every setting: [docs/SETTINGS.md](docs/SETTINGS.md) and [docs/REFERENCE.md](docs/REFERENCE.md#configuration-reference).
+Everything else already has a good default for your image, so you can leave it alone. Every option is in
+[docs/SETTINGS.md](docs/SETTINGS.md) and [docs/REFERENCE.md](docs/REFERENCE.md#configuration-reference).
 
 ## How it compares
 
@@ -221,36 +218,28 @@ with damage added on purpose. The damage was a move 2.5 s later or 1.2 s earlier
 later, a wrong frame rate, and two jumps partway through. A damaged subtitle counts as
 fixed when its lines are back within 0.3 s of the speech. "Left alone" means the plugin rightly
 made no change to a subtitle that was already right, and "made worse" means it moved a subtitle
-and left its lines further from the speech than before. Timing by words uses HolyWhisper's word
-timings, and timing by phrases uses only where each spoken phrase starts and ends.
+and left its lines further from the speech than before.
+
+HolyWhisper sends a time for every word, and that's what lets the plugin fix small shifts and
+jumps.
 
 Whisper Subtitles 2.0.0, against HolyWhisper's defaults on an Intel Arc A380
 
-| | timed by words | timed by phrases |
-| --- | --- | --- |
-| Moved 2.5 s later or 1.2 s earlier, fixed (higher is better) | 74 of 84 | 78 of 84 |
-| Moved 0.6 s later, fixed (higher is better) | 31 of 42 | 1 of 42 |
-| Wrong frame rate, fixed (higher is better) | 38 of 42 | 37 of 42 |
-| Two jumps, fixed (higher is better) | 24 of 42 | 0 of 42 |
-| Correct subtitle left alone (higher is better) | 41 of 42 | 42 of 42 |
-| Made worse (lower is better) | 0 | 0 |
+| | fixed or left alone |
+| --- | --- |
+| Moved 2.5 s later or 1.2 s earlier, fixed (higher is better) | 74 of 84 |
+| Moved 0.6 s later, fixed (higher is better) | 31 of 42 |
+| Wrong frame rate, fixed (higher is better) | 38 of 42 |
+| Two jumps, fixed (higher is better) | 24 of 42 |
+| Correct subtitle left alone (higher is better) | 41 of 42 |
+| Made worse (lower is better) | 0 |
 
-Word timing is what lets the plugin fix the small shifts and the jumps. Timing by phrases
-doesn't move a subtitle by less than 1 s, by design, and it can't see a jump. Timing by words
-left 41 of the 42 as-released subtitles alone. The one it moved, the Saving Private Ryan
-subtitle file, turned out to be about 0.9 s off, so moving it was right.
+A subtitle that isn't fixed isn't made worse either. When the pieces of a film don't agree clearly
+enough, the plugin leaves the subtitle as it is. The one released subtitle it moved, the Saving
+Private Ryan subtitle file, turned out to be about 0.9 s off, so moving it was right.
 
-No subtitle was made worse in this run. In the earlier 1.7 runs, three subtitles with two jumps
-(Edge of Tomorrow, Whiplash and an X-Files episode) were only partly fixed and ended up worse.
-2.0 refuses a sync like that instead. Replaying those runs' HolyWhisper responses through 2.0
-left all three alone and changed nothing else, but they didn't come up in this run under either
-version, so the evidence for that change is the replay. Whisper's answers also vary a little
-from run to run, and that accounts for most of the other differences from the 1.7 numbers.
-
-Three Japanese and Korean titles were scored separately and aren't in the table. None
-of them was made worse either. The numbers were measured on whisper-subtitles 7a55e6d, four
-commits before the 2.0.0 tag, and the release adds no change to sync or to the written
-subtitles.
+Whisper's answers vary a little from run to run, so these numbers do too. More about this test is in
+[docs/COMPARISON.md](docs/COMPARISON.md#the-whisper-subtitles-plugins-sync-test).
 
 ## More
 
