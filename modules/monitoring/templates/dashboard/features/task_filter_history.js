@@ -348,7 +348,7 @@ function _historyStatusMeta(status) {
 
 function _historyLanguageBadge(result) {
     const code = result.language || result.detected_language;
-    if (!code) {
+    if (!code || code === 'und') {
         return '';
     }
     return `<span class="badge badge-lang" style="margin-left:auto;">${escapeHtml(code.toUpperCase())}</span>`;

@@ -448,8 +448,13 @@ def _detect_lang_if_needed(lang: Optional[str], path: str) -> Optional[str]:
             res = language_detection.run_voting_detection(path, model_manager)
         loggable = {k: v for k, v in res.items() if k != "logs"}
         logger.info("LD Response JSON: %s", json.dumps(loggable, ensure_ascii=False, indent=None))
-        return res.get("detected_language")
+        return _language_to_write_in(res.get("detected_language"))
     return lang
+
+
+def _language_to_write_in(detected: Optional[str]) -> Optional[str]:
+    """English where no speech was heard: left without a language, the decoder would take one from music or noise."""
+    return "en" if detected == language_detection.UNKNOWN_LANGUAGE else detected
 
 
 def build_response(

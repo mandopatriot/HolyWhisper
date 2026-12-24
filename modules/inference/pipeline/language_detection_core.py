@@ -286,13 +286,24 @@ def _resolve_speech(audio_input, skip_vad: bool) -> tuple[list | None, float, di
     return speech_ts, speech_sec, None
 
 
+#: The answer when no language was heard: ISO 639-2 for "undetermined". Bazarr takes no language from it and
+#: keeps nothing, where an "en" would mark the file as English and, from its next version on, stay stored.
+UNKNOWN_LANGUAGE = "und"
+
+
 def _no_speech_detection_result() -> dict:
+    return _answer(UNKNOWN_LANGUAGE, 0.0, {}, 0.0)
+
+
+def _answer(language: str, confidence: float, probabilities: dict, speech_sec: float) -> dict:
+    """One detection's result. Bazarr reads ``language_code`` and takes an answer without it for a failed one."""
     return {
-        "detected_language": "en",
-        "language": "en",
-        "confidence": 0.0,
-        "all_probabilities": {"en": 0.0},
-        "speech_duration": 0.0,
+        "detected_language": language,
+        "language": language,
+        "language_code": language,
+        "confidence": confidence,
+        "all_probabilities": {k: v for k, v in probabilities.items() if v >= 0.001},
+        "speech_duration": round(speech_sec, 3),
     }
 
 
@@ -300,13 +311,7 @@ def _detect_language_primary(model, audio_input, speech_sec: float) -> dict:
     lang_code, lang_prob, all_probs_list = model.detect_language(audio_input)
     logger.info("[Engine] Identified: %s (%.1f%%)", lang_code, lang_prob * 100)
     all_probs = dict(all_probs_list) if all_probs_list else {lang_code: lang_prob}
-    return {
-        "detected_language": lang_code,
-        "language": lang_code,
-        "confidence": lang_prob,
-        "all_probabilities": {k: v for k, v in all_probs.items() if v >= 0.001},
-        "speech_duration": round(speech_sec, 3),
-    }
+    return _answer(lang_code, lang_prob, all_probs, speech_sec)
 
 
 def _get_ld_speech_ts(audio_input) -> list:
@@ -327,10 +332,4 @@ def _detect_language_fallback(model, audio_input, speech_sec, e) -> dict:
     logger.info("[Engine] detect_language fallback: %s", e)
     _, info = model.transcribe(audio_input, beam_size=1, task="transcribe")
     all_probs = dict(info.all_language_probs) if info.all_language_probs else {}
-    return {
-        "detected_language": info.language,
-        "language": info.language,
-        "confidence": info.language_probability,
-        "all_probabilities": {k: v for k, v in all_probs.items() if v >= 0.001},
-        "speech_duration": round(speech_sec, 3),
-    }
+    return _answer(info.language, info.language_probability, all_probs, speech_sec)
