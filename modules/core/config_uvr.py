@@ -73,6 +73,10 @@ UVR_OPENVINO_OPTIONS = _options()
 #: non-English lines are filtered. Raw-PCM uploads have no full band and keep the 16 kHz path.
 UVR_FULL_BAND = os.environ.get("UVR_FULL_BAND", "false").strip().lower() in ("1", "true", "yes", "on")
 
+#: Keep the finished pieces of a film's isolation, so that a language detection in between costs none of them
+#: (preprocessing/finished_pieces.py). Off by default: tried on a processor, not yet on a card.
+UVR_KEEP_PIECES = config_paths.bool_env("UVR_KEEP_PIECES", False)
+
 
 def mdx_params() -> dict:
     """audio-separator ``mdx_params`` with the tuned batch size and overlap."""

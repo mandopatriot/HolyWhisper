@@ -17,11 +17,11 @@ import threading
 from collections.abc import Iterator
 from typing import Any, Optional
 
-from modules.core import config, config_paths, job_temp, utils
+from modules.core import config, config_paths, config_uvr, job_temp, utils
 from modules.inference import scheduler
 from modules.inference.engines import worker_channel, worker_runtime
 from modules.inference.pipeline import preprocessing_worker
-from modules.inference.pipeline.preprocessing import stems
+from modules.inference.pipeline.preprocessing import finished_pieces, stems
 
 logger = logging.getLogger(__name__)
 
@@ -282,6 +282,8 @@ class IsolatedPreprocessor:
         job_dir = job_temp.task_dir(config.PERSISTENT_DIR)  # the worker has no task of its own to name one by
         request = {"handle": handle, "audio_path": audio_path, "force": force, "stage": stage, "job_dir": job_dir}
         request["load"] = self._load_request()  # another unit's job can lose the worker that loaded it before this one's turn
+        if config_uvr.UVR_KEEP_PIECES and job_dir:
+            request["pieces"] = finished_pieces.name_start(job_dir)
         stream = _without_leftovers(self._channel.stream("separate", **request), audio_path)
         try:
             for event in stream:

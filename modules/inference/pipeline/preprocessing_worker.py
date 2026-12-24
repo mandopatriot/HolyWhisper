@@ -169,11 +169,13 @@ def _separate(
     stage: str = "Vocal Separation",
     job_dir: Optional[str] = None,
     *,
+    pieces: Optional[str] = None,
     load: Optional[dict[str, Any]] = None,
 ) -> Iterator[dict[str, Any]]:
     """Run separation on a thread, heartbeating so cancellation still works.
 
     ``job_dir`` is the request's own folder on persistent storage, removed with its task (job_temp).
+    ``pieces`` names this start for the pieces it puts aside there (finished_pieces), None when they aren't kept.
     ``load`` is what _load takes, for a worker that has started since the request loaded ``handle``.
 
     Yields ``tick`` while the thread runs and finally ``result`` with the output path.
@@ -197,6 +199,7 @@ def _separate(
         token = utils.REQUEST_TRACKED_FILES_VAR.set(tracked)
         utils.THREAD_CONTEXT.uvr_progress_sink = relay
         utils.THREAD_CONTEXT.job_temp_dir = job_dir
+        utils.THREAD_CONTEXT.finished_pieces = pieces
         try:
             outcome["path"] = manager.preprocess_audio(audio_path, force=force, yield_cb=_yield_cb, stage=stage)
             outcome["skipped"] = importlib.import_module("modules.inference.pipeline.preprocessing.stems").take_isolation_skip()

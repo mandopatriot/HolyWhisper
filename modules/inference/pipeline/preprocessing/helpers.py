@@ -16,7 +16,7 @@ from modules.core import config, model_integrity, utils
 from modules.inference import scheduler
 from modules.inference.pipeline import onnx_session_watch, openvino_resolver
 
-from . import onnx_errors
+from . import finished_pieces, onnx_errors
 from .chunk_folder import raise_unless_out_dir_is_full, release_frames
 
 logger = logging.getLogger(__name__)
@@ -167,7 +167,7 @@ def _ensure_separator_permanent_patch(current_sep):
 
 def _ensure_orig_separate_file_attr(current_sep):
     if not hasattr(current_sep, "_orig_separate_file"):
-        setattr(current_sep, "_orig_separate_file", getattr(current_sep, "_separate_file"))
+        setattr(current_sep, "_orig_separate_file", finished_pieces.not_made_twice(getattr(current_sep, "_separate_file")))
 
 
 def _separator_already_patched(current_sep) -> bool:
@@ -199,7 +199,8 @@ def _should_delegate_outer_chunk_call() -> bool:
 def _run_outer_chunk_delegate(sep, audio_file_path, custom_output_names=None):
     utils.THREAD_CONTEXT.uvr_in_chunk_processing = True
     try:
-        return getattr(sep, "_orig_separate_file")(audio_file_path, custom_output_names)
+        with finished_pieces.of_film(sep, audio_file_path):
+            return getattr(sep, "_orig_separate_file")(audio_file_path, custom_output_names)
     finally:
         utils.THREAD_CONTEXT.uvr_in_chunk_processing = False
 
