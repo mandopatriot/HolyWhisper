@@ -91,23 +91,27 @@ def apply_worker_progress(event: dict) -> None:
 
 
 def _without_leftovers(stream: Iterator[dict], audio_path: str) -> Iterator[dict]:
-    """The worker's events. When it dies, the files it told of go: it removes them itself, but not when it's killed.
-    ``audio_path`` never goes, the job needs it again.
+    """The worker's events. Without a result the files it told of go: it removes them itself, but not when it's killed, nor when a
+    pause ends the stream while the result is on its way. ``audio_path`` never goes, the job needs it again.
 
     Its copy of a two-hour film is 1.3 GB, in memory where the temp folder is a RAM disk, as in the shipped compose.
     """
     files: list[str] = []
+    event: dict = {}
     try:
         for event in stream:
             files += event.get("files", ())
             yield event
-    except worker_channel.WorkerError:
-        for path in files:
-            if path != audio_path:
-                utils.secure_remove(path)
-        raise
     finally:
         stream.close()
+        if event.get("event") != "result":
+            _remove(files, audio_path)
+
+
+def _remove(files: list[str], audio_path: str) -> None:
+    for path in files:
+        if path != audio_path:
+            utils.secure_remove(path)
 
 
 class _SeparatorProbe:

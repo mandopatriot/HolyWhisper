@@ -240,6 +240,20 @@ def test_the_film_itself_is_never_removed(tmp_path):
     assert (film.exists(), copy.exists()) == (True, False)
 
 
+@pytest.mark.parametrize("read", [1, 2])
+def test_a_voice_that_nobody_takes_is_removed(tmp_path, read):
+    """A pause can end the stream after the worker has handed its voice over, and before the server has read that."""
+    film, voice = tmp_path / "film.wav", tmp_path / "voice.wav"
+    film.write_bytes(b"RIFF")
+    voice.write_bytes(b"RIFF")
+    worker = ({"event": "progress", "files": [str(voice)]}, {"event": "result", "path": str(voice)})
+    events = vars(isolated)["_without_leftovers"]((event for event in worker), str(film))
+    for _event in range(read):
+        next(events)
+    events.close()
+    assert (film.exists(), voice.exists()) == (True, read == 2)
+
+
 def test_a_job_of_another_unit_goes_on_after_the_worker_was_killed(separator, monkeypatch, tmp_path):
     """Units of one kind share a worker. This job's separator was in the one that another job lost before this one's turn."""
     film, load = tmp_path / "film.wav", vars(isolated.IsolatedPreprocessor)["_ensure_loaded"]
