@@ -1,10 +1,10 @@
 # HolyWhisper
 
-> A self-hosted Whisper server (Python, Docker) that writes subtitles from a video's audio, for Bazarr's Whisper provider and the Whisper Subtitles plugin for HolyArrs, with an OpenAI-compatible transcription API. It runs large-v3-turbo on an Intel GPU (OpenVINO) and the CPU, and large-v3 on an NVIDIA GPU (CUDA). It builds on ventura8/Whisper-Pro-ASR, and the full history of both is kept in this repo. Image: ghcr.io/mandopatriot/holywhisper. Licence AGPL-3.0 (code from Whisper Pro ASR stays under MIT, see NOTICE.md).
+> A self-hosted Whisper server (Python, Docker) that writes subtitles from a video's audio, for Bazarr's Whisper provider and the HolySubtitles plugin for HolyArrs, with an OpenAI-compatible transcription API. It runs large-v3-turbo on an Intel GPU (OpenVINO) and the CPU, and large-v3 on an NVIDIA GPU (CUDA). It builds on ventura8/Whisper-Pro-ASR, and the full history of both is kept in this repo. Image: ghcr.io/mandopatriot/holywhisper. Licence AGPL-3.0 (code from Whisper Pro ASR stays under MIT, see NOTICE.md).
 
 ## Docs
 
-- [README](https://github.com/mandopatriot/HolyWhisper/blob/main/README.md): what it is, quick start (docker run and Compose), hardware and tags, the main settings, how it compares with subgen, the Whisper Subtitles plugin.
+- [README](https://github.com/mandopatriot/HolyWhisper/blob/main/README.md): what it is, quick start (docker run and Compose), hardware and tags, the main settings, how it compares with subgen, the HolySubtitles plugin.
 - [Reference](https://github.com/mandopatriot/HolyWhisper/blob/main/docs/REFERENCE.md): features, the main settings, the full Compose file, the API, Bazarr setup, project structure. The complete settings list is docs/SETTINGS.md.
 - [Tuning](https://github.com/mandopatriot/HolyWhisper/blob/main/docs/TUNING.md): the tuned defaults and the measurements behind them (Arc A380 and CPU runs scored against human subtitles).
 - [Settings](https://github.com/mandopatriot/HolyWhisper/blob/main/docs/SETTINGS.md): every environment setting, with its default and where it is described.
