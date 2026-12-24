@@ -11,12 +11,21 @@ _Result = TypeVar("_Result")
 #: The read errors of a folder or disk that fails. While reading damaged and cut-off films ffmpeg gave none of them, in any format tried.
 _FOLDER_ERRORS = "EIO ESTALE ETIMEDOUT ENOTCONN EHOSTDOWN EHOSTUNREACH ENETUNREACH ENETDOWN ECONNRESET ECONNABORTED EACCES ENODEV"
 
+#: How long the second look for the film's tracks may take, when the first one ran out of time.
+SECOND_LOOK_SEC = 30.0
+
 
 class SourceReadError(RuntimeError):
     """The film's folder gave a read error on the way, so the converted sound stops too early."""
 
     #: What the client is told, and the status.
     ANSWER = ("The film couldn't be read to its end: its folder gave a read error", 503)
+
+
+class SlowReadError(SourceReadError):
+    """The film gave neither an answer nor an error in time."""
+
+    ANSWER = ("The film couldn't be read in time: its folder or this server is too slow right now", 503)
 
 
 def stop_on_read_error(line: str):
@@ -38,6 +47,22 @@ def look(run: Callable[[], _Result], source_path: str) -> _Result:
     except (process_exec.CommandExecutionError, SourceReadError):
         _ask_folder(source_path)
         return run()
+
+
+def look_patiently(run: Callable[[float], _Result], source_path: str, seconds: float) -> _Result:
+    """``look`` for a command the subtitle can't be right without: ``run(seconds)`` may not run out of time and be left out.
+
+    The folder may be a disk that wakes up, or a cloud drive. So the command runs once more, for ``SECOND_LOOK_SEC``. The
+    folder isn't asked first, as opening the film in this process could hang without end.
+    """
+    try:
+        return look(lambda: run(seconds), source_path)
+    except process_exec.CommandTimeoutError:
+        pass
+    try:
+        return look(lambda: run(SECOND_LOOK_SEC), source_path)
+    except process_exec.CommandTimeoutError as exc:
+        raise SlowReadError("The film couldn't be read in time") from exc
 
 
 def _ask_folder(source_path: str):
