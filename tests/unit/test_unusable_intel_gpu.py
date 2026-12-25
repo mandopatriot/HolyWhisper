@@ -102,6 +102,15 @@ def test_an_npu_node_counts_for_nothing_in_an_image_without_openvino():
     assert (_unit_types(config), config.DEVICE, config.PREPROCESS_DEVICE) == (["CUDA"], "CUDA", "CUDA")
 
 
+@pytest.mark.parametrize(("nodes", "limit"), [((), "1"), (("/dev/accel/accel0",), "0")], ids=["no node", "no NPU wanted"])
+def test_an_npu_named_in_the_settings_is_never_used_without_openvino(nodes, limit, caplog):
+    """There's no device to warn about, and the card isolates."""
+    with caplog.at_level(logging.WARNING):
+        config = _load(None, cuda=1, nodes=nodes, ASR_ENGINE="FASTER-WHISPER", ASR_PREPROCESS_DEVICE="NPU", MAX_NPU_UNITS=limit)
+    assert (_unit_types(config), config.PREPROCESS_DEVICE) == (["CUDA"], "CUDA")
+    assert "OpenVINO lists no NPU" not in caplog.text
+
+
 @pytest.mark.parametrize(("cuda", "expected"), [(1, "CUDA"), (0, "CPU")])
 def test_isolation_asked_onto_an_npu_goes_elsewhere_in_an_image_without_openvino(cuda, expected, caplog):
     """Nothing there runs on an NPU. The device is named in one warning."""
