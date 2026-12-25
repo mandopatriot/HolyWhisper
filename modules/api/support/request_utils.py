@@ -5,12 +5,14 @@ Private utilities and helpers for API routes.
 import asyncio
 import contextlib
 import logging
+import math
 import os
 import secrets
-from typing import Optional
+from typing import Any, Optional
 
 import anyio
 from fastapi import Request
+from starlette.datastructures import UploadFile as StarletteUploadFile
 
 from modules.api.support.audio_standardization import get_clean_wav_or_error
 from modules.api.support.client_errors import ClientError
@@ -548,5 +550,12 @@ def extract_video_file(form_data: dict, request: Request) -> str | None:
 
 
 def shown_fields(fields: dict) -> dict:
-    """What a request sent, as the dashboard, the history and the log keep it: each text up to 500 characters."""
-    return {name: value[:500] if isinstance(value, str) else value for name, value in fields.items()}
+    """What a request sent, as the dashboard, the history and the log keep it, without its files."""
+    return {name: shown(value) for name, value in fields.items() if not isinstance(value, StarletteUploadFile)}
+
+
+def shown(value: Any) -> Any:
+    """A switch, a number or nothing as it is. Anything else as text of up to 500 characters that every client can read."""
+    if value is None or isinstance(value, int) or (isinstance(value, float) and math.isfinite(value)):
+        return value
+    return readable(str(value)[:500])
