@@ -218,22 +218,33 @@ The plugin has HolyWhisper write subtitles for your films and episodes. It can a
 subtitles you already have, by comparing them with what is said. HolyWhisper sends a time for every
 word, and that's what lets the plugin fix small shifts and jumps.
 
-To test the repair, the real subtitles of 42 films and episodes were damaged on purpose, and the plugin
-(2.0.0, then called Whisper Subtitles, with HolyWhisper on an Intel Arc A380) had to put them right. Fixed means the lines are back
-within 0.3 s of the speech.
+To test the repair, the real subtitles of 40 films and episodes were damaged on purpose, and the plugin
+(2.1.4) had to put them right, once with HolyWhisper and once with subgen. Fixed means that the lines are
+back within 0.3 s of where they were. In brackets: within 0.5 s.
 
-| | fixed or left alone |
-| --- | --- |
-| Moved 2.5 s later or 1.2 s earlier, fixed (higher is better) | 74 of 84 |
-| Moved 0.6 s later, fixed (higher is better) | 31 of 42 |
-| Wrong frame rate, fixed (higher is better) | 38 of 42 |
-| Two jumps, fixed (higher is better) | 24 of 42 |
-| Correct subtitle left alone (higher is better) | 41 of 42 |
-| Made worse (lower is better) | 0 |
+| | HolyWhisper | subgen |
+| --- | --- | --- |
+| Moved 2.5 s later or 1.2 s earlier, fixed (higher is better) | 58 (66) of 80 | 52 (61) of 80 |
+| Moved 0.6 s later, fixed (higher is better) | 29 (29) of 40 | 23 (26) of 40 |
+| Wrong frame rate, fixed (higher is better) | 30 (33) of 40 | 26 (31) of 40 |
+| Two jumps, fixed (higher is better) | 17 (21) of 38 | 0 of 38 |
+| Correct subtitle left alone (higher is better) | 40 of 40 | 39 of 40 |
+| Made worse (lower is better) | 0 | 1 |
 
-When the pieces of a film don't agree clearly enough, the plugin leaves the subtitle as it is, so a
-subtitle that isn't fixed isn't made worse either. The one correct subtitle it moved, Saving Private
-Ryan's, turned out to be about 0.9 s off, so moving it was right. More about this test is in
+- **Two jumps:** the plugin repairs jumps only with the time of every word. subgen's answers have times for
+  whole phrases, so the plugin leaves such a subtitle alone.
+- **Moved 0.6 s:** with HolyWhisper 6 and with subgen 8 of these were left alone because they still fit well
+  enough for the plugin's own limits.
+- **Made worse:** with subgen, one correct subtitle of an episode was moved by 0.65 s.
+- When the pieces of a film don't agree clearly enough, the plugin leaves the subtitle as it is.
+- One more subtitle isn't counted: its own times are about 0.9 s off, so there is nothing to measure from.
+- Two subtitles are missing from the row of two jumps, for both. With HolyWhisper the plugin wanted to
+  listen in one more place and found none left there. It left both alone. With subgen it left them alone too.
+
+Both used the turbo model in the same size: HolyWhisper (2.1.0, some answers from the 2.0.1 candidate) on an
+Intel Arc A380, subgen 2026.12.19 on a processor, where its own default is medium. So this compares the
+timing, not the speed. The plugin was tuned with HolyWhisper on many of these titles and not with subgen, so
+read HolyWhisper's column as a good case. More about this test is in
 [docs/COMPARISON.md](docs/COMPARISON.md#the-holysubtitles-plugins-sync-test).
 
 ## More

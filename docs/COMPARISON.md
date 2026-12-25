@@ -228,7 +228,9 @@ Whose Line's captions trail the speech, and Bubble Guppies' captions roll up lin
 
 The README's section "With the HolySubtitles plugin" has the table. This is the rest.
 
-- **What ran.** whisper-subtitles 7a55e6d, four commits before its 2.0.0 tag. The release adds no change to sync or to the written subtitles.
-- **Partly fixed subtitles.** In the earlier 1.7 runs, three subtitles with two jumps (Edge of Tomorrow, Whiplash and an X-Files episode) were only partly fixed and ended up worse. 2.0 refuses a sync like that. Replaying those runs' HolyWhisper answers through 2.0 left all three alone and changed nothing else. They didn't come up in the 2.0 run under either version, so the evidence for that change is the replay.
-- **Differences from the 1.7 numbers.** Whisper's answers vary a little from run to run, and that accounts for most of the other differences.
-- **Japanese and Korean.** Three titles were scored separately and aren't in the table. None of them was made worse.
+- **What ran.** The plugin's version 2.1.4 for both columns. HolyWhisper's answers are from its 2.1.0 with turbo on an Intel Arc A380, some from the 2.0.1 candidate. subgen's are from its processor image 2026.12.19 with its own settings, except for the model, which was set to large-v3-turbo.
+- **The damage.** Each subtitle was moved 2.5 s later, 1.2 s earlier and 0.6 s later, changed from 23.976 to 25 frames a second, and cut into three parts at 40% and 72% of its lines, moved by -1.0, +3.5 and +1.5 s. It was also given to the plugin as it is.
+- **Fixed.** The plugin changed the subtitle, and its middle line is within 0.3 s of the undamaged subtitle's own time. That is the same yardstick for both columns.
+- **Made worse.** The plugin changed it, and the middle line ended up at least 0.05 s further off, or 2 percentage points fewer of its lines are within 0.3 s.
+- **People's times aren't exact.** They often start a line a little early, so a right repair can miss the 0.3 s by that alone. That's why the README has 0.5 s in brackets.
+- **Korean.** Two subtitles were scored separately and aren't in the table. Neither of them was made worse, with either server.
