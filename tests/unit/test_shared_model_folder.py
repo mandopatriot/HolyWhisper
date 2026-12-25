@@ -13,11 +13,13 @@ import stat
 import threading
 from concurrent.futures import ThreadPoolExecutor, wait
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from modules.core import download_lock, model_integrity, model_provisioning, nemo_catalog
 from modules.inference.engines import faster_whisper_engine, intel_engine
+from modules.inference.pipeline.preprocessing import helpers
 
 _PARAKEET = next(iter(nemo_catalog.CATALOG.values()))
 
@@ -200,6 +202,37 @@ def test_the_file_a_direct_download_fills_counts_as_written(tmp_path, monkeypatc
             assert not waiting.wait(0.2)
     second.join(5)
     assert waiting.is_set()
+
+
+def test_a_job_doesn_t_delete_the_isolation_model_another_container_downloads(tmp_path, monkeypatch):
+    """audio-separator writes to the file's final name, so half a download looks like a broken file."""
+    model = tmp_path / "UVR-MDX-NET-Inst_HQ_3.onnx"
+    monkeypatch.setattr(model_integrity, "verify_onnx_model_file", lambda path, **_kwargs: Path(path).read_bytes() == b"whole")
+    downloads = []
+
+    def _library(_self, name):
+        downloads.append(name)
+        model.write_bytes(b"whole")
+        return (name, "MDX", name, str(model), None)
+
+    fetch = getattr(helpers, "_make_safe_download_model_files")(_library)
+    separator = SimpleNamespace(model_file_dir=str(tmp_path))
+    with ThreadPoolExecutor(1) as pool:
+        with download_lock.held(model):
+            model.write_bytes(b"half")
+            job = pool.submit(fetch, separator, model.name)
+            assert not wait([job], 0.5).done
+            assert model.read_bytes() == b"half"
+            model.write_bytes(b"whole")
+        assert job.result(20)[3] == str(model)
+    assert not downloads
+
+
+def test_a_start_that_holds_the_lock_can_download_through_the_library(tmp_path):
+    """Its download goes through the function that takes the lock for a job. It would wait for itself."""
+    fetch = getattr(helpers, "_make_safe_download_model_files")(lambda _self, name: (name, "MDX", name, "path", None))
+    with download_lock.held(tmp_path / "UVR-MDX-NET-Inst_HQ_3.onnx"):
+        assert fetch(SimpleNamespace(model_file_dir=str(tmp_path)), "UVR-MDX-NET-Inst_HQ_3.onnx")[1] == "MDX"
 
 
 def test_a_container_with_another_user_can_lock_too(tmp_path, monkeypatch):
