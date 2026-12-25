@@ -4,9 +4,10 @@ The library decodes the speech with the silences cut out and then maps every wor
 starts right after such a cut can have its first word on the wrong side: "I" at 12:36 and "remember playing here" at
 13:35. The layout then shows the word by itself long before the rest, or, after a pause under 5 s, the whole line too early.
 
-Two things tell such a word from one that was really said before the pause. It has no mark after it, and the speech
-detector heard nobody where it stands, but somebody soon after the second word starts (``speech_starts``). With a comma
-("Oh, ... sorry") the pause has to be longer, since "Sonya, ... what are you doing?" is a pause somebody makes.
+Two things tell such a word from one that was really said before the pause. It starts a sentence and has no mark after
+it, and the speech detector heard nobody where it stands, but somebody soon after the second word starts
+(``speech_starts``). With a comma ("Oh, ... sorry") the pause has to be longer, since "Sonya, ... what are you doing?" is
+a pause somebody makes. Text that came all lowercase has no marks at all, so a missing one says nothing and the word stays.
 
 The word goes right before the second one and keeps its length. The word times of a JSON answer stay faster-whisper's own.
 """
@@ -56,6 +57,8 @@ def _left_behind(words: list[dict[str, Any]], voiced: Sequence[Sequence[int]]) -
 
 
 def _silence_needed(word: str) -> float:
+    if not word[:1].isupper():
+        return float("inf")
     if word[-1:].isalnum() or word.lower() in _TITLES:
         return _SILENCE_SEC
     return _COMMA_SILENCE_SEC if word.endswith(",") else float("inf")
