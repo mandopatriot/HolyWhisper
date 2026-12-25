@@ -223,7 +223,7 @@ def _tag(audio_path: str, pause: Optional[Callable[[], Any]]) -> tuple[np.ndarra
 
 def _isolate_stretches(audio_path: str, mix: np.ndarray, spans: list, unit_id: Any, run_isolation: Callable) -> str:
     times: dict = {}
-    joined = _temp_path("music")
+    joined = _temp_path("music", full_band_isolation.input_bytes(sum(e - s for s, e in spans)))
     try:
         _timed(times, "cut", lambda: _cut_from_input(audio_path, spans, joined))
         stem_path = _timed(times, "uvr", lambda: run_isolation(joined, unit_id, force=True))
@@ -269,7 +269,7 @@ def _cut_from_input(audio_path: str, spans: list, joined: str) -> None:
 
 def _splice_to_file(mix: np.ndarray, stem_path: str, spans: list) -> str:
     """Write the spliced audio to a new temp WAV; on any failure the half-made file is removed."""
-    out = _temp_path("spliced")
+    out = _temp_path("spliced", 2 * len(mix))
     try:
         _write_wav(out, splice(mix, np.asarray(vad.decode_audio(stem_path), dtype=np.float32), spans))
     except BaseException:
@@ -307,5 +307,6 @@ def _write_wav(path: str, audio: np.ndarray) -> None:
         handle.writeframes(pcm.tobytes())
 
 
-def _temp_path(kind: str) -> str:
-    return os.path.join(config.TEMP_DIR, f"selective-{kind}-{uuid.uuid4().hex}.wav")
+def _temp_path(kind: str, size: int) -> str:
+    """A new file's path, on the disk when ``size`` bytes don't fit into the RAM folder."""
+    return os.path.join(config.get_temp_dir(required_bytes=size), f"selective-{kind}-{uuid.uuid4().hex}.wav")
