@@ -1,12 +1,17 @@
 """Process execution helpers without direct subprocess imports."""
 
 import asyncio
+import errno
 import logging
+import os
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Callable
 
 logger = logging.getLogger(__name__)
+
+#: How ffmpeg's line ends when the disk or the quota is full.
+FULL = (os.strerror(errno.ENOSPC), os.strerror(errno.EDQUOT))
 
 #: How long a killed process may take to end.
 _KILLED_WAIT_SEC = 5.0

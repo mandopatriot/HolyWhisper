@@ -9,7 +9,6 @@ that can be left behind: nothing stops a read from a network folder that hangs.
 
 import collections
 import contextvars
-import errno
 import functools
 import json
 import logging
@@ -44,8 +43,6 @@ _AT_ONCE = anyio.CapacityLimiter(4)
 #: Each approved folder has threads of its own, so cuts stuck in one that hangs take none from the others.
 _THREADS: dict[str, ThreadPoolExecutor] = collections.defaultdict(lambda: ThreadPoolExecutor(4, "film-window"))
 
-#: How ffmpeg's line ends when the disk or the quota is full.
-_FULL = (os.strerror(errno.ENOSPC), os.strerror(errno.EDQUOT))
 #: What the folder is to blame for: a read error, or a cut that got on but took far too long, as from a slow cloud drive.
 _FOLDER_FAILS = (utils_helpers.SourceReadError, process_exec.CommandTimeoutError)
 
@@ -251,7 +248,7 @@ def _cut_into(folder: str, arguments: list[str], seconds: float, read: _Read) ->
 
     def _on_line(line: str) -> None:
         utils_helpers.stop_on_read_error(line)
-        if line.rstrip().endswith(_FULL):
+        if line.rstrip().endswith(process_exec.FULL):
             full.append(line)
         if line.startswith("out_time_ms=") and line not in places:  # ffmpeg names the same place again and again while it hangs
             places.add(line)
