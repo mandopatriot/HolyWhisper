@@ -110,7 +110,15 @@ def test_without_an_ear_for_the_whole_film_nothing_moves(seconds, voiced):
 
 @pytest.mark.parametrize(
     ("first", "pause", "moves"),
-    [("What", 3.0, True), ("What", 1.9, False), ("Mr.", 3.0, True), ("Sonya,", 3.0, False), ("Oh,", 5.5, True), ("Stop!", 5.5, False), ("yeah", 5.5, False)],
+    [
+        ("What", 3.0, True),
+        ("What", 1.9, False),
+        ("Mr.", 3.0, True),
+        ("Sonya,", 3.0, False),
+        ("Oh,", 5.5, True),
+        ("Stop!", 5.5, False),
+        ("yeah", 5.5, False),
+    ],
 )
 def test_the_mark_after_the_word_decides_how_long_the_pause_must_be(first, pause, moves):
     """Somebody may well wait after a name. After a full stop or a shout the sentence is over. Lowercase text has no marks."""
