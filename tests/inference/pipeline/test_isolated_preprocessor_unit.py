@@ -300,6 +300,12 @@ class TestOffloadAndUnload:
         assert prep._handle is None
         assert prep._state_cache == {"loaded": False, "providers": []}
 
+    @pytest.mark.parametrize("call", ["state", "offload", "unload"])
+    def test_a_worker_that_cannot_be_started_again_costs_nothing(self, call):
+        """No memory or process left for it (OSError) is as good as a dead one: a finished subtitle still goes out."""
+        prep = _preprocessor(FakeChannel(call_errors={call: OSError(12, "Cannot allocate memory")}))
+        {"state": prep.refresh_state, "offload": prep.offload, "unload": prep.unload_model}[call]()
+
     def test_unload_without_a_handle_is_a_no_op(self):
         """Unload without a handle is a no op."""
         channel = FakeChannel()

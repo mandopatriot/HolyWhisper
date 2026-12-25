@@ -203,7 +203,7 @@ class IsolatedPreprocessor:
             return
         try:
             self._state_cache = self._channel.call("state", handle=self._handle)
-        except worker_channel.WorkerError:
+        except _LOST:
             self._state_cache = {"loaded": False, "providers": []}
 
     # --- work -------------------------------------------------------------------
@@ -306,7 +306,7 @@ class IsolatedPreprocessor:
             return
         try:
             self._channel.call("offload", handle=self._handle)
-        except worker_channel.WorkerError as exc:
+        except _LOST as exc:
             logger.info("[Isolated] UVR offload skipped for %s: %s", self._device_id, exc)
 
     def unload_model(self) -> None:
@@ -315,7 +315,7 @@ class IsolatedPreprocessor:
             return
         try:
             self._channel.call("unload", handle=self._handle)
-        except worker_channel.WorkerError as exc:
+        except _LOST as exc:
             # A dead worker already released everything this call would have freed.
             logger.info("[Isolated] UVR unload skipped for %s: %s", self._device_id, exc)
         finally:
