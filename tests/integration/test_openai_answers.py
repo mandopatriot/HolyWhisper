@@ -169,7 +169,7 @@ def test_the_text_formats_are_not_json(post, path, form, body):
     + [({"output": "vtt"}, "vtt", VTT), ({"output": "txt"}, "txt", TXT), ({"output": "tsv"}, "tsv", TSV)],
 )
 def test_asr_text_answers_are_unchanged(post, form, extension, body):
-    """/asr serves Bazarr and the Whisper Subtitles plugin: SRT by default, and exactly these bytes."""
+    """/asr serves Bazarr and the HolySubtitles plugin: SRT by default, and exactly these bytes."""
     response = post("/asr", **form)
     assert response.status_code == 200
     assert response.headers["content-type"] == "text/plain; charset=utf-8"
