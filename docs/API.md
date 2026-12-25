@@ -298,7 +298,7 @@ When the server can read your library itself, a client can ask for one part of a
 | --- | --- | --- |
 | `400` | what to fix | A number that isn't whole, a start at or after the end, more than 15 minutes, no `local_path` in the query, a start past the film's end, or sound FFmpeg can't read |
 | `404` | `The film can't be read.` with `"reason": "not_readable"` | The film is missing, isn't a film, lies outside the approved roots, or was replaced while it was read. The answer doesn't say which. |
-| `404` | the same with `"reason": "folder_not_answering"` | The folder gave a read error or hasn't answered for 30 seconds. While it hangs, further requests for it are refused at once and other folders go on. Try again later. |
+| `404` | the same with `"reason": "folder_not_answering"` | The folder gave a read error, hasn't answered for 30 seconds, or was far too slow. A healthy folder that needs more than 30 seconds for one step counts too. While it hangs, further requests for it are refused at once and other folders go on. Try again later. |
 | `422` | `The film has no audio track 3.` | `audio_stream` is too high |
 | `503` | `The server's temp folder is full.` with `"reason": "no_temp_space"` | The temp folder and its disk are full |
 

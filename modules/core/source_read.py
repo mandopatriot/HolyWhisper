@@ -86,6 +86,24 @@ def _stop_on(error: BaseException | None):
         raise SourceReadError(f"The film couldn't be read to its end ({getattr(error, 'strerror', '')})") from error
 
 
+def stop_if_folder_fails(source_path: str):
+    """Raise SourceReadError when looking for the film gives a read error. That isn't the same as no film."""
+    try:
+        os.stat(source_path)
+    except PermissionError:
+        pass
+    except OSError as exc:
+        _stop_on(exc)
+
+
+def stop_if_folder_failed(words: str, source_path: str):
+    """Raise SourceReadError when a command that couldn't read the film ended with a folder's error, and see stop_on_folder_error."""
+    for name in _FOLDER_ERRORS.split():
+        number = getattr(errno, name)
+        if words.rstrip().endswith(os.strerror(number)):
+            stop_on_folder_error(OSError(number, os.strerror(number)), source_path)
+
+
 def stop_on_folder_error(error: BaseException | None, source_path: str):
     """The same for an ``error`` from reading the film. One cut off in its first bytes gives it too, so what is left of it is read."""
     if _ask_folder(source_path, _HEAD_BYTES) == _HEAD_BYTES:

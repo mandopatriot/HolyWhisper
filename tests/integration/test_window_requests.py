@@ -526,6 +526,34 @@ def test_a_film_ffmpeg_cannot_cut_is_refused(server, media, monkeypatch):
     assert not list(server.temp.iterdir())
 
 
+def test_a_cut_that_takes_far_too_long_is_not_the_films_fault(server, media, monkeypatch):
+    """It got on all the time, as from a slow cloud drive. A later try can work."""
+    monkeypatch.setattr(process_exec, "run_stream", mock.Mock(side_effect=process_exec.CommandTimeoutError("Command timed out")))
+    answer = server.ask(media / "Film é.mkv", **WINDOW)
+    assert (answer.status_code, answer.json()) == (404, NOT_ANSWERING)
+    assert not list(server.temp.iterdir())
+
+
+@pytest.mark.parametrize("command", ["stat", "ffprobe"])
+@pytest.mark.usefixtures("disk")
+def test_a_read_error_before_the_cut_is_the_folders(server, media, monkeypatch, command):
+    """A share that went down before the request. "Not readable" would tell the client that its path is wrong."""
+    stat, film = os.stat, media / "Film é.mkv"
+
+    def _down(path, *args, **kwargs):
+        if os.fspath(path) == str(film):
+            raise OSError(errno.EHOSTDOWN, os.strerror(errno.EHOSTDOWN))
+        return stat(path, *args, **kwargs)
+
+    if command == "stat":
+        monkeypatch.setattr(os, "stat", _down)
+    else:
+        failed = process_exec.CommandResult(1, "", f"{film}: {os.strerror(errno.EIO)}\n")
+        monkeypatch.setattr(process_exec, "run_capture", lambda *_args, **_kwargs: failed)
+    answer = server.ask(film, **WINDOW)
+    assert (answer.status_code, answer.json()) == (404, NOT_ANSWERING)
+
+
 @pytest.mark.parametrize("route", ["/asr", "/detect-language"])
 def test_a_full_temp_folder_is_not_the_films_fault(server, media, monkeypatch, route):
     """ffmpeg writes to a device that is always full. A 400 would tell the client to give the film up."""

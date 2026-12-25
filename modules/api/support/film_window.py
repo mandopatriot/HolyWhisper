@@ -18,7 +18,7 @@ import os
 import re
 import tempfile
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from decimal import Decimal
 from pathlib import Path
@@ -30,9 +30,9 @@ from fastapi.responses import JSONResponse
 
 from modules.api.support import path_window, request_utils, source_resolution, temp_space
 from modules.api.support.client_errors import ClientError
-from modules.api.support.local_path import FolderNotAnsweringError, Way, approved_folder, ask_folder
+from modules.api.support.local_path import Way, approved_folder, ask_folder
 from modules.api.support.path_window import PathWindow
-from modules.core import config, process_exec, utils, utils_helpers
+from modules.core import config, process_exec, source_read, utils, utils_helpers
 from modules.inference.scheduler import abandoned
 
 logger = logging.getLogger(__name__)
@@ -45,6 +45,9 @@ _AT_ONCE = anyio.CapacityLimiter(4)
 _FULL = (os.strerror(errno.ENOSPC), os.strerror(errno.EDQUOT))
 #: Each approved folder has threads of its own, so cuts stuck in one that hangs take none from the others.
 _THREADS: dict[str, ThreadPoolExecutor] = collections.defaultdict(lambda: ThreadPoolExecutor(4, "film-window"))
+
+#: What the folder is to blame for: a read error, or a cut that got on but took far too long, as from a slow cloud drive.
+_FOLDER_FAILS = (utils_helpers.SourceReadError, process_exec.CommandTimeoutError)
 
 #: The decode starts this much earlier: near the place ffmpeg jumps to, sound can be missing, and some codecs need a run-up.
 _RUN_UP_MS = 5000
@@ -144,9 +147,17 @@ async def _cut_or_give_up(request, wanted: PathWindow) -> WindowCut:
                 await anyio.sleep(0.05)
         finally:
             read.over = True
-    result = job.result()
+    result = _result(job, read)
     result.original_filename = os.path.basename(path)
     return result
+
+
+def _result(job: Future, read: _Read) -> WindowCut:
+    """The cut. A read error before it began is the folder's, as one on the way is."""
+    try:
+        return job.result()
+    except utils_helpers.SourceReadError as exc:
+        raise _not_answering(read) from exc
 
 
 async def _find(read: _Read, path: str) -> str:
@@ -154,7 +165,7 @@ async def _find(read: _Read, path: str) -> str:
     _refuse_if_hanging(read.folder)
     try:
         film = await ask_folder(_resolve, path, None, read)
-    except FolderNotAnsweringError as exc:
+    except utils_helpers.SourceReadError as exc:
         _refuse_if_hanging(read.folder)
         raise _not_answering(read) from exc
     if not film:
@@ -163,8 +174,11 @@ async def _find(read: _Read, path: str) -> str:
 
 
 def _resolve(path: str) -> Optional[str]:
-    """The folder check itself."""
-    return None if "\0" in path else source_resolution.resolve_local_path(path)
+    """The folder check itself. A film it doesn't find may be in a folder that gives read errors."""
+    film = None if "\0" in path else source_resolution.resolve_local_path(path)
+    if not film and approved_folder(path):
+        source_read.stop_if_folder_fails(path.strip().strip('"').strip("'"))
+    return film
 
 
 def _refuse_if_hanging(folder: str) -> None:
@@ -212,6 +226,7 @@ def _look(film: str) -> tuple[int, int]:
     """The film's size and time, to tell it from another file put in its place. Not its inode, as some network folders change that."""
     found = os.path.realpath(film) == film and os.path.isfile(film) and os.stat(film)
     if not found:
+        source_read.stop_if_folder_fails(film)
         raise _unreadable()
     return found.st_size, found.st_mtime_ns
 
@@ -240,7 +255,7 @@ def _to_wav(arguments: list[str], seconds: float, read: _Read) -> str:
         return wav
     except RuntimeError as exc:
         Path(wav).unlink(missing_ok=True)
-        if isinstance(exc, utils_helpers.SourceReadError):  # the rest of the window would be silence
+        if isinstance(exc, _FOLDER_FAILS):  # the rest of the window would be silence
             raise _unreadable("folder_not_answering") from exc
         if full:  # a later try can work, so the film isn't blamed
             raise temp_space.refusal() from exc
@@ -254,6 +269,8 @@ def _probe(film: str, read: _Read, *arguments: str) -> str:
     except process_exec.CommandTimeoutError as exc:
         raise _unreadable("folder_not_answering") from exc
     read.beat()
+    if result.returncode != 0:
+        source_read.stop_if_folder_failed(result.stderr, film)
     return result.stdout if result.returncode == 0 else ""
 
 
