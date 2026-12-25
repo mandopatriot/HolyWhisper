@@ -13,6 +13,7 @@ import numpy as np
 import pytest
 
 from modules.core import utils
+from modules.inference.engines import worker_channel
 from modules.inference.pipeline import selective_isolation as si
 from modules.inference.pipeline import sound_tagger, sung_lines
 from modules.inference.pipeline.preprocessing import stems
@@ -260,6 +261,14 @@ def test_a_full_disk_earlier_in_the_request_does_not_count(on, monkeypatch, tmp_
     monkeypatch.setattr(utils.THREAD_CONTEXT, "isolation_disk_full", True, raising=False)
     run = mock.Mock(side_effect=RuntimeError("the worker died"))
     assert _isolate_music(monkeypatch, tmp_path, run) == ("/iso.wav", "fallback: RuntimeError", 1)
+
+
+def test_a_separation_that_hangs_is_not_tried_with_the_whole_film(on, monkeypatch, tmp_path):
+    """The card hangs for that one too, for another half an hour."""
+    run = mock.Mock(side_effect=worker_channel.WorkerTimeoutError("got no further"))
+    with pytest.raises(worker_channel.WorkerTimeoutError):
+        _isolate_music(monkeypatch, tmp_path, run)
+    assert run.call_count == 1
 
 
 @pytest.mark.parametrize("step", ["tagging", "splice"])
