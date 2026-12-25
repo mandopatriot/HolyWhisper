@@ -355,10 +355,10 @@ def test_intel_detect_language_branches():
         lang, _, _ = engine.detect_language(np.zeros(16000))
         assert lang == "fr"
 
-        # Failure
+        # A failure is the caller's to handle: a guessed language would be believed.
         engine.pipeline.generate.side_effect = RuntimeError("Detect Fail")
-        lang, _, _ = engine.detect_language(np.zeros(16000))
-        assert lang == "en"
+        with pytest.raises(RuntimeError, match="Detect Fail"):
+            engine.detect_language(np.zeros(16000))
 
 
 class TestDetectLanguageUsesOneWindow:

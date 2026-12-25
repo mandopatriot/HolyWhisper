@@ -11,6 +11,9 @@ _Result = TypeVar("_Result")
 #: The read errors of a folder or disk that fails. While reading damaged and cut-off films ffmpeg gave none of them, in any format tried.
 _FOLDER_ERRORS = "EIO ESTALE ETIMEDOUT ENOTCONN EHOSTDOWN EHOSTUNREACH ENETUNREACH ENETDOWN ECONNRESET ECONNABORTED EACCES ENODEV"
 
+#: No film is shorter than this.
+_HEAD_BYTES = 4096
+
 #: How long the second look for the film's tracks may take, when the first one ran out of time.
 SECOND_LOOK_SEC = 30.0
 
@@ -65,13 +68,25 @@ def look_patiently(run: Callable[[float], _Result], source_path: str, seconds: f
         raise SlowReadError("The film couldn't be read in time") from exc
 
 
-def _ask_folder(source_path: str):
-    """Read the film's first bytes. A film nobody may read isn't a folder that fails."""
+def _ask_folder(source_path: str, size: int = 1) -> int:
+    """Read the film's first bytes, and say how many there are. A film nobody may read isn't a folder that fails."""
     try:
         with open(source_path, "rb") as film:
-            film.read(1)
+            return len(film.read(size))
     except PermissionError:
-        pass
+        return 0
     except OSError as exc:
-        if errno.errorcode.get(exc.errno or 0) in _FOLDER_ERRORS.split():
-            raise SourceReadError(f"The film couldn't be read to its end ({exc.strerror})") from exc
+        _stop_on(exc)
+        return 0
+
+
+def _stop_on(error: BaseException | None):
+    """Raise SourceReadError when ``error`` is one a folder or disk that fails gives."""
+    if errno.errorcode.get(getattr(error, "errno", None) or 0) in _FOLDER_ERRORS.split():
+        raise SourceReadError(f"The film couldn't be read to its end ({getattr(error, 'strerror', '')})") from error
+
+
+def stop_on_folder_error(error: BaseException | None, source_path: str):
+    """The same for an ``error`` from reading the film. One cut off in its first bytes gives it too, so what is left of it is read."""
+    if _ask_folder(source_path, _HEAD_BYTES) == _HEAD_BYTES:
+        _stop_on(error)
