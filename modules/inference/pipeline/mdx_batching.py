@@ -32,7 +32,9 @@ def finish_load(model_instance, seen_before: int, batch_size: int | None = None)
 def _bars_only_on_a_terminal(model_instance) -> None:
     """Drop audio-separator's progress bars where nobody watches them live: docker logs keep every step as text.
 
-    Every kind of model goes through such a bar, so each step also tells the worker that the separation gets on.
+    MDX, MDXC and VR models all go through such a bar, so each step also tells the worker that the separation gets on. They
+    only loop over it, so a plain iterator will do. Demucs would call it another way, but our images can't load a Demucs
+    model (diffq is left out).
     """
     module = sys.modules.get(type(model_instance).__module__)
     tqdm = getattr(module, "tqdm", None)
