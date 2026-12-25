@@ -315,6 +315,46 @@ def test_a_disk_that_fills_up_is_a_skipped_isolation_in_the_history(on, monkeypa
     assert task["isolation_skip_reason"] == f"the disk is full: [Errno 28] No space left on device{folder}"
 
 
+def test_a_full_ram_folder_sends_the_pieces_to_the_disk(on, monkeypatch, tmp_path):
+    """The stretches were left as they are, though the disk had room."""
+    ram, disk = tmp_path / "ram", tmp_path / "disk"
+    ram.mkdir()
+    disk.mkdir()
+    stem = tmp_path / "stem.wav"
+    stem.write_bytes(b"x")
+    asked = []
+
+    def folder(required_bytes=0):
+        asked.append(required_bytes)
+        return str(disk)
+
+    monkeypatch.setattr(si.config, "get_temp_dir", folder)
+    path, outcome, whole = _isolate_music(monkeypatch, ram, mock.Mock(return_value=str(stem)))
+    assert (os.path.dirname(path), outcome, whole) == (str(disk), "stretches", 0)
+    assert asked == [5 * 2 * RATE, 40 * 2 * RATE]  # second 10 with 2 s on each side, then the whole mix, at 16 kHz
+
+
+@pytest.mark.parametrize(("source", "expected"), [(None, 64_000), ({"path": "/tv/film.mkv"}, 352_800)])
+def test_the_room_the_cut_needs(source, expected):
+    """Two seconds of the 16 kHz WAV, or of the film's own sound at 44.1 kHz in stereo."""
+    token = si.full_band_isolation._SOURCE.set(source)
+    try:
+        assert si.full_band_isolation.input_bytes(2.0) == expected
+    finally:
+        si.full_band_isolation._SOURCE.reset(token)
+
+
+@pytest.mark.skipif(not (shutil.which("ffmpeg") and os.path.exists("/dev/full")), reason="needs ffmpeg and /dev/full")
+def test_a_disk_that_fills_up_while_ffmpeg_cuts_is_a_full_disk(tmp_path):
+    """ffmpeg gives no error number, so the whole file was isolated, which needs more room still."""
+    source, full = tmp_path / "in.wav", tmp_path / "out.wav"
+    si._write_wav(str(source), np.zeros(30 * RATE, dtype=np.float32))
+    full.symlink_to("/dev/full")
+    with pytest.raises(RuntimeError) as failed:
+        si._cut(str(source), [(0.0, 20.0)], str(full))
+    assert stems.full_disk_code(failed.value) == errno.ENOSPC
+
+
 def test_the_tagger_reads_music_from_the_same_pass(monkeypatch):
     """music=True adds AudioSet's Music as a third column; without it the tags are unchanged."""
     probabilities = np.zeros((4, 527), dtype=np.float32)
