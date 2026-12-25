@@ -166,6 +166,7 @@ def test_the_language_of_a_window_is_the_wanted_tracks(server, two_tones, route)
 def test_a_window_without_speech_is_named_too(server, media, monkeypatch):
     """The answer is still one for this window."""
     monkeypatch.setattr(config, "ENABLE_LD_PREPROCESSING", False)
+    monkeypatch.setattr(vad, "decode_audio", lambda *_, **__: bytes(40000))
     monkeypatch.setattr(vad, "get_speech_timestamps", lambda *_, **__: [])
     answer = server.ask(media / "Film é.mkv", "/detect-language", **WINDOW).json()
     assert (answer["detected_language"], answer["confidence"]) == ("und", 0.0)
