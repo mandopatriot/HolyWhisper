@@ -67,6 +67,7 @@ describe("dashboard settings", () => {
       expandedElements: new Set(),
       fullTaskHistory: [],
       rollingTelemetryBuffer: [],
+      dropRunningRefresh: vi.fn(),
       charts: {},
       localStorage: {
         getItem: () => null,
@@ -335,6 +336,7 @@ describe("dashboard settings", () => {
 
     expect(alerts.some((msg) => msg.includes("Task history purged successfully."))).toBe(true);
     expect(renderCalls).toBe(1);
+    expect(context.dropRunningRefresh).toHaveBeenCalledTimes(1);
     expect(evalInContext(context, "fullTaskHistory.length")).toBe(0);
   });
 
@@ -370,6 +372,7 @@ describe("dashboard settings", () => {
 
     expect(alerts.some((msg) => msg.includes("Telemetry history purged successfully."))).toBe(true);
     expect(resetCalls).toBe(1);
+    expect(context.dropRunningRefresh).toHaveBeenCalledTimes(1);
     expect(evalInContext(context, "rollingTelemetryBuffer.length")).toBe(0);
   });
 
