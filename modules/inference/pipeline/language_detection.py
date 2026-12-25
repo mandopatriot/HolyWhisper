@@ -19,6 +19,7 @@ import numpy as np
 
 from modules.core import config, process_exec, utils, utils_helpers
 from modules.inference import scheduler
+from modules.inference.engines.worker_channel import WorkerTimeoutError
 from modules.inference.pipeline import vad
 from modules.inference.pipeline.language_detection_core import UNKNOWN_LANGUAGE
 
@@ -146,8 +147,8 @@ def _execute_batch_scan(audio_path, offsets, model_manager, scans, start_time=No
             if res is not None:
                 return res
 
-    except utils_helpers.SourceReadError:
-        raise  # the whole film, read next, is in the same folder
+    except (utils_helpers.SourceReadError, WorkerTimeoutError):
+        raise  # the whole film, read next, is in the same folder, and would go to the same card
     except (OSError, ValueError, RuntimeError, ImportError, TypeError) as e:
         logger.exception("[LD] Batch consensus scan failed: %s", e)
     finally:
