@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from modules.core import config
+from modules.core import config, utils
 from modules.inference import scheduler
 from modules.inference.pipeline import preprocessing
 from modules.inference.runtime import concurrency, model_manager, unit_rest
@@ -208,3 +208,40 @@ def test_a_borrowed_unit_never_rests(server, monkeypatch):
     assert not scheduler.STATE.resting_units
     assert "cuda:0" in scheduler.STATE.preemptible_units
     assert server.loads == ["cuda:0"]
+
+
+def test_a_client_that_leaves_while_the_unit_rests_gives_it_back_once(server, monkeypatch):
+    """Its detection waited for the film's pause then. The unit was in the pool twice, and two jobs ran on it until a restart."""
+    server.broken = {"GPU"}
+    running, over, gone = threading.Event(), threading.Event(), threading.Event()
+
+    def _film():
+        utils.THREAD_CONTEXT.reset()
+        with scheduler.early_task_registration(filename="film"), concurrency.model_lock_ctx():
+            running.set()
+            over.wait(20)  # a long step, without a look for a pause
+
+    def _question():
+        utils.THREAD_CONTEXT.reset()
+        utils.THREAD_CONTEXT.client_gone = gone
+        with scheduler.early_task_registration(filename="question", is_priority=True):
+            scheduler.wait_for_priority()
+            with concurrency.model_lock_ctx():
+                pass
+
+    state = scheduler.STATE
+    monkeypatch.setattr(state, "active_sessions", 2)
+    with ThreadPoolExecutor(2) as pool:
+        film = pool.submit(_film)
+        assert running.wait(20)
+        question = pool.submit(_question)
+        assert poll_until(lambda: "GPU" in state.resting_units and state.priority_requests, timeout=20)
+        gone.set()
+        with pytest.raises(scheduler.abandoned.JobAbandoned):
+            question.result(20)
+        assert (state.hw_pool.qsize(), list(state.resting_units)) == (0, ["GPU"])
+        over.set()
+        film.result(20)
+    unit_rest.end_all(state)
+    assert sorted(unit["id"] for unit in state.hw_pool.queue) == ["GPU", "cuda:0"]
+    assert state.priority_requests == 0 and not any(state.unit_priority_requests.values())

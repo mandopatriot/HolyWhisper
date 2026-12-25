@@ -25,7 +25,7 @@ class EngineNotLoadedError(RuntimeError):
 def begin(state, unit: dict) -> bool:
     """Keep ``unit``, which the calling job holds, out of the pool. False if no other unit can take the jobs.
 
-    Then those that rest come back too: with none that works, each job tries them all.
+    Then those that rest come back too: with none that works, the next job tries them all.
     """
     with state.cond:
         if not any(other["id"] not in (unit["id"], *state.resting_units) for other in config.HARDWARE_UNITS):
