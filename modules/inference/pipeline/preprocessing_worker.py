@@ -35,6 +35,7 @@ import importlib
 import logging
 import os
 import threading
+import time
 from collections.abc import Iterator
 from multiprocessing.connection import Connection
 from typing import Any, Optional
@@ -48,6 +49,11 @@ _ANY_EXCEPTION: tuple[type[Exception], ...] = (Exception,)
 
 #: unit_id -> PreprocessingManager. Mirrors the pool the parent used to hold.
 _MANAGERS: dict[str, Any] = {}
+
+#: unit_id -> the thread and relay of a dropped separation that was still at work. It holds the manager's lock until its piece is done.
+_LEFT_BEHIND: dict[str, tuple[threading.Thread, "ProgressRelay"]] = {}
+#: How long the worker waits for a dropped separation's thread.
+_JOIN_SEC = 30.0
 
 #: How often the separation generator yields while work is in flight. Small enough that a
 #: cancel is acted on promptly, large enough not to spam the pipe during a long job.
@@ -73,9 +79,19 @@ class ProgressRelay:
         #: The files the separation tracks. The parent hears of each one, for when this process is killed.
         self.files: list[str] = []
         self._files_sent = 0
+        self._last = time.monotonic()
+
+    def beat(self) -> None:
+        """The separation has got further, by a model call for instance."""
+        self._last = time.monotonic()
+
+    def tick(self, held_up: bool = False) -> dict[str, Any]:
+        """A sign that the worker lives, with the seconds since the separation got further. ``held_up`` says it's an earlier one."""
+        return {"event": "tick", "idle": time.monotonic() - self._last, "held_up": held_up}
 
     def update_task_progress(self, progress, stage=None) -> None:
         """Record the newest progress and stage. A stage-only update (progress None) keeps the last percentage."""
+        self.beat()
         with self._lock:
             if progress is not None:
                 self._pending["progress"] = progress
@@ -220,6 +236,8 @@ def _separate(
             utils.clear_gpu_cache()
 
     thread = threading.Thread(target=_run, name="uvr-separate", daemon=True)
+    yield from _held_up(_LEFT_BEHIND.get(handle))
+    relay.beat()  # the wait for the earlier one isn't this one's
     thread.start()
     try:
         yield from _heartbeats(thread, relay)
@@ -232,8 +250,17 @@ def _separate(
         yield result
     finally:
         abort.set()
-        thread.join(timeout=30)
+        thread.join(timeout=_JOIN_SEC)
+        if thread.is_alive():
+            _LEFT_BEHIND[handle] = (thread, relay)
         _remove_unclaimed(outcome, audio_path)
+
+
+def _held_up(earlier: Optional[tuple[threading.Thread, ProgressRelay]]) -> Iterator[dict[str, Any]]:
+    """Tell how a dropped separation gets on while it still holds the manager."""
+    while earlier and earlier[0].is_alive():
+        earlier[0].join(timeout=_HEARTBEAT_SEC)
+        yield earlier[1].tick(held_up=True)
 
 
 def _heartbeats(thread: threading.Thread, relay: ProgressRelay) -> Iterator[dict[str, Any]]:
@@ -241,7 +268,7 @@ def _heartbeats(thread: threading.Thread, relay: ProgressRelay) -> Iterator[dict
     while thread.is_alive():
         thread.join(timeout=_HEARTBEAT_SEC)
         if thread.is_alive():
-            yield relay.take() or {"event": "tick"}
+            yield relay.take() or relay.tick()
     last = relay.take()
     if last:
         yield last

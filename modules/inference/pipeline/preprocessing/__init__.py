@@ -264,11 +264,10 @@ def create_manager(assigned_unit=None):
 
 
 class PreprocessingManager:
-    """
-    Orchestrates audio cleaning models (UVR/MDX-NET) for a specific hardware unit.
-    """
+    """Orchestrates audio cleaning models (UVR/MDX-NET) for a specific hardware unit."""
 
     _loaded_elsewhere = False  # the model didn't load on the unit's own device, so another one has it for this job
+    _films_elsewhere = 0  # how many in a row another device had
     _cpu_because = ""  # why it's the CPU, as text: the error itself would keep its frames, and with them the card's memory
 
     def unload_model(self):
@@ -510,9 +509,8 @@ class PreprocessingManager:
     def preprocess_audio(self, audio_path, force=False, yield_cb=None, stage=_DEFAULT_STAGE):
         """Perform vocal isolation on a file using the unit's separator.
 
-        ``stage`` lets a caller keep its own dashboard label. Language detection isolates
-        a short montage before the real transcription isolates the full file; stamping
-        both "Vocal Separation" made the dashboard look like it had gone backwards.
+        ``stage`` lets a caller keep its own dashboard label. Language detection isolates a montage before the whole
+        film is isolated, and one label for both looked as if the job had gone backwards.
         """
         if not config.ENABLE_VOCAL_SEPARATION and not force:
             return audio_path
@@ -522,7 +520,8 @@ class PreprocessingManager:
         except (AttributeError, ImportError, MemoryError, OSError, RuntimeError, TypeError, ValueError) as e:
             return self._handle_preprocess_error(audio_path, yield_cb, e, stage=stage)
         finally:
-            if self._loaded_elsewhere:  # not kept, or one full moment would have the unit isolate there from then on
+            self._films_elsewhere = (self._films_elsewhere + 1) * self._loaded_elsewhere
+            if self._films_elsewhere % 10 == 1:  # the unit's own device is tried for the film after the first, then every tenth
                 self.unload_model()
 
     def _handle_preprocess_error(self, audio_path, yield_cb, error: Exception, stage=_DEFAULT_STAGE):

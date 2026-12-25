@@ -92,6 +92,9 @@ async function _fetchHistoryData() {
     try {
         const response = await _fetchAdmin('/history');
         _noteKeyAnswerOf(refresh, 'Admin API Key', response);
+        if (refresh === latestStatusRequestSeq) {
+            await noteRefusal(response);
+        }
         if (!response.ok) {
             console.warn('History fetch failed:', response.status, response.statusText);
             return null;

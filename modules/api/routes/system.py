@@ -12,6 +12,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 
 from modules.api.support import request_utils as routes_utils
 from modules.api.support import security, status_view
+from modules.api.support.readable_json import ReadableJSONResponse
 from modules.core import config, config_metrics, config_nemo, engine_registry, logging_setup, model_provisioning, source_offer, utils
 from modules.inference import scheduler
 from modules.monitoring import dashboard, history_manager, prometheus, telemetry, telemetry_manager
@@ -83,8 +84,8 @@ async def health() -> JSONResponse:
     return JSONResponse(content={"status": "ok"})
 
 
-@router.get("/status")
-@router.get("/system/stats")
+@router.get("/status", response_class=ReadableJSONResponse)
+@router.get("/system/stats", response_class=ReadableJSONResponse)
 def status():
     """
     Hardware and Model Diagnostics
@@ -172,8 +173,8 @@ def _add_nemo_metadata(engines: dict):
     }
 
 
-@router.get("/history")
-@router.get("/system/history")
+@router.get("/history", response_class=ReadableJSONResponse)
+@router.get("/system/history", response_class=ReadableJSONResponse)
 def get_history(request: Request):
     """
     Retrieve full task history
@@ -181,20 +182,20 @@ def get_history(request: Request):
     Get the list of recently completed and active tasks: transcripts, logs and caller details
     included, so it needs the admin key when ADMIN_API_KEY is set, otherwise API_KEY when set.
     """
-    auth_err = security.verify_task_data_request(request)
+    auth_err = security.verify_admin_request(request)
     if auth_err:
         return JSONResponse(content={"error": auth_err[0]}, status_code=auth_err[1])
     return history_manager.get_history()
 
 
-@router.get("/system/tasks/{task_id}")
+@router.get("/system/tasks/{task_id}", response_class=ReadableJSONResponse)
 def get_task_detail(request: Request, task_id: str):
     """
     One active task's live text and logs
     ---
     The dashboard's live panel reads these here, since /status leaves them out.
     """
-    auth_err = security.verify_task_data_request(request)
+    auth_err = security.verify_admin_request(request)
     if auth_err:
         return JSONResponse(content={"error": auth_err[0]}, status_code=auth_err[1])
     detail = telemetry.get_task_detail(task_id)

@@ -405,7 +405,7 @@ The service is highly tunable via environment variables in `docker-compose.yml`.
 | `HOLYWHISPER_EXTRA_GIDS` | (empty) | More supplementary groups for the service, as numeric GIDs separated by commas. GID 0 is never added from a device node, only from here. |
 | `WHISPER_TEMP_MIN_FREE_MB` | `256` | Free space the RAM-disk keeps; a file that needs more (its estimate × 1.5) goes to disk. |
 | **Preprocessing** | | |
-| `ENABLE_VOCAL_SEPARATION` | `true` in the GPU images, `false` in `cpu` | UVR background removal. On clean test speech it gains nothing: measured on an RTX 5090 as 76% slower (RTF 0.063 -> 0.110), with no gain on clean speech and 1.7 points lost on harder audio. On for the GPU images because films carry music and effects under the dialogue. |
+| `ENABLE_VOCAL_SEPARATION` | `true` in the GPU images, `false` in `cpu` | UVR background removal. On clean test speech it gains nothing: measured on an RTX 5090 as 76% slower (RTF 0.063 -> 0.110), with no gain on clean speech and 1.7 points lost on harder audio. On for the GPU images because films carry music and effects under the dialogue: there it keeps more lines and makes fewer errors. On an Arc A380 a two-hour film takes about 17 minutes with it and about four without. |
 | `UVR_CHUNK_DURATION` | `600` | Chunk duration in seconds for UVR separation (0 to disable). |
 | `UVR_MDX_BATCH_SIZE` | `1` | Overlapping windows per separation model call (whole number, 1–16). audio-separator itself never batches, so the server has its own demix loop. At 1 the stem is the library's byte for byte, above 1 it's the same up to float rounding. Leave at 1: on an Intel Arc A380, batching was slower. Isolating a 37-minute episode took 157 s at 1, 307 s at 4 (about 2x), and 217 s at 4 with a static shape (about 1.4x). To try batching on an OpenVINO GPU, fix the shape with `UVR_OPENVINO_OPTIONS=reshape_input=input[N,4,3072,256]`, where N is the batch size (shape for the default UVR-MDX-NET-Inst_HQ_3; other models differ); without it the GPU plugin compiles for a dynamic batch axis and runs much slower. |
 | `UVR_MDX_OVERLAP` | `0.1` | Overlap between separation segments (0.05–0.75). audio-separator's own default is 0.25; 0.1 means fewer model calls (about 15% less isolation time on an Arc A380, 18% on a CPU) with equal or better accuracy in our tests. Raise it if seams are heard. |
@@ -432,10 +432,11 @@ The service is highly tunable via environment variables in `docker-compose.yml`.
 | `SEGMENT_RUN_MIN_SWITCH_SHARE` | `0.2` | On a short clip the bar above is the lesser of the seconds and this share of the labelled speech: half of a five-second file is not a slip, and the six code-switched fixtures are exactly that shape. Only reaches files with under 15 s of speech. |
 | `SEGMENT_CLIP_MERGE_GAP_SEC` | `0.3` | Rejoin regions split by a pause shorter than this. Silero splits at breaths inside an utterance, and those sub-second fragments are where language detection is least reliable. Raising it past ~0.4s starts merging genuinely different languages into one clip. |
 | **Security & Access Control** | | |
-| `API_KEY` / `WHISPER_API_KEY` | *(empty)* | Optional API key to authenticate transcription, language-ID, and telemetry API routes. |
-| `ADMIN_API_KEY` | *(empty)* | Distinct admin API key for `/system/settings`, log downloads, and telemetry purge. Must be set explicitly; does not fall back to `API_KEY`. |
+| `API_KEY` / `WHISPER_API_KEY` | *(empty)* | Optional API key to authenticate transcription, language-ID, and telemetry API routes, and everything `ADMIN_API_KEY` covers when that one isn't set. Leave it empty when Bazarr uses the server, since Bazarr can't send a key. |
+| `ADMIN_API_KEY` | *(empty)* | Distinct admin API key for task history and detail, `/system/settings`, log downloads, and the clearing routes. With it set, `API_KEY` doesn't open them. |
+| `TRUSTED_HOSTS` | *(empty)* | Comma-separated host names of this server, such as `whisper.example.org`, whole names without a port and without wildcards. Needed when a page is opened by a real domain name over plain http: without any key for the dashboard's history and settings, and without `API_KEY` for jobs started from a page, such as `/docs`. See [API.md](API.md#requests-from-web-pages-trusted_hosts). |
 | `METRICS_ENABLED` | `false` | Serves queue, job and unit counters for Prometheus at [`GET /metrics`](API.md#get-metrics), behind `API_KEY` when that's set. |
-| `CORS_ORIGINS` | *(empty)* | Comma-separated list of allowed CORS origins (e.g. `http://localhost:3000`). |
+| `CORS_ORIGINS` | *(empty)* | Comma-separated list of allowed CORS origins (e.g. `http://localhost:3000`). Without a key, these pages may also start jobs and use the settings. |
 | `CORS_ALLOW_ALL` | `false` | Enables wildcard CORS (`*`). Defaults to `false` for cross-origin security. |
 
 ### 📦 Which Image Should I Pick?
@@ -546,6 +547,7 @@ services:
       # Set ADMIN_API_KEY in .env. API_KEY only if every client can send a key (Bazarr can't).
       - API_KEY=${API_KEY:-}
       - ADMIN_API_KEY=${ADMIN_API_KEY:-}
+      - TRUSTED_HOSTS=${TRUSTED_HOSTS:-}  # this server's domain name, if the dashboard answers 403 and asks for it
  
       # --- [ENGINE CONFIGURATION] ---
       # Hardware Target: AUTO (Automated detection), CUDA (NVIDIA), GPU (Intel GPU), NPU (Intel NPU), CPU

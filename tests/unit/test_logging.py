@@ -92,6 +92,13 @@ class TestIgnoreSpecificWarnings:
         record = self._create_record("DEFAULT VALUES HAVE BEEN MODIFIED")
         assert self.filter.filter(record) is False
 
+    @pytest.mark.parametrize("name", ["modules.api.support.security", "holywhisper", "__main__"])
+    def test_filter_leaves_our_own_lines_alone(self, name):
+        """They can quote a request, such as its User-Agent in the audit line, and a request must not hide itself."""
+        record = self._create_record("[Security Audit] Admin action: 'clear' | UA: curl/8 chunk_length_s")
+        record.name = name
+        assert self.filter.filter(record) is True
+
     def test_ignore_warnings_repr(self):
         """Cover line 52."""
         assert repr(IgnoreSpecificWarnings()) == "IgnoreSpecificWarnings()"
@@ -397,8 +404,7 @@ class TestGetDeviceProperties:
     def test_loggers_to_filter_list(self):
         """Test that LOGGERS_TO_FILTER contains expected loggers."""
 
-        assert "openvino" in LOGGERS_TO_FILTER
-        assert "werkzeug" in LOGGERS_TO_FILTER
+        assert LOGGERS_TO_FILTER == ["openvino"]
 
 
 class TestHardwareInfo:

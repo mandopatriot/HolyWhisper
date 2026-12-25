@@ -159,9 +159,9 @@ def _read_analytics_cache_file() -> Tuple[Optional[Dict[str, Any]], Optional[str
 
 def _read_analytics_json_file(path: str) -> Optional[Dict[str, Any]]:
     try:
-        with open(path, "r", encoding="utf-8") as f:
-            loaded = json.load(f)
-    except (IOError, json.JSONDecodeError) as e:
+        with open(path, "r", encoding="utf-8", errors="replace") as f:
+            loaded = json.load(f, parse_constant=lambda _: 0.0, strict=False)  # NaN, which no browser reads, and a control byte
+    except (OSError, ValueError) as e:
         logger.warning("[Analytics] Failed to load analytics file %s: %s", path, e)
         return None
     if not isinstance(loaded, dict):

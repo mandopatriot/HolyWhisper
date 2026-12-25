@@ -65,7 +65,7 @@ def from_request(value: Any) -> Optional[float]:
     """A request's ``selective_isolation`` as a threshold in [0, 1], or None when absent or unreadable."""
     try:
         number = float(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     return min(max(number, 0.0), 1.0) if np.isfinite(number) else None
 

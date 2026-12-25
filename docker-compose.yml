@@ -117,6 +117,9 @@ services:
       - ADMIN_API_KEY=${ADMIN_API_KEY:-}
       # Counters for Prometheus at GET /metrics (docs/API.md), behind API_KEY when it's set.
       - METRICS_ENABLED=${METRICS_ENABLED:-false}
+      # The names you open this server's pages by, when that is a real domain name over plain http and API_KEY
+      # isn't set: whisper.example.org. IP addresses, container names and .lan or .local need nothing.
+      - TRUSTED_HOSTS=${TRUSTED_HOSTS:-}
 
       # --- [ENGINE CONFIGURATION] ---
       # Hardware Target: AUTO (Resolves CUDA -> Intel GPU -> Intel NPU -> CPU),
