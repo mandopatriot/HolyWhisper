@@ -74,3 +74,13 @@ def test_polls_stay_out_of_the_log_until_one_is_refused(ask, monkeypatch):
     assert [ask("GET", "/status", {"X-Forwarded-For": "192.0.2.7"}) for _ in range(3)] == [401] * 3
 
     assert ask.log().count("Refused: /status [401] [Source: 192.0.2.7]") == 1
+
+
+@pytest.mark.parametrize("path", ["/status", "/help"])
+@pytest.mark.parametrize("header", ["X-Forwarded-For", "Content-Type"])
+def test_a_long_header_leaves_a_short_line(ask, monkeypatch, path, header):
+    """Without a key anybody could fill the log, and the list of clients already refused, with a header of a megabyte."""
+    monkeypatch.setenv("API_KEY", "k")
+    ask("GET", path, {header: "B" * 60_000})
+    lines = ask.log().splitlines()
+    assert lines and max(map(len, lines)) < 1000

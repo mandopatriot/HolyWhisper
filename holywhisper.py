@@ -117,12 +117,13 @@ if __name__ != "__mp_main__":
         body_log = f" | Body: {content_length} bytes" if content_length != "0" else ""
         query_str = sanitize_query_params(request.query_params)
         params_log = f" | Params: {query_str}" if query_str else ""
-        content_type = request.headers.get("content-type", "")
+        content_type = request_utils.shown(request.headers.get("content-type", ""))
         ct_log = f" | Content-Type: {content_type}" if content_type else ""
         return body_log, params_log, ct_log
 
     def _client(request: Request) -> str:
-        return request.headers.get("X-Forwarded-For", request.client.host if request.client else "127.0.0.1")
+        """Who asked, for the log. A proxy adds the header, but any client can send one of its own, of any length."""
+        return request_utils.shown(request.headers.get("X-Forwarded-For", request.client.host if request.client else "127.0.0.1"))
 
     def _log_request_start(request: Request) -> Callable[..., None]:
         """Log the incoming request line and return the log function used
