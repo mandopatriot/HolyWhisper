@@ -526,6 +526,8 @@ def _make_safe_download_model_files(orig_download):
         local_model = _verified_local_uvr_model(model_filename, model_path)
         if local_model is not None:
             return local_model
+        if model_filename != _VERIFIED_MODEL and os.path.exists(model_path):  # taken as it is, so there's no download to wait for
+            return _fetched_model(self, orig_download, model_filename, model_path)
         with download_lock.held(model_path):  # another container's download looks like a broken file until it's through
             return _fetched_model(self, orig_download, model_filename, model_path)
 

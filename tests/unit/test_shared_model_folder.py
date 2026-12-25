@@ -5,6 +5,7 @@ Threads stand in for the containers. Each opens the lock file for itself, and fl
 
 from __future__ import annotations
 
+import contextlib
 import errno
 import fcntl
 import logging
@@ -226,6 +227,23 @@ def test_a_job_doesn_t_delete_the_isolation_model_another_container_downloads(tm
             model.write_bytes(b"whole")
         assert job.result(20)[3] == str(model)
     assert not downloads
+
+
+def test_an_own_isolation_model_that_is_there_needs_no_lock(tmp_path, monkeypatch):
+    """Nothing is downloaded. On a share that refuses every lock each load waited a quarter of an hour. One that's missing takes it."""
+    taken = []
+
+    @contextlib.contextmanager
+    def _held(target):
+        taken.append(Path(target).name)
+        yield
+
+    monkeypatch.setattr(helpers.download_lock, "held", _held)
+    fetch = getattr(helpers, "_make_safe_download_model_files")(lambda _self, name: (name, "MDX", name, "path", None))
+    (tmp_path / "own.onnx").write_bytes(b"whole")
+    for name in ("own.onnx", "missing.onnx"):
+        assert fetch(SimpleNamespace(model_file_dir=str(tmp_path)), name)[0] == name
+    assert taken == ["missing.onnx"]
 
 
 def test_a_start_that_holds_the_lock_can_download_through_the_library(tmp_path):
