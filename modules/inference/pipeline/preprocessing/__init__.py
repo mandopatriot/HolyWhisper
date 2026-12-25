@@ -268,7 +268,7 @@ class PreprocessingManager:
     Orchestrates audio cleaning models (UVR/MDX-NET) for a specific hardware unit.
     """
 
-    _loaded_elsewhere = False  # the model didn't load on the unit's own device, so the CPU or the NPU has it for this job
+    _loaded_elsewhere = False  # the model didn't load on the unit's own device, so another one has it for this job
     _cpu_because = ""  # why it's the CPU, as text: the error itself would keep its frames, and with them the card's memory
 
     def unload_model(self):
@@ -420,7 +420,7 @@ class PreprocessingManager:
         for candidate in openvino_resolver.alternate_openvino_candidates(retries, requested):
             loaded, first_error = _try_openvino_candidate_load(separator, self._device_id, candidate, first_error)
             if loaded:
-                self._loaded_elsewhere = not candidate.startswith(requested.partition(".")[0])
+                self._loaded_elsewhere = candidate.upper().removesuffix(".0") != requested.removesuffix(".0")  # GPU is GPU.0
                 return True
             if openvino_resolver.is_openvino_runtime_loader_error(first_error):
                 logger.warning(

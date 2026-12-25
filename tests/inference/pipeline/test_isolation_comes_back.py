@@ -13,10 +13,10 @@ _PROVIDERS = ("OpenVINOExecutionProvider", "CPUExecutionProvider")
 
 @pytest.fixture(name="isolate")
 def fixture_isolate(monkeypatch):
-    """Isolate a film on the Intel GPU of a host whose OpenVINO has ``devices`` and no room on ``full``: where it ran, per job."""
+    """Isolate two films on an Intel GPU, the first with no room on ``full``: where each ran, and whether the first one's model stayed."""
     failing_separator.install(monkeypatch.setattr, lambda name, module: monkeypatch.setitem(sys.modules, name, module), _PROVIDERS)
 
-    def isolate(devices, full):
+    def isolate(devices, full, unit="GPU"):
         ran = []
 
         def step(separator, name):
@@ -33,7 +33,7 @@ def fixture_isolate(monkeypatch):
         monkeypatch.setattr(getattr(failing_separator, "_Separator"), "_run", step)
         monkeypatch.setattr(openvino_resolver, "get_available_openvino_devices", lambda: devices)
         monkeypatch.setattr(preprocessing, "_get_available_openvino_devices", lambda: devices)
-        manager = preprocessing.PreprocessingManager({"id": "GPU", "type": "GPU", "name": "Intel"})
+        manager = preprocessing.PreprocessingManager({"id": unit, "type": "GPU", "name": "Intel"})
         manager.preprocess_audio("film.wav", force=True)
         kept = manager.separator is not None
         full.clear()
@@ -49,6 +49,20 @@ def test_another_device_has_it_for_one_job(isolate, devices, instead):
     assert isolate(devices, {"GPU"}) == ([instead, "GPU"], False)
 
 
+_TWO_CARDS = ["CPU", "GPU", "GPU.0", "GPU.1", "NPU"]
+
+
 def test_the_same_card_under_its_other_name_keeps_the_model(isolate):
     """GPU and GPU.0 are one card, so the next job needs no new load."""
-    assert isolate(["CPU", "GPU", "GPU.0"], {"GPU"}) == (["GPU.0", "GPU.0"], True)
+    assert isolate(_TWO_CARDS, {"GPU"}) == (["GPU.0", "GPU.0"], True)
+
+
+@pytest.mark.parametrize(("full", "instead"), [({"GPU", "GPU.0"}, "GPU.1"), ({"GPU", "GPU.0", "GPU.1"}, "NPU")])
+def test_the_other_card_has_it_for_one_job(isolate, full, instead):
+    """It has a unit of its own, which would find it occupied from then on."""
+    assert isolate(_TWO_CARDS, full) == ([instead, "GPU"], False)
+
+
+def test_the_second_cards_unit_comes_back_to_it(isolate):
+    """GPU alone is the first card."""
+    assert isolate(_TWO_CARDS, {"GPU.1"}, unit="GPU.1") == (["GPU", "GPU.1"], False)
