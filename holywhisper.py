@@ -153,7 +153,7 @@ if __name__ != "__mp_main__":
             utils.format_duration(duration),
         )
         if log_func == logger.debug and status_code in (401, 403):
-            _log_refused_poll(_client(request), request_utils.shown(request.url.path), status_code)
+            _log_refused_poll(_client(request), request.url.path, status_code)
 
     def _configure_cors(fastapi_app: FastAPI) -> None:
         """Add the CORS middleware only when origins are explicitly configured."""

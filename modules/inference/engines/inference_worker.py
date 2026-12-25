@@ -113,8 +113,8 @@ def _loaded_handles() -> list[str]:
 def _segment_to_dict(segment: Any) -> dict[str, Any]:
     """Flatten an engine segment. Engines yield dataclasses or Namespaces; both duck-type."""
     return {
-        "start": float(getattr(segment, "start", 0.0) or 0.0),
-        "end": float(getattr(segment, "end", 0.0) or 0.0),
+        "start": _num(segment, "start"),
+        "end": _num(segment, "end"),
         "text": getattr(segment, "text", "") or "",
         "words": _words_to_list(getattr(segment, "words", None)),
         **_word_timing(segment),

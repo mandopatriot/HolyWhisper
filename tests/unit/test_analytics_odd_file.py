@@ -9,7 +9,11 @@ from modules.monitoring import history_manager
 _DAY = {name: {"count": 1, "duration": 60.0} for name in ("asr", "detectlang", "audio")} | {"count": 3, "duration": 180.0}
 
 
-@pytest.mark.parametrize("damage", [(b"detectlang", b"detect\xe9ang"), (b"180.0", b"NaN")], ids=["a broken byte", "NaN"])
+@pytest.mark.parametrize(
+    "damage",
+    [(b"detectlang", b"detect\xe9ang"), (b"detectlang", b"detect\x01ang"), (b"180.0", b"NaN")],
+    ids=["a broken byte", "a control byte", "NaN"],
+)
 def test_the_pages_open_with_a_damaged_file(client, monkeypatch, tmp_path, damage):
     """They gave a 500, after a restart too, until somebody deleted the file."""
     monkeypatch.setattr(history_manager, "ANALYTICS_CACHE", None)

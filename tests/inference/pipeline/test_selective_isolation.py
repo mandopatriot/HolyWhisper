@@ -42,7 +42,9 @@ def _steps(music_seconds, total):
     return steps
 
 
-@pytest.mark.parametrize(("value", "expected"), [(None, None), ("0.5", 0.5), ("abc", None), ("2", 1.0), ("-1", 0.0), ("nan", None)])
+@pytest.mark.parametrize(
+    ("value", "expected"), [(None, None), ("0.5", 0.5), ("abc", None), ("2", 1.0), ("-1", 0.0), ("nan", None), (10**400, None)]
+)
 def test_a_request_value_becomes_a_threshold(value, expected):
     """Unreadable values are ignored rather than turning the feature on."""
     assert si.from_request(value) == expected
