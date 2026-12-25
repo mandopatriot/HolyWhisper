@@ -286,7 +286,7 @@ def _detect_language_batch(handle: str, audio_path: str, segment_count: int) -> 
     """
     engine = _get_engine(handle)
     vad = importlib.import_module(_VAD_MODULE)
-    run_language_detection_core = importlib.import_module("modules.inference.pipeline.language_detection_core").run_language_detection_core
+    core = importlib.import_module("modules.inference.pipeline.language_detection_core")
 
     full_audio = vad.decode_audio(audio_path)
     try:
@@ -302,7 +302,7 @@ def _detect_language_batch(handle: str, audio_path: str, segment_count: int) -> 
             yield {
                 "event": "detection",
                 "index": index,
-                "result": run_language_detection_core(engine, chunk, skip_vad=False),
+                "result": core.sample_vote(core.run_language_detection_core, engine, chunk),
             }
     finally:
         del full_audio

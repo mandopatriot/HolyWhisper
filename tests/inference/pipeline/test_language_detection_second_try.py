@@ -14,6 +14,7 @@ import pytest
 from modules.api.routes import asr
 from modules.core import config, utils
 from modules.core.source_read import SourceReadError
+from modules.inference.engines import inference_worker
 from modules.inference.engines.worker_channel import WorkerTimeoutError
 from modules.inference.pipeline import language_detection
 from modules.inference.pipeline import language_detection_core as core
@@ -114,6 +115,87 @@ def test_an_engine_that_can_neither_detect_nor_transcribe_gives_an_error(monkeyp
     engine = SimpleNamespace(detect_language=_fails, transcribe=_fails)
     with pytest.raises(RuntimeError, match="out of memory"):
         core.run_language_detection_core(engine, np.zeros(48000, dtype=np.float32))
+
+
+class _ReadsLate:
+    """INTEL-WHISPER's way: English and 1.0 stand there before anything is decoded, and an error shows only on reading."""
+
+    def __init__(self, *decodes):
+        self.decodes, self.closed = list(decodes), 0
+
+    def detect_language(self, _audio):
+        """The same card, so this one fails the same way."""
+        language = self._decoded()
+        return language, 1.0, [(language, 1.0)]
+
+    def _decoded(self):
+        answer = self.decodes.pop(0) if self.decodes else "fr"
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    def transcribe(self, *_args, **_kwargs):
+        """The segments, not decoded yet, and what is known before that."""
+        info = SimpleNamespace(language="en", language_probability=1.0)
+
+        def _segments():
+            try:
+                language = self._decoded()
+                if language:
+                    info.language = language
+                    yield SimpleNamespace(text="Bonjour")
+                    raise AssertionError("one segment is enough to know the language")
+            finally:
+                self.closed += 1
+
+        return _segments(), info
+
+
+_LOST = RuntimeError("[GPU] device lost")
+
+
+def _check(engine):
+    return core.run_language_detection_core(engine, np.zeros(48000, dtype=np.float32), skip_vad=True)
+
+
+@pytest.mark.parametrize("second", [_LOST, None], ids=["fails too", "finds no text"])
+def test_a_language_nobody_has_heard_is_not_an_answer(second):
+    """What stands in the information before the first segment is a placeholder. Bazarr would believe its 1.0."""
+    engine = _ReadsLate(_LOST, second)
+    with pytest.raises(RuntimeError, match="device lost"):
+        _check(engine)
+    assert engine.closed == 1
+
+
+def test_the_language_of_the_first_segment_counts():
+    """And it has a vote, like a sample whose first check worked."""
+    engine = _ReadsLate(_LOST, "fr")
+    answer = _check(engine)
+    assert (answer["language_code"], answer["confidence"], answer["all_probabilities"]) == ("fr", 1.0, {"fr": 1.0})
+    assert engine.closed == 1
+
+
+@pytest.fixture(name="samples")
+def fixture_samples(monkeypatch):
+    """Three samples of a film, checked in a worker or in this process. They bring one result each."""
+    monkeypatch.setattr(core.vad, "decode_audio", lambda _path: np.zeros(3 * 30 * 16000, dtype=np.float32))
+    monkeypatch.setattr(core.vad, "get_speech_timestamps", lambda *_args, **_kwargs: [{"start": 0.0, "end": 9.0}])
+
+    def _in_a_worker(engine):
+        monkeypatch.setitem(inference_worker._ENGINES, "unit", engine)
+        return [event["result"] for event in inference_worker._detect_language_batch("unit", "film.wav", 3)]
+
+    def _in_this_process(engine):
+        return core.run_batch_language_detection_direct(engine, "film.wav", 3)
+
+    return {"worker": _in_a_worker, "process": _in_this_process}
+
+
+@pytest.mark.parametrize("place", ["worker", "process"])
+def test_a_sample_that_fails_leaves_the_others_their_vote(samples, place):
+    """It has none itself. The film's language came from a single sample then, or from none."""
+    results = samples[place](_ReadsLate("fr", _LOST, _LOST, "de"))
+    assert [result.get("language_code") for result in results] == ["fr", None, "de"]
 
 
 @pytest.fixture(name="ask_about")
