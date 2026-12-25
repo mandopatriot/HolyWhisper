@@ -264,6 +264,8 @@ def test_every_refused_path_gets_the_same_answer(server, media, tmp_path):
         "no film": media / "notes.mkv",
         "an empty file": media / "empty.mkv",
         "a pipe": media / "pipe.mkv",
+        "a null byte": f"{media}/Film\0.mkv",
+        "a null byte outside": f"{outside}/Film\0.mkv",
     }
     answers = {name: server.ask(path, **WINDOW) for name, path in refused.items()}
     seen = {name: (answer.status_code, answer.data, dict(answer.headers)) for name, answer in answers.items()}
