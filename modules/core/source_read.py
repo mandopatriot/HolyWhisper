@@ -114,8 +114,8 @@ def is_broken_film(error: BaseException) -> bool:
     """Whether an ``error`` from decoding the film, that isn't its folder's, comes from what the file holds.
 
     Broken data, an early end, or no sound track. FFmpeg calls some damage an operation that isn't permitted, and has no name
-    for some. Everything else is the server's: no memory, no library, a film that's gone.
+    for some. Everything else is the server's: no memory, no library, a film that's gone or that it isn't allowed to read.
     """
     if isinstance(error, (OSError, MemoryError)):
-        return getattr(error, "errno", None) in (errno.EIO, errno.EPERM, errno.EACCES)
+        return getattr(error, "errno", None) in (errno.EIO, errno.EPERM)
     return isinstance(error, (ValueError, EOFError, IndexError)) or type(error).__module__ == "av.error"

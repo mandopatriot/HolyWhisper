@@ -272,6 +272,12 @@ def test_a_read_that_fails_on_the_server_is_no_film_without_speech(ask_about, er
         ask_about(error, 5000)
 
 
+def test_a_film_the_service_may_not_read_is_not_broken(ask_about):
+    """Somebody can change that. Its first bytes can't be read either, so it isn't taken for a folder that fails."""
+    with pytest.raises(core.vad.SpeechScanError, match="Permission denied"):
+        ask_about(PermissionError(errno.EACCES, "Permission denied"), 0)
+
+
 def test_a_speech_scan_that_fails_is_no_film_without_speech(monkeypatch, tmp_path):
     """The film was read, and the model that looks for speech gave up. Even with an error that would mean a broken film."""
 
