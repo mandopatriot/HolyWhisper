@@ -21,6 +21,7 @@ from modules.inference.engines.worker_channel import WorkerTimeoutError
 from modules.inference.pipeline import language_detection
 from modules.inference.pipeline import language_detection_core as core
 from modules.inference.runtime import model_manager
+from modules.inference.stopping import JobAbandoned
 
 RAW = ["-f", "s16le", "-ar", "16000", "-ac", "1"]
 SOUND = b"\x01\x02" * 16000
@@ -132,7 +133,7 @@ class _ReadsLate:
 
     def _decoded(self):
         answer = self.decodes.pop(0) if self.decodes else "fr"
-        if isinstance(answer, Exception):
+        if isinstance(answer, BaseException):
             raise answer
         return answer
 
@@ -194,10 +195,20 @@ def fixture_samples(monkeypatch):
 
 
 @pytest.mark.parametrize("place", ["worker", "process"])
-def test_a_sample_that_fails_leaves_the_others_their_vote(samples, place):
-    """It has none itself. The film's language came from a single sample then, or from none."""
-    results = samples[place](_ReadsLate("fr", _LOST, _LOST, "de"))
+@pytest.mark.parametrize("error", [_LOST, MemoryError("bad allocation"), Exception("onnxruntime: Fail")], ids=["card", "memory", "onnx"])
+def test_a_sample_that_fails_leaves_the_others_their_vote(samples, place, error):
+    """It has none itself. The film's language came from a single sample then, or from none. onnxruntime's errors are plain ones."""
+    results = samples[place](_ReadsLate("fr", error, error, "de"))
     assert [result.get("language_code") for result in results] == ["fr", None, "de"]
+
+
+@pytest.mark.parametrize("place", ["worker", "process"])
+def test_a_client_that_leaves_is_no_failed_sample(samples, place):
+    """The job ends there, with no further sample and no transcription in its place."""
+    engine = _ReadsLate("fr", JobAbandoned(), "de")
+    with pytest.raises(JobAbandoned):
+        samples[place](engine)
+    assert engine.decodes == ["de"]
 
 
 @pytest.fixture(name="ask_about")
