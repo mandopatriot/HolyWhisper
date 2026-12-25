@@ -121,7 +121,7 @@ def sample_vote(detect, model, chunk) -> dict:
     """One sample's language, or an empty result when its check fails: it has no vote then, and the other samples keep theirs."""
     try:
         return detect(model, chunk, skip_vad=False)
-    except (RuntimeError, ValueError) as exc:
+    except _ANY_EXCEPTION as exc:
         logger.warning("[Engine] The language check of one sample failed: %s", exc)
         return {}
 
