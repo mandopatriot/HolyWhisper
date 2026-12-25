@@ -355,7 +355,6 @@ def log_completed_task(task_data: Dict[str, Any]) -> None:
     Parameters:
         task_data: Dictionary containing task details and results.
     """
-    module = sys.modules[__name__]
     try:
         ensure_loaded()
         _ensure_completion_timestamp(task_data)
@@ -375,21 +374,26 @@ def log_completed_task(task_data: Dict[str, Any]) -> None:
         truncate_large_segments(history_entry)
 
         with HISTORY_LOCK:
-            module.HISTORY_CACHE.insert(0, history_entry)
-            module.HISTORY_CACHE = module.HISTORY_CACHE[:MAX_HISTORY_DISK]
-
-            # Invalidate stats cache so it's recalculated on next request
-            module.STATS_CACHE = None
-            module.UNSAVED_COUNT += 1
-
-            # Immediate persistence: Save to SSD after every task completion as requested
-            flush_history()
-
-        # Update analytics stats
+            _add_and_save(history_entry)
         update_analytics(task_data)
 
     except (KeyError, ValueError, TypeError) as e:
         logger.exception("[History] Failed to log task history: %s", e)
+
+
+def _add_and_save(entry: Dict[str, Any]) -> None:
+    """Puts ``entry`` first and saves at once. One that can't be written goes again, or no later job could be saved either."""
+    module = sys.modules[__name__]
+    before = module.HISTORY_CACHE
+    module.HISTORY_CACHE = [entry, *before][:MAX_HISTORY_DISK]
+    # Invalidate stats cache so it's recalculated on next request
+    module.STATS_CACHE = None
+    module.UNSAVED_COUNT += 1
+    try:
+        flush_history()
+    except (TypeError, ValueError):
+        module.HISTORY_CACHE = before
+        raise
 
 
 def _ensure_completion_timestamp(task_data: Dict[str, Any]) -> None:
