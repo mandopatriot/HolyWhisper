@@ -16,7 +16,6 @@ function buildDashboardDom() {
         <button id="filter-all"></button>
         <button id="filter-asr"></button>
         <button id="filter-detectlang"></button>
-        <button id="filter-v1"></button>
       </div>
     </div>
     <div id="history-section">
@@ -24,7 +23,6 @@ function buildDashboardDom() {
         <button id="hist-filter-all"></button>
         <button id="hist-filter-asr"></button>
         <button id="hist-filter-detectlang"></button>
-        <button id="hist-filter-v1"></button>
       </div>
     </div>
     <div id="analytics-section"></div>
@@ -988,8 +986,9 @@ describe("main.js", () => {
 
     expect(context.getTaskFilterCategory({ type: "/asr", stage: "Inference" })).toBe("asr");
     expect(context.getTaskFilterCategory({ type: "/detect-language", stage: "Queued" })).toBe("detectlang");
-    expect(context.getTaskFilterCategory({ type: "Translate", stage: "Vocal Separation" })).toBe("detectlang");
-    expect(context.getTaskFilterCategory({ type: "/v1/audio/transcriptions", stage: "Inference" })).toBe("v1");
+    // A film whose voice is isolated is still a film.
+    expect(context.getTaskFilterCategory({ type: "Translation", stage: "Vocal Separation" })).toBe("asr");
+    expect(context.getTaskFilterCategory({ type: "Transcription", stage: "UVR" })).toBe("asr");
     expect(context.getTaskFilterCategory({ type: "misc", stage: "idle" })).toBe("other");
 
     const updateStatsSpy = vi.fn();
@@ -1021,11 +1020,28 @@ describe("main.js", () => {
 
     matchesSpy.mockClear();
 
-    evalInContext(context, "activeTaskFilter = 'v1'");
+    evalInContext(context, "activeTaskFilter = 'asr'");
     await context.updateStats();
 
     expect(matchesSpy).toHaveBeenCalled();
-    expect(matchesSpy.mock.calls.map((call) => call[1]).every((value) => value === "v1")).toBe(true);
+    expect(matchesSpy.mock.calls.map((call) => call[1]).every((value) => value === "asr")).toBe(true);
+  });
+
+  it("offers the SRT button only for a subtitle, and forgets the entries of an older list", () => {
+    const failed = { task_id: "failed", type: "Transcription", status: "failed", live_text: "half a sentence", result: { error: "stopped" } };
+    const done = { task_id: "done", type: "Transcription", status: "completed", live_text: "words", result: { text: "1" } };
+    evalInContext(context, `fullTaskHistory = ${JSON.stringify([failed, done])}`);
+    context.renderHistory();
+    const list = dom.window.document.getElementById("history-list").innerHTML;
+    expect(list).toContain("downloadSrtById('done')");
+    expect(list).not.toContain("downloadSrtById('failed')");
+
+    evalInContext(context, `fullTaskHistory = ${JSON.stringify([done])}`);
+    context.renderHistory();
+    expect([...evalInContext(context, "globalThis.historyCardTasks").keys()]).toEqual(["done"]);
+    evalInContext(context, "fullTaskHistory = []");
+    context.renderHistory();
+    expect(evalInContext(context, "globalThis.historyCardTasks").size).toBe(0);
   });
 
   it("covers live-text refresh, eta hidden branch, and stale card removal", async () => {
