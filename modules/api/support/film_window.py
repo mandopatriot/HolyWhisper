@@ -31,6 +31,7 @@ from modules.api.support import path_window, request_utils, source_resolution
 from modules.api.support.client_errors import ClientError
 from modules.api.support.local_path import Way, approved_folder, ask_folder
 from modules.api.support.path_window import PathWindow
+from modules.api.support.readable_json import ReadableJSONResponse
 from modules.core import config, process_exec, source_read, utils, utils_helpers
 from modules.inference.scheduler import abandoned
 
@@ -110,7 +111,7 @@ def finish_answer(source, answer: Response | dict) -> Response | dict:
     """The route's answer. One for a window says which, in X-Window and in a JSON body; any other stays as it is."""
     if not isinstance(source, WindowCut):
         return answer
-    answer = JSONResponse(answer) if isinstance(answer, dict) else answer
+    answer = ReadableJSONResponse(answer) if isinstance(answer, dict) else answer
     if answer.status_code != 200:
         return answer
     if isinstance(answer, JSONResponse):

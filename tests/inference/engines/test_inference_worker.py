@@ -159,6 +159,13 @@ class TestFlatteningToPicklablePayloads:
             "words": [{"start": 0.1, "end": 0.4, "word": " The", "probability": 0.82}],
         }
 
+    def test_a_number_that_is_none_becomes_zero_too(self):
+        """A card that computes wrong can give one, and no subtitle can be written with it."""
+        word = SimpleNamespace(start=float("nan"), end=1.0, word="a")
+        odd = SimpleNamespace(start=float("nan"), end=float("inf"), text="a", words=[word])
+        words = [{"start": 0.0, "end": 1.0, "word": "a", "probability": 0.0}]
+        assert inference_worker._segment_to_dict(odd) == {"start": 0.0, "end": 0.0, "text": "a", "words": words}
+
     def test_missing_and_none_fields_both_become_zero_rather_than_raising(self):
         """Engines disagree about absent fields: some omit the attribute, some set None."""
         assert inference_worker._segment_to_dict(SimpleNamespace(start=None, end=None, text=None, words=None)) == {

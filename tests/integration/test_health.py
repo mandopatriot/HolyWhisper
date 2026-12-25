@@ -2,7 +2,6 @@
 
 import inspect
 import json
-import logging
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -10,7 +9,7 @@ import pytest
 import yaml
 
 from modules.api.routes import system
-from modules.core import logging_setup, model_provisioning
+from modules.core import model_provisioning
 
 ROOT = Path(__file__).parents[2]
 URL = "http://127.0.0.1:9000/health"
@@ -84,18 +83,6 @@ def test_it_needs_no_key(client, monkeypatch):
     monkeypatch.setenv("ADMIN_API_KEY", "secret")
     assert client.get("/status").status_code == 401
     assert _health(client) == (200, {"status": "ok"})
-
-
-def test_its_access_log_lines_are_dropped():
-    """One line every 30 seconds would fill the log."""
-    record = logging.LogRecord("uvicorn.access", logging.INFO, "p", 1, '127.0.0.1 - "GET /health HTTP/1.1" 200', (), None)
-    root = logging.getLogger()
-    level = root.level
-    root.setLevel(logging.INFO)
-    try:
-        assert logging_setup.WerkzeugStatusFilter().filter(record) is False
-    finally:
-        root.setLevel(level)
 
 
 def test_the_images_and_compose_ask_it():

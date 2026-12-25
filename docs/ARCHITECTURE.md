@@ -245,10 +245,10 @@ graph TD
     KEY_CHK -->|Mismatch / Missing| REJ_AUTH["401 Unauthorized"]
     KEY_CHK -->|Authorized| ROUTE["Protected Handler"]
     
-    AUTH -->|No Keys Set (Local Mode)| CSRF{"State Changing Endpoint?"}
-    CSRF -->|Yes: /system/settings, /system/...|     ORIGIN_CHK{"Origin / Referer Present And Match Host?"}
-    ORIGIN_CHK -->|Missing Headers Or Cross-Origin Mismatch| REJ_CSRF["403 Forbidden (CSRF)"]
-    ORIGIN_CHK -->|Trusted / Same-Host| AUDIT["Audit Logger"]
+    AUTH -->|No Keys Set (Local Mode)| CSRF{"New Job Or Admin Endpoint?"}
+    CSRF -->|Yes: POST /asr, /system/settings, ...| ORIGIN_CHK{"Sent By One Of Our Pages?"}
+    ORIGIN_CHK -->|Another Page, Or An Admin Request That Names None| REJ_CSRF["403 Forbidden, Names The Setting"]
+    ORIGIN_CHK -->|Our Page, Or A Program's Job| AUDIT["Audit Logger (Admin Actions)"]
     CSRF -->|No: Read-Only| ROUTE
     
     AUDIT --> VALIDATE{"Payload Validation"}
@@ -264,9 +264,9 @@ graph TD
 
 ### 2. Dual-Tier Authentication & Anti-CSRF
 
-- **`API_KEY`**: Authenticates general API usage (`/asr`, `/detect-language`, `/status`, `/history`).
-- **`ADMIN_API_KEY`**: Distinct, explicitly configured credential for administrative endpoints (`/system/settings`, `/system/history/clear`, `/system/telemetry/clear`, `/system/cleanup`, `/logs/download`). Does not fall back to `API_KEY`.
-- **Anti-CSRF Origin Validation**: In unauthenticated/local setups, state-modifying administrative endpoints require Origin or Referer and verify the value against the request host or CORS allowlist. Missing both headers, or a cross-origin mismatch, returns `403` to prevent browser drive-by data destruction.
+- **`API_KEY`**: Authenticates general API usage (`/asr`, `/detect-language`, `/status`), and the administrative endpoints when `ADMIN_API_KEY` isn't set.
+- **`ADMIN_API_KEY`**: Distinct, explicitly configured credential for administrative endpoints (`/history`, `/system/tasks/{task_id}`, `/system/settings`, `/system/history/clear`, `/system/telemetry/clear`, `/system/cleanup`, `/logs/download`). With it set, `API_KEY` doesn't open them.
+- **Page check** (`modules/api/support/web_pages.py`): In unauthenticated/local setups, administrative endpoints require Origin or Referer, and it has to be one of the server's own pages. A new job that names a page needs the same. The names that count are in [API.md](API.md#requests-from-web-pages-trusted_hosts).
 
 ### 3. Parameter Hardening
 

@@ -1,6 +1,7 @@
 """A card with no room for one job isolates again from the next job on."""
 
 import sys
+from types import SimpleNamespace
 
 import pytest
 
@@ -47,6 +48,61 @@ def fixture_isolate(monkeypatch):
 def test_another_device_has_it_for_one_job(isolate, devices, instead):
     """The NPU is slower, and it was kept for every job after that moment."""
     assert isolate(devices, {"GPU"}) == ([instead, "GPU"], False)
+
+
+@pytest.fixture(name="unit")
+def fixture_unit(monkeypatch):
+    """An Intel GPU beside an NPU. ``unit.broken`` holds the devices that can't load the model, ``unit.loads`` the tries."""
+    failing_separator.install(monkeypatch.setattr, lambda name, module: monkeypatch.setitem(sys.modules, name, module), _PROVIDERS)
+    state = SimpleNamespace(broken={"GPU"}, loads=[])
+
+    def step(separator, name):
+        if name == "load":
+            state.loads.append((utils.THREAD_CONTEXT.ov_options or {}).get("device_type"))
+            if state.loads[-1] in state.broken:
+                raise failing_separator.ERRORS["onnxruntime"]()
+            return
+        with open(f"{separator.output_dir}/stem_(Vocals).wav", "wb") as stem:
+            stem.write(b"RIFF")
+
+    monkeypatch.setattr(getattr(failing_separator, "_Separator"), "_run", step)
+    for module, name in ((openvino_resolver, "get_available_openvino_devices"), (preprocessing, "_get_available_openvino_devices")):
+        monkeypatch.setattr(module, name, lambda: ["CPU", "GPU", "NPU"])
+    manager = preprocessing.PreprocessingManager({"id": "GPU", "type": "GPU", "name": "Intel"})
+    state.film = lambda: manager.preprocess_audio("film.wav", force=True)
+    state.idle = manager.offload
+    return state
+
+
+def test_a_device_that_never_loads_the_model_is_not_tried_for_every_film(unit):
+    """The second failure in a row keeps the replacement."""
+    for _ in range(4):
+        unit.film()
+    assert unit.loads == ["GPU", "NPU", "GPU", "NPU"]
+
+
+def test_every_tenth_film_tries_the_device_again(unit):
+    """A long queue doesn't go on elsewhere for hours when the device was only full for a while. Then all is as before."""
+    for _ in range(12):
+        unit.film()
+    assert unit.loads == ["GPU", "NPU"] * 3  # the films 1, 2 and 12
+    unit.broken = set()
+    for _ in range(11):
+        unit.film()
+    assert unit.loads == ["GPU", "NPU"] * 3 + ["GPU"]  # film 22, and kept from there
+
+
+def test_a_load_that_works_again_sets_the_count_back(unit):
+    """After a pause without work the unit's own device is tried again."""
+    unit.film()
+    unit.broken = set()
+    unit.film()
+    unit.idle()
+    unit.broken = {"GPU"}
+    unit.film()
+    unit.broken = set()
+    unit.film()
+    assert unit.loads == ["GPU", "NPU", "GPU", "GPU", "NPU", "GPU"]
 
 
 _TWO_CARDS = ["CPU", "GPU", "GPU.0", "GPU.1", "NPU"]

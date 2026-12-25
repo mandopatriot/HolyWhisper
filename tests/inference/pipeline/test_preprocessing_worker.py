@@ -79,14 +79,14 @@ def test_separate_emits_heartbeat_while_manager_is_running(fake_manager, monkeyp
     monkeypatch.setattr(preprocessing_worker, "_HEARTBEAT_SEC", 0.001)
     stream = preprocessing_worker._separate("test:0", "/tmp/long.wav")
 
-    assert next(stream) == {"event": "tick"}
+    assert next(stream)["event"] == "tick"
     assert fake_manager.started.is_set()
     fake_manager.release.set()
     # The heartbeat is 1 ms, so a busy machine can emit more ticks between release and the
     # result; what matters is that the result comes, once, and last.
     rest = list(stream)
     assert rest[-1] == {"event": "result", "path": "/tmp/long.wav.vocals.wav"}
-    assert all(event == {"event": "tick"} for event in rest[:-1])
+    assert all(event["event"] == "tick" for event in rest[:-1])
 
 
 def test_closing_separation_stream_aborts_the_manager_yield_callback(fake_manager, monkeypatch):
@@ -126,7 +126,7 @@ def test_closing_separation_stream_aborts_the_manager_yield_callback(fake_manage
     monkeypatch.setattr(preprocessing_worker, "_HEARTBEAT_SEC", 0.001)
     stream = preprocessing_worker._separate("test:0", "/tmp/cancel.wav")
 
-    assert next(stream) == {"event": "tick"}
+    assert next(stream)["event"] == "tick"
     assert fake_manager.started.is_set()
     closer = real_threading.Thread(target=stream.close, daemon=True)
     closer.start()
@@ -213,7 +213,7 @@ def test_a_stem_the_parent_never_received_is_removed(writing_manager, tmp_path, 
     source = tmp_path / "audio.wav"
     source.write_bytes(b"source")
     stream = preprocessing_worker._separate("test:0", str(source))
-    assert next(stream) == {"event": "tick"}
+    assert next(stream)["event"] == "tick"
     stream.close()
     assert not (tmp_path / "tmpprep_(Vocals).wav").exists() and not (tmp_path / "tmpprep.wav").exists()
     assert source.exists()

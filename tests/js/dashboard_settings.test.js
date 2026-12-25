@@ -101,9 +101,9 @@ describe("dashboard settings", () => {
     expect(dom.window.document.getElementById("log-retention-label").textContent).toBe("14d");
   });
 
-  it("rehydrates retention settings only when an admin-key edit is committed", async () => {
+  it("rehydrates retention settings only when a key edit is committed", async () => {
     dom.window.document.getElementById("admin-api-key-input").value = "admin_key_1";
-    await context.onAdminApiKeyChanged();
+    await context.onKeyChanged();
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
