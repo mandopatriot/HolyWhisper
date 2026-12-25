@@ -6,9 +6,9 @@ NVIDIA GPU.
 
 It's built for [Bazarr](https://www.bazarr.media/)'s Whisper provider and for
 [HolyArrs](https://github.com/HolyArrs/HolyArrs). HolyArrs uses HolyWhisper through the
-[HolySubtitles](https://github.com/mandopatriot/HolySubtitles) plugin (formerly Whisper Subtitles),
-so you need both. HolyWhisper's name is a nod to HolyArrs, which it was built to pair with. It also
-speaks the OpenAI `/v1/audio/transcriptions` API.
+[HolySubtitles](https://github.com/mandopatriot/HolySubtitles) plugin (formerly Whisper Subtitles).
+HolyWhisper's name is a nod to HolyArrs, which it was built to pair with. It also speaks the OpenAI
+`/v1/audio/transcriptions` API.
 
 HolyWhisper builds on [Whisper Pro ASR](https://github.com/ventura8/Whisper-Pro-ASR) by
 Sergiu Alexandrescu, and the full history of both is kept here.
@@ -26,7 +26,7 @@ A running job, the history and the charts. Click one to see it full size.
 - **Subtitles timed from the words.** Each cue starts on its first spoken word, and long lines
   are split where the speech pauses.
 - **Fast on a small GPU.** large-v3-turbo on an Intel Arc A380 (6 GB) transcribes a two-hour
-  film in about four minutes, with the worker at about 2 GB; with vocal isolation on, about 17 minutes.
+  film in under four minutes, with the worker at about 2 GB. With vocal isolation on, it takes about 14 minutes.
 - **Hears dialogue under music.** With vocal isolation on, the music and effects are
   separated out before decoding, so lines under a score aren't lost. Song lyrics come out
   marked with ♪.
@@ -163,67 +163,64 @@ Everything else already has a good default for your image, so you can leave it a
 
 ## How it compares
 
-Against [subgen](https://github.com/McCloudS/subgen) 2026.12.7, the other self-hosted Whisper
-server for Bazarr, on the same hardware with the same audio. Each run is scored against the
-human subtitles of ten TV episodes and films, about 6.8 hours of audio. HolyWhisper runs its
-defaults, with vocal isolation and word timing on for the A380 (on by default in the GPU
-images from 2.0.0). subgen runs its own defaults with each of its two models. The method and every
-per-title number are in [docs/COMPARISON.md](docs/COMPARISON.md).
+[subgen](https://github.com/McCloudS/subgen) is another self-hosted Whisper server that works with
+Bazarr. Both programs got the same audio on the same hardware, and their subtitles were compared with
+the ones people made for the same ten TV episodes and films (6.85 hours). People shorten speech when
+they write subtitles, so no program gets near 100%. Songs aren't counted here. HolyWhisper ran as it comes.
+For subgen we set the models, because its own default is medium. On the processor medium ran too.
 
-On an Intel Arc A380 (subgen's `vulkan` image, whisper.cpp)
+On an Intel Arc A380 (HolyWhisper 2.1.0 and subgen 2026.12.7 with `large-v3-turbo-q5_0` and `large-v3`)
 
 | | HolyWhisper | subgen, turbo | subgen, large-v3 |
 | --- | --- | --- | --- |
-| Time for all ten (lower is better) | **55 min** | 80 min | 116 min |
-| Words right (higher is better) | 82.1% | 82.8% | **83.3%** |
-| Spoken lines kept (higher is better) | 91.0% | **91.9%** | **91.9%** |
-| Sung lines kept (higher is better) | **173 of 254** | 148 | 172 |
-| Made-up spoken lines over silence (lower is better) | **33** | 144 | 92 |
-| Made-up sung lines over silence (lower is better) | **62** | 103 | 91 |
+| Time for all ten (lower is better) | **47 min** | 80 min | 116 min |
+| Words right (higher is better) | 84.8% | 85.9% | **86.0%** |
+| Spoken lines kept (higher is better) | 91.3% | **91.8%** | **91.8%** |
+| Made-up lines where nobody speaks (lower is better) | **26** | 88 | 64 |
+| Lines shown over 5 s too early (lower is better) | **4** | 84 | 48 |
 | Lines starting within 0.2 s of the human line (higher is better) | **54%** | 41% | 45% |
-| Lines in all lowercase, run together (lower is better) | **4** | 273 | 219 |
+| Lines in all lowercase, run together (lower is better) | **0** | 268 | 214 |
 
-On the CPU (four cores, five of the episodes, subgen's `cpu` image)
+On a processor (four cores, five of the episodes, HolyWhisper 2.1.0 and subgen 2026.12.19 with
+`medium-q8_0`, `large-v3-turbo-q8_0` and `large-v3`)
 
-| | HolyWhisper | subgen, turbo | subgen, large-v3 |
-| --- | --- | --- | --- |
-| Time for all five (lower is better) | **14 min** | 33 min | 56 min |
-| Words right (higher is better) | 85.7% | **87.5%** | 87.2% |
-| Spoken lines kept (higher is better) | 93.6% | 94.5% | **94.8%** |
-| Made-up spoken lines over silence (lower is better) | **0** | 48 | 30 |
-| Lines starting within 0.2 s of the human line (higher is better) | **53%** | 43% | 46% |
+| | HolyWhisper | subgen, medium (its default) | subgen, turbo | subgen, large-v3 |
+| --- | --- | --- | --- | --- |
+| Time for all five (lower is better) | **13 min** | 37 min | 35 min | 68 min |
+| Words right (higher is better) | 86.6% | 87.9% | **89.1%** | 88.7% |
+| Spoken lines kept (higher is better) | 93.8% | **95.2%** | 94.9% | 94.8% |
+| Made-up lines where nobody speaks (lower is better) | **1** | 3 | 28 | 22 |
+| Lines shown over 5 s too early (lower is better) | **4** | 12 | 19 | 22 |
+| Lines starting within 0.2 s of the human line (higher is better) | **58%** | 47% | 43% | 46% |
+| Lines in all lowercase, run together (lower is better) | 81 | **11** | 70 | 97 |
 
-In short, HolyWhisper is much faster on both and puts far less text where nobody speaks.
-Its timing is tighter and its lines read like subtitles. subgen gets slightly more words
-right and keeps slightly more lines, most clearly on the CPU. There HolyWhisper drops more
-quiet speech, and a setting that trades time for those lines is described in
-[docs/TUNING.md](docs/TUNING.md#vad-filter).
+HolyWhisper is faster on both, its lines start closer to the speech, and fewer of them come early or where
+nobody speaks. subgen gets slightly more words right and keeps slightly more of the spoken lines. If you
+change nothing on a processor, HolyWhisper takes about a third of subgen's time, and subgen's medium
+writes far fewer lines in lowercase.
 
-One known limit is the speech detector dropping real dialogue. On a Spanish film (Apocalypse Z)
-HolyWhisper kept 59% of the spoken lines, and most of the rest were long quiet stretches where the
-speech detector heard silence. Loud scenes can go too. In 10 Cloverfield Lane a shouted argument
-of about 35 lines came out as 7. `SUNG_LINES_RECOVER_SPEECH=0.3` brings most of them back by decoding
-the stretches the sound tagger hears as speech. It's off by default because on an Intel GPU it also
-puts more made-up text over silence and starts some lines over 5 s early. A narrower version is planned ([#136](https://github.com/mandopatriot/HolyWhisper/issues/136)).
+HolyWhisper was also tuned on these titles and subgen wasn't, so read its numbers as a good case. The two
+haven't been compared on an NVIDIA card yet. The method, the songs and every title are in
+[docs/COMPARISON.md](docs/COMPARISON.md).
+
+A known limit of HolyWhisper is its speech detector, which can take very quiet dialogue or a shouted
+scene for noise and leave it out. [What was measured](docs/COMPARISON.md#a-known-limit) is in the
+comparison, and a better way is planned
+([#136](https://github.com/mandopatriot/HolyWhisper/issues/136)).
 
 ## With the HolySubtitles plugin
 
-[HolySubtitles](https://github.com/mandopatriot/HolySubtitles) is the plugin
-[HolyArrs](https://github.com/HolyArrs/HolyArrs) uses to talk to HolyWhisper, so you need both.
-It can write subtitles from scratch, and it can sync subtitles you already have to the audio.
-The numbers below are for syncing.
+[HolySubtitles](https://github.com/mandopatriot/HolySubtitles) is an optional plugin for
+[HolyArrs](https://github.com/HolyArrs/HolyArrs), a media manager. You don't need either of them to use
+HolyWhisper, and Bazarr works without them.
 
-The plugin was given the real subtitles of 42 films and episodes, once as released and once
-with damage added on purpose. The damage was a move 2.5 s later or 1.2 s earlier, a move 0.6 s
-later, a wrong frame rate, and two jumps partway through. A damaged subtitle counts as
-fixed when its lines are back within 0.3 s of the speech. "Left alone" means the plugin rightly
-made no change to a subtitle that was already right, and "made worse" means it moved a subtitle
-and left its lines further from the speech than before.
+The plugin has HolyWhisper write subtitles for your films and episodes. It can also repair the timing of
+subtitles you already have, by comparing them with what is said. HolyWhisper sends a time for every
+word, and that's what lets the plugin fix small shifts and jumps.
 
-HolyWhisper sends a time for every word, and that's what lets the plugin fix small shifts and
-jumps.
-
-HolySubtitles 2.0.0 (then called Whisper Subtitles), against HolyWhisper's defaults on an Intel Arc A380
+To test the repair, the real subtitles of 42 films and episodes were damaged on purpose, and the plugin
+(2.0.0, then called Whisper Subtitles, with HolyWhisper on an Intel Arc A380) had to put them right. Fixed means the lines are back
+within 0.3 s of the speech.
 
 | | fixed or left alone |
 | --- | --- |
@@ -234,11 +231,9 @@ HolySubtitles 2.0.0 (then called Whisper Subtitles), against HolyWhisper's defau
 | Correct subtitle left alone (higher is better) | 41 of 42 |
 | Made worse (lower is better) | 0 |
 
-A subtitle that isn't fixed isn't made worse either. When the pieces of a film don't agree clearly
-enough, the plugin leaves the subtitle as it is. The one released subtitle it moved, the Saving
-Private Ryan subtitle file, turned out to be about 0.9 s off, so moving it was right.
-
-Whisper's answers vary a little from run to run, so these numbers do too. More about this test is in
+When the pieces of a film don't agree clearly enough, the plugin leaves the subtitle as it is, so a
+subtitle that isn't fixed isn't made worse either. The one correct subtitle it moved, Saving Private
+Ryan's, turned out to be about 0.9 s off, so moving it was right. More about this test is in
 [docs/COMPARISON.md](docs/COMPARISON.md#the-holysubtitles-plugins-sync-test).
 
 ## More
