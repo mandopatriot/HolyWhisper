@@ -570,9 +570,13 @@ def cleanup_old_logs(directory, days=7):
     """Delete the rotated logs in ``directory`` older than ``days`` days, and nothing else: the job history is in the same folder."""
     if not os.path.isdir(directory):
         return
-
+    try:
+        names = os.listdir(directory)
+    except OSError as e:
+        logger.warning("[System] Can't list the log folder, so old logs stay: %s", e)
+        return
     cutoff = time.time() - (days * 86400)
-    for name in os.listdir(directory):
+    for name in names:
         if name.startswith("whisper_pro.log."):
             _prune_file_if_old(directory, name, cutoff)
 
