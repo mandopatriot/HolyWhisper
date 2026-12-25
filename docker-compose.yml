@@ -228,6 +228,8 @@ services:
       # HYBRID_ENGINES), and INTEL-WHISPER with INTEL_WORD_TIMESTAMPS=true (about +7% decode time there);
       # true = every engine; false = never (cues timed by character share).
       - SUBTITLE_LAYOUT_WORDS=${SUBTITLE_LAYOUT_WORDS:-auto}
+      # Put a first word that was left before a long pause back to the rest of its line (true/false). Needs word timings.
+      - SUBTITLE_REPAIR_EARLY_STARTS=${SUBTITLE_REPAIR_EARLY_STARTS:-true}
       # Start a line that comes late where the voice was heard (true/false). Needs word timings.
       - SUBTITLE_REPAIR_LATE_STARTS=${SUBTITLE_REPAIR_LATE_STARTS:-true}
       # Rules that make short lines easier to read: pauses, hold, fragments. Empty = all three; off = none;
