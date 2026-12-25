@@ -2,9 +2,12 @@
 
 import io
 import json
+import wave
+from unittest import mock
 
 import pytest
 
+from modules.core import config
 from modules.monitoring import history_manager
 
 PAGE = {"Referer": "http://testserver/dashboard"}
@@ -26,6 +29,25 @@ def fixture_web(client, monkeypatch):
     history_manager.clear_history()
     yield client
     history_manager.clear_history()
+
+
+@pytest.fixture(name="film")
+def fixture_film(web, monkeypatch, tmp_path):
+    """Ask for a film in the library. Its engine gives a word whose probability is NaN."""
+    monkeypatch.setattr(config, "APPROVED_ROOTS", [str(tmp_path)])
+    word = {"start": 0.0, "end": 1.0, "word": "Hello", "probability": float("nan")}
+    line = {"id": 0, "start": 0.0, "end": 1.0, "text": "Hello", "words": [word], "confidence": float("nan")}
+    result = {"text": "Hello", "segments": [line], "language": "en", "video_duration_sec": 2.0}
+    monkeypatch.setattr("modules.api.routes.asr.model_manager.run_transcription", lambda *_args, **_kwargs: dict(result))
+
+    def ask(route, name="film.wav", **body):
+        with wave.Wave_write(str(tmp_path / name)) as sound:
+            sound.setparams((1, 2, 16000, 0, "NONE", ""))
+            sound.writeframes(bytes(64000))
+        body = json.dumps({"local_path": str(tmp_path / name)} | body)
+        return web.post(route, data=body, headers={"Content-Type": "application/json"})
+
+    return ask
 
 
 def _saved():
@@ -53,6 +75,25 @@ def test_an_odd_value_in_a_json_request_stays_short_and_readable(web, route, odd
     answer = web.get("/history", headers=PAGE)
     assert answer.status_code == 200 and len(answer.json()) == 1
     assert len(json.dumps(answer.json())) < 10_000
+
+
+@pytest.mark.parametrize(
+    ("route", "body"), [("/asr", {"output": "json"}), ("/v1/audio/transcriptions", {"response_format": "verbose_json"})]
+)
+def test_a_number_that_is_none_costs_no_answer(web, film, route, body):
+    """NaN, as a card that computes wrong can give. The answer was a 500 after the whole film, and so was the history until a restart."""
+    answer = film(route, **body)
+    assert answer.status_code == 200 and answer.json()["segments"][0]["words"][0]["start"] == 0.0
+    assert web.get("/history", headers=PAGE).status_code == 200
+
+
+def test_a_language_answer_with_such_a_number_arrives(web, film):
+    """The number is null."""
+    detected = {"detected_language": "en", "language": "en", "confidence": float("nan")}
+    with mock.patch("modules.api.routes.detect.language_detection.run_voting_detection", return_value=detected):
+        answer = film("/detect-language")
+    assert (answer.status_code, answer.json()["confidence"]) == (200, None)
+    assert web.get("/history", headers=PAGE).status_code == 200
 
 
 def test_plain_values_stay_what_they_are(web):

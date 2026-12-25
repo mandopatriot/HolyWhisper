@@ -15,7 +15,7 @@ from fastapi.responses import JSONResponse
 from modules.api.support import job_threads, layout_words, openai_answers
 from modules.api.support import request_utils as routes_utils
 from modules.api.support.local_path import normalize_bazarr_request_params
-from modules.api.support.readable_json import readable
+from modules.api.support.readable_json import ReadableJSONResponse, readable
 from modules.api.support.translation_guard import checked_for_translation
 from modules.core import config_paths, languages, utils
 from modules.inference import scheduler
@@ -467,7 +467,7 @@ def build_response(
     fmt = _normalize_output_format(params.get("output_format", "srt"))
 
     if fmt == "json":
-        return JSONResponse(content=openai_answers.json_answer(result, params) if openai else result)
+        return ReadableJSONResponse(content=openai_answers.json_answer(result, params) if openai else result)
 
     content = _generate_formatted_content(result, params, fmt)
     return _build_file_attachment_response(content, result, params, path, fmt)

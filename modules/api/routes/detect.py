@@ -17,6 +17,7 @@ from modules.api.routes.detect_coalescing import CoalescedDetectResult, DetectRe
 from modules.api.support import job_threads
 from modules.api.support import request_utils as routes_utils
 from modules.api.support.local_path import normalize_bazarr_request_params
+from modules.api.support.readable_json import ReadableJSONResponse
 from modules.core import config, utils
 from modules.inference.pipeline import language_detection
 from modules.inference.runtime import model_manager
@@ -32,8 +33,8 @@ _ANY_EXCEPTION: tuple[type[Exception], ...] = (Exception,)
 _REQUEST_FIELDS = frozenset({"local_path", "file_path", "original_path", "file", "audio_file", "video_file", "encode", "raw_pcm", "is_pcm"})
 
 
-@router.post("/detect-language")
-@router.post("/detectlang")
+@router.post("/detect-language", response_class=ReadableJSONResponse)
+@router.post("/detectlang", response_class=ReadableJSONResponse)
 async def detect_language(
     request: Request,
     local_path: Optional[str] = Query(None),

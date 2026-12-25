@@ -19,6 +19,7 @@ list in either process.
 
 import importlib
 import logging
+import math
 import os
 from collections.abc import Iterator
 from multiprocessing.connection import Connection
@@ -133,7 +134,8 @@ def _num(obj: Any, name: str) -> float:
     Folding both into one helper is what keeps the two converters below branch-free --
     every `or 0.0` inline was a separate decision point.
     """
-    return float(getattr(obj, name, 0.0) or 0.0)
+    value = float(getattr(obj, name, 0.0) or 0.0)
+    return value if math.isfinite(value) else 0.0  # a card that computes wrong can give NaN
 
 
 def _word_text(word: Any) -> str:
