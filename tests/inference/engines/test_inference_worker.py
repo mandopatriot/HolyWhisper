@@ -20,6 +20,7 @@ from unittest import mock
 import pytest
 
 from modules.inference.engines import inference_worker
+from modules.inference.pipeline import language_detection_core
 
 
 @pytest.fixture(autouse=True)
@@ -317,7 +318,7 @@ class TestDetectLanguageBatch:
             """Return the fake module the test scripted."""
             if name.endswith("vad"):
                 return SimpleNamespace(decode_audio=lambda _p: audio)
-            return SimpleNamespace(run_language_detection_core=detect)
+            return SimpleNamespace(run_language_detection_core=detect, sample_vote=language_detection_core.sample_vote)
 
         monkeypatch.setattr(inference_worker.importlib, "import_module", import_module)
 

@@ -107,7 +107,7 @@ def _detect_segments(model, model_manager, full_audio, segment_count) -> list:
             break
         end = min(start + segment_len, len(full_audio))
         chunk = full_audio[start:end].copy()
-        results.append(model_manager.run_language_detection_core(model, chunk, skip_vad=False))
+        results.append(sample_vote(model_manager.run_language_detection_core, model, chunk))
 
         # Granular progress for voting (Maps 60% -> 95%)
         progress = 60 + int(((i + 1) / segment_count) * 35)
@@ -115,6 +115,15 @@ def _detect_segments(model, model_manager, full_audio, segment_count) -> list:
         logger.info("[Engine] %s...", stage)
         scheduler.update_task_progress(progress, stage)
     return results
+
+
+def sample_vote(detect, model, chunk) -> dict:
+    """One sample's language, or an empty result when its check fails: it has no vote then, and the other samples keep theirs."""
+    try:
+        return detect(model, chunk, skip_vad=False)
+    except (RuntimeError, ValueError) as exc:
+        logger.warning("[Engine] The language check of one sample failed: %s", exc)
+        return {}
 
 
 def _cleanup_batch_detection(full_audio):
@@ -343,7 +352,22 @@ def _sanitize_ld_audio_input(audio_input):
 
 
 def _detect_language_fallback(model, audio_input, speech_sec, e) -> dict:
+    """The language a short transcription hears. ``e``, the check's own error, stays the answer when that hears nothing either.
+
+    An engine that names no probabilities has only a placeholder in ``info`` until its first segment is decoded: English, 1.0.
+    """
     logger.info("[Engine] detect_language fallback: %s", e)
-    _, info = model.transcribe(audio_input, beam_size=1, task="transcribe")
-    all_probs = dict(info.all_language_probs) if info.all_language_probs else {}
-    return _answer(info.language, info.language_probability, all_probs, speech_sec)
+    segments, info = model.transcribe(audio_input, beam_size=1, task="transcribe")
+    all_probs = getattr(info, "all_language_probs", None)
+    if not all_probs and not _has_text(segments):
+        raise e
+    return _answer(info.language, info.language_probability, dict(all_probs or [(info.language, info.language_probability)]), speech_sec)
+
+
+def _has_text(segments) -> bool:
+    """Decode up to the first segment and no further. An engine that fails does it here, not in ``transcribe``."""
+    try:
+        return any(True for _ in segments)
+    finally:
+        if hasattr(segments, "close"):
+            segments.close()
