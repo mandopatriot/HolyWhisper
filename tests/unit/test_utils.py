@@ -167,6 +167,13 @@ def test_a_log_that_cant_be_deleted_stays(tmp_path):
     assert log.exists()
 
 
+def test_a_log_folder_that_cant_be_listed_stops_nothing(tmp_path, caplog):
+    """The server starts and says why old logs stay. A folder can allow writing without allowing a list."""
+    with mock.patch("modules.core.utils_helpers.os.listdir", side_effect=PermissionError("not allowed")):
+        utils.cleanup_old_logs(str(tmp_path))
+    assert "old logs stay" in caplog.text
+
+
 def test_validate_audio():
     """Test audio file validation."""
     with mock.patch("os.path.exists", return_value=True):
