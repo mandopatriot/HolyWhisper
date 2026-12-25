@@ -100,3 +100,12 @@ def test_an_npu_node_counts_for_nothing_in_an_image_without_openvino():
     """In the nvidia image the unit took vocal isolation from the card and ran it on the CPU."""
     config = _load(None, cuda=1, nodes=("/dev/accel/accel0",), ASR_ENGINE="AUTO")
     assert (_unit_types(config), config.DEVICE, config.PREPROCESS_DEVICE) == (["CUDA"], "CUDA", "CUDA")
+
+
+@pytest.mark.parametrize(("cuda", "expected"), [(1, "CUDA"), (0, "CPU")])
+def test_isolation_asked_onto_an_npu_goes_elsewhere_in_an_image_without_openvino(cuda, expected, caplog):
+    """Nothing there runs on an NPU. The device is named in one warning."""
+    with caplog.at_level(logging.WARNING):
+        config = _load(None, cuda=cuda, nodes=("/dev/accel/accel0",), ASR_ENGINE="FASTER-WHISPER", ASR_PREPROCESS_DEVICE="NPU")
+    assert config.PREPROCESS_DEVICE == expected
+    assert caplog.text.count("OpenVINO lists no NPU") == 1
