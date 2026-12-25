@@ -1,9 +1,11 @@
 """Fake preprocessing worker: exercises the real separation stream without ONNX/UVR."""
 
 import os
+import threading
 import time
 
 from modules.inference.engines import worker_runtime
+from modules.inference.pipeline import mdx_batching
 from modules.inference.pipeline import preprocessing_worker as prep_worker
 
 #: How the next _FakeManager is built. Configurable per test through the `configure`
@@ -26,6 +28,14 @@ def _configure(chunks: int, delay: float) -> dict:
     return dict(_CONFIG)
 
 
+#: ``next``: the next separation hangs, as a card's driver can.
+_HANG: dict[str, bool] = {}
+
+
+def _hang_next() -> None:
+    _HANG["next"] = True
+
+
 class _FakeManager:
     """Stands in for PreprocessingManager, honouring yield_cb like the real one."""
 
@@ -38,13 +48,18 @@ class _FakeManager:
         #: How far separation actually got. A cancelled run must stop short of self.chunks;
         #: without this the parent can only see that its own wait ended.
         self.chunks_done = 0
+        self.lock = threading.Lock()
 
     def preprocess_audio(self, audio_path, force=False, yield_cb=None, stage="Vocal Separation"):
-        for _ in range(self.chunks):
-            time.sleep(self.delay)
-            self.chunks_done += 1
-            if yield_cb:
-                yield_cb()  # chunk boundary -- this is where preemption lands
+        with self.lock:  # as the real manager holds its own during a separation
+            if _HANG.pop("next", False):
+                time.sleep(600)
+            for _ in range(self.chunks):
+                time.sleep(self.delay)
+                mdx_batching._got_on()
+                self.chunks_done += 1
+                if yield_cb:
+                    yield_cb()  # chunk boundary -- this is where preemption lands
         return audio_path + ".vocals.wav"
 
     def offload(self):
@@ -93,6 +108,8 @@ def worker_main(conn):
             "isolation_env_seen": _isolation_env_seen,
             "progress": _progress,
             "configure": _configure,
+            "hang_next": _hang_next,
+            "pid": os.getpid,
         },
         stream_handlers={"separate": prep_worker._separate},
     )

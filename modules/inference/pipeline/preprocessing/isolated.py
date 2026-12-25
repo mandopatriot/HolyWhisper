@@ -218,11 +218,12 @@ class IsolatedPreprocessor:
         Only worker death is retried. A failure the worker reports as an error is a real
         problem and propagates unchanged -- which is what WorkerReportedError, caught and
         re-raised first below, exists to express: previously both arrived as WorkerError
-        and a reported failure was silently run a second time.
+        and a reported failure was silently run a second time. A separation that hung would
+        only wait out the whole limit once more.
         """
         try:
             return self._separate_once(audio_path, force, yield_cb, stage)
-        except worker_channel.WorkerReportedError:
+        except (worker_channel.WorkerReportedError, worker_channel.WorkerTimeoutError):
             raise
         except worker_channel.WorkerError as exc:
             logger.warning("[Isolated] UVR %s worker died (%s); retrying once on a fresh worker.", self._device_type, exc)
@@ -244,6 +245,7 @@ class IsolatedPreprocessor:
                     # The worker skipped isolation and logged why: carry the reason to this request's thread.
                     utils.THREAD_CONTEXT.isolation_skip_reason = event.get("skipped")
                     break
+                self._stop_if_stuck(event)
                 apply_worker_progress(event)
                 if yield_cb:
                     yield_cb()
@@ -252,6 +254,17 @@ class IsolatedPreprocessor:
         # Safe now: the stream is closed, so the channel lock is free.
         self.refresh_state()
         return result_path
+
+    def _stop_if_stuck(self, event: dict) -> None:
+        """End the worker when the separation hasn't got further for the whole limit: its ticks only say that the process lives.
+
+        Held up by an earlier, dropped separation, this one is tried again on a fresh worker.
+        """
+        if not 0 < _CALL_TIMEOUT_SEC < event.get("idle", 0.0):
+            return
+        self._channel.retire_after_stream()
+        error = worker_channel.WorkerError if event["held_up"] else worker_channel.WorkerTimeoutError
+        raise error(f"UVR {self._device_type} worker got no further for {_CALL_TIMEOUT_SEC:.0f}s")
 
     def offload(self) -> None:
         """Ask the worker to release the UVR model's device memory, keeping the process."""
