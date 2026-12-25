@@ -21,7 +21,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from decimal import Decimal
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from typing import Callable, Optional
 
 import anyio
@@ -30,7 +30,7 @@ from fastapi.responses import JSONResponse
 
 from modules.api.support import path_window, request_utils, source_resolution, temp_space
 from modules.api.support.client_errors import ClientError
-from modules.api.support.local_path import FolderNotAnsweringError, approved_folder, ask_folder
+from modules.api.support.local_path import FolderNotAnsweringError, Way, approved_folder, ask_folder
 from modules.api.support.path_window import PathWindow
 from modules.core import config, process_exec, utils, utils_helpers
 from modules.inference.scheduler import abandoned
@@ -64,7 +64,7 @@ class WindowCut(request_utils.MaterializedUploadPath):
 
 
 @dataclass(eq=False)
-class _Read:
+class _Read(Way):
     """One window's film being read: in which approved folder, where it is, whether it gets on, and whether anybody still waits for it."""
 
     folder: str
@@ -78,11 +78,16 @@ class _Read:
             raise RuntimeError("nobody waits for this window any more")
         self.last = time.monotonic()
 
+    def goes_to(self, place: str) -> None:
+        """The next step asks the folder of ``place``, unless another read hangs in there."""
+        self.folder, self.place, self.last = approved_folder(place), place, time.monotonic()
+        _refuse_if_hanging(self.folder)
+
     def run(self, step: Callable, *args):
         """``step`` on a thread of the folder, listed in ``_READS`` until it returns, however long that takes."""
         _READS.append(self)
         try:
-            return step(*args, self)
+            return step(*args)
         finally:
             _READS.remove(self)
 
@@ -125,11 +130,11 @@ async def _cut_or_give_up(request, wanted: PathWindow) -> WindowCut:
     read = _Read(approved_folder(path), path)
     film = await _find(read, path)
     # Links can lead to another approved folder. When that one is a link itself, only the path's own name tells the folder.
-    read.folder = read.place = approved_folder(film) or read.folder
+    read.folder = read.place = approved_folder(film) or approved_folder(path)
     async with _AT_ONCE, abandoned.watching(request) as gone:
         _refuse_if_hanging(read.folder)
         read.beat()
-        job = _THREADS[read.folder].submit(contextvars.copy_context().run, read.run, cut, film, wanted)
+        job = _THREADS[read.folder].submit(contextvars.copy_context().run, read.run, cut, film, wanted, read)
         try:
             while not job.done():
                 if time.monotonic() - read.last > _PATIENCE_SEC:
@@ -148,7 +153,7 @@ async def _find(read: _Read, path: str) -> str:
     """The film's real path, from the folder check of all path requests."""
     _refuse_if_hanging(read.folder)
     try:
-        film = await ask_folder(functools.partial(read.run, _resolve), path, None)
+        film = await ask_folder(_resolve, path, None, read)
     except FolderNotAnsweringError as exc:
         _refuse_if_hanging(read.folder)
         raise _not_answering(read) from exc
@@ -157,14 +162,8 @@ async def _find(read: _Read, path: str) -> str:
     return film
 
 
-def _resolve(path: str, read: _Read) -> Optional[str]:
-    """The folder check itself. Before it, this goes to the film link by link and notes where each step leads: that's where a hang is."""
-    place, rest, links = "/", list(PurePosixPath(path).parts), 0
-    while rest and links < 40:
-        read.place = os.path.normpath(os.path.join(place, *rest))
-        place = os.path.normpath(os.path.join(place, rest.pop(0)))
-        if os.path.islink(place):
-            place, rest, links = os.path.dirname(place), [*PurePosixPath(os.readlink(place)).parts, *rest], links + 1
+def _resolve(path: str) -> Optional[str]:
+    """The folder check itself."""
     return None if "\0" in path else source_resolution.resolve_local_path(path)
 
 

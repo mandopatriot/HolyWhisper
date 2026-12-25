@@ -1,6 +1,7 @@
 """Requests for one window of a library file, through the real routes: the server cuts the film, only the engine is a stand-in."""
 
 import asyncio
+import errno
 import io
 import json
 import os
@@ -341,7 +342,8 @@ def fixture_hangs(disk, tmp_path, monkeypatch):
 def test_a_folder_that_hangs_is_given_up(server, media, hangs, folder, body):
     """The answer comes without waiting for the read, and the next ones from that folder at once, without another read.
 
-    It names the reason for an approved folder only, wherever the path itself starts. Other approved folders are served.
+    It names the reason for an approved folder only, wherever the path itself starts. Other approved folders are served, also
+    the one that holds the link.
     """
     outside = media.parent / "outside"
     (outside / "in").symlink_to(media / "nas")
@@ -349,15 +351,15 @@ def test_a_folder_that_hangs_is_given_up(server, media, hangs, folder, body):
     answers = [server.ask(f"{media.parent}/{folder}/{film}", **WINDOW) for film in ("Film.mkv", "Film.mkv", "Season 2/Film.mkv")]
     assert [(answer.status_code, answer.json()) for answer in answers] == [(404, body)] * 3
     assert len(hangs.touched) == 1
-    assert server.ask(hangs.disk, **WINDOW).status_code == 200
-    assert len(server.tasks) == 1
+    assert [server.ask(film, **WINDOW).status_code for film in (hangs.disk, media / "Film é.mkv")] == [200, 200]
+    assert len(server.tasks) == 2
 
 
 def test_a_mount_above_the_approved_folder_hangs(server, media, hangs, monkeypatch):
-    """The read hangs before it gets to the approved folder. It's still that folder that doesn't answer."""
+    """It's the approved folder that doesn't answer, as nothing in it can be reached."""
     monkeypatch.setattr(config, "APPROVED_ROOTS", [f"{media}/nas/films/"])
     assert server.ask(media / "nas" / "films" / "Film.mkv", **WINDOW).json() == NOT_ANSWERING
-    assert hangs.touched == [str(media / "nas")]
+    assert hangs.touched == [str(media / "nas" / "films" / "Film.mkv")]
 
 
 def test_a_folder_that_answers_again_is_served(server, media, hangs):
