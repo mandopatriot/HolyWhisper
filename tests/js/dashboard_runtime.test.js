@@ -375,7 +375,7 @@ describe("runtime.js", () => {
 
     it("fetches status and renders top stats/queue/hardware on success", async () => {
       await context.updateStats();
-      expect(fetchMock).toHaveBeenCalledWith("/status", { headers: expect.any(Object) });
+      expect(fetchMock).toHaveBeenCalledWith("/status", { headers: expect.any(Object), signal: expect.anything() });
       expect(dom.window.document.getElementById("app-version").innerText).toBe("Version 1.3.0");
       expect(evalInContext(context, "lastStatusData")).toBeTruthy();
     });
@@ -525,7 +525,7 @@ describe("runtime.js", () => {
     it("refreshes once while paused when forced (a task section was opened)", async () => {
       evalInContext(context, "refreshEnabled = false");
       await context.updateStats({ force: true });
-      expect(fetchMock).toHaveBeenCalledWith("/status", { headers: expect.any(Object) });
+      expect(fetchMock).toHaveBeenCalledWith("/status", { headers: expect.any(Object), signal: expect.anything() });
     });
 
     it("keeps an open task's last detail when the next detail fetch fails", async () => {
@@ -605,6 +605,23 @@ describe("runtime.js", () => {
       context.Date = { now: () => Date.now() + 301000 };
       context.refreshOnTimer();
       expect(answers).toHaveLength(2);
+    });
+
+    it("asks again soon after a lost /status, and keeps waiting for a long /history", async () => {
+      const limits = new Map();
+      const answerHistory = () => Promise.resolve({ ok: true, json: () => new Promise(() => {}) });
+      const lost = (url, { signal }) => new Promise((_resolve, reject) => {
+        signal.addEventListener("abort", () => reject(new Error(`${url} aborted`)));
+      });
+      fetchMock.mockImplementation((url, options) => (url === "/history" ? answerHistory() : lost(url, options)));
+      context.setTimeout = (run, wait) => { limits.set(wait, run); return wait; };
+      context.refreshOnTimer();
+      expect([...limits.keys()].sort((a, b) => a - b)).toEqual([5000, 30000]);
+      limits.get(30000)();
+      await settle();
+      fetchMock.mockClear();
+      context.refreshOnTimer();
+      expect(fetchMock).toHaveBeenCalledWith("/status", expect.anything());
     });
 
     it("doesn't draw what was asked for before a purge", async () => {
