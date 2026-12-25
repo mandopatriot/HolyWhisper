@@ -26,3 +26,27 @@ def test_the_jobs_after_an_entry_that_cannot_be_written_are_saved(saved):
     _job("after")
     assert saved() == ["after", "before"]
     assert [entry["task_id"] for entry in history_manager.get_history()] == ["after", "before"]
+
+
+def test_a_broken_byte_costs_no_job(saved):
+    """Every save raised, or all the older jobs were gone, for one byte in a file name."""
+    _job("old", filename="Amelie.mkv")
+    _job("older", filename="Film.mkv")
+    with open(history_manager.HISTORY_FILE, "rb") as file:
+        damaged = file.read().replace(b"Amelie", b"Am\xe9lie")
+    with open(history_manager.HISTORY_FILE, "wb") as file:
+        file.write(damaged)
+    history_manager.HISTORY_CACHE.clear()  # the server's next start
+    _job("new")
+    assert saved() == ["new", "older", "old"]
+    assert [entry["task_id"] for entry in history_manager.get_history()] == ["new", "older", "old"]
+
+
+@pytest.mark.parametrize("junk", [b"{broken", b"\x00" * 4096, b"\xff\xfe["], ids=["no JSON", "zeros", "no text"])
+def test_a_file_that_cannot_be_read_costs_only_what_was_in_it(saved, junk):
+    """The jobs since the start are still in memory."""
+    _job("before")
+    with open(history_manager.HISTORY_FILE, "wb") as file:
+        file.write(junk)
+    _job("after")
+    assert saved() == ["after", "before"]
