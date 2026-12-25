@@ -138,6 +138,14 @@ def test_other_lines_stay(line, starts):
     assert _times(_answer(BEFORE, line))[1].startswith("00:01:39,810")
 
 
+def test_a_start_heard_inside_the_line_before_is_that_lines():
+    """Its speaker went on after a breath. The mark is on the segment, as the layout alone would mostly hide a wrong one."""
+    long = ("What's up with you?", [(97.89, 98.29), (98.29, 98.43), (98.43, 99.2), (99.2, 99.4)])
+    _decoded_by(engine_registry.ENGINE_FASTER_WHISPER, STARTS)
+    assert "heard_start" in late_first_words.for_layout(_answer(BEFORE, LATE))["segments"][1]
+    assert "heard_start" not in late_first_words.for_layout(_answer(long, LATE))["segments"][1]
+
+
 def test_segments_without_words_stay():
     """A segment that came back without word times has no mark."""
     _decoded_by(engine_registry.ENGINE_FASTER_WHISPER, STARTS)
