@@ -21,7 +21,7 @@ from modules.core import config, utils
 from modules.inference import scheduler, stopping
 from modules.inference.engines import worker_channel
 from modules.inference.pipeline import preprocessing, preprocessing_worker
-from modules.inference.pipeline.preprocessing import isolated, stems
+from modules.inference.pipeline.preprocessing import helpers, isolated, stems
 from modules.inference.runtime import model_manager, resumable_decode
 from tests.inference.pipeline import failing_separator
 from tests.polling_helpers import poll_until
@@ -238,6 +238,46 @@ def test_the_film_itself_is_never_removed(tmp_path):
     with pytest.raises(worker_channel.WorkerError):
         list(vars(isolated)["_without_leftovers"](_killed(), str(film)))
     assert (film.exists(), copy.exists()) == (True, False)
+
+
+def _half_voices(folder, monkeypatch, *names):
+    """These files in the one output folder, as audio-separator's atomic_output_path names them."""
+    monkeypatch.setattr(helpers, "candidate_output_dirs", lambda: [str(folder / "gone"), str(folder)])
+    files = [folder / name for name in names]
+    for file in files:
+        file.write_bytes(b"half")
+    return files
+
+
+def test_the_half_written_voice_goes_with_the_killed_worker(tmp_path, monkeypatch):
+    """Up to 1.3 GB, in memory with our compose. Another job's and a finished voice stay."""
+    copy, film = tmp_path / "tmpa__bcd_.wav", tmp_path / "tmpready.uvr-full-band.wav"
+    half, own, other, whole = _half_voices(
+        tmp_path,
+        monkeypatch,
+        ".tmpa_bcd_(Vocals)_model.wav.x1y2.wav",
+        ".tmpready.uvr-full-band_(Vocals).wav.x3.wav",
+        ".tmpother_(Vocals)_model.wav.x4.wav",
+        "tmpa_bcd_(Vocals)_model.wav",
+    )
+
+    def _killed():
+        yield {"event": "progress", "files": [str(copy)]}
+        raise worker_channel.WorkerError("killed")
+
+    with pytest.raises(worker_channel.WorkerError):
+        list(vars(isolated)["_without_leftovers"](_killed(), str(film)))
+    assert [file.exists() for file in (half, own, other, whole)] == [False, False, True, True]
+
+
+def test_a_pause_leaves_the_half_written_voice(tmp_path, monkeypatch):
+    """The worker is alive and may still be writing it. It removes the file itself."""
+    (half,) = _half_voices(tmp_path, monkeypatch, ".tmpcopy_(Vocals)_model.wav.x1.wav")
+    told = (event for event in [{"event": "progress", "files": [str(tmp_path / "tmpcopy.wav")]}, {"event": "tick"}])
+    events = vars(isolated)["_without_leftovers"](told, str(tmp_path / "film.wav"))
+    next(events)
+    events.close()
+    assert half.exists()
 
 
 def test_a_job_of_another_unit_goes_on_after_the_worker_was_killed(separator, monkeypatch, tmp_path):

@@ -12,7 +12,10 @@ which is the whole point -- an OpenVINO GPU context and a CUDA context cannot co
 one interpreter.
 """
 
+import contextlib
 import logging
+import os
+import re
 import threading
 from collections.abc import Iterator
 from typing import Any, Optional
@@ -21,7 +24,7 @@ from modules.core import config, config_paths, job_temp, utils
 from modules.inference import scheduler
 from modules.inference.engines import worker_channel, worker_runtime
 from modules.inference.pipeline import preprocessing_worker
-from modules.inference.pipeline.preprocessing import stems
+from modules.inference.pipeline.preprocessing import helpers, stems
 
 logger = logging.getLogger(__name__)
 
@@ -102,12 +105,29 @@ def _without_leftovers(stream: Iterator[dict], audio_path: str) -> Iterator[dict
             files += event.get("files", ())
             yield event
     except worker_channel.WorkerError:
-        for path in files:
+        for path in {*files, audio_path}:
+            _remove_half_voice(path)
             if path != audio_path:
                 utils.secure_remove(path)
         raise
     finally:
         stream.close()
+
+
+def _remove_half_voice(source: str) -> None:
+    """Remove the voice a killed worker was writing. Until it's whole, audio-separator gives it a hidden name: a dot, the
+    name of the file it reads, with one underscore for several, and the voice. No other job reads a file of that name.
+    """
+    hidden = _one_underscore(f".{os.path.splitext(os.path.basename(source))[0]}_(")
+    for folder in helpers.candidate_output_dirs():
+        with contextlib.suppress(OSError):
+            for name in os.listdir(folder):
+                if _one_underscore(name).startswith(hidden):
+                    utils.secure_remove(os.path.join(folder, name))
+
+
+def _one_underscore(name: str) -> str:
+    return re.sub("_+", "_", name)
 
 
 class _SeparatorProbe:
