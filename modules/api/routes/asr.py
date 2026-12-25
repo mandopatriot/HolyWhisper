@@ -313,9 +313,10 @@ def _build_base_request_params(
     query_params: QueryParams,
     form_data: FormData,
 ) -> RequestParams:
+    language = _pick_first(query_params, form_data, ["language", "source_lang"])
     params = {
         "task": _pick_first(query_params, form_data, ["task"], "transcribe"),
-        "language": _pick_first(query_params, form_data, ["language", "source_lang"]),
+        "language": language if isinstance(language, str) else None,  # a JSON body can hold anything
         "output_format": openai_answers.requested_format(
             request.url.path, _pick_first(query_params, form_data, ["response_format", "output"])
         ),
@@ -425,7 +426,7 @@ def _parse_int_param(
         return default
     try:
         return int(val)
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, OverflowError):  # a JSON body can hold Infinity
         return default
 
 

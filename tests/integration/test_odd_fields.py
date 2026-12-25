@@ -77,6 +77,12 @@ def test_an_odd_value_in_a_json_request_stays_short_and_readable(web, route, odd
     assert len(json.dumps(answer.json())) < 10_000
 
 
+@pytest.mark.parametrize("language", [5, True, ["en"], {"code": "en"}])
+def test_a_language_that_is_no_text_counts_as_none(film, language):
+    """The job failed at the first look at it, with the sound already converted."""
+    assert film("/asr", language=language, max_line_width=float("inf"), max_line_count=float("-inf")).status_code == 200
+
+
 @pytest.mark.parametrize(
     ("route", "body"), [("/asr", {"output": "json"}), ("/v1/audio/transcriptions", {"response_format": "verbose_json"})]
 )
