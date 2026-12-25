@@ -1,5 +1,8 @@
 # Performance Tuning
 
+> [!NOTE]
+> The accuracy numbers on this page come from each setting's own test runs. They're scored against the whole human subtitle, songs included, and "lines in silence" includes real lines shown at the wrong time. [COMPARISON.md](COMPARISON.md) scores dialogue on its own, so its numbers differ.
+
 ## Concurrency Safety First
 
 Before throughput tuning, keep liveness and lock safety stable:
@@ -23,7 +26,7 @@ The scheduler uses queued waiting and cooperative yielding under contention. Tun
 
 | Goal | Beam | Notes |
 | ------ | ------ | ------- |
-| **Quality** | 5 | Default, ~0.65x realtime |
+| **Quality** | 5 | Default |
 | **Speed** | 1 | Fastest, lower accuracy |
 | **Low RAM** | 1 | For <16GB systems |
 
@@ -174,7 +177,7 @@ The `vad_filter` parameter (default: `true`) enables Voice Activity Detection to
 
 **faster-whisper's speech padding (`VAD_SPEECH_PAD_MS`).** faster-whisper pads each speech region by its own default, 400 ms, before decoding. It gets `VAD_SPEECH_PAD_MS` only when that is set; unset, nothing changes. The same setting also sets INTEL-WHISPER's padding (default 500 ms, see [Intel segment timing](#intel-segment-timing)), so setting it changes both engines. Measured on the CPU (five episodes, turbo at the CPU defaults, scored against human subtitles, 2026-12-15 and 16), and kept as an option rather than a default.
 
-**A CPU accuracy setting: `VAD_SPEECH_PAD_MS=1200`.** faster-whisper on the CPU drops more quiet speech than subgen does (its deletions run about twice subgen's). A wider pad keeps more of it. With the CPU's word-based layout on, as by default:
+**A CPU accuracy setting: `VAD_SPEECH_PAD_MS=1200`.** faster-whisper on the CPU drops more quiet speech than subgen does (it misses about one and a half times as many words). A wider pad keeps more of it. With the CPU's word-based layout on, as by default:
 
 | | WER (mean per title) | spoken lines kept, of 2400 | lines starting within 0.2 s | lines over silence |
 | --- | --- | --- | --- | --- |
@@ -215,16 +218,25 @@ Film mixes put the dialogue in the centre channel (FC) and the score and effects
 
 Some concerts have next to nothing in the centre, so they keep the downmix. In a source of 10 minutes or more, 12 windows of 10 s spread over the file are checked, and the centre counts as empty when it is 20 dB or more under the louder front channel in more than half of them. Windows where the fronts are quiet too don't count. The check stops once half of the windows have a live centre, so most films need six.
 
-These numbers come from audio with the centre channel extracted ahead of time, not from the in-pipeline decode this setting turns on; the shipped path hasn't been measured end to end yet. Against the downmix:
+These numbers come from audio with the centre channel extracted ahead of time, not from the in-pipeline decode this setting turns on. Against the downmix:
 
 | | WER | deletions | spoken lines kept | lines in silence | time |
 | --- | --- | --- | --- | --- | --- |
 | CPU, faster-whisper, 3 titles (2026-12-15) | 0.134 → 0.128 | 0.047 → 0.037 (−21%) | 1303 → 1315 of 1427 | 4 → 10 | – |
 | Arc A380, turbo, same 3 titles (2026-12-16) | 0.133 → 0.118 | 0.049 → 0.042 | 1335 → 1346 | 1 → 3 | +13% |
 
-Lines over silence went up a little (4 to 10 on the CPU, 1 to 3 on the A380), against 12 and 11 more spoken lines kept. It's on by default for those lines, and the silence count is one of the numbers to watch when the shipped path is measured.
+Lines over silence went up a little (4 to 10 on the CPU, 1 to 3 on the A380), against 12 and 11 more spoken lines kept. It's on by default for those lines.
 
-The titles are Ted Lasso S01E01 (E-AC-3 5.1(side)), Secret Invasion S01E05 (AAC 5.1) and Kim's Convenience S01E01 (AAC 5.1). Together with vocal isolation it hasn't been measured yet.
+The titles are Ted Lasso S01E01 (E-AC-3 5.1(side)), Secret Invasion S01E05 (AAC 5.1) and Kim's Convenience S01E01 (AAC 5.1).
+
+The shipped path was measured on 2026-12-17 on the Arc A380 (commit 5f0e9ef, vocal isolation on), with each file's 5.1 track uploaded and then a mono mix of it:
+
+| | WER, mono → centre | spoken lines kept | sung lines kept | lines in silence |
+| --- | --- | --- | --- | --- |
+| A crime drama episode | 0.134 → 0.130 | 798 → 806 of 857 | 24 → 14 of 43 | 0 → 6 |
+| A hospital drama episode | 0.117 → 0.119 | 1073 → 1085 of 1145 | – | 1 → 8 |
+
+It keeps more spoken lines and fewer sung ones, since songs sit mostly in the side channels. The extra lines in silence read like background radio and crowd talk that the subtitles leave out.
 
 ### Intel VAD mode: mask or compact (`INTEL_VAD_MODE`)
 
