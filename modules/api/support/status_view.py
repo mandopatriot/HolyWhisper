@@ -24,6 +24,8 @@ PUBLIC_TASK_FIELDS = (
     "start_inference",
     "is_priority",
     "filename",
+    "isolation",
+    "isolation_cpu_reason",  # but not isolation_skip_reason, which can name a folder
 )
 
 
