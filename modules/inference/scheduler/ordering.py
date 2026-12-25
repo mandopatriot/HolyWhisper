@@ -77,6 +77,7 @@ def _scheduler_snapshot(state) -> tuple[dict, dict]:
                 "status": task.get("status"),
                 "unit_id": task.get("unit_id"),
                 "short": task.get("short"),
+                "coalesced": task.get("coalesced"),
             }
             for task_id, task in state.task_registry.items()
         }
@@ -142,4 +143,6 @@ def _is_matching_priority_task(task, is_priority: bool) -> bool:
 
 
 def _is_waiting_for_hardware(task: dict) -> bool:
+    if task["coalesced"]:  # it waits for another detection's answer and never takes a unit
+        return False
     return task.get("status") in {"initializing", "queued"} and not task.get("unit_id")
