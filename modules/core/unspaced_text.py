@@ -27,7 +27,11 @@ _NOTES = "♪♫♬"
 #: apart from their kana, and the selectors that pick a character's form.
 _NOT_FIRST = (
     "、。，．・：；？！゛゜ヽヾゝゞ々ー〜～」』】〕〉》〗〙）］｝｡､･｣ﾞﾟｰ％℃…‥—–·”’"
-    "ぁぃぅぇぉっゃゅょゎゕゖんァィゥェォッャュョヮヵヶㇰ-ㇿｧ-ｯ" + r"""!%),.:;?\]}"'""" + "ะาำๅๆฯະາຳຽໆ។-ៗ၊။" + _MARKS + _NOTES
+    "ぁぃぅぇぉっゃゅょゎゕゖんァィゥェォッャュョヮヵヶㇰ-ㇿｧ-ｯ"
+    + r"""!%),.:;?\]}"'"""
+    + "ะาำๅๆฯະາຳຽໆ។-ៗ၊။"
+    + _MARKS
+    + _NOTES
     + "\u3099\u309a\ufe00-\ufe0f\U000e0100-\U000e01ef"
 )
 #: Never last on a line: opening punctuation, a number before its counter, vowels written before
@@ -121,7 +125,7 @@ def split(text: str, max_line_width: int, measure=width, words=()) -> tuple[list
 
 def _pieces(run: str, offset: int, starts: set[int], fits: Callable[[str], bool]) -> list[str]:
     """``run`` broken where engine words start inside it, else at every character that allows it."""
-    parts = _parted(run, _at_words(_breaks(run, fits), offset, starts))
+    parts = _parted(run, _at_words(run, _breaks(run, fits), {start - offset for start in starts}, fits))
     pieces = [piece for part in parts for piece in _without_long_katakana(part, fits)]
     return [pieces[0], *map(Glued, pieces[1:])]
 
@@ -130,8 +134,13 @@ def _parted(text: str, breaks: list[int]) -> list[str]:
     return [text[first:last] for first, last in pairwise([0, *breaks, len(text)])]
 
 
-def _at_words(breaks: list[int], offset: int, starts: set[int]) -> list[int]:
-    return [index for index in breaks if offset + index in starts] or breaks
+def _at_words(run: str, breaks: list[int], starts: set[int], fits: Callable[[str], bool]) -> list[int]:
+    """The breaks where a word starts, and all of them inside a word, or several, too wide for a line."""
+    edges = sorted({0, len(run), *starts.intersection(breaks)})
+    if len(edges) == 2:
+        return breaks
+    wide = (range(first, last) for first, last in pairwise(edges) if not fits(run[first:last]))
+    return sorted(set(edges).union(*wide).intersection(breaks))
 
 
 def _breaks(run: str, fits: Callable[[str], bool]) -> list[int]:

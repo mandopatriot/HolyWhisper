@@ -129,6 +129,19 @@ def test_a_mark_that_belongs_to_the_character_before_never_starts_a_line(text):
     assert not any(unicodedata.combining(token[0]) or unicodedata.name(token[0]).startswith("VARIATION") for token in tokens)
 
 
+def test_a_piece_between_two_engine_words_that_is_wider_than_a_line_breaks_inside():
+    """Long words, as an engine told another language gives them. One that fits stays whole."""
+    long, short = (
+        ["昨日の夜はとても寒かったので家でゆっくり映画を見ていました", "(笑いながら彼は部屋を出てそのまま駅まで歩いていったのです)"],
+        ["そうだ", "ね"],
+    )
+    lines = [line for _, lines in _cues("".join(long), words=_words(long, step=3.6)) for line in lines]
+    assert "".join(lines) == "".join(long)
+    assert max(unspaced_text.width(line) for line in lines) <= 42
+    tokens, _ = unspaced_text.split("".join(long + short), 42, words=_words(long + short))
+    assert tokens[-2:] == short
+
+
 @pytest.mark.parametrize(
     "lines",
     [
