@@ -202,7 +202,10 @@ class IsolatedPreprocessor:
     def _ensure_loaded(self) -> str:
         """Create the worker-side manager, reloading transparently after a crash."""
         unit = self._unit or {"id": self._device_id, "type": self._device_type, "name": self._device_id}
-        self._handle = self._channel.call("load", unit=unit, env=self._worker_env())
+        try:
+            self._handle = self._channel.call("load", unit=unit, env=self._worker_env())
+        except worker_channel.WorkerTimeoutError as exc:  # no hanging separation: the worker may still wait for a dropped one
+            raise worker_channel.WorkerError(str(exc)) from exc
         return self._handle
 
     def preprocess_audio(self, audio_path, force=False, yield_cb=None, stage="Vocal Separation"):
@@ -223,12 +226,14 @@ class IsolatedPreprocessor:
         """
         try:
             return self._separate_once(audio_path, force, yield_cb, stage)
-        except (worker_channel.WorkerReportedError, worker_channel.WorkerTimeoutError):
+        except worker_channel.WorkerReportedError:
             raise
         except worker_channel.WorkerError as exc:
-            logger.warning("[Isolated] UVR %s worker died (%s); retrying once on a fresh worker.", self._device_type, exc)
             self._handle = None
             self._state_cache = {"loaded": False, "providers": []}
+            if isinstance(exc, worker_channel.WorkerTimeoutError):
+                raise
+            logger.warning("[Isolated] UVR %s worker died (%s); retrying once on a fresh worker.", self._device_type, exc)
             # The retry starts from the beginning; the bar holds where it was until the retry passes it.
             return self._separate_once(audio_path, force, yield_cb, stage)
 

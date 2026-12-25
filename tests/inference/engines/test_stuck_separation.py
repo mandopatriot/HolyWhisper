@@ -27,13 +27,24 @@ def fixture_channel(monkeypatch):
 def test_a_separation_that_hangs_is_ended_and_the_next_film_gets_through(channel):
     """The ticks went on for as long as the worker's thread lived, so the limit never came. There's no second try."""
     prep, pid = isolated.IsolatedPreprocessor(UNIT), channel.call("pid")
+    prep.preprocess_audio("/tmp/one.wav")
+    assert prep.separator is not None
     channel.call("hang_next")
     began = time.monotonic()
     with pytest.raises(worker_channel.WorkerTimeoutError):
-        prep.preprocess_audio("/tmp/one.wav")
+        prep.preprocess_audio("/tmp/two.wav")
     assert time.monotonic() - began < 10
-    assert prep.preprocess_audio("/tmp/two.wav") == "/tmp/two.wav.vocals.wav"
+    assert prep.separator is None  # or the next offload would start a worker to release nothing
+    assert prep.preprocess_audio("/tmp/three.wav") == "/tmp/three.wav.vocals.wav"
     assert channel.call("pid") != pid
+
+
+def _drop_a_film(prep):
+    def _gone():
+        raise ConnectionError("the client went away")
+
+    with pytest.raises(ConnectionError):
+        prep.preprocess_audio("/tmp/one.wav", yield_cb=_gone)
 
 
 def test_a_film_behind_a_dropped_one_that_hangs_gets_a_new_worker(channel, monkeypatch):
@@ -41,16 +52,25 @@ def test_a_film_behind_a_dropped_one_that_hangs_gets_a_new_worker(channel, monke
     monkeypatch.setattr(worker_channel, "_ABANDON_DRAIN_TIMEOUT_SEC", 40.0)  # the worker waits 30 s for its thread
     prep, pid = isolated.IsolatedPreprocessor(UNIT), channel.call("pid")
     channel.call("hang_next")
-
-    def _gone():
-        raise ConnectionError("the client went away")
-
-    with pytest.raises(ConnectionError):
-        prep.preprocess_audio("/tmp/one.wav", yield_cb=_gone)
+    _drop_a_film(prep)
     assert channel.call("pid") == pid
     monkeypatch.setattr(worker_channel, "_ABANDON_DRAIN_TIMEOUT_SEC", 1.0)
     assert prep.preprocess_audio("/tmp/two.wav") == "/tmp/two.wav.vocals.wav"
     assert channel.call("pid") != pid
+
+
+def test_a_worker_too_busy_to_load_is_replaced(channel, monkeypatch):
+    """It still waits for a dropped film's thread. That says nothing about the next film, so it gets its second try."""
+    call, answers = channel.call, [worker_channel.WorkerTimeoutError("no answer")]
+
+    def _call(command, **kwargs):
+        if command == "load" and answers:
+            raise answers.pop()
+        return call(command, **kwargs)
+
+    monkeypatch.setattr(channel, "call", _call)
+    assert isolated.IsolatedPreprocessor(UNIT).preprocess_audio("/tmp/two.wav") == "/tmp/two.wav.vocals.wav"
+    assert not answers
 
 
 @pytest.mark.parametrize("limit", [1.5, 0.0], ids=["slow", "no limit"])
