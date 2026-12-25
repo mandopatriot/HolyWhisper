@@ -28,12 +28,13 @@ def test_the_jobs_after_an_entry_that_cannot_be_written_are_saved(saved):
     assert [entry["task_id"] for entry in history_manager.get_history()] == ["after", "before"]
 
 
-def test_a_broken_byte_costs_no_job(saved):
+@pytest.mark.parametrize("byte", [b"\xe9", b"\x01", b"\n"])
+def test_a_broken_byte_costs_no_job(saved, byte):
     """Every save raised, or all the older jobs were gone, for one byte in a file name."""
     _job("old", filename="Amelie.mkv")
     _job("older", filename="Film.mkv")
     with open(history_manager.HISTORY_FILE, "rb") as file:
-        damaged = file.read().replace(b"Amelie", b"Am\xe9lie")
+        damaged = file.read().replace(b"Amelie", b"Am" + byte + b"lie")
     with open(history_manager.HISTORY_FILE, "wb") as file:
         file.write(damaged)
     history_manager.HISTORY_CACHE.clear()  # the server's next start
