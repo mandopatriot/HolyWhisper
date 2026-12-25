@@ -547,12 +547,12 @@ def extract_local_path(local_path: str | None, form_data: dict, request: Request
 
 
 #: Linux ends a path here. A longer text would go into the job's name, its error, its log and the history.
-_LONGEST_PATH = 4096
+LONGEST_PATH = 4096
 
 
 def _possible_path(path: str) -> str:
-    if len(path) > _LONGEST_PATH:
-        raise ClientError(f"The path is longer than {_LONGEST_PATH} characters.")
+    if len(path) > LONGEST_PATH:
+        raise ClientError(f"The path is longer than {LONGEST_PATH} characters.")
     if "\0" in path or not _has_bytes(path):
         raise ClientError("The path has a character that no file name can have.")
     return path

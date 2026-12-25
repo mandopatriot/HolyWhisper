@@ -129,3 +129,11 @@ def test_plain_values_stay_what_they_are(web):
     web.post("/asr", json=body)
     kept = _saved()[0]["request_json"]
     assert (kept["word_timestamps"], kept["max_line_width"], kept["initial_prompt"]) == (True, 42, None)
+
+
+@pytest.mark.parametrize("route", ["/asr", "/detect-language"])
+def test_a_very_long_path_of_a_window_stays_out_of_the_log(web, caplog, route):
+    """Each request wrote all of it. The answer is the one for any film that can't be read."""
+    answer = web.post(route, params={"local_path": "/tv/" + "A" * 20_000, "start_ms": 0, "end_ms": 1000})
+    assert (answer.status_code, answer.json()) == (404, {"error": "The film can't be read.", "reason": "not_readable"})
+    assert max(len(record.getMessage()) for record in caplog.records if not record.name.startswith("httpx")) < 1000

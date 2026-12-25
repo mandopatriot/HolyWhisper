@@ -172,7 +172,7 @@ async def _find(read: _Read, path: str) -> str:
 
 def _resolve(path: str) -> Optional[str]:
     """The folder check itself. A film it doesn't find may be in a folder that gives read errors."""
-    if "\0" in path:  # no file's name holds one, and asking the disk for it raises
+    if "\0" in path or len(path) > request_utils.LONGEST_PATH:  # no film's, and asking for it raises or fills the log
         return None
     film = source_resolution.resolve_local_path(path)
     if not film and approved_folder(path):
