@@ -338,7 +338,6 @@ def update_analytics(task_data: Dict[str, Any]) -> None:
 
             _persist_analytics_cache(module.ANALYTICS_CACHE)
 
-        # Invalidate stats cache
         module.STATS_CACHE = None
         module.STATS_CACHE_DATE = None
     except (IOError, OSError, ValueError, TypeError) as e:
@@ -378,8 +377,6 @@ def log_completed_task(task_data: Dict[str, Any]) -> None:
             stopped_jobs.add(HISTORY_FILE, history_entry)
         else:
             _save_to_history(module, history_entry)
-
-        # Update analytics stats
         update_analytics(task_data)
 
     except (KeyError, ValueError, TypeError) as e:
@@ -387,12 +384,17 @@ def log_completed_task(task_data: Dict[str, Any]) -> None:
 
 
 def _save_to_history(module: Any, history_entry: Dict[str, Any]) -> None:
+    """Puts it first and saves at once. One that can't be written goes again, or no later job could be saved either."""
     with HISTORY_LOCK:
-        module.HISTORY_CACHE.insert(0, history_entry)
-        module.HISTORY_CACHE = module.HISTORY_CACHE[:MAX_HISTORY_DISK]
+        before = module.HISTORY_CACHE
+        module.HISTORY_CACHE = [history_entry, *before][:MAX_HISTORY_DISK]
         module.STATS_CACHE = None  # recalculated on the next request
         module.UNSAVED_COUNT += 1
-        flush_history()
+        try:
+            flush_history()
+        except (TypeError, ValueError):
+            module.HISTORY_CACHE = before
+            raise
 
 
 def _ensure_completion_timestamp(task_data: Dict[str, Any]) -> None:
