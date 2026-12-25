@@ -134,6 +134,18 @@ def test_a_full_disk_that_cuts_a_line_off_costs_only_its_own_job(history, monkey
     assert _shown() == ["whole", "old-0", "old-1", "old-2"]
 
 
+@pytest.mark.parametrize("damage", [b"\xe9", b"\x01"], ids=["a broken byte", "a control byte"])
+def test_a_damaged_byte_costs_no_job(history, monkeypatch, damage):
+    """The server didn't show any job with it, at each start."""
+    stopping.REQUESTED.set()
+    history_manager.log_completed_task(_job("first"))
+    history_manager.log_completed_task(_job("whole") | {"filename": "a film"})
+    path = Path(f"{history}.stopped")
+    path.write_bytes(path.read_bytes().replace(b"a film", b"a" + damage + b"film"))
+    _restart(monkeypatch)
+    assert _shown() == ["whole", "first", "old-0", "old-1", "old-2"]
+
+
 def test_clearing_the_history_clears_these_jobs_too(history, monkeypatch):
     """Otherwise they'd be back with the next start."""
     stopping.REQUESTED.set()

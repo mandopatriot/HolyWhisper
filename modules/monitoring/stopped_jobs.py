@@ -29,12 +29,12 @@ def add(history_file: str, job: dict[str, Any]) -> None:
 
 
 def read(history_file: str) -> list[dict[str, Any]]:
-    """The jobs, newest first. A line that broke off is left out."""
+    """The jobs, newest first. A line that broke off is left out, a broken byte costs only its character."""
     jobs: list[dict[str, Any]] = []
-    with contextlib.suppress(OSError), open(_file(history_file), encoding="utf-8") as file:
+    with contextlib.suppress(OSError), open(_file(history_file), encoding="utf-8", errors="replace") as file:
         for line in file:
             with contextlib.suppress(json.JSONDecodeError):
-                jobs.insert(0, json.loads(line))
+                jobs.insert(0, json.loads(line, strict=False))
     return jobs
 
 
