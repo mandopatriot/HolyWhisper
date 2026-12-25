@@ -15,6 +15,7 @@ from fastapi.responses import JSONResponse
 from modules.api.support import job_threads, layout_words, openai_answers
 from modules.api.support import request_utils as routes_utils
 from modules.api.support.local_path import normalize_bazarr_request_params
+from modules.api.support.readable_json import readable
 from modules.api.support.translation_guard import checked_for_translation
 from modules.core import config_paths, languages, utils
 from modules.inference import scheduler
@@ -565,7 +566,7 @@ def _generate_formatted_content(result: dict[str, Any], params: RequestParams, f
 
 def _build_file_attachment_response(content: str, result: dict, params: dict, path: str, fmt: str) -> Response:
     subtitle_lang = result.get("language") or params.get("language") or "en"
-    fname = os.path.splitext(os.path.basename(path))[0]
+    fname = readable(os.path.splitext(os.path.basename(path))[0])
     ascii_filename = f"{fname}.{subtitle_lang}-ai.{fmt}".encode("ascii", "ignore").decode("ascii").replace('"', "")
     if not ascii_filename.strip():
         ascii_filename = f"transcription.{subtitle_lang}-ai.{fmt}"

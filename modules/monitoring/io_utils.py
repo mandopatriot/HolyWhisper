@@ -8,7 +8,8 @@ def load_json_list_file(path: str) -> Optional[list[Any]]:
     """Load a JSON list from disk, returning None when missing or invalid."""
     try:
         with open(path, "r", encoding="utf-8") as f:
-            loaded = json.load(f)
+            # Python writes a number that JSON has no form for, such as NaN, and reads it back. No browser does.
+            loaded = json.load(f, parse_constant=lambda _: None)
     except (OSError, json.JSONDecodeError):
         return None
     if not isinstance(loaded, list):

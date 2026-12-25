@@ -71,8 +71,9 @@ def _apply_standard_filters(handler):
         handler.addFilter(IgnoreSpecificWarnings())
 
 
-#: Control characters and Unicode's line breaks as Python writes them (\n, \x1b). Tabs stay.
-_ESCAPED = {code: repr(chr(code))[1:-1] for code in (*range(32), *range(127, 160), 0x2028, 0x2029) if chr(code) != "\t"}
+#: Control characters, Unicode's line breaks and half characters, which no file takes, as Python writes them (\n, \x1b). Tabs stay.
+_CODES = (*range(32), *range(127, 160), 0x2028, 0x2029, *range(0xD800, 0xE000))
+_ESCAPED = {code: repr(chr(code))[1:-1] for code in _CODES if chr(code) != "\t"}
 
 
 class OneLineFormatter(logging.Formatter):

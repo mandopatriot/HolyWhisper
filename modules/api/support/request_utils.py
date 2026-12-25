@@ -15,6 +15,7 @@ from fastapi import Request
 from modules.api.support.audio_standardization import get_clean_wav_or_error
 from modules.api.support.client_errors import ClientError
 from modules.api.support.local_path import ask_folder, extract_path_from_mapping_keys
+from modules.api.support.readable_json import readable
 from modules.api.support.source_resolution import (
     _build_upload_tmp_path,
     extract_ext,
@@ -409,7 +410,7 @@ def handle_error(err, context="ASR"):
     """
     if isinstance(err, ClientError):
         logger.warning("[%s] Invalid parameter: %s", context, err)
-        return str(err), 400
+        return readable(str(err)), 400
     if isinstance(err, utils_helpers.SourceReadError):
         logger.warning("[%s] %s", context, err)
         return err.ANSWER
@@ -520,7 +521,17 @@ _LONGEST_PATH = 4096
 def _possible_path(path: str) -> str:
     if len(path) > _LONGEST_PATH:
         raise ClientError(f"The path is longer than {_LONGEST_PATH} characters.")
+    if "\0" in path or not _has_bytes(path):
+        raise ClientError("The path has a character that no file name can have.")
     return path
+
+
+def _has_bytes(path: str) -> bool:
+    """Whether the disk can have ``path``. A name that isn't valid UTF-8 can be one, half a character can't."""
+    try:
+        return bool(os.fsencode(path))
+    except UnicodeEncodeError:
+        return False
 
 
 def extract_video_file(form_data: dict, request: Request) -> str | None:
