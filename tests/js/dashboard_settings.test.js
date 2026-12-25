@@ -1,3 +1,4 @@
+const fs = require("fs");
 const path = require("path");
 const { JSDOM } = require("jsdom");
 const { evalInContext, loadScriptInContext, createMatchMediaStub } = require("./helpers");
@@ -104,6 +105,16 @@ describe("dashboard settings", () => {
     dom.window.document.getElementById("admin-api-key-input").value = "admin_key_1";
     await context.onAdminApiKeyChanged();
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["api-key-input", "admin-api-key-input"])("keeps a corrected key: %s", (id) => {
+    const html = fs.readFileSync(path.join(__dirname, "../../modules/monitoring/templates/dashboard.html"), "utf8");
+    const page = new JSDOM(html).window.document;
+    dom.window.document.getElementById(id).value = "corrected";
+    evalInContext(context, page.getElementById(id).getAttribute("onchange"));
+    dom.window.document.getElementById(id).value = "";
+    context.loadDashboardApiKeys();
+    expect(dom.window.document.getElementById(id).value).toBe("corrected");
   });
 
   it("loadRetentionSettings clamps values above slider maxima consistently with labels", async () => {
