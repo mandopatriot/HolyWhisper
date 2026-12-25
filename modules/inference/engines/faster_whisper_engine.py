@@ -86,7 +86,8 @@ def _ensure_ct2_weights(model_id: str) -> str:
 
 def _init_whisper_model(model_id: str, options: LoadOptions):
     faster_whisper = importlib.import_module("faster_whisper")
-    model = faster_whisper.WhisperModel(
+    fw_last_frame.skip(faster_whisper.WhisperModel)
+    return faster_whisper.WhisperModel(
         _ensure_ct2_weights(model_id),
         device=options.device,
         device_index=options.device_index,
@@ -94,7 +95,6 @@ def _init_whisper_model(model_id: str, options: LoadOptions):
         cpu_threads=options.cpu_threads,
         download_root=options.download_root,
     )
-    return fw_last_frame.skipped(model)
 
 
 class FasterWhisperEngine(BaseASREngine):
