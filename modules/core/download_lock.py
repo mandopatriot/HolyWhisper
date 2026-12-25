@@ -10,6 +10,7 @@ from __future__ import annotations
 import contextlib
 import logging
 import os
+import threading
 import time
 from collections.abc import Iterator
 from pathlib import Path
@@ -30,19 +31,30 @@ PART_PREFIX = "model_dl_"
 STALL_SEC = 900.0
 
 
+#: The models whose lock this thread holds.
+_HELD = threading.local()
+
+
 @contextlib.contextmanager
 def held(target: str | Path) -> Iterator[None]:
     """Hold the lock on ``target``, a model's file or folder, after waiting for whoever has it.
 
-    Where locks don't work the download runs without one.
+    Where locks don't work the download runs without one. A thread that holds it already goes on, or it would wait for itself:
+    a start's download of the isolation model runs through audio-separator, whose own download takes the lock for a job.
     """
     path = Path(target)
+    mine: set[Path] = _HELD.__dict__.setdefault("paths", set())
+    if path in mine:
+        yield
+        return
     descriptor = _open(path)
+    mine.add(path)
     try:
         if descriptor is not None:
             _wait(descriptor, path)
         yield
     finally:
+        mine.discard(path)
         if descriptor is not None:
             os.close(descriptor)
 
