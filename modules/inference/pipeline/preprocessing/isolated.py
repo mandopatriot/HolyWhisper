@@ -17,7 +17,7 @@ import logging
 import os
 import re
 import threading
-from collections.abc import Iterator
+from collections.abc import Generator
 from typing import Any, Optional
 
 from modules.core import config, config_paths, job_temp, utils
@@ -93,19 +93,20 @@ def apply_worker_progress(event: dict) -> None:
         scheduler.update_task_progress(event.get("progress"), event.get("stage"))
 
 
-def _without_leftovers(stream: Iterator[dict], audio_path: str) -> Iterator[dict]:
+def _without_leftovers(stream: Generator[dict, None, None], audio_path: str) -> Generator[dict, None, None]:
     """The worker's events. When it dies, the files it told of go: it removes them itself, but not when it's killed.
-    ``audio_path`` never goes, the job needs it again.
+    ``audio_path`` never goes, the job needs it again. A caller that gives the worker up throws its error in here.
 
     Its copy of a two-hour film is 1.3 GB, in memory where the temp folder is a RAM disk, as in the shipped compose.
     """
-    files: list[str] = []
+    files: set[str] = set()
     try:
         for event in stream:
-            files += event.get("files", ())
+            files.update(event.get("files", ()))
             yield event
     except worker_channel.WorkerError:
-        for path in {*files, audio_path}:
+        stream.close()  # one that hangs is ended here, and writes nothing after its files are gone
+        for path in files | {audio_path}:
             _remove_half_voice(path)
             if path != audio_path:
                 utils.secure_remove(path)
@@ -321,7 +322,7 @@ class IsolatedPreprocessor:
                     # The worker skipped isolation and logged why: carry the reason to this request's thread.
                     utils.THREAD_CONTEXT.isolation_skip_reason = event.get("skipped")
                     break
-                self._stop_if_stuck(event)
+                self._stop_if_stuck(stream, event)
                 apply_worker_progress(event)
                 if yield_cb:
                     yield_cb()
@@ -331,7 +332,7 @@ class IsolatedPreprocessor:
         self.refresh_state()
         return result_path
 
-    def _stop_if_stuck(self, event: dict) -> None:
+    def _stop_if_stuck(self, stream: Generator[dict, None, None], event: dict) -> None:
         """End the worker when the separation hasn't got further for the whole limit: its ticks only say that the process lives.
 
         Held up by an earlier, dropped separation, this one is tried again on a fresh worker.
@@ -340,7 +341,7 @@ class IsolatedPreprocessor:
             return
         self._channel.retire_after_stream()
         error = worker_channel.WorkerError if event["held_up"] else worker_channel.WorkerTimeoutError
-        raise error(f"UVR {self._device_type} worker got no further for {_CALL_TIMEOUT_SEC:.0f}s")
+        stream.throw(error(f"UVR {self._device_type} worker got no further for {_CALL_TIMEOUT_SEC:.0f}s"))
 
     def offload(self) -> None:
         """Ask the worker to release the UVR model's device memory, keeping the process."""

@@ -257,10 +257,11 @@ def _separate(
 
 
 def _held_up(earlier: Optional[tuple[threading.Thread, ProgressRelay]]) -> Iterator[dict[str, Any]]:
-    """Tell how a dropped separation gets on while it still holds the manager."""
+    """Tell how a dropped separation gets on while it still holds the manager, and which files it has: when this process is
+    ended for it, nobody else knows of them any more."""
     while earlier and earlier[0].is_alive():
         earlier[0].join(timeout=_HEARTBEAT_SEC)
-        yield earlier[1].tick(held_up=True)
+        yield {**earlier[1].tick(held_up=True), "files": list(earlier[1].files)}
 
 
 def _heartbeats(thread: threading.Thread, relay: ProgressRelay) -> Iterator[dict[str, Any]]:
