@@ -121,7 +121,7 @@ def test_a_job_doesn_t_delete_what_another_container_is_downloading(tmp_path, mo
     assert (first.downloads, second.downloads) == (1, 0)
 
 
-@pytest.mark.parametrize("answer", [errno.ENOLCK, errno.EOPNOTSUPP, errno.EACCES])
+@pytest.mark.parametrize("answer", [errno.ENOLCK, errno.EOPNOTSUPP])
 def test_a_share_without_locks_still_gets_its_model(tmp_path, monkeypatch, caplog, answer):
     """The start goes on without the lock, and the log says what that means."""
 
@@ -131,6 +131,36 @@ def test_a_share_without_locks_still_gets_its_model(tmp_path, monkeypatch, caplo
     monkeypatch.setattr(download_lock.fcntl, "flock", refuse)
     assert _Container(tmp_path / "whisper").start().finish() is True
     assert "No file locks in the model folder" in caplog.text
+
+
+@pytest.mark.parametrize("refusal", [errno.EACCES, errno.EAGAIN], ids=["an SMB share", "a disk"])
+def test_a_lock_somebody_has_is_waited_for(tmp_path, monkeypatch, refusal):
+    """Linux answers EACCES on an SMB share. Taken for a share without locks, both downloaded, and the second deleted the first's."""
+    flock = fcntl.flock
+
+    def _flock(*args):
+        try:
+            flock(*args)
+        except BlockingIOError as exc:
+            raise OSError(refusal, os.strerror(refusal)) from exc
+
+    monkeypatch.setattr(download_lock.fcntl, "flock", _flock)
+    first, second = _Container(tmp_path / "whisper").start(), _Container(tmp_path / "whisper").start()
+    assert not second.halfway.is_set()
+    assert first.finish() is True and second.finish() is True
+    assert (first.downloads, second.downloads) == (1, 0)
+
+
+def test_a_share_that_refuses_every_lock_is_given_up(tmp_path, monkeypatch, caplog):
+    """That looks like a lock somebody has. The start goes on when nothing was written for a while."""
+
+    def _refuse(*_args):
+        raise PermissionError(errno.EACCES, "Permission denied")
+
+    monkeypatch.setattr(download_lock, "STALL_SEC", 0.2)
+    monkeypatch.setattr(download_lock.fcntl, "flock", _refuse)
+    assert _Container(tmp_path / "whisper").start().finish() is True
+    assert "Nothing was written for" in caplog.text
 
 
 def test_a_container_with_another_user_can_lock_too(tmp_path, monkeypatch):
