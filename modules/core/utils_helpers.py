@@ -374,7 +374,7 @@ def _execute_ffmpeg_with_watchdog(command, duration, ffmpeg_timeout, format_dura
     }
 
     def _on_line(line: str):
-        progress_state["no_space"] = progress_state.get("no_space") or "No space left" in line
+        progress_state["no_space"] = progress_state.get("no_space") or line.rstrip().endswith(process_exec.FULL)
         stop_on_read_error(line)
         _update_ffmpeg_progress_state(line, duration, format_duration, progress_state, yield_cb=yield_cb)
 
