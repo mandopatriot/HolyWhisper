@@ -564,10 +564,14 @@ def _generate_formatted_content(result: dict[str, Any], params: RequestParams, f
     )
 
 
+#: What a file name in a header may have. The web server refuses a header with a control character.
+_HEADER_CHARACTERS = "".join(char for char in map(chr, range(32, 127)) if char != '"')
+
+
 def _build_file_attachment_response(content: str, result: dict, params: dict, path: str, fmt: str) -> Response:
     subtitle_lang = result.get("language") or params.get("language") or "en"
     fname = readable(os.path.splitext(os.path.basename(path))[0])
-    ascii_filename = f"{fname}.{subtitle_lang}-ai.{fmt}".encode("ascii", "ignore").decode("ascii").replace('"', "")
+    ascii_filename = "".join(filter(_HEADER_CHARACTERS.__contains__, f"{fname}.{subtitle_lang}-ai.{fmt}"))
     if not ascii_filename.strip():
         ascii_filename = f"transcription.{subtitle_lang}-ai.{fmt}"
     quoted_filename = urllib.parse.quote(f"{fname}.{subtitle_lang}-ai.{fmt}")

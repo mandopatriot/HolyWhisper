@@ -96,6 +96,15 @@ def test_a_language_answer_with_such_a_number_arrives(web, film):
     assert web.get("/history", headers=PAGE).status_code == 200
 
 
+@pytest.mark.parametrize("name", ["a\nb.wav", "a\rb.wav", "a\x01b.wav", "a\x7fb.wav"])
+def test_a_control_character_in_a_name_costs_no_subtitle(film, name):
+    """The web server refuses such a header, with the film already transcribed."""
+    answer = film("/asr", name=name, output="srt")
+    assert answer.status_code == 200
+    assert answer.headers["content-disposition"].startswith('attachment; filename="ab.en-ai.srt"')
+    assert answer.headers["content-disposition"].isprintable()
+
+
 def test_plain_values_stay_what_they_are(web):
     """The dashboard shows a switch as a switch and a number as a number."""
     body = {"local_path": "/tv/film.mkv", "word_timestamps": True, "max_line_width": 42}
