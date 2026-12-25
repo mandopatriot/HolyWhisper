@@ -98,6 +98,12 @@ def tell_cpu_fallback(why: str, stage: str) -> None:
     progress_target().update_task_metadata(isolation="cpu", isolation_cpu_reason=why)
 
 
+def clear_cpu_fallback(stage: str) -> None:
+    """The separation starts again, and may get its card this time: only the try that finishes says where the voice came from."""
+    if stage == FILM_STAGE:
+        progress_target().update_task_metadata(isolation=None, isolation_cpu_reason=None)
+
+
 def give_up(audio_path, error, message: str) -> None:
     """A failed separation: logged with its traceback first, the job told it runs unseparated, then its frames released."""
     logger.error("%s: %s", message, error, exc_info=error)
