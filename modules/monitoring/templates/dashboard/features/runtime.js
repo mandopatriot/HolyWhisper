@@ -21,15 +21,36 @@ function _refreshAllowed(options) {
     return refreshEnabled || Boolean(options?.force);
 }
 
+// The timer waits for a refresh under way: on a slow line the next one overtook it each time, and nothing was ever drawn.
+// Ten megabytes can take minutes. One that takes longer than this has probably lost its line.
+const STALLED_REFRESH_MS = 300000;
+let refreshStartedAt = 0;
+
+function refreshOnTimer() {
+    if (Date.now() - refreshStartedAt > STALLED_REFRESH_MS) {
+        void updateStats();
+    }
+}
+
+// What a refresh under way brings is older than what the page shows now.
+function dropRunningRefresh() {
+    latestStatusRequestSeq += 1;
+    refreshStartedAt = 0;
+}
+
 async function updateStats(options) {
     if (!_refreshAllowed(options)) return;
     const requestSeq = ++latestStatusRequestSeq;
+    refreshStartedAt = Date.now();
     try {
         const data = await _loadStatusWithDetails(requestSeq);
         if (data) {
             _renderStatusData(data);
         }
     } catch (e) { console.error(e); }
+    if (requestSeq === latestStatusRequestSeq) {
+        refreshStartedAt = 0;
+    }
 }
 
 // /status carries no history or task details: those come from /history and /system/tasks/{id},

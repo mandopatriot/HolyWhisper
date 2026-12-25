@@ -90,7 +90,7 @@ function startRefreshInterval() {
         globalThis.refreshTimer = null;
     }
     if (refreshEnabled && typeof currentRefreshInterval !== 'undefined') {
-        globalThis.refreshTimer = setInterval(updateStats, currentRefreshInterval);
+        globalThis.refreshTimer = setInterval(refreshOnTimer, currentRefreshInterval);
     }
 }
 
@@ -102,6 +102,7 @@ function changeRefreshInterval(val) {
 
 function handleTelemetryPurgeSuccess() {
     alert('Telemetry history purged successfully.');
+    dropRunningRefresh();
     globalThis.rollingTelemetryBuffer = [];
     if (typeof globalThis.resetTelemetryChartsAndStats === 'function') {
         globalThis.resetTelemetryChartsAndStats();
@@ -202,6 +203,7 @@ async function clearTaskHistory() {
         });
         if (res.ok) {
             alert('Task history purged successfully.');
+            dropRunningRefresh();
             globalThis.fullTaskHistory = [];
             renderHistory();
         } else {

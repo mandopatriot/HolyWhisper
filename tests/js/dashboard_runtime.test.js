@@ -567,4 +567,54 @@ describe("runtime.js", () => {
       await expect(context.updateStats()).resolves.toBeUndefined();
     });
   });
+
+  describe("refreshOnTimer", () => {
+    const drawn = () => dom.window.document.getElementById("app-version").innerText;
+    const settle = () => new Promise((resolve) => { setTimeout(resolve, 0); });
+    let answers;
+
+    beforeEach(() => {
+      answers = [];
+      fetchMock.mockImplementation((url) => new Promise((resolve) => {
+        if (url === "/history") {
+          resolve({ ok: true, json: async () => [] });
+        } else {
+          answers.push((version) => resolve({ ok: true, json: async () => buildStatusData({ version }) }));
+        }
+      }));
+    });
+
+    it("waits for a refresh that takes longer than the interval, and goes on after it", async () => {
+      context.refreshOnTimer();
+      context.refreshOnTimer();
+      context.refreshOnTimer();
+      expect(answers).toHaveLength(1);
+      answers[0]("1.1");
+      await settle();
+      expect(drawn()).toBe("Version 1.1");
+      context.refreshOnTimer();
+      expect(answers).toHaveLength(2);
+    });
+
+    it("goes on after a failed refresh and doesn't wait for a lost one for ever", async () => {
+      fetchMock.mockRejectedValueOnce(new Error("down"));
+      context.refreshOnTimer();
+      await settle();
+      context.refreshOnTimer();
+      expect(answers).toHaveLength(1);
+      context.Date = { now: () => Date.now() + 301000 };
+      context.refreshOnTimer();
+      expect(answers).toHaveLength(2);
+    });
+
+    it("doesn't draw what was asked for before a purge", async () => {
+      context.refreshOnTimer();
+      context.dropRunningRefresh();
+      answers[0]("old");
+      await settle();
+      expect(drawn()).not.toBe("Version old");
+      context.refreshOnTimer();
+      expect(answers).toHaveLength(2);
+    });
+  });
 });

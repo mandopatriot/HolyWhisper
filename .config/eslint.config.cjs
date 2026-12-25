@@ -52,6 +52,8 @@ module.exports = [
         filterTasks: "readonly",
         filterHistory: "readonly",
         updateStats: "readonly",
+        refreshOnTimer: "readonly",
+        dropRunningRefresh: "readonly",
         changeChartWindow: "readonly",
         renderCharts: "readonly",
         createOrUpdateLineChart: "readonly",
