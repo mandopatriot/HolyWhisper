@@ -20,9 +20,12 @@ def _file(history_file: str) -> str:
 
 
 def add(history_file: str, job: dict[str, Any]) -> None:
-    """Write ``job`` to the end of the file in one piece, so that jobs ending at the same moment don't mix."""
+    """Write ``job`` to the end of the file in one piece, so that jobs ending at the same moment don't mix.
+
+    On a line of its own, also after one that a full disk cut off.
+    """
     with _LOCK, open(_file(history_file), "ab", buffering=0) as file:
-        file.write(json.dumps(job).encode() + b"\n")
+        file.write(b"\n" + json.dumps(job).encode() + b"\n")
 
 
 def read(history_file: str) -> list[dict[str, Any]]:
