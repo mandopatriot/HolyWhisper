@@ -18,7 +18,7 @@ from modules.api.support.local_path import normalize_bazarr_request_params
 from modules.api.support.translation_guard import checked_for_translation
 from modules.core import config_paths, config_short_first, languages, utils
 from modules.inference import scheduler
-from modules.inference.pipeline import language_detection, late_first_words, selective_isolation, speech_starts
+from modules.inference.pipeline import language_detection, selective_isolation, speech_starts
 from modules.inference.runtime import model_manager
 from modules.inference.runtime.concurrency import _check_preemption
 from modules.inference.scheduler import abandoned
@@ -553,7 +553,7 @@ def _log_task_start(task_type: str, params: RequestParams) -> None:
 def _generate_formatted_content(result: dict[str, Any], params: RequestParams, fmt: str) -> str:
     if fmt == "vtt":
         return utils.generate_vtt(
-            late_first_words.for_layout(result),
+            layout_words.with_corrected_starts(result, params, fmt),
             max_line_width=params.get("max_line_width"),
             max_line_count=params.get("max_line_count"),
             highlight_words=params.get("subtitle_highlight_words", False),
@@ -565,7 +565,7 @@ def _generate_formatted_content(result: dict[str, Any], params: RequestParams, f
     if fmt == "tsv":
         return utils.generate_tsv(result)
     return utils.generate_srt(
-        late_first_words.for_layout(result),
+        layout_words.with_corrected_starts(result, params, fmt),
         max_line_width=params.get("max_line_width"),
         max_line_count=params.get("max_line_count"),
         highlight_words=params.get("subtitle_highlight_words", False),
