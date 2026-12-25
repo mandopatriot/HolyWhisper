@@ -207,7 +207,16 @@ The version is baked into the images, so the version commit comes before the las
 
 If the tag's run says an image isn't published, wait for `main`'s run on that commit, then use "Re-run failed jobs". A newer push can cancel a `main` run that is still waiting for its turn. Re-run that one first. To build the missing images on the tag instead, untested, start a new run: `gh workflow run ci.yml --ref v2.1.0 -f build_missing=true`.
 
-No tag moves until every target has its image. If the "Publish & Release" job fails part-way, re-run it: it sets the same tags to the same digests. A re-run of an older release leaves `:intel`, `:latest` and the other tags a newer release has taken over. To take back a bad release, delete its Git tag and re-run that job in the previous release's run (GitHub allows it for 30 days).
+No tag moves until every target has its image. If the "Publish & Release" job fails part-way, re-run it: it sets the same tags to the same digests. A re-run of an older release leaves `:intel`, `:latest` and the other tags a newer release has taken over. The `main-<target>` tags follow the builds `main` makes itself: a commit that reaches `main` with images already published from a `release/*` branch leaves them where they were.
+
+To take back a bad release, delete its Git tag and re-run that job in the previous release's run (GitHub allows it for 30 days). This works when the previous release is 2.2.0 or newer. The job of a 2.1.x release moves no tags, so to go back from 2.2.0 point them at the last 2.1.x by hand, here at 2.1.1:
+
+```bash
+for target in cpu intel nvidia full nvidia-intel; do docker buildx imagetools create --prefer-index=false --tag "ghcr.io/mandopatriot/holywhisper:$target" "ghcr.io/mandopatriot/holywhisper:2.1.1-$target"; done
+docker buildx imagetools create --prefer-index=false --tag ghcr.io/mandopatriot/holywhisper:latest ghcr.io/mandopatriot/holywhisper:2.1.1-full
+```
+
+A `v2.1.x` tag pushed after 2.2.0 still runs the old workflow, which takes `:latest`, `:intel` and the other plain tags for itself. Afterwards re-run the "Publish & Release" job of the newest release.
 
 Do not rely on auto-generated GitHub release notes; curate the description before tagging.
 
