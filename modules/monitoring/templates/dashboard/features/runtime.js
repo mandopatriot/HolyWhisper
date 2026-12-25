@@ -143,15 +143,28 @@ function _rememberTaskDetail(taskId, detail) {
     }
 }
 
+// /status is small. When its answer got lost, the next refresh asks again after this and not after STALLED_REFRESH_MS.
+const STATUS_FETCH_TIMEOUT_MS = 30000;
+
 async function _fetchStatusData() {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), STATUS_FETCH_TIMEOUT_MS);
+    try {
+        return await _readStatusData(controller.signal);
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+async function _readStatusData(signal) {
     const refresh = latestStatusRequestSeq;
-    const response = await fetch('/status', { headers: getAuthHeaders() });
+    const response = await fetch('/status', { headers: getAuthHeaders(), signal });
     _noteKeyAnswerOf(refresh, 'API Key', response);
     if (!response.ok) {
         console.warn('Status fetch failed:', response.status, response.statusText);
         return null;
     }
-    return response.json();
+    return await response.json();
 }
 
 function _hasValidStatusData(data) {
