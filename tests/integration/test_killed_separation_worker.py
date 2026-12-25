@@ -225,6 +225,44 @@ def test_no_copy_of_the_film_stays_behind(separator, monkeypatch, tmp_path, kill
     assert (copies, list(temp.glob("*.wav"))) == ([1] * kills, [])
 
 
+@pytest.fixture(name="hang")
+def fixture_hang(separator, monkeypatch, tmp_path):
+    """The next separation hangs until its worker is ended, after 1.5 s. ``hang.temp`` is the folder with the films' copies."""
+    temp = tmp_path / "temp"
+    temp.mkdir()
+    monkeypatch.setenv("WHISPER_TEMP_DIR", str(temp))
+    monkeypatch.setenv(failing_separator.GIVE_UP_AFTER, "0.5")
+    monkeypatch.setattr(isolated, "_CALL_TIMEOUT_SEC", 1.5)
+    monkeypatch.setattr(worker_channel, "_ABANDON_DRAIN_TIMEOUT_SEC", 5.0)
+    film, ended = tmp_path / "film.wav", threading.Event()
+    film.write_bytes(b"RIFF")
+    separator.on_wait("separation", lambda pid: poll_until(lambda: pid not in _workers(), 60) and ended.set())
+    yield SimpleNamespace(film=str(film), copies=lambda: len(list(temp.glob("*.wav"))))
+    assert ended.wait(60)
+
+
+def test_a_hanging_separation_leaves_no_copy_of_the_film(separator, hang):
+    """The server ends that worker itself, and there's no second try that could clean up."""
+    with pytest.raises(worker_channel.WorkerTimeoutError):
+        separator.manager.preprocess_audio(hang.film, force=True)
+    assert hang.copies() == 0
+
+
+def test_nor_does_one_whose_client_left(separator, hang):
+    """Its worker lives on with the thread that hangs, until the next film needs it. That one is isolated by a new worker."""
+
+    def _leave():
+        if hang.copies():
+            raise stopping.JobAbandoned
+
+    with pytest.raises(stopping.JobAbandoned):
+        separator.manager.preprocess_audio(hang.film, force=True, yield_cb=_leave)
+    (worker,) = _workers()
+    assert hang.copies() == 1
+    path = separator.manager.preprocess_audio(hang.film, force=True)
+    assert (os.path.basename(path), hang.copies(), worker in _workers()) == ("stem_(Vocals).wav", 0, False)
+
+
 def test_the_film_itself_is_never_removed(tmp_path):
     """Whatever a killed worker told of: the second one and the decode still need the input."""
     film, copy = tmp_path / "film.wav", tmp_path / "copy.wav"

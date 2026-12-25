@@ -28,6 +28,8 @@ SETTING = "TEST_SEPARATION_FAILS"
 WAITING = "TEST_SEPARATION_WAITING"
 #: The providers onnxruntime has in the worker process, the unit's own first.
 PROVIDERS = "TEST_SEPARATION_PROVIDERS"
+#: How long the worker process waits for the thread of a dropped separation, in seconds.
+GIVE_UP_AFTER = "TEST_SEPARATION_GIVE_UP_AFTER"
 #: The steps that ran in this process, each with its provider.
 RAN = []
 
@@ -114,4 +116,6 @@ def worker_main(conn):
     """The real worker process with the stand-ins in it."""
     install(providers=os.environ.get(PROVIDERS, "CPUExecutionProvider").split())
     utils.prepare_for_uvr = _copy_for_uvr
+    if GIVE_UP_AFTER in os.environ:
+        setattr(preprocessing_worker, "_JOIN_SEC", float(os.environ[GIVE_UP_AFTER]))
     REAL_WORKER_MAIN(conn)
