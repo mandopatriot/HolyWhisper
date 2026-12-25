@@ -1,4 +1,4 @@
-"""Whether /asr asks the engine for word timings to lay subtitles out (SUBTITLE_LAYOUT_WORDS).
+"""Whether /asr asks the engine for word timings to lay subtitles out (SUBTITLE_LAYOUT_WORDS), and whose starts it corrects.
 
 Split out of the ASR route to keep it inside the project's module-length limit.
 """
@@ -6,6 +6,7 @@ Split out of the ASR route to keep it inside the project's module-length limit.
 from __future__ import annotations
 
 from modules.core import config, config_intel, config_subtitles, engine_registry, subtitles
+from modules.inference.pipeline import late_first_words
 
 
 def wanted(params: dict, output_format: str) -> bool:
@@ -13,6 +14,11 @@ def wanted(params: dict, output_format: str) -> bool:
     if not layout_words_on():
         return False
     return subtitles.server_lays_out(params, output_format)
+
+
+def with_corrected_starts(result: dict, params: dict, output_format: str) -> dict:
+    """``result`` for the writer. A client that sets the width itself or wants words highlighted gets the engine's own times."""
+    return late_first_words.for_layout(result) if subtitles.server_lays_out(params, output_format) else result
 
 
 def layout_words_on() -> bool:
