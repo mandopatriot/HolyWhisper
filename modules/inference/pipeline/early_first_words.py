@@ -6,8 +6,9 @@ starts right after such a cut can have its first word on the wrong side: "I" at 
 
 Two things tell such a word from one that was really said before the pause. It starts a sentence and has no mark after
 it, and the speech detector heard nobody where it stands, but somebody soon after the second word starts
-(``speech_starts``). With a comma ("Oh, ... sorry") the pause has to be longer, since "Sonya, ... what are you doing?" is
-a pause somebody makes. Text that came all lowercase has no marks at all, so a missing one says nothing and the word stays.
+(``speech_starts``). The detector hears a start late, so it's asked a little past the word's end as well. With a comma
+("Oh, ... sorry") the pause has to be longer, since "Sonya, ... what are you doing?" is a pause somebody makes. Text that
+came all lowercase has no marks at all, so a missing one says nothing and the word stays.
 
 The word goes right before the second one and keeps its length. The word times of a JSON answer stay faster-whisper's own.
 """
@@ -24,6 +25,8 @@ from modules.inference.pipeline.speech_starts import STEP_SEC
 _SILENCE_SEC, _COMMA_SILENCE_SEC = 2.0, 5.0
 #: Speech for more than this share of the word: somebody said it there. The end of the line before may reach into it.
 _HEARD_SHARE = 0.5
+#: The detector hears a start this long after the voice begins, so a word that was said can be heard this long after its end.
+_DETECTOR_LAG_SEC = 0.3
 #: Somebody has to be heard at most this long after the second word starts. Under music the detector is late with a start.
 _HEARD_WITHIN_SEC = 2.5
 #: These end with a period and go on.
@@ -53,7 +56,8 @@ def _left_behind(words: list[dict[str, Any]], voiced: Sequence[Sequence[int]]) -
     (start, end), second = span(words[0]), span(words[1])[0]
     if second - end < _silence_needed(str(words[0].get("word") or "").strip()):
         return False
-    return _heard(voiced, start, end) <= _HEARD_SHARE * (end - start) and _heard(voiced, second, second + _HEARD_WITHIN_SEC) > 0
+    said = _heard(voiced, start, end + _DETECTOR_LAG_SEC) > _HEARD_SHARE * (end - start)
+    return not said and _heard(voiced, second, second + _HEARD_WITHIN_SEC) > 0
 
 
 def _silence_needed(word: str) -> float:

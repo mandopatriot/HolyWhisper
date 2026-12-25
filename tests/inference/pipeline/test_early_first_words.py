@@ -4,6 +4,7 @@ import copy
 
 import pytest
 
+from modules.api.routes import asr
 from modules.core import config, config_subtitles, engine_registry, utils
 from modules.inference.pipeline import late_first_words, speech_starts
 from modules.inference.pipeline.speech_starts import STEP_SEC
@@ -114,7 +115,7 @@ def test_without_an_ear_for_the_whole_film_nothing_moves(seconds, voiced):
         ("What", 3.0, True),
         ("What", 1.9, False),
         ("Mr.", 3.0, True),
-        ("Sonya,", 3.0, False),
+        ("Sonya,", 4.5, False),
         ("Oh,", 5.5, True),
         ("Stop!", 5.5, False),
         ("yeah", 5.5, False),
@@ -130,14 +131,42 @@ def test_the_mark_after_the_word_decides_how_long_the_pause_must_be(first, pause
 
 
 @pytest.mark.parametrize(
-    "voiced",
-    [[(8.0, 9.2), (10.0, 10.2), (13.4, 14.0)], [(8.0, 9.2), (17.0, 18.0)]],
-    ids=["somebody says the word", "nobody says the second word"],
+    ("voiced", "moves"),
+    [
+        ([(10.0, 10.2), (13.4, 14.0)], False),
+        ([(10.0, 10.06), (13.4, 14.0)], True),
+        ([(10.2, 10.6), (13.4, 14.0)], False),
+        ([(10.55, 11.0), (13.4, 14.0)], True),
+        ([(15.5, 16.0)], True),
+        ([(15.9, 16.5)], False),
+    ],
+    ids=[
+        "somebody says the word",
+        "the end of another sound reaches into 30% of it",
+        "the detector hears the word late",
+        "somebody speaks only after it",
+        "the second word is heard 2.3 s late",
+        "nobody says the second word",
+    ],
 )
-def test_the_detector_has_to_agree(voiced):
-    """Heard at both places or at neither, the word stays."""
-    _heard(voiced)
-    assert late_first_words.for_layout(_answer(BEFORE, EARLY))["segments"][1]["start"] == 10.0
+def test_the_detector_has_to_agree(voiced, moves):
+    """The word stands from 10.0 to 10.2 s and the second one starts at 13.2 s. Heard at both places or at neither, the word stays."""
+    _heard([(8.0, 9.2), *voiced])
+    start = late_first_words.for_layout(_answer(BEFORE, EARLY))["segments"][1]["start"]
+    assert start == pytest.approx(13.0 if moves else 10.0)
+
+
+@pytest.mark.parametrize("fmt", ["srt", "vtt"])
+@pytest.mark.parametrize("own", [{"max_line_width": 42}, {"subtitle_highlight_words": True}], ids=["own width", "highlighted words"])
+def test_a_client_with_its_own_layout_gets_the_engines_times(monkeypatch, own, fmt):
+    """The same text with the setting on and off."""
+    texts = []
+    for on in (True, False):
+        monkeypatch.setattr(config_subtitles, "SUBTITLE_REPAIR_EARLY_STARTS", on)
+        _heard()
+        params = {"output_format": fmt, "word_timestamps": True, **own}
+        texts.append(asr.build_response({**_answer(BEFORE, ALONE), "language": "en"}, params, {}, "/films/film.mkv", 0.0).body)
+    assert texts[0] == texts[1]
 
 
 def test_the_word_does_not_go_into_the_line_before():

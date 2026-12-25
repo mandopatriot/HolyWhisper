@@ -341,6 +341,7 @@ graph TD
 │   │   │   ├── speech_check.py
 │   │   │   ├── speech_starts.py # When speech starts again, for the subtitle layout
 │   │   │   ├── late_first_words.py # Lines that faster-whisper's rule for the word after a pause starts late
+│   │   │   ├── early_first_words.py # A first word that faster-whisper left before a long pause
 │   │   │   ├── intel_first_words.py # INTEL-WHISPER's lines that start after their first word was said
 │   │   │   ├── sung_lines.py    # SUNG_LINES: flags sung segments, drops background songs on isolated requests
 │   │   │   ├── sung_rule.py     # The rule: sung by tagger ratio, runs matched to the file's dialogue speakers
