@@ -57,6 +57,16 @@ def test_the_relay_coalesces_updates_and_empties_on_take():
     assert relay.take() is None
 
 
+def test_progress_counts_as_getting_further(monkeypatch):
+    """A separation that reports progress isn't a hanging one, whatever its model's bar does. Metadata alone isn't progress."""
+    now = iter([0.0, 100.0, 130.0, 140.0])
+    monkeypatch.setattr(preprocessing_worker.time, "monotonic", lambda: next(now))
+    relay = preprocessing_worker.ProgressRelay()
+    relay.update_task_progress(None, "Joining")
+    relay.update_task_metadata(current_position=1.0)
+    assert (relay.tick()["idle"], relay.tick()["idle"]) == (30.0, 40.0)
+
+
 def test_in_process_separation_still_reports_to_the_scheduler():
     """Without the worker's relay on the thread, progress goes to the scheduler as before."""
     assert helpers.progress_target() is scheduler
