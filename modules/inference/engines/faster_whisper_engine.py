@@ -286,7 +286,11 @@ class FasterWhisperEngine(BaseASREngine):
         reads ``waveform.dtype``. So a path reached it as a str and raised
         "'str' object has no attribute 'dtype'" -- an HTTP 500 from every gap-fill, but only
         with ASR_ISOLATE_ENGINES=0, which is why the isolated default never showed it.
+
+        An English-only model, such as small.en, can't be asked: CTranslate2 raises an error each time.
         """
+        if not self.model.model.is_multilingual:
+            return "en", 1.0, [("en", 1.0)]
         if isinstance(audio, str):
             # Resolved here rather than at module scope: vad reaches for faster-whisper's
             # audio helpers and raises when they are absent, which would make an optional
