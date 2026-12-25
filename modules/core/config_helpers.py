@@ -289,7 +289,7 @@ def _detect_intel_hardware(
         intel_gpu.set_unusable("NPU", npu_count <= 0 and intel_gpu.has_npu_node(max_npu))
     except (ImportError, AttributeError, ValueError, TypeError, RuntimeError, OSError) as e:
         logger.debug("Intel accelerator detection skipped: %s", e)
-        max_npu = 0 if isinstance(e, ModuleNotFoundError) else max_npu  # without OpenVINO nothing runs on an NPU
+        max_npu = intel_gpu.no_npu(max_npu) if isinstance(e, ModuleNotFoundError) else max_npu
         _append_intel_node_fallbacks(max_gpu, max_npu, hardware_units, state=state, is_explicit_prep=is_explicit_prep)
 
 
