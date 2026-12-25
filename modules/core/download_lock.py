@@ -22,6 +22,8 @@ except ImportError:  # Windows has no flock: there each model folder serves one 
 logger = logging.getLogger(__name__)
 
 POLL_SEC = 2.0
+#: A direct download goes into a file of this name beside the model first.
+PART_PREFIX = "model_dl_"
 #: A lock is passed over when its download has written nothing for this long: a share can keep one whose machine is gone, and an
 #: SMB share that refuses every lock looks the same. There, each model that has to be downloaded starts this much later.
 #: huggingface_hub and its Xet client give a dead connection up after a few minutes, so a download that lives writes sooner.
@@ -95,9 +97,13 @@ def _is_free(descriptor: int) -> bool:
 
 
 def _written(path: Path) -> set:
-    """What the download has written so far: each file with its size and time. Empty when one went away meanwhile."""
-    folder = path if path.is_dir() else path.parent
+    """What the download has written so far: each file with its size and time. Empty when one went away meanwhile.
+
+    A model of one file is that file and those a direct download fills first. The folder around it holds other models too,
+    and whatever is written there would keep a stale lock alive.
+    """
     try:
-        return {(file, file.stat().st_size, file.stat().st_mtime_ns) for file in folder.rglob("*")}
+        files = path.rglob("*") if path.is_dir() else filter(Path.exists, [path, *path.parent.glob(f"{PART_PREFIX}*")])
+        return {(file, file.stat().st_size, file.stat().st_mtime_ns) for file in files}
     except OSError:
         return set()

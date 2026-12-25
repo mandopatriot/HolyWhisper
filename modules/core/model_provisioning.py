@@ -163,7 +163,7 @@ def _stream_to_file(url, target_file, expected_sha256, timeout=120):
     os.makedirs(target_dir, exist_ok=True)
     with requests.get(url, stream=True, timeout=timeout) as resp:
         resp.raise_for_status()
-        temp_fd, temp_path = tempfile.mkstemp(dir=target_dir, prefix="model_dl_")
+        temp_fd, temp_path = tempfile.mkstemp(dir=target_dir, prefix=download_lock.PART_PREFIX)
         digest = hashlib.sha256()
         try:
             with os.fdopen(temp_fd, "wb") as handle:

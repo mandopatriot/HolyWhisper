@@ -163,6 +163,45 @@ def test_a_share_that_refuses_every_lock_is_given_up(tmp_path, monkeypatch, capl
     assert "Nothing was written for" in caplog.text
 
 
+def test_other_downloads_keep_no_stale_lock_alive(tmp_path, monkeypatch):
+    """The machine went away before its model had a folder. A third container goes on writing beside it."""
+    monkeypatch.setattr(download_lock, "STALL_SEC", 0.3)
+    over = threading.Event()
+
+    def _write():
+        while not over.wait(0.02):
+            with open(tmp_path / "another model", "ab") as file:
+                file.write(b"x")
+
+    writer = threading.Thread(target=_write)
+    writer.start()
+    try:
+        with download_lock.held(tmp_path / "whisper"):
+            assert _Container(tmp_path / "whisper").start().halfway.wait(5)
+    finally:
+        over.set()
+        writer.join()
+
+
+def test_the_file_a_direct_download_fills_counts_as_written(tmp_path, monkeypatch):
+    """A model of one file has no folder, and it gets its own name at the end."""
+    monkeypatch.setattr(download_lock, "STALL_SEC", 1.5)
+    waiting = threading.Event()
+
+    def _second():
+        with download_lock.held(tmp_path / "model.onnx"):
+            waiting.set()
+
+    second = threading.Thread(target=_second, daemon=True)
+    with download_lock.held(tmp_path / "model.onnx"):
+        second.start()
+        for size in range(10):
+            (tmp_path / f"{download_lock.PART_PREFIX}abc").write_bytes(b"x" * size)
+            assert not waiting.wait(0.2)
+    second.join(5)
+    assert waiting.is_set()
+
+
 def test_a_container_with_another_user_can_lock_too(tmp_path, monkeypatch):
     """It may only read the first one's file. That has to be enough, for taking the lock and for keeping others out."""
     lock, opened, read = tmp_path / ".whisper.lock", os.open, []
