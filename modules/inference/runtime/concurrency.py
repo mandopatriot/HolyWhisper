@@ -366,21 +366,24 @@ def _initialize_unit_model_and_preprocessor(unit: dict):
 
 
 def _cleanup_unit_after_task(unit: dict, borrowed: bool):
-    try:
-        in_line = getattr(utils.THREAD_CONTEXT, "takes_unit_again", False)
-        scheduler.update_task_metadata(unit_id=None, status="initializing" if in_line else "post-processing")
-    except (KeyError, RuntimeError, ValueError, TypeError, AttributeError):
-        logger.exception("[Engine] Failed to update post-processing metadata during cleanup.")
-
+    # One hold for both steps. A film that saw the first without the second went on while its unit was still lent out.
     with scheduler.STATE.cond:
-        if borrowed:
-            # Return unit to preemptible pool so the original task can take it back
+        _leave_unit()
+        if borrowed:  # the original task can take it back
             scheduler.mark_unit_preemptible(unit["id"])
             logger.info("[Engine] Priority task finished with borrowed unit %s", unit["id"])
         else:
             unit_choice.give_back(scheduler.STATE.hw_pool, unit)
             scheduler.STATE.model_lock.release()
         scheduler.STATE.cond.notify_all()
+
+
+def _leave_unit():
+    try:
+        in_line = getattr(utils.THREAD_CONTEXT, "takes_unit_again", False)
+        scheduler.update_task_metadata(unit_id=None, status="initializing" if in_line else "post-processing")
+    except (KeyError, RuntimeError, ValueError, TypeError, AttributeError):
+        logger.exception("[Engine] Failed to update post-processing metadata during cleanup.")
 
 
 def _get_current_task_info():
