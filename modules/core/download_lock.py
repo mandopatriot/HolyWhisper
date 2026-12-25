@@ -22,7 +22,8 @@ except ImportError:  # Windows has no flock: there each model folder serves one 
 logger = logging.getLogger(__name__)
 
 POLL_SEC = 2.0
-#: A lock is passed over when its download has written nothing for this long: a share can keep one whose machine is gone.
+#: A lock is passed over when its download has written nothing for this long: a share can keep one whose machine is gone, and an
+#: SMB share that refuses every lock looks the same. There, each model that has to be downloaded starts this much later.
 #: huggingface_hub and its Xet client give a dead connection up after a few minutes, so a download that lives writes sooner.
 STALL_SEC = 900.0
 
@@ -86,7 +87,7 @@ def _is_free(descriptor: int) -> bool:
     """Take the lock if nobody has it. True also where locks don't work, as nobody can be waited for there."""
     try:
         fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
+    except (BlockingIOError, PermissionError):  # Linux answers EACCES for a lock somebody has on an SMB share
         return False
     except OSError as exc:
         logger.warning("[Integrity] No file locks in the model folder (%s). Only one container at a time should download into it.", exc)
