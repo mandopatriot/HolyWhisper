@@ -84,3 +84,11 @@ def test_a_long_header_leaves_a_short_line(ask, monkeypatch, path, header):
     ask("GET", path, {header: "B" * 60_000})
     lines = ask.log().splitlines()
     assert lines and max(map(len, lines)) < 1000
+
+
+@pytest.mark.parametrize("address", [f"/{'B' * 50_000}", f"/help?language={'B' * 50_000}"], ids=["path", "language"])
+def test_a_long_address_leaves_a_short_line(ask, address):
+    """The server takes one of up to 64 KB."""
+    ask("GET", address)
+    lines = ask.log().splitlines()
+    assert lines and max(map(len, lines)) < 1200

@@ -116,7 +116,7 @@ if __name__ != "__mp_main__":
         content_length = request.headers.get("content-length", "0")
         body_log = f" | Body: {content_length} bytes" if content_length != "0" else ""
         query_str = sanitize_query_params(request.query_params)
-        params_log = f" | Params: {query_str}" if query_str else ""
+        params_log = f" | Params: {request_utils.shown(query_str)}" if query_str else ""
         content_type = request_utils.shown(request.headers.get("content-type", ""))
         ct_log = f" | Content-Type: {content_type}" if content_type else ""
         return body_log, params_log, ct_log
@@ -132,7 +132,8 @@ if __name__ != "__mp_main__":
         body_log, params_log, ct_log = _optional_request_log_suffixes(request)
 
         log_func = logger.debug if request.url.path in ("/status", "/health", "/") else logger.info
-        log_func(">>> %s %s [Source: %s]%s%s%s", request.method, request.url.path, _client(request), body_log, params_log, ct_log)
+        path = request_utils.shown(request.url.path)
+        log_func(">>> %s %s [Source: %s]%s%s%s", request.method, path, _client(request), body_log, params_log, ct_log)
         return log_func
 
     @functools.lru_cache(maxsize=256)
@@ -147,12 +148,12 @@ if __name__ != "__mp_main__":
         log_func(
             "<<< %s %s [%d] | Latency: %s",
             request.method,
-            request.url.path,
+            request_utils.shown(request.url.path),
             status_code,
             utils.format_duration(duration),
         )
         if log_func == logger.debug and status_code in (401, 403):
-            _log_refused_poll(_client(request), request.url.path, status_code)
+            _log_refused_poll(_client(request), request_utils.shown(request.url.path), status_code)
 
     def _configure_cors(fastapi_app: FastAPI) -> None:
         """Add the CORS middleware only when origins are explicitly configured."""
