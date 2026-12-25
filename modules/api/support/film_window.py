@@ -28,7 +28,7 @@ import anyio
 from fastapi import Response
 from fastapi.responses import JSONResponse
 
-from modules.api.support import path_window, request_utils, source_resolution, temp_space
+from modules.api.support import path_window, request_utils, source_resolution
 from modules.api.support.client_errors import ClientError
 from modules.api.support.local_path import Way, approved_folder, ask_folder
 from modules.api.support.path_window import PathWindow
@@ -41,11 +41,11 @@ logger = logging.getLogger(__name__)
 _PATIENCE_SEC = 30.0
 #: Cuts at the same moment.
 _AT_ONCE = anyio.CapacityLimiter(4)
-#: How ffmpeg's line ends when the disk or the quota is full.
-_FULL = (os.strerror(errno.ENOSPC), os.strerror(errno.EDQUOT))
 #: Each approved folder has threads of its own, so cuts stuck in one that hangs take none from the others.
 _THREADS: dict[str, ThreadPoolExecutor] = collections.defaultdict(lambda: ThreadPoolExecutor(4, "film-window"))
 
+#: How ffmpeg's line ends when the disk or the quota is full.
+_FULL = (os.strerror(errno.ENOSPC), os.strerror(errno.EDQUOT))
 #: What the folder is to blame for: a read error, or a cut that got on but took far too long, as from a slow cloud drive.
 _FOLDER_FAILS = (utils_helpers.SourceReadError, process_exec.CommandTimeoutError)
 
@@ -162,7 +162,6 @@ def _result(job: Future, read: _Read) -> WindowCut:
 
 async def _find(read: _Read, path: str) -> str:
     """The film's real path, from the folder check of all path requests."""
-    _refuse_if_hanging(read.folder)
     try:
         film = await ask_folder(_resolve, path, None, read)
     except utils_helpers.SourceReadError as exc:
@@ -232,7 +231,20 @@ def _look(film: str) -> tuple[int, int]:
 
 
 def _to_wav(arguments: list[str], seconds: float, read: _Read) -> str:
-    """ffmpeg's WAV of that length. A failure leaves no file."""
+    """The WAV in the temp folder, or on persistent storage when that is full, as for a whole film."""
+    # Room for eight channels, the most a film's track has.
+    folder = config.get_temp_dir(required_bytes=int(seconds * 48000 * 2 * 8))
+    try:
+        return _cut_into(folder, arguments, seconds, read)
+    except utils_helpers.NoTempSpaceError:
+        if folder == config.PERSISTENT_TEMP_DIR:
+            raise
+    logger.warning("[Window] The temp folder ran out of space; cutting again on persistent storage (disk fallback).")
+    return _cut_into(config.PERSISTENT_TEMP_DIR, arguments, seconds, read)
+
+
+def _cut_into(folder: str, arguments: list[str], seconds: float, read: _Read) -> str:
+    """ffmpeg's WAV of that length in ``folder``. A failure leaves no file."""
     threads, places, full = str(config.FFMPEG_THREADS), set(), []
     command = ["ffmpeg", "-y", "-loglevel", "error", "-progress", "pipe:1", "-threads", threads, "-filter_threads", threads]
     command += ["-err_detect", "ignore_err", "-fflags", "+genpts+discardcorrupt", *arguments, "-c:a", "pcm_s16le", "-t", f"{seconds:.3f}"]
@@ -245,8 +257,6 @@ def _to_wav(arguments: list[str], seconds: float, read: _Read) -> str:
             places.add(line)
             read.beat()
 
-    # Room for eight channels, the most a film's track has.
-    folder = config.get_temp_dir(required_bytes=int(seconds * 48000 * 2 * 8))
     with tempfile.NamedTemporaryFile(suffix=".wav", delete=False, dir=folder) as file:
         wav = utils.track_file(file.name)
     try:
@@ -258,7 +268,7 @@ def _to_wav(arguments: list[str], seconds: float, read: _Read) -> str:
         if isinstance(exc, _FOLDER_FAILS):  # the rest of the window would be silence
             raise _unreadable("folder_not_answering") from exc
         if full:  # a later try can work, so the film isn't blamed
-            raise temp_space.refusal() from exc
+            raise utils_helpers.NoTempSpaceError(full[0]) from exc
         raise ClientError("FFmpeg conversion failed - invalid media format") from exc
 
 

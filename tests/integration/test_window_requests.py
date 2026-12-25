@@ -554,6 +554,25 @@ def test_a_read_error_before_the_cut_is_the_folders(server, media, monkeypatch, 
     assert (answer.status_code, answer.json()) == (404, NOT_ANSWERING)
 
 
+def test_a_full_ram_folder_sends_the_cut_to_the_disk(server, media, monkeypatch, tmp_path):
+    """As for a whole film. The half file doesn't stay in memory."""
+    disk, run_stream, folders = tmp_path / "persistent", process_exec.run_stream, []
+    disk.mkdir()
+
+    def _run(command, timeout, on_line):
+        folders.append(os.path.dirname(command[-1]))
+        if folders[-1] == str(server.temp):
+            on_line(f"[out#0/wav @ 0x5dc2] Error writing trailer: {os.strerror(errno.ENOSPC)}\n")
+            raise process_exec.CommandExecutionError(command, 228)
+        return run_stream(command, timeout, on_line)
+
+    monkeypatch.setattr(config, "PERSISTENT_TEMP_DIR", str(disk))
+    monkeypatch.setattr(process_exec, "run_stream", _run)
+    assert server.ask(media / "Film é.mkv", **WINDOW).status_code == 200
+    assert folders[:2] == [str(server.temp), str(disk)]  # the job's own conversion comes after them
+    assert not [*server.temp.iterdir(), *disk.iterdir()]
+
+
 @pytest.mark.parametrize("route", ["/asr", "/detect-language"])
 def test_a_full_temp_folder_is_not_the_films_fault(server, media, monkeypatch, route):
     """ffmpeg writes to a device that is always full. A 400 would tell the client to give the film up."""
