@@ -227,7 +227,7 @@ def test_engine_resource_language_detection_fallbacks():
 
     first = model_manager.run_language_detection_core(model, audio, skip_vad=True)
     model.detect_language.side_effect = Exception("Detect Fail")
-    model.transcribe.return_value = ([], mock.MagicMock(language="en", language_probability=0.8, all_language_probs=[]))
+    model.transcribe.return_value = (["one segment"], mock.MagicMock(language="en", language_probability=0.8, all_language_probs=[]))
     second = model_manager.run_language_detection_core(model, audio, skip_vad=True)
 
     assert (first["language"], second["language"]) == ("en", "en")
