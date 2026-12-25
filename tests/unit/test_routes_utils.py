@@ -442,6 +442,12 @@ def test_extract_ext_drops_a_playlist_extension():
     assert extract_ext("audio", "/mnt/media/list.m3u8") == ".tmp"
 
 
+@pytest.mark.parametrize("name", ["list.m3u8?", "list.m3u#", "a. ts", "a.m\u00b2v"])
+def test_extract_ext_takes_letters_and_digits_only(name):
+    """No media file ends in anything else."""
+    assert routes_utils.extract_ext(name, None) == ".tmp"
+
+
 def test_handle_upload_keeps_the_file_name_out_of_info_logs(caplog: pytest.LogCaptureFixture) -> None:
     """A file name with spaces appears at DEBUG only, never in INFO lines."""
     upload = mock.MagicMock()
