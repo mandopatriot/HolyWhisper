@@ -59,6 +59,18 @@ def test_a_film_behind_a_dropped_one_that_hangs_gets_a_new_worker(channel, monke
     assert channel.call("pid") != pid
 
 
+def test_the_wait_behind_a_slow_dropped_film_is_not_the_next_ones(channel, monkeypatch):
+    """The dropped one's piece goes on for longer than the limit and gets on. The film behind it then has its own 1.5 s."""
+    monkeypatch.setattr(worker_channel, "_ABANDON_DRAIN_TIMEOUT_SEC", 10.0)
+    prep, pid = isolated.IsolatedPreprocessor(UNIT), channel.call("pid")
+    channel.call("configure", chunks=10, delay=0.4)
+    channel.call("one_long_piece", give_up_after=0.2)
+    _drop_a_film(prep)
+    channel.call("configure", chunks=1, delay=0.5)
+    assert prep.preprocess_audio("/tmp/two.wav") == "/tmp/two.wav.vocals.wav"
+    assert channel.call("pid") == pid
+
+
 def test_a_worker_too_busy_to_load_is_replaced(channel, monkeypatch):
     """It still waits for a dropped film's thread. That says nothing about the next film, so it gets its second try."""
     call, answers = channel.call, [worker_channel.WorkerTimeoutError("no answer")]

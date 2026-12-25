@@ -53,6 +53,8 @@ _MANAGERS: dict[str, Any] = {}
 
 #: unit_id -> the thread and relay of a dropped separation that was still at work. It holds the manager's lock until its piece is done.
 _LEFT_BEHIND: dict[str, tuple[threading.Thread, "ProgressRelay"]] = {}
+#: How long the worker waits for a dropped separation's thread.
+_JOIN_SEC = 30.0
 
 #: How often the separation generator yields while work is in flight. Small enough that a
 #: cancel is acted on promptly, large enough not to spam the pipe during a long job.
@@ -222,6 +224,7 @@ def _separate(
 
     thread = threading.Thread(target=_run, name="uvr-separate", daemon=True)
     yield from _held_up(_LEFT_BEHIND.get(handle))
+    relay.beat()  # the wait for the earlier one isn't this one's
     thread.start()
     try:
         yield from _heartbeats(thread, relay)
@@ -234,7 +237,7 @@ def _separate(
         yield result
     finally:
         abort.set()
-        thread.join(timeout=30)
+        thread.join(timeout=_JOIN_SEC)
         if thread.is_alive():
             _LEFT_BEHIND[handle] = (thread, relay)
         _remove_unclaimed(outcome, audio_path)

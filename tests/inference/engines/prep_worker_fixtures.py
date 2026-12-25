@@ -36,6 +36,12 @@ def _hang_next() -> None:
     _HANG["next"] = True
 
 
+def _one_long_piece(give_up_after: float) -> None:
+    """The next manager asks for a cancel only at its end, and the worker waits ``give_up_after`` for a cancelled thread."""
+    _CONFIG["long_piece"] = True
+    prep_worker._JOIN_SEC = give_up_after
+
+
 class _FakeManager:
     """Stands in for PreprocessingManager, honouring yield_cb like the real one."""
 
@@ -49,6 +55,7 @@ class _FakeManager:
         #: without this the parent can only see that its own wait ended.
         self.chunks_done = 0
         self.lock = threading.Lock()
+        self.long_piece = _CONFIG.pop("long_piece", False)
 
     def preprocess_audio(self, audio_path, force=False, yield_cb=None, stage="Vocal Separation"):
         with self.lock:  # as the real manager holds its own during a separation
@@ -58,7 +65,7 @@ class _FakeManager:
                 time.sleep(self.delay)
                 mdx_batching._got_on()
                 self.chunks_done += 1
-                if yield_cb:
+                if yield_cb and not self.long_piece:
                     yield_cb()  # chunk boundary -- this is where preemption lands
         return audio_path + ".vocals.wav"
 
@@ -109,6 +116,7 @@ def worker_main(conn):
             "progress": _progress,
             "configure": _configure,
             "hang_next": _hang_next,
+            "one_long_piece": _one_long_piece,
             "pid": os.getpid,
         },
         stream_handlers={"separate": prep_worker._separate},
