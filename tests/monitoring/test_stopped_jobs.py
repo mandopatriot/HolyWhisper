@@ -124,6 +124,16 @@ def test_a_line_that_broke_off_costs_only_its_own_job(history, monkeypatch):
     assert _shown() == ["whole", "old-0", "old-1", "old-2"]
 
 
+def test_a_full_disk_that_cuts_a_line_off_costs_only_its_own_job(history, monkeypatch):
+    """The next job isn't written to the end of that line."""
+    stopping.REQUESTED.set()
+    with open(f"{history}.stopped", "wb") as file:
+        file.write(b'{"task_id": "bro')
+    history_manager.log_completed_task(_job("whole"))
+    _restart(monkeypatch)
+    assert _shown() == ["whole", "old-0", "old-1", "old-2"]
+
+
 def test_clearing_the_history_clears_these_jobs_too(history, monkeypatch):
     """Otherwise they'd be back with the next start."""
     stopping.REQUESTED.set()
