@@ -267,7 +267,7 @@ class PreprocessingManager:
     """Orchestrates audio cleaning models (UVR/MDX-NET) for a specific hardware unit."""
 
     _loaded_elsewhere = False  # the model didn't load on the unit's own device, so another one has it for this job
-    _loads_elsewhere = 0  # how many times in a row
+    _films_elsewhere = 0  # how many in a row another device had
 
     def unload_model(self):
         """Release the ONNX session and clear RAM."""
@@ -414,7 +414,6 @@ class PreprocessingManager:
                 self._load_separator_model_default(separator)
             mdx_batching.finish_load(getattr(separator, "model_instance", None), seen_before)
             self._loaded_elsewhere |= getattr(separator, "onnx_execution_provider", None) != own_provider
-            self._loads_elsewhere = self._loads_elsewhere + 1 if self._loaded_elsewhere else 0
         except Exception:
             self.separator = None
             raise
@@ -520,7 +519,8 @@ class PreprocessingManager:
         except (AttributeError, ImportError, MemoryError, OSError, RuntimeError, TypeError, ValueError) as e:
             return self._handle_preprocess_error(audio_path, yield_cb, e, stage=stage)
         finally:
-            if self._loads_elsewhere == 1:  # one full moment isn't for ever, but a second failure in a row may be
+            self._films_elsewhere = (self._films_elsewhere + 1) * self._loaded_elsewhere
+            if self._films_elsewhere % 10 == 1:  # the unit's own device is tried for the film after the first, then every tenth
                 self.unload_model()
 
     def _handle_preprocess_error(self, audio_path, yield_cb, error: Exception, stage=_DEFAULT_STAGE):

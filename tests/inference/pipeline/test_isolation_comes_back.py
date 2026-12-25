@@ -81,6 +81,17 @@ def test_a_device_that_never_loads_the_model_is_not_tried_for_every_film(unit):
     assert unit.loads == ["GPU", "NPU", "GPU", "NPU"]
 
 
+def test_every_tenth_film_tries_the_device_again(unit):
+    """A long queue doesn't go on elsewhere for hours when the device was only full for a while. Then all is as before."""
+    for _ in range(12):
+        unit.film()
+    assert unit.loads == ["GPU", "NPU"] * 3  # the films 1, 2 and 12
+    unit.broken = set()
+    for _ in range(11):
+        unit.film()
+    assert unit.loads == ["GPU", "NPU"] * 3 + ["GPU"]  # film 22, and kept from there
+
+
 def test_a_load_that_works_again_sets_the_count_back(unit):
     """After a pause without work the unit's own device is tried again."""
     unit.film()
