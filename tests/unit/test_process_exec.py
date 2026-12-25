@@ -85,7 +85,7 @@ def test_terminate_process_graceful_path():
 
 def test_terminate_process_kills_after_timeout():
     """Terminate helper should kill process if graceful wait times out."""
-    proc = SimpleNamespace(returncode=None, terminate=mock.Mock(), kill=mock.Mock())
+    proc = SimpleNamespace(pid=1, returncode=None, terminate=mock.Mock(), kill=mock.Mock())
 
     async def _wait():
         proc.returncode = -9
@@ -102,6 +102,15 @@ def test_terminate_process_kills_after_timeout():
 
     proc.terminate.assert_called_once_with()
     proc.kill.assert_called_once_with()
+
+
+def test_a_killed_process_that_does_not_end_is_left_alone(monkeypatch, caplog):
+    """It reads from a mount that hangs. The job got its error, and goes on."""
+    monkeypatch.setattr(process_exec, "_KILLED_WAIT_SEC", 0.05)
+    proc = SimpleNamespace(returncode=None, pid=4711, terminate=mock.Mock(), kill=mock.Mock(), wait=lambda: asyncio.sleep(60))
+    asyncio.run(getattr(process_exec, "_terminate_process")(proc))
+    proc.kill.assert_called_once_with()
+    assert "4711 was killed but hasn't ended" in caplog.text
 
 
 def test_run_capture_raises_when_check_enabled_and_nonzero_returncode():
