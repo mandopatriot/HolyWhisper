@@ -1,5 +1,7 @@
 """Layout of scripts written without spaces (modules/core/unspaced_text.py)."""
 
+import unicodedata
+
 import pytest
 
 from modules.core import config_subtitles, config_sung, subtitle_layout, subtitles, unspaced_text
@@ -115,6 +117,16 @@ def test_words_that_do_not_spell_the_text_are_not_used(words):
 def test_nothing_is_parted_that_belongs_together(text, tokens):
     """Closing marks and small kana don't start a token, opening ones don't end one, names and numbers stay whole."""
     assert unspaced_text.split(text, 42)[0] == tokens
+
+
+@pytest.mark.parametrize("text", ["昨日はがんばったけどだめだったのでまたがんばります", "㊙\ufe0f葛\U000e0100城市㊙\ufe0f葛\U000e0100城市"])
+def test_a_mark_that_belongs_to_the_character_before_never_starts_a_line(text):
+    """A voice mark written apart from its kana, and a selector of a character's form."""
+    apart = unicodedata.normalize("NFD", text)
+    tokens, _ = unspaced_text.split(apart, 10)
+    assert len(tokens) > 3
+    assert "".join(tokens) == apart
+    assert not any(unicodedata.combining(token[0]) or unicodedata.name(token[0]).startswith("VARIATION") for token in tokens)
 
 
 @pytest.mark.parametrize(

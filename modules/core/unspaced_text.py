@@ -23,10 +23,12 @@ _MARKS = "".join(
 
 #: A music note stays with the text before it, and one that opens the text with what follows.
 _NOTES = "♪♫♬"
-#: Never first on a line: closing punctuation, small kana and "ん", vowel signs and tone marks.
+#: Never first on a line: closing punctuation, small kana and "ん", vowel signs and tone marks, Japanese voice marks written
+#: apart from their kana, and the selectors that pick a character's form.
 _NOT_FIRST = (
     "、。，．・：；？！゛゜ヽヾゝゞ々ー〜～」』】〕〉》〗〙）］｝｡､･｣ﾞﾟｰ％℃…‥—–·”’"
     "ぁぃぅぇぉっゃゅょゎゕゖんァィゥェォッャュョヮヵヶㇰ-ㇿｧ-ｯ" + r"""!%),.:;?\]}"'""" + "ะาำๅๆฯະາຳຽໆ។-ៗ၊။" + _MARKS + _NOTES
+    + "\u3099\u309a\ufe00-\ufe0f\U000e0100-\U000e01ef"
 )
 #: Never last on a line: opening punctuation, a number before its counter, vowels written before
 #: their consonant, and the signs that need the next consonant.
