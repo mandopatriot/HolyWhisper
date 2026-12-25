@@ -18,6 +18,7 @@ import pytest
 
 from modules.core import config_fw_vad, utils
 from modules.inference import scheduler
+from modules.inference.engines import worker_channel
 from modules.inference.runtime import gap_filling
 from modules.monitoring import telemetry
 
@@ -359,6 +360,21 @@ class TestGapsThatAreSkipped:
         (segments, languages), _removed = _fill(model, [], [], options, gaps=[{"start": 1.0, "end": 2.0}])
 
         assert (segments, languages) == ([], [])
+
+    @pytest.mark.parametrize("runs", [None, [{"start": 0.0, "end": 60.0, "language": "en"}]])
+    def test_a_card_that_hangs_is_waited_for_once(self, options, runs):
+        """Each wait can take half an hour, and the film is already done. ``None``: the language is detected first."""
+        model = _model()
+        hung = worker_channel.WorkerTimeoutError("no answer within 1800s")
+        model.detect_language.side_effect = model.transcribe.side_effect = hung
+        done = [{"start": 0.0, "end": 1.0, "text": "Hello"}]
+        gaps = [{"start": float(at), "end": at + 2.0} for at in (3, 13, 23)]
+
+        (segments, _languages), removed = _fill(model, list(done), [], options, gaps=gaps, runs=runs)
+
+        assert segments == done
+        assert model.detect_language.call_count + model.transcribe.call_count == 1
+        assert removed.call_count == 1
 
     def test_a_gap_that_cannot_be_sliced_is_skipped(self, options):
         model = _model()

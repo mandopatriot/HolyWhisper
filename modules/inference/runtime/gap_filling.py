@@ -24,6 +24,7 @@ import logging
 import os
 
 from modules.core import config, config_fw_vad
+from modules.inference.engines import worker_channel
 from modules.inference.pipeline import language_detection_core, vad
 from modules.inference.runtime import vad_threshold
 from modules.inference.runtime.model_segment_processing import segment_dicts
@@ -88,26 +89,28 @@ def fill_language_gaps(
     if not gaps:
         return segments, segment_languages
 
-    logger.info(
-        "[ASR] %d uncovered speech gap(s) on hardware unit %s: %s",
-        len(gaps),
-        unit_id,
-        ", ".join(f"{g['start']:.1f}-{g['end']:.1f}s" for g in gaps),
-    )
+    logger.info("[ASR] %d uncovered speech gap(s) on hardware unit %s: %s", len(gaps), unit_id, _listed(gaps))
 
-    for gap in gaps:
-        preemption_check()
-        _fill_gap_from_slice(
-            model,
-            {**gap, "run": _run_for(gap, runs)},
-            processed_path=processed_path,
-            segments=segments,
-            segment_languages=segment_languages,
-            options=options,
-        )
+    found = {"segments": segments, "segment_languages": segment_languages}
+    try:
+        for gap in gaps:
+            preemption_check()
+            _fill_gap_from_slice(model, {**gap, "run": _run_for(gap, runs)}, processed_path=processed_path, options=options, **found)
+    except worker_channel.WorkerTimeoutError as e:
+        logger.warning("[ASR] Hardware unit %s stopped answering while the speech gaps were filled. The rest stays open: %s", unit_id, e)
 
     segment_languages.sort(key=lambda r: r["start"])
     return segments, segment_languages
+
+
+def _listed(gaps: list) -> str:
+    return ", ".join(f"{gap['start']:.1f}-{gap['end']:.1f}s" for gap in gaps)
+
+
+def _stop_if_hung(error: Exception) -> None:
+    """Raise a worker's timeout again: the film is done, and each further gap would wait up to half an hour for the same card."""
+    if isinstance(error, worker_channel.WorkerTimeoutError):
+        raise error
 
 
 def _run_for(gap: dict, runs: list | None):
@@ -126,6 +129,7 @@ def _gap_language(model, gap: dict, slice_path: str):
     try:
         gap_lang, gap_confidence, _ = model.detect_language(slice_path)
     except (RuntimeError, ValueError, ImportError, OSError, EOFError) as e:
+        _stop_if_hung(e)
         logger.warning("[ASR] Gap language detection failed for %.1f-%.1fs: %s", gap["start"], gap["end"], e)
         return None, None
     return gap_lang, gap_confidence
@@ -237,6 +241,7 @@ def _fill_one_gap(
         # Inside the try: the engines decode while their segments are read, so this is where a decode fails.
         decoded = segment_dicts(trans_res[0])
     except (RuntimeError, ValueError, ImportError, OSError, EOFError) as e:
+        _stop_if_hung(e)
         logger.warning("[ASR] Gap re-transcription failed for %.1f-%.1fs: %s", gap["start"], gap["end"], e)
         return
 
