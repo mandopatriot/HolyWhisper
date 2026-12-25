@@ -334,11 +334,14 @@ def _get_ld_speech_ts(audio_input) -> list:
 
 
 def _speech_in_file(path: str) -> list:
-    """The second try's scan. A folder that fails has its own answer, as a later try can work. A broken film has no speech."""
+    """The second try's scan. Only a broken film has no speech: a folder or a scan that fails is an error, as a later try can work."""
     try:
         return vad.get_speech_timestamps_from_path(path, threshold=config.LD_VAD_THRESHOLD, strict=True)
-    except vad.SpeechScanError as exc:
-        source_read.stop_on_folder_error(exc.__cause__, path)
+    except _ANY_EXCEPTION as exc:
+        cause = exc.__cause__ or exc
+        source_read.stop_on_folder_error(cause, path)
+        if not source_read.is_broken_film(cause):
+            raise
         logger.warning("[Engine] No speech was looked for, the file can't be read: %s", exc)
         return []
 
