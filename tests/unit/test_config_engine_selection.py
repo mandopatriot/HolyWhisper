@@ -13,7 +13,7 @@ from unittest import mock
 import pytest
 
 import modules.core.config as config_module
-from modules.core import engine_registry
+from modules.core import engine_registry, model_provisioning
 from tests.config_reload_helpers import npu_cannot_execute, reloaded_config
 
 pytestmark = pytest.mark.usefixtures("restore_config_after_reload")
@@ -240,6 +240,27 @@ class TestConfigHardwareIntelResolution:
                         importlib.reload(config_module)
                         assert "whisper-openvino" in config_module.MODEL_ID
                         assert config_module.MODEL_ID != "OpenVINO"
+
+    @pytest.mark.parametrize(
+        ("engine", "model", "loaded"),
+        [
+            ("INTEL-WHISPER", "Systran/faster-whisper-medium", "whisper-openvino-medium"),
+            ("INTEL-WHISPER", "Systran/faster-whisper-large-v3", "whisper-openvino"),
+            ("INTEL-WHISPER", "/data/whisper-openvino-medium", None),
+            ("INTEL-WHISPER", "Systran/faster-whisper-small", None),
+            ("FASTER-WHISPER", "Systran/faster-whisper-medium", None),
+        ],
+    )
+    def test_the_intel_engine_loads_its_own_export_of_the_model_asked_for(self, engine, model, loaded):
+        """Medium has one too. A folder of the operator's, another model and another engine get ASR_MODEL as it is."""
+        with mock.patch.dict(os.environ, {"ASR_ENGINE": engine, "ASR_MODEL": model}):
+            with mock.patch("ctranslate2.get_cuda_device_count", return_value=0):
+                with mock.patch("openvino.Core", return_value=mock.MagicMock(available_devices=["GPU.0"])):
+                    with mock.patch("os.path.exists", return_value=False):
+                        importlib.reload(config_module)
+        assert config_module.MODEL_ID == (os.path.join(config_module.OV_CACHE_DIR, loaded) if loaded else model)
+        provisioned = model_provisioning.ov_export_for(config_module.MODEL_ID, config_module) is not None
+        assert provisioned is bool(loaded)
 
     def test_intel_engine_explicit_falls_back_to_faster_without_intel_hardware(self):
         """INTEL-WHISPER should resolve to Faster-Whisper when no Intel GPU/NPU is detected."""
