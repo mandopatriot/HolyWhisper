@@ -1,6 +1,8 @@
 """A film whose last window is one frame long gets its subtitle, without the line made up for that frame."""
 
+import gc
 import sys
+import weakref
 from types import SimpleNamespace
 
 import pytest
@@ -22,12 +24,20 @@ class _Library:
         return last_speech_timestamp
 
 
-@pytest.fixture(name="time_words")
-def fixture_time_words(monkeypatch, tmp_path):
-    """Ask the engine's own model for the words of a window of so many frames, and get the window's segments back."""
-    monkeypatch.setitem(sys.modules, "faster_whisper", SimpleNamespace(WhisperModel=_Library))
+@pytest.fixture(name="load")
+def fixture_load(monkeypatch, tmp_path):
+    """Load an engine with the library's stand-in. Each test has a class of its own, as the engine changes it."""
+    library = SimpleNamespace(WhisperModel=type("WhisperModel", (_Library,), {}))
+    monkeypatch.setitem(sys.modules, "faster_whisper", library)
     monkeypatch.setattr(faster_whisper_engine, "_ensure_ct2_weights", str)
-    model = faster_whisper_engine.FasterWhisperEngine(str(tmp_path), device="cpu").model
+    return lambda: faster_whisper_engine.FasterWhisperEngine(str(tmp_path), device="cpu")
+
+
+@pytest.fixture(name="time_words")
+def fixture_time_words(load):
+    """Ask the model of a second load for the words of a window of so many frames, and get the window's segments back."""
+    load()
+    model = load().model
 
     def time_words(frames):
         window = [{"text": "Thank you."}]
@@ -46,3 +56,15 @@ def test_one_frame_has_no_line(time_words):
 def test_any_other_window_keeps_its_words(time_words, frames):
     """Two frames are enough for the library."""
     assert time_words(frames) == [{"text": "Thank you.", "words": [{"start": 0.0, "end": (frames // 2 - 1) / 50}]}]
+
+
+def test_an_unloaded_model_is_gone_at_once(load):
+    """A translation takes turbo out and loads large-v3 right after it, and both don't fit into a small card."""
+    engine = load()
+    model = weakref.ref(engine.model)
+    gc.disable()
+    try:
+        engine.unload()
+        assert model() is None
+    finally:
+        gc.enable()
