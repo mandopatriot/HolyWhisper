@@ -5,6 +5,7 @@ With the raw sound Bazarr sends it broke off, and its answer lacked ``language_c
 
 import contextlib
 import errno
+import re
 import wave
 from types import SimpleNamespace
 
@@ -13,6 +14,7 @@ import pytest
 
 from modules.api.routes import asr
 from modules.core import config, utils
+from modules.core.process_exec import CommandTimeoutError
 from modules.core.source_read import SourceReadError
 from modules.inference.engines import inference_worker
 from modules.inference.engines.worker_channel import WorkerTimeoutError
@@ -220,14 +222,55 @@ def test_a_folder_that_fails_is_not_a_film_without_speech(ask_about):
         ask_about(OSError(errno.EIO, "Input/output error"), 5000)
 
 
+#: PyAV's error for damage FFmpeg has no name for. The class says nothing more, only where it comes from.
+_Undefined = type("UndefinedError", (Exception,), {"__module__": "av.error"})
+
+
 @pytest.mark.parametrize(
     ("error", "size"),
-    [(ValueError("Invalid data found when processing input"), 5000), (OSError(errno.EIO, "Input/output error"), 300)],
-    ids=["no media", "cut off in its first bytes"],
+    [
+        (ValueError("Invalid data found when processing input"), 5000),
+        (OSError(errno.EIO, "Input/output error"), 300),
+        (EOFError("End of file"), 5000),
+        (PermissionError(errno.EPERM, "Operation not permitted"), 5000),
+        (_Undefined("Error number -16976906 occurred"), 5000),
+        (IndexError("tuple index out of range"), 5000),
+    ],
+    ids=["no media", "cut off in its first bytes", "cut off", "damaged", "damaged without a name", "no sound track"],
 )
 def test_a_file_that_is_broken_for_good_has_no_speech(ask_about, error, size):
-    """An error would have Bazarr ask again and again. FFmpeg calls the second one an input/output error, as for a folder."""
+    """An error would have Bazarr ask again and again. Each of these came from a file of that kind, read with the real library."""
     assert ask_about(error, size)["language_code"] == "und"
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        MemoryError("no memory"),
+        type("MemoryError", (MemoryError,), {"__module__": "av.error"})("Cannot allocate memory"),
+        OSError(errno.EMFILE, "Too many open files"),
+        FileNotFoundError(errno.ENOENT, "No such file"),
+        ImportError("faster-whisper audio utilities not found."),
+        CommandTimeoutError("timed out"),
+    ],
+    ids=["memory", "memory in FFmpeg", "open files", "film gone", "library", "time"],
+)
+def test_a_read_that_fails_on_the_server_is_no_film_without_speech(ask_about, error):
+    """Nobody has listened, and /asr would write the film's subtitle in English. A later try can work."""
+    with pytest.raises(Exception, match=re.escape(str(error))):
+        ask_about(error, 5000)
+
+
+def test_a_speech_scan_that_fails_is_no_film_without_speech(monkeypatch, tmp_path):
+    """The film was read, and the model that looks for speech gave up. Even with an error that would mean a broken film."""
+
+    def _gives_up(*_args, **_kwargs):
+        raise ValueError("onnxruntime: no memory")
+
+    monkeypatch.setattr(core.vad, "decode_audio", lambda *_args, **_kwargs: np.zeros(16000, dtype=np.float32))
+    monkeypatch.setattr(core.vad, "lazy_import_vad", lambda: (_gives_up, SimpleNamespace, None))
+    with pytest.raises(core.vad.SpeechScanError, match="onnxruntime"):
+        core.run_language_detection_core(SimpleNamespace(), str(tmp_path / "film.mkv"), from_first_speech=True)
 
 
 class _HungCard:
