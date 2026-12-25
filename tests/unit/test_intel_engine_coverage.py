@@ -78,16 +78,14 @@ def test_unload_clears_pipeline():
 
 
 def test_detect_language_error_path():
-    """Test detect_language error path returns default language."""
+    """An error goes to the caller, not a guessed language."""
     engine = intel_engine.IntelWhisperEngine.__new__(intel_engine.IntelWhisperEngine)
     dummy_pipeline = mock.MagicMock()
     dummy_pipeline.generate.side_effect = RuntimeError("boom")
     dummy_pipeline.get_generation_config.return_value = types.SimpleNamespace()
     engine.pipeline = dummy_pipeline
-    lang, prob, probs = getattr(engine, "detect_language")(np.zeros(16000))
-    assert lang == "en"
-    assert prob == 0.0
-    assert probs == [("en", 0.0)]
+    with pytest.raises(RuntimeError, match="boom"):
+        getattr(engine, "detect_language")(np.zeros(16000))
 
 
 def test_engine_init_with_mock_pipeline(monkeypatch):
