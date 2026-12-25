@@ -6,6 +6,7 @@
 
 - [README](https://github.com/mandopatriot/HolyWhisper/blob/main/README.md): what it is, quick start (docker run and Compose), hardware and tags, the main settings, how it compares with subgen, the HolySubtitles plugin.
 - [Reference](https://github.com/mandopatriot/HolyWhisper/blob/main/docs/REFERENCE.md): features, the main settings, the full Compose file, the API, Bazarr setup, project structure. The complete settings list is docs/SETTINGS.md.
+- [Comparison](https://github.com/mandopatriot/HolyWhisper/blob/main/docs/COMPARISON.md): HolyWhisper and subgen on the same audio, with the method, the settings and every title.
 - [Tuning](https://github.com/mandopatriot/HolyWhisper/blob/main/docs/TUNING.md): the tuned defaults and the measurements behind them (Arc A380 and CPU runs scored against human subtitles).
 - [Settings](https://github.com/mandopatriot/HolyWhisper/blob/main/docs/SETTINGS.md): every environment setting, with its default and where it is described.
 - [API](https://github.com/mandopatriot/HolyWhisper/blob/main/docs/API.md): the endpoints.

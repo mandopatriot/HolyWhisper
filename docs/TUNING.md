@@ -1,5 +1,8 @@
 # Performance Tuning
 
+> [!NOTE]
+> The accuracy numbers on this page come from each setting's own test runs. They're scored against the whole human subtitle, songs included, and "lines in silence" includes real lines shown at the wrong time. [COMPARISON.md](COMPARISON.md) scores dialogue on its own, so its numbers differ.
+
 ## Concurrency Safety First
 
 Before throughput tuning, keep liveness and lock safety stable:
@@ -16,14 +19,14 @@ The scheduler uses queued waiting and cooperative yielding under contention. Tun
 
 | Setting | Value | Reason |
 | --------- | ------- | -------- |
-| Quantization | INT8 | Best accuracy |
-| Beam Size | 5 | Highest accuracy (Max 4 if NPU load fails) |
+| Quantization | INT8 on the CPU, FP16 on a GPU | Best accuracy |
+| Beam Size | 5, or 1 on an Intel GPU ([why](#intel-beam-search-intel_gpu_beam_search)) | Highest accuracy (Max 4 if NPU load fails) |
 
 ## Profiles
 
 | Goal | Beam | Notes |
 | ------ | ------ | ------- |
-| **Quality** | 5 | Default, ~0.65x realtime |
+| **Quality** | 5 | Default |
 | **Speed** | 1 | Fastest, lower accuracy |
 | **Low RAM** | 1 | For <16GB systems |
 
@@ -170,7 +173,7 @@ The `vad_filter` parameter (default: `true`) enables Voice Activity Detection to
 
 **faster-whisper's speech padding (`VAD_SPEECH_PAD_MS`).** faster-whisper pads each speech region by its own default, 400 ms, before decoding. It gets `VAD_SPEECH_PAD_MS` only when that is set; unset, nothing changes. The same setting also sets INTEL-WHISPER's padding (default 500 ms, see [Intel segment timing](#intel-segment-timing)), so setting it changes both engines. Measured on the CPU (five episodes, turbo at the CPU defaults, scored against human subtitles, 2026-12-15 and 16), and kept as an option rather than a default.
 
-**A CPU accuracy setting: `VAD_SPEECH_PAD_MS=1200`.** faster-whisper on the CPU drops more quiet speech than subgen does (its deletions run about twice subgen's). A wider pad keeps more of it. With the CPU's word-based layout on, as by default:
+**A CPU accuracy setting: `VAD_SPEECH_PAD_MS=1200`.** faster-whisper on the CPU drops more quiet speech than subgen does (it misses about one and a half times as many words). A wider pad keeps more of it. With the CPU's word-based layout on, as by default:
 
 | | WER (mean per title) | spoken lines kept, of 2400 | lines starting within 0.2 s | lines over silence |
 | --- | --- | --- | --- | --- |
@@ -207,16 +210,25 @@ Film mixes put the dialogue in the centre channel (FC) and the score and effects
 
 Some concerts have next to nothing in the centre, so they keep the downmix. In a source of 10 minutes or more, 12 windows of 10 s spread over the file are checked, and the centre counts as empty when it is 20 dB or more under the louder front channel in more than half of them. Windows where the fronts are quiet too don't count. The check stops once half of the windows have a live centre, so most films need six.
 
-These numbers come from audio with the centre channel extracted ahead of time, not from the in-pipeline decode this setting turns on; the shipped path hasn't been measured end to end yet. Against the downmix:
+These numbers come from audio with the centre channel extracted ahead of time, not from the in-pipeline decode this setting turns on. Against the downmix:
 
 | | WER | deletions | spoken lines kept | lines in silence | time |
 | --- | --- | --- | --- | --- | --- |
 | CPU, faster-whisper, 3 titles (2026-12-15) | 0.134 → 0.128 | 0.047 → 0.037 (−21%) | 1303 → 1315 of 1427 | 4 → 10 | – |
 | Arc A380, turbo, same 3 titles (2026-12-16) | 0.133 → 0.118 | 0.049 → 0.042 | 1335 → 1346 | 1 → 3 | +13% |
 
-Lines over silence went up a little (4 to 10 on the CPU, 1 to 3 on the A380), against 12 and 11 more spoken lines kept. It's on by default for those lines, and the silence count is one of the numbers to watch when the shipped path is measured.
+Lines over silence went up a little (4 to 10 on the CPU, 1 to 3 on the A380), against 12 and 11 more spoken lines kept. It's on by default for those lines.
 
-The titles are Ted Lasso S01E01 (E-AC-3 5.1(side)), Secret Invasion S01E05 (AAC 5.1) and Kim's Convenience S01E01 (AAC 5.1). Together with vocal isolation it hasn't been measured yet.
+The titles are Ted Lasso S01E01 (E-AC-3 5.1(side)), Secret Invasion S01E05 (AAC 5.1) and Kim's Convenience S01E01 (AAC 5.1).
+
+The shipped path was measured on 2026-12-17 on the Arc A380 (commit 5f0e9ef, vocal isolation on), with each file's 5.1 track uploaded and then a mono mix of it:
+
+| | WER, mono → centre | spoken lines kept | sung lines kept | lines in silence |
+| --- | --- | --- | --- | --- |
+| A crime drama episode | 0.134 → 0.130 | 798 → 806 of 857 | 24 → 14 of 43 | 0 → 6 |
+| A hospital drama episode | 0.117 → 0.119 | 1073 → 1085 of 1145 | – | 1 → 8 |
+
+It keeps more spoken lines and fewer sung ones, since songs sit mostly in the side channels. The extra lines in silence read like background radio and crowd talk that the subtitles leave out.
 
 ### Intel VAD mode: mask or compact (`INTEL_VAD_MODE`)
 
@@ -617,18 +629,18 @@ The tagger hears a shout over music as singing often enough that spoken lines go
 
 ### Selective isolation (`SELECTIVE_ISOLATION_MUSIC`)
 
-Vocal isolation (UVR) is the slowest stage on the A380: about 0.2 times the audio's length, most of the time a decode with isolation takes. It earns that where music sits under the dialogue, and does little in quiet scenes. With `SELECTIVE_ISOLATION_MUSIC` set (or a request's `selective_isolation`), a request that isolates vocals is tagged first, with the same sound tagger the sung lines use, now also reading AudioSet's Music class. Seconds where Music reaches the threshold are padded 2 s each side and joined across gaps of 5 s or less. Those stretches alone are cut from the isolation input, joined end to end, and isolated in one UVR call, so there's no start-up cost per stretch. The vocal stem is laid back into the 16 kHz mix at its stretches with 50 ms crossfades, and that file is decoded. No music skips UVR. Music over 90% of the file isolates it whole. Any failure falls back to full isolation. The sung-lines pass reuses the tags. Each phase is timed in the log (`[SelectiveIso]`: tagging, cut, UVR, splice), and the same numbers go into the task's `selective_isolation` record in `/history`: threshold, stretches, isolated and total seconds, share, outcome (`stretches`, `no music`, `whole file`, or a fallback naming what failed) and the seconds of each phase that ran, including those before a failure.
+Vocal isolation (UVR) is the slowest stage on the A380: about 0.08 times the audio's length, or two thirds of a job's time (2.1.0, ten titles). It earns that where music sits under the dialogue, and does little in quiet scenes. With `SELECTIVE_ISOLATION_MUSIC` set (or a request's `selective_isolation`), a request that isolates vocals is tagged first, with the same sound tagger the sung lines use, now also reading AudioSet's Music class. Seconds where Music reaches the threshold are padded 2 s each side and joined across gaps of 5 s or less. Those stretches alone are cut from the isolation input, joined end to end, and isolated in one UVR call, so there's no start-up cost per stretch. The vocal stem is laid back into the 16 kHz mix at its stretches with 50 ms crossfades, and that file is decoded. No music skips UVR. Music over 90% of the file isolates it whole. Any failure falls back to full isolation. The sung-lines pass reuses the tags. Each phase is timed in the log (`[SelectiveIso]`: tagging, cut, UVR, splice), and the same numbers go into the task's `selective_isolation` record in `/history`: threshold, stretches, isolated and total seconds, share, outcome (`stretches`, `no music`, `whole file`, or a fallback naming what failed) and the seconds of each phase that ran, including those before a failure.
 
-Estimated so far from a splice of two existing A380 runs (window 9, nine titles, turbo at 224 tokens, the same build with and without isolation): the isolated run's lines inside the music stretches, the plain run's lines elsewhere.
+Measured on the Arc A380 on 2026-12-17 (commit 5f0e9ef, large-v3-turbo, nine titles, 5.9 hours):
 
-| | audio isolated | WER (mean per title) | spoken lines kept, of 5266 | sung lines kept, of 174 | lines over silence |
+| | WER (weighted) | spoken lines kept, of 5266 | sung lines kept, of 174 | lines over silence | time |
 | --- | --- | --- | --- | --- | --- |
-| no isolation | 0% | 0.187 | 4543 | 71 | 17 |
-| Music ≥ 0.30 | 48% | 0.167 | 4689 | 136 | 75 |
-| Music ≥ 0.50 | 41% | 0.167 | 4680 | 136 | 73 |
-| full isolation | 100% | 0.162 | 4738 | 136 | 86 |
+| no isolation | 0.208 | 4543 | 71 | 17 | 10.0 min |
+| Music ≥ 0.30 (60% of the audio) | 0.196 | 4710 | 137 | 80 | 29.9 min |
+| Music ≥ 0.50 (52% of the audio) | 0.195 | 4698 | 131 | 87 | 28.9 min |
+| full isolation | 0.189 | 4738 | 136 | 86 | 40.6 min |
 
-At 0.5 that keeps about 80% of isolation's WER gain, 70% of its extra lines and all of its sung lines, for 41% of the audio. These titles are chosen to be hard, with songs and scores throughout. A splice isn't a real run, and UVR on joined stretches has less context, so it's off by default until an end-to-end run on the A380 measures it.
+At 0.5 that keeps about 70% of isolation's WER gain, 80% of its extra spoken lines and 90% of its sung lines, in 71% of the time. The bar for a default was 75% of the WER gain, so it stays off. It's an option for a busy server.
 
 ### Gap re-check (`GAP_RECHECK`)
 
