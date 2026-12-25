@@ -127,25 +127,27 @@ def separate(preprocessor, audio_path: str, *, force: bool, stage: str, preempti
     """
     temp_sweep.sweep([config.PREPROCESSING_CACHE_DIR], temp_sweep.MAX_AGE_SEC + scheduler.longest_job_sec())
     if getattr(preprocessor, "yield_may_block", True):
-        return _record_skip(preprocessor.preprocess_audio(audio_path, force=force, yield_cb=preemption_check, stage=stage))
+        return _record_skip(preprocessor.preprocess_audio(audio_path, force=force, yield_cb=preemption_check, stage=stage), stage)
     while True:
         given_up = getattr(utils.THREAD_CONTEXT, "isolation_given_up", False)  # the job's, new with every request
         yield_cb = _isolate_to_the_end if given_up else _abandon_if_pause_pending
         try:
-            return _record_skip(preprocessor.preprocess_audio(audio_path, force=force, yield_cb=yield_cb, stage=stage))
+            return _record_skip(preprocessor.preprocess_audio(audio_path, force=force, yield_cb=yield_cb, stage=stage), stage)
         except _PausePending:
             scheduler.abandoned.check()
             utils.THREAD_CONTEXT.isolation_given_up = True
             logger.info("[UVR] Paused during %s; the preprocessing worker is released for the priority task", stage)
             preemption_check()
             logger.info("[UVR] Resuming %s from the start", stage)
+            stems.clear_cpu_fallback(stage)
 
 
-def _record_skip(path: str) -> str:
-    """Mark the task when isolation was skipped, so /history shows it rather than a silent quality drop."""
+def _record_skip(path: str, stage: str) -> str:
+    """Mark the task when the film's isolation was skipped, so /history shows it rather than a silent quality drop."""
     reason = stems.take_isolation_skip()
     if reason:
         logger.warning("[UVR] This job runs on the unseparated audio: isolation was skipped (%s).", reason)
+    if reason and stage == stems.FILM_STAGE:  # a language check's clip says nothing about the film
         scheduler.update_task_metadata(isolation="skipped", isolation_skip_reason=reason)
     return path
 

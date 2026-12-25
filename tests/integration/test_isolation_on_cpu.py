@@ -1,6 +1,7 @@
 """An isolation that its card can't do runs on the processor, where a film can take hours. The job says so, and why."""
 
 import io
+import multiprocessing
 import sys
 from types import SimpleNamespace
 from unittest import mock
@@ -12,9 +13,10 @@ from fastapi.testclient import TestClient
 from modules.api.routes import asr
 from modules.core import utils
 from modules.inference import scheduler
+from modules.inference.engines import worker_channel
 from modules.inference.pipeline import preprocessing, preprocessing_worker
 from modules.inference.pipeline.preprocessing import isolated, stems
-from modules.inference.runtime import model_manager
+from modules.inference.runtime import model_manager, resumable_decode
 from tests.inference.pipeline import failing_separator
 
 CARD = {"id": "cuda:0", "type": "CUDA", "name": "NVIDIA RTX"}
@@ -101,3 +103,39 @@ def test_the_clip_for_the_language_says_nothing_about_the_film(card, monkeypatch
 def test_another_error_is_named_by_its_kind():
     """The error's text can hold a path, so only the log has it."""
     assert stems.card_failed(None, "cuda:0", ValueError("/app/data/film.wav")) == "cuda:0 failed (ValueError)"
+
+
+@pytest.mark.parametrize("card", [False], indirect=True, ids=["worker process"])
+@pytest.mark.parametrize("ended", ["paused", "killed"])
+def test_a_second_try_that_gets_the_card_takes_the_mark_back(card, monkeypatch, tmp_path, ended):
+    """The first try ran on the processor and was given up, for a question or by Linux. The voice came from the card."""
+    film = tmp_path / "film.wav"
+    film.write_bytes(b"RIFF")
+    monkeypatch.setenv(failing_separator.SETTING, "onnxruntime load CUDA")
+    marks, given_up = {}, []
+
+    def _room_on_the_card():
+        monkeypatch.delenv(failing_separator.SETTING, raising=False)
+
+    def _told(**fields):
+        marks.update(fields)
+        if ended == "killed" and fields.get("isolation") == "cpu" and not given_up:
+            given_up.append(ended)
+            _room_on_the_card()
+            for child in multiprocessing.active_children():
+                child.kill()
+                child.join()
+            raise worker_channel.WorkerError("the worker ended")  # its answer may have been in the pipe already
+
+    def _question():
+        return ended == "paused" and marks.get("isolation") == "cpu" and not given_up and not given_up.append(ended)
+
+    def _answered():
+        _room_on_the_card()
+        isolated.shutdown_all()  # a worker keeps the setting it started with
+
+    monkeypatch.setattr(scheduler, "update_task_metadata", _told)
+    monkeypatch.setattr(resumable_decode, "preemption_pending", _question)
+    resumable_decode.separate(card, str(film), force=True, stage=stems.FILM_STAGE, preemption_check=_answered)
+    assert given_up == [ended]
+    assert (marks["isolation"], marks["isolation_cpu_reason"]) == (None, None)

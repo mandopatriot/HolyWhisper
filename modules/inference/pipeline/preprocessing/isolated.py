@@ -259,6 +259,7 @@ class IsolatedPreprocessor:
         except _LOST as exc:
             logger.warning("[Isolated] UVR %s worker died or didn't start (%s); retrying once on a fresh worker.", self._device_type, exc)
             self._forget_worker()
+        stems.clear_cpu_fallback(stage)
         try:
             # The retry starts from the beginning; the bar holds where it was until the retry passes it.
             return self._separate_once(audio_path, force, yield_cb, stage)
