@@ -37,6 +37,7 @@ import tempfile
 import numpy as np
 
 from modules.core import config, config_gap_recheck, config_sung
+from modules.inference.engines import worker_channel
 from modules.inference.pipeline import sound_tagger, sung_models, sung_rule, vad
 from modules.inference.runtime import gap_recheck_accept, gap_recheck_pack, model_segment_processing
 
@@ -152,10 +153,14 @@ def _decode_all(model, audio: np.ndarray, gaps: list, request: dict) -> dict:
     """``{gap index: [segments]}``, decoding the gaps in packed clips."""
     found = collections.defaultdict(list)
     spans = [(gap["start"], gap["end"]) for gap in gaps]
-    for clip in gap_recheck_pack.plan(spans, config_gap_recheck.GAP_RECHECK_PAD_SEC, len(audio) / gap_recheck_pack.RATE):
-        request["consume"].get("preemption_check", _never_pauses)()
-        for index, segment in _decode_clip(model, clip, audio, request):
-            found[index].append(segment)
+    try:
+        for clip in gap_recheck_pack.plan(spans, config_gap_recheck.GAP_RECHECK_PAD_SEC, len(audio) / gap_recheck_pack.RATE):
+            request["consume"].get("preemption_check", _never_pauses)()
+            for index, segment in _decode_clip(model, clip, audio, request):
+                found[index].append(segment)
+    except worker_channel.WorkerTimeoutError as exc:
+        # The film itself is done, and each further clip would wait up to half an hour for the same card.
+        logger.warning("[GapRecheck] The hardware unit stopped answering. The other gaps stay as they are: %s", exc)
     return found
 
 
@@ -179,6 +184,8 @@ def _decode_clip(model, clip: list, audio: np.ndarray, request: dict) -> list:
     try:
         gap_recheck_pack.write_wav(path, gap_recheck_pack.samples(clip, audio))
         decoded = _transcribe(model, path, request)
+    except worker_channel.WorkerTimeoutError:
+        raise
     except _ERRORS as exc:
         logger.warning("[GapRecheck] A packed clip of %d gap piece(s) failed to decode: %s", len(clip), exc)
         return []
