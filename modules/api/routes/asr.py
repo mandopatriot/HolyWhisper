@@ -18,6 +18,7 @@ from modules.api.support.local_path import normalize_bazarr_request_params
 from modules.api.support.translation_guard import checked_for_translation
 from modules.core import config_paths, config_short_first, languages, utils
 from modules.inference import scheduler
+from modules.inference.engines.worker_channel import WorkerTimeoutError
 from modules.inference.pipeline import language_detection, selective_isolation, speech_starts
 from modules.inference.runtime import model_manager
 from modules.inference.runtime.concurrency import _check_preemption
@@ -444,8 +445,12 @@ def _detect_lang_if_needed(lang: Optional[str], path: str) -> Optional[str]:
         model_manager.update_task_progress(0, "Language Detection")
         logger.info("[LD] Running language detection on post-FFmpeg audio")
         logger.debug("[LD] Post-FFmpeg audio: %s", path)
-        with scheduler.stage_only():
-            res = language_detection.run_voting_detection(path, model_manager)
+        try:
+            with scheduler.stage_only():
+                res = language_detection.run_voting_detection(path, model_manager)
+        except WorkerTimeoutError as exc:  # the worker starts again for the film itself, and finds the language with it
+            logger.warning("[LD] The card stopped answering, so the language is left to the transcription: %s", exc)
+            return None
         loggable = {k: v for k, v in res.items() if k != "logs"}
         logger.info("LD Response JSON: %s", json.dumps(loggable, ensure_ascii=False, indent=None))
         return _language_to_write_in(res.get("detected_language"))

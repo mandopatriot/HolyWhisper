@@ -3,6 +3,7 @@
 With the raw sound Bazarr sends it broke off, and its answer lacked ``language_code``, the field Bazarr reads.
 """
 
+import contextlib
 import errno
 import wave
 from types import SimpleNamespace
@@ -13,8 +14,10 @@ import pytest
 from modules.api.routes import asr
 from modules.core import config, utils
 from modules.core.source_read import SourceReadError
+from modules.inference.engines.worker_channel import WorkerTimeoutError
 from modules.inference.pipeline import language_detection
 from modules.inference.pipeline import language_detection_core as core
+from modules.inference.runtime import model_manager
 
 RAW = ["-f", "s16le", "-ar", "16000", "-ac", "1"]
 SOUND = b"\x01\x02" * 16000
@@ -143,3 +146,51 @@ def test_a_folder_that_fails_is_not_a_film_without_speech(ask_about):
 def test_a_file_that_is_broken_for_good_has_no_speech(ask_about, error, size):
     """An error would have Bazarr ask again and again. FFmpeg calls the second one an input/output error, as for a folder."""
     assert ask_about(error, size)["language_code"] == "und"
+
+
+class _HungCard:
+    """A worker that never answers. Each call here is a wait of up to half an hour."""
+
+    IS_ISOLATED_ENGINE = True
+
+    def __init__(self):
+        self.waits = 0
+
+    def _wait(self, *_args, **_kwargs):
+        self.waits += 1
+        raise WorkerTimeoutError("no answer")
+
+    detect_language = detect_language_batch = transcribe = _wait
+
+
+@pytest.fixture(name="hung")
+def fixture_hung(monkeypatch, tmp_path):
+    """The card that hangs, and a film with speech for its three ways to find a language."""
+    card, film = _HungCard(), tmp_path / "film.wav"
+    film.write_bytes(b"RIFF")
+    monkeypatch.setattr(model_manager, "model_lock_ctx", lambda: contextlib.nullcontext((card, "GPU")))
+    monkeypatch.setattr(model_manager, "run_vocal_isolation_direct", lambda path, *_args, **_kwargs: path)
+    monkeypatch.setattr(language_detection, "_step_create_montage", lambda *_: str(film))
+    monkeypatch.setattr(language_detection, "_cleanup_batch_assets", lambda *_: None)
+    monkeypatch.setattr(core.vad, "get_speech_timestamps_from_path", lambda *_args, **_kwargs: [{"start": 0.0, "end": 9.0}])
+    return SimpleNamespace(card=card, film=str(film))
+
+
+def test_a_card_that_hangs_is_waited_for_once(hung):
+    """Not again for the whole file and for a transcription of it: an hour and a half, with everybody else behind it."""
+    with pytest.raises(WorkerTimeoutError):
+        language_detection.run_voting_detection(hung.film, model_manager)
+    assert hung.card.waits == 1
+
+
+def test_the_whole_file_is_not_transcribed_on_a_card_that_hangs(hung):
+    """The second try itself, after samples without a clear answer."""
+    with pytest.raises(WorkerTimeoutError):
+        core.run_language_detection(hung.film)
+    assert hung.card.waits == 1
+
+
+def test_a_film_goes_on_when_the_card_hung_at_its_language(hung):
+    """The transcription gets a new worker and finds the language itself."""
+    assert asr._detect_lang_if_needed(None, hung.film) is None
+    assert hung.card.waits == 1

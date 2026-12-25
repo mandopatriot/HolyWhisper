@@ -11,6 +11,7 @@ import time
 
 from modules.core import config, source_read
 from modules.inference import scheduler
+from modules.inference.engines.worker_channel import WorkerTimeoutError
 from modules.inference.pipeline import vad
 
 logger = logging.getLogger(__name__)
@@ -88,6 +89,8 @@ def run_batch_language_detection_direct(model, audio_path, segment_count):
             return _detect_segments_isolated(model, audio_path, segment_count)
         full_audio = vad.decode_audio(audio_path)
         return _detect_segments(model, model_manager, full_audio, segment_count)
+    except WorkerTimeoutError:
+        raise  # each further try would wait up to half an hour for the same card
     except (ImportError, RuntimeError, OSError, ValueError, AttributeError, KeyError, TypeError) as e:
         logger.exception("[Engine] Batch detection failed: %s", e)
         return []
@@ -170,14 +173,15 @@ def _detect(model, audio_input, speech_sec: float) -> dict:
         # the worker propagated out of run_batch_language_detection_direct's per-window loop
         # and lost every remaining window, where an in-process engine would have degraded to
         # transcription-based detection and carried on.
-        try:
-            return _detect_language_primary(model, audio_input, speech_sec)
-        except _ANY_EXCEPTION as e:
-            return _detect_language_fallback(model, audio_input, speech_sec, e)
+        return _detect_or_transcribe(model, audio_input, speech_sec)
+    return _detect_or_transcribe(model, _sanitized_or_original(audio_input), speech_sec)
 
-    audio_input = _sanitized_or_original(audio_input)
+
+def _detect_or_transcribe(model, audio_input, speech_sec: float) -> dict:
     try:
         return _detect_language_primary(model, audio_input, speech_sec)
+    except WorkerTimeoutError:
+        raise
     except _ANY_EXCEPTION as e:
         return _detect_language_fallback(model, audio_input, speech_sec, e)
 
