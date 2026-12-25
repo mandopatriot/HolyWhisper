@@ -49,7 +49,7 @@ import re
 from collections.abc import Iterator, Sequence
 
 from modules.core import config_subtitles, config_sung, subtitle_breaks, unspaced_text
-from modules.core.subtitle_times import CLOSED_PAUSE_SEC, LAST_WORD_END, MIN_CUE_SEC, is_on, settle, span, start_of
+from modules.core.subtitle_times import CLOSED_PAUSE_SEC, HEARD_START, LAST_WORD_END, MIN_CUE_SEC, is_on, settle, span, start_of
 
 #: How much uneven cue lengths cost against a poorer break: a squared relative deviation.
 _FILL_WEIGHT = 6.0
@@ -66,8 +66,6 @@ _MIN_LINE_WIDTH = 10
 SUNG_MARK = "\u266a"
 #: A cue's key while it's laid out, for the end of the piece before it. A pause elsewhere in the segment had the two cut, and one is small.
 _GOES_ON = "goes_on"
-#: A segment's key for where it was heard to start (``pipeline/late_first_words.py``, FASTER-WHISPER only). Never in an answer.
-HEARD_START = "heard_start"
 #: Keys a split cue gets its own value for; words are dropped, the cue's times come from them.
 _PER_CUE_KEYS = ("words", "text", "start", "end", HEARD_START)
 #: A cue's key for what its text may be broken between, for a join. :func:`lay_out` removes it.

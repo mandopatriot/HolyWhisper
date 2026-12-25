@@ -1,4 +1,4 @@
-"""A cue whose segment has a HEARD_START starts there and ends where it would have (modules/core/subtitle_layout.py)."""
+"""A cue whose segment has a HEARD_START starts there and ends where it would have (modules/core/subtitle_layout.py, subtitle_times.py)."""
 
 import pytest
 
@@ -44,10 +44,34 @@ def test_a_line_of_the_maximum_duration_stays():
     assert _cues(_segment(20.0, 27.0, "And then you find yourself", heard=18.0)) == [(20.0, 25.0)]
 
 
-def test_the_line_before_keeps_its_time():
-    """The start goes back to the gap after the line before, not into it."""
-    line = _segment(14.0, 16.0, "Uh, here's the thing.", heard=11.0)
-    assert _cues(_segment(10.0, 12.0, "What's up with you?"), line) == [(10.0, 12.3), (12.384, 16.3)]
+@pytest.mark.parametrize(
+    ("before", "heard", "expected"),
+    [
+        ((10.0, 12.0, "What's up with you?"), 11.0, [(10.0, 12.0), (12.084, 15.3)]),
+        ((10.0, 12.0, "What's up with you?"), 12.2, [(10.0, 12.116), (12.2, 15.3)]),
+        ((10.0, 12.0, "I told you we were never going to make it to the station in time"), 12.2, [(10.0, 12.116), (12.2, 15.3)]),
+        ((10.0, 10.3, "Good."), 11.0, [(10.0, 10.916), (11.0, 15.3)]),
+        ((10.0, 10.3, "Good."), 10.6, [(10.0, 10.8), (10.884, 15.3)]),
+        ((10.0, 12.0, "What's up with you?"), 12.6, [(10.0, 12.516), (12.6, 15.3)]),
+    ],
+    ids=[
+        "heard before it ends",
+        "after it",
+        "before it's read",
+        "before it's up for 1 s",
+        "before it's up for 0.8 s",
+        "a pause that is closed",
+    ],
+)
+def test_the_line_before_makes_room_once_it_is_said(before, heard, expected):
+    """Not for the time it was only held up for: the text of the late line is already spoken."""
+    assert _cues(_segment(*before), _segment(13.0, 15.0, "Uh, here's the thing.", heard=heard)) == expected
+
+
+def test_a_line_that_cannot_start_as_early_as_it_was_heard_takes_no_time_from_the_one_before():
+    """With its 5 s it starts at 13.3 s at the earliest, so the line before keeps its reading time of 2.75 s."""
+    before = _segment(10.0, 11.0, "I told you we were never going to make it to the station")
+    assert _cues(before, _segment(14.0, 18.0, "And then you find yourself", heard=11.5)) == [(10.0, 12.916), (13.3, 18.3)]
 
 
 def test_a_start_after_the_first_word_moves_nothing():
@@ -96,4 +120,4 @@ def test_a_line_without_that_room_is_joined_as_before():
 def test_the_line_before_can_take_that_room():
     """Heard long before, but the line before is still up then."""
     line, after = _segment(14.5, 15.3, "Oh, no.", heard=11.0), _segment(15.4, 16.3, "He's behind you.")
-    assert _cues(_segment(13.0, 14.3, "What's up with you?"), line, after) == [(13.0, 14.416), (14.5, 16.6)]
+    assert _cues(_segment(13.0, 14.3, "What's up with you?"), line, after) == [(13.0, 14.3), (14.384, 16.6)]
