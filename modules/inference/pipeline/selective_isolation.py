@@ -36,6 +36,7 @@ import numpy as np
 
 from modules.core import config, config_sung, config_uvr, process_exec, utils
 from modules.inference import scheduler
+from modules.inference.engines.worker_channel import WorkerTimeoutError
 from modules.inference.pipeline import full_band_isolation, sound_tagger, sung_models, vad
 from modules.inference.pipeline.preprocessing import stems
 
@@ -113,6 +114,8 @@ def _isolate_by_share(audio_path: str, mix: np.ndarray, spans: list, share: floa
 
 def _after_failure(audio_path: str, error: Exception, isolation: tuple) -> str:
     """The stretches failed: the whole file isolated, or the mix as it is when the disk is full, as that needs more room."""
+    if isinstance(error, WorkerTimeoutError):
+        raise error  # the card hangs, and the whole file would only wait for it as long again
     if stems.full_disk_code(error) is not None:
         logger.warning("[SelectiveIso] The disk is too full for the music stretches; decoding the unseparated audio.")
         _record(outcome="skipped: the disk is full")
