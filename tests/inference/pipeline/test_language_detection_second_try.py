@@ -3,6 +3,7 @@
 With the raw sound Bazarr sends it broke off, and its answer lacked ``language_code``, the field Bazarr reads.
 """
 
+import errno
 import wave
 from types import SimpleNamespace
 
@@ -11,6 +12,7 @@ import pytest
 
 from modules.api.routes import asr
 from modules.core import config, utils
+from modules.core.source_read import SourceReadError
 from modules.inference.pipeline import language_detection
 from modules.inference.pipeline import language_detection_core as core
 
@@ -97,3 +99,47 @@ def test_a_transcription_never_gets_und_as_its_language(monkeypatch, heard, writ
     monkeypatch.setattr(asr, "_check_preemption", lambda: None)
     monkeypatch.setattr(asr.language_detection, "run_voting_detection", lambda *_: {"detected_language": heard})
     assert asr._detect_lang_if_needed(None, "a.wav") == written
+
+
+def _fails(*_args, **_kwargs):
+    raise RuntimeError("[GPU] out of memory")
+
+
+def test_an_engine_that_can_neither_detect_nor_transcribe_gives_an_error(monkeypatch):
+    """Not "no speech", and no guessed language: Bazarr would believe one, and the plugin would keep the other for a week."""
+    monkeypatch.setattr(core, "_get_ld_speech_ts", lambda _audio: [{"start": 0.0, "end": 3.0}])
+    engine = SimpleNamespace(detect_language=_fails, transcribe=_fails)
+    with pytest.raises(RuntimeError, match="out of memory"):
+        core.run_language_detection_core(engine, np.zeros(48000, dtype=np.float32))
+
+
+@pytest.fixture(name="ask_about")
+def fixture_ask_about(monkeypatch, tmp_path):
+    """The whole-file check of a film of that many bytes, whose decode ends with ``error``."""
+
+    def _ask(error, size):
+        def _broken(*_args, **_kwargs):
+            raise error
+
+        film = tmp_path / "film.mkv"
+        film.write_bytes(b"x" * size)
+        monkeypatch.setattr(core.vad, "decode_audio", _broken)
+        return core.run_language_detection_core(SimpleNamespace(), str(film), from_first_speech=True)
+
+    return _ask
+
+
+def test_a_folder_that_fails_is_not_a_film_without_speech(ask_about):
+    """A later try can work, so the client hears of the folder, with a 503."""
+    with pytest.raises(SourceReadError):
+        ask_about(OSError(errno.EIO, "Input/output error"), 5000)
+
+
+@pytest.mark.parametrize(
+    ("error", "size"),
+    [(ValueError("Invalid data found when processing input"), 5000), (OSError(errno.EIO, "Input/output error"), 300)],
+    ids=["no media", "cut off in its first bytes"],
+)
+def test_a_file_that_is_broken_for_good_has_no_speech(ask_about, error, size):
+    """An error would have Bazarr ask again and again. FFmpeg calls the second one an input/output error, as for a folder."""
+    assert ask_about(error, size)["language_code"] == "und"

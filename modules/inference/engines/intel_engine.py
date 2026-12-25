@@ -550,16 +550,13 @@ class IntelWhisperEngine:
         gen_config.return_timestamps = False
         intel_words.apply_word_timestamps(gen_config, False)
 
-        try:
-            result = self.pipeline.generate(audio_data, gen_config)
-            lang_code = getattr(result, "language", "en")
-            # We don't get full probs from OV GenAI easily without full inference,
-            # so we return 1.0 for the detected one.
-            return lang_code, 1.0, [(lang_code, 1.0)]
-        except (RuntimeError, ValueError) as e:
-            logger.exception("[Intel] Language detection failed: %s", e)
-            # Fallback
-            return "en", 0.0, [("en", 0.0)]
+        # An error goes to the caller, as with the other engines: it tries a short transcription, and if that fails too the
+        # client hears of an error. A guessed language would be believed, and "no speech" would be kept as an answer.
+        result = self.pipeline.generate(audio_data, gen_config)
+        lang_code = getattr(result, "language", "en")
+        # We don't get full probs from OV GenAI easily without full inference,
+        # so we return 1.0 for the detected one.
+        return lang_code, 1.0, [(lang_code, 1.0)]
 
     def _parse_response(self, result: Any, requested_language: Optional[str]) -> Tuple[List[Namespace], Namespace]:
         """Convert OpenVINO GenAI result to standard (segments, info) tuple."""

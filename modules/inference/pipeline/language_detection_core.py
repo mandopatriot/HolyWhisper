@@ -9,7 +9,7 @@ import os
 import sys
 import time
 
-from modules.core import config
+from modules.core import config, source_read
 from modules.inference import scheduler
 from modules.inference.pipeline import vad
 
@@ -316,8 +316,18 @@ def _detect_language_primary(model, audio_input, speech_sec: float) -> dict:
 
 def _get_ld_speech_ts(audio_input) -> list:
     if isinstance(audio_input, str):
-        return vad.get_speech_timestamps_from_path(audio_input, threshold=config.LD_VAD_THRESHOLD)
+        return _speech_in_file(audio_input)
     return vad.get_speech_timestamps(audio_input, threshold=config.LD_VAD_THRESHOLD)
+
+
+def _speech_in_file(path: str) -> list:
+    """The second try's scan. A folder that fails has its own answer, as a later try can work. A broken film has no speech."""
+    try:
+        return vad.get_speech_timestamps_from_path(path, threshold=config.LD_VAD_THRESHOLD, strict=True)
+    except vad.SpeechScanError as exc:
+        source_read.stop_on_folder_error(exc.__cause__, path)
+        logger.warning("[Engine] No speech was looked for, the file can't be read: %s", exc)
+        return []
 
 
 def _sanitize_ld_audio_input(audio_input):

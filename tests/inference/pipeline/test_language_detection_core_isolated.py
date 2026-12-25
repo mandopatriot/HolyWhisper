@@ -159,7 +159,7 @@ class TestSpeechDurationResolution:
     def test_a_path_is_scanned_from_disk_and_samples_in_memory(self, monkeypatch):
         """A path is scanned from disk and samples in memory."""
         calls = {}
-        monkeypatch.setattr(ldc.vad, "get_speech_timestamps_from_path", lambda p, threshold: calls.setdefault("path", p) or [])
+        monkeypatch.setattr(ldc.vad, "get_speech_timestamps_from_path", lambda p, threshold, strict: calls.setdefault("path", p) or [])
         monkeypatch.setattr(ldc.vad, "get_speech_timestamps", lambda a, threshold: calls.setdefault("samples", True) or [])
 
         ldc._get_ld_speech_ts("/clip.wav")
