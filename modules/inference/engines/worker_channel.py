@@ -448,7 +448,7 @@ class WorkerChannel:
             self._reject_if_shutdown_requested(cmd)
             self._ensure_worker()
             self._send_request(cmd, args, stream=True)
-            completed = False
+            completed = self._state["stopped"] = False
             try:
                 while True:
                     message = self._receive(cmd)
@@ -458,6 +458,7 @@ class WorkerChannel:
                         # the abandon path. They are distinguished only so a cancelled stream
                         # is not mistaken for an exhausted one by anything reading the wire.
                         completed = True
+                        self._state["stopped"] = event == "cancelled"
                         return
                     if event == "error":
                         # Terminal too: the worker has finished this request and left the
@@ -470,6 +471,21 @@ class WorkerChannel:
                     yield message
             finally:
                 self._end_stream(completed)
+
+    def next_is_ready(self, wait_sec: float) -> bool:
+        """Whether the running stream's next event is already here, or arrives within ``wait_sec``.
+
+        For the thread that consumes the stream. A pipe that has ended counts as ready: reading it reports the end.
+        """
+        conn = self._state["conn"]
+        try:
+            return conn is not None and conn.poll(wait_sec)
+        except (EOFError, OSError):
+            return True
+
+    def stopped_early(self) -> bool:
+        """Whether the worker ended the last stream because it was asked to, with more left to decode."""
+        return bool(self._state.get("stopped"))
 
     def _end_stream(self, completed: bool) -> None:
         """Under the stream's lock: clean up an abandoned stream, then honour retire_after_stream."""
@@ -489,8 +505,8 @@ class WorkerChannel:
         """
         self._state["retire"] = True
 
-    def cancel_in_stream(self) -> None:
-        """Ask the worker to stop the in-flight streaming command at its next check.
+    def cancel_in_stream(self, control: str = "cancel") -> None:
+        """Ask the worker to stop the in-flight streaming command at its next check, or with ``"pause"`` before its next piece.
 
         Safe to call from the thread consuming :meth:`stream` (it already holds the
         lock, and the parent is the only writer in this direction). A dead worker is not
@@ -500,7 +516,7 @@ class WorkerChannel:
         if conn is None:
             return
         try:
-            conn.send({"control": "cancel"})
+            conn.send({"control": control})
         except OSError:
             pass
 

@@ -18,6 +18,10 @@ call for what is left -- the remaining clips from the end of the last consumed s
 for a whole-file decode, the speech the VAD finds after that point. Segments already in hand
 are kept; nothing is decoded twice.
 
+INTEL-WHISPER hands over all the lines of a five-minute chunk at once. The worker is told of a pause
+at the first of them, sends the rest and stops before the next chunk. With only the line in hand kept,
+the rest of the chunk was decoded again after every pause.
+
 A worker that dies natively in the middle of a word-timestamp decode is resumed the same way.
 OpenVINO GenAI's word-timestamp pass can crash the INTEL-WHISPER worker (openvino.genai#5262: a
 window one mel frame long), and on an Arc A380 (2026-12-16) it did so 13 minutes into a
@@ -38,6 +42,8 @@ from __future__ import annotations
 import contextlib
 import logging
 import math
+import time
+from collections.abc import Callable
 
 from modules.core import config, temp_sweep, utils
 from modules.inference import scheduler
@@ -52,6 +58,9 @@ logger = logging.getLogger(__name__)
 #: How far past its target an INTEL-WHISPER chunk can end: find_split_points looks for a silent gap up to
 #: 60 s either side of the target (intel_engine._resolve_next_split_point).
 CHUNK_SPLIT_SLACK_SEC = 60.0
+
+#: How long a pause goes on taking lines that are already decoded: a worker that hangs doesn't hold up the priority task.
+READY_LINES_SEC = 1.0
 
 #: How far past phrases_span() the end of the words-off pass may move to reach a pause.
 PAUSE_SEARCH_SEC = 60.0
@@ -83,6 +92,26 @@ def preemption_pending() -> bool:
     if is_priority or not unit_id:
         return False
     return _determine_preemption_needed(unit_id)[0]
+
+
+def _pause_once_read(model, pending: Callable[[], bool], asked_at: list[float]) -> Callable[[], bool]:
+    """``pending``, but the lines of the piece in hand are taken first, for READY_LINES_SEC at most. A stop never waits."""
+
+    def pause() -> bool:
+        if not pending():
+            return False
+        if scheduler.abandoned.pending() or not (asked_at or _worker_told(model)):
+            return True
+        asked_at.append(time.monotonic())
+        left = asked_at[0] + READY_LINES_SEC - asked_at[-1]
+        return left <= 0 or not model.next_segment_is_ready(left)
+
+    return pause
+
+
+def _worker_told(model) -> bool:
+    """Whether ``model`` runs in a worker that ends its stream after the piece in hand, and has now been asked to."""
+    return getattr(type(model), "IS_ISOLATED_ENGINE", False) is True and model.pause_before_next_piece()
 
 
 class _PausePending(Exception):
@@ -173,7 +202,7 @@ def decode(model, processed_path: str, call: dict, clips: list | None, *, consum
         ):
             info = info or call_info
             watched = _CrashWatch(segments, watch=words and bool(call.get("word_timestamps")))
-            part, paused = _consume(watched, info, consume, progress_window)
+            part, paused = _consume(watched, info, consume, progress_window, model=model)
         results.extend(part)
         context = {
             "spans": _decoded_so_far(clips, remaining),
@@ -349,15 +378,22 @@ def _transcribed(model, processed_path: str, call: dict, remaining: list | None,
         yield opened
 
 
-def _consume(segments, info, consume: dict, progress_window) -> tuple:
-    return model_segment_processing.consume_until_pause(
+def _consume(segments, info, consume: dict, progress_window, *, model) -> tuple:
+    asked_at: list[float] = []
+    part, paused = model_segment_processing.consume_until_pause(
         segments,
         info,
         consume["task"],
-        pause_pending=consume.get("pause_pending") or (lambda: False),
+        pause_pending=_pause_once_read(model, consume.get("pause_pending") or (lambda: False), asked_at),
         progress_window=progress_window,
         progress_from=consume.get("progress_from", 0),
     )
+    if not asked_at or paused:
+        return part, paused
+    if model.stopped_early():
+        return part, True
+    consume["preemption_check"]()  # asked for in the last piece: nothing is left to decode, but the priority task waits
+    return part, False
 
 
 def _pause(segments, consume: dict, *, spans: list | None, results: list, info, call: dict, path: str, tail: bool) -> list:
