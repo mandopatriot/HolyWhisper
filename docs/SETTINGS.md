@@ -181,6 +181,7 @@ Write switches as `true` or `false`. An empty value turns most of them off, even
 | --- | --- | --- |
 | `SELECTIVE_ISOLATION_MUSIC` | `0` (off) | Isolate only the stretches where the sound tagger hears music at or above this probability (0–1), and decode the rest from the mix. A request's `selective_isolation` overrides it. Described in [TUNING.md, Selective isolation](TUNING.md#selective-isolation-selective_isolation_music). |
 | `UVR_FULL_BAND` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `UVR_KEEP_PIECES` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `UVR_MDX_BATCH_SIZE` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `UVR_MDX_OVERLAP` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `UVR_OPENVINO_OPTIONS` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |

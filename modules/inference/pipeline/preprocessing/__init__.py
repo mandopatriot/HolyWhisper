@@ -225,11 +225,10 @@ def _candidate_output_dirs() -> list[str]:
     return unique_candidates
 
 
-def _separate_with_fallback(sep, sep_factory, audio_path, yield_cb=None):
+def _separate_with_fallback(sep, audio_path, yield_cb=None):
     """Run UVR separation with ENOSPC fallback using module-local candidate rules."""
     return _separate_with_fallback_impl(
         sep,
-        sep_factory,
         audio_path,
         yield_cb=yield_cb,
         hooks={"candidate_dirs_fn": _candidate_output_dirs, "disk_usage_fn": shutil.disk_usage},
@@ -480,7 +479,6 @@ class PreprocessingManager:
             use_cpu_lock=use_cpu_lock,
             target_options=target_options,
             active_yield_cb=active_yield_cb,
-            lazy_import_separator=_lazy_import_separator,
             separate_with_fallback=_separate_with_fallback,
         )
 

@@ -49,7 +49,7 @@ from modules.core import config, temp_sweep, utils
 from modules.inference import scheduler
 from modules.inference.engines import extra_speech, worker_channel
 from modules.inference.pipeline import vad
-from modules.inference.pipeline.preprocessing import stems
+from modules.inference.pipeline.preprocessing import finished_pieces, stems
 from modules.inference.runtime import model_segment_processing, resume_tail, speech_clips, vad_threshold
 from modules.inference.runtime.concurrency import _determine_preemption_needed, _get_current_task_info
 
@@ -127,18 +127,24 @@ def _isolate_to_the_end() -> None:
     """The yield of a job that has given up its isolation once: a priority task waits for the unit now, or takes another.
 
     Only a lost client or a stop still ends the isolation. The pause stays asked for, so the job pauses right after it.
+    When the finished pieces are kept, a pause ends it too, but only after this start has put a new piece aside. So every
+    interruption leaves the film at least one piece further on, however many questions come.
     """
     if scheduler.abandoned.pending():
         raise _PausePending
+    if finished_pieces.this_start_has_one():
+        _abandon_if_pause_pending()
     if not getattr(utils.THREAD_CONTEXT, "isolation_wait_logged", False) and preemption_pending():
         utils.THREAD_CONTEXT.isolation_wait_logged = True
         unit_id = _get_current_task_info()[2]
         logger.info(
-            "[UVR] A language detection waits for %s: a film's vocal isolation is running there and won't be interrupted again",
+            "[UVR] A language detection waits for %s: a film's vocal isolation is running there and won't be interrupted again%s",
             unit_id,
+            finished_pieces.if_kept(" before it has finished a new piece"),
         )
 
 
+@finished_pieces.removed_afterwards()
 def separate(preprocessor, audio_path: str, *, force: bool, stage: str, preemption_check) -> str:
     """Run vocal isolation on ``preprocessor``, releasing its worker whenever a pause is pending.
 
@@ -149,8 +155,9 @@ def separate(preprocessor, audio_path: str, *, force: bool, stage: str, preempti
     the channel). So the yield only asks; when a pause is pending it abandons the stream, the
     ordinary wait runs with the channel free, and the separation is started again. That
     happens once for a job, however many separations it has: with a question every minute a
-    film never got through. An in-process manager has no channel and keeps the blocking
-    yield it always had, which costs nothing.
+    film never got through. When its finished pieces are kept (``UVR_KEEP_PIECES``) it goes on
+    with them and may be interrupted more often. An in-process manager has no channel and keeps
+    the blocking yield it always had, which costs nothing.
 
     Leftover stems go first, but none another job may still be decoding.
     """
@@ -167,7 +174,7 @@ def separate(preprocessor, audio_path: str, *, force: bool, stage: str, preempti
             utils.THREAD_CONTEXT.isolation_given_up = True
             logger.info("[UVR] Paused during %s; the preprocessing worker is released for the priority task", stage)
             preemption_check()
-            logger.info("[UVR] Resuming %s from the start", stage)
+            logger.info("[UVR] Resuming %s %s", stage, finished_pieces.if_kept("with its finished pieces", "from the start"))
             stems.clear_cpu_fallback(stage)
 
 

@@ -24,7 +24,7 @@ from modules.core import config, config_paths, job_temp, utils
 from modules.inference import scheduler
 from modules.inference.engines import worker_channel, worker_runtime
 from modules.inference.pipeline import preprocessing_worker
-from modules.inference.pipeline.preprocessing import helpers, stems
+from modules.inference.pipeline.preprocessing import finished_pieces, helpers, stems
 
 logger = logging.getLogger(__name__)
 
@@ -94,12 +94,14 @@ def apply_worker_progress(event: dict) -> None:
 
 
 def _without_leftovers(stream: Generator[dict, None, None], audio_path: str) -> Generator[dict, None, None]:
-    """The worker's events. When it dies, the files it told of go: it removes them itself, but not when it's killed.
-    ``audio_path`` never goes, the job needs it again. A caller that gives the worker up throws its error in here.
+    """The worker's events. Without a result the files it told of go: it removes them itself, but not when it's killed, nor when a
+    pause ends the stream while the result is on its way. ``audio_path`` never goes, the job needs it again. A caller that gives
+    the worker up throws its error in here.
 
     Its copy of a two-hour film is 1.3 GB, in memory where the temp folder is a RAM disk, as in the shipped compose.
     """
     files: set[str] = set()
+    event: dict = {}
     try:
         for event in stream:
             files.update(event.get("files", ()))
@@ -108,11 +110,17 @@ def _without_leftovers(stream: Generator[dict, None, None], audio_path: str) -> 
         stream.close()  # one that hangs is ended here, and writes nothing after its files are gone
         for path in files | {audio_path}:
             _remove_half_voice(path)
-            if path != audio_path:
-                utils.secure_remove(path)
         raise
     finally:
         stream.close()
+        if event.get("event") != "result":
+            _remove(files, audio_path)
+
+
+def _remove(files: set[str], audio_path: str) -> None:
+    for path in files:
+        if path != audio_path:
+            utils.secure_remove(path)
 
 
 def _remove_half_voice(source: str) -> None:
@@ -314,6 +322,7 @@ class IsolatedPreprocessor:
         job_dir = job_temp.task_dir(config.PERSISTENT_DIR)  # the worker has no task of its own to name one by
         request = {"handle": handle, "audio_path": audio_path, "force": force, "stage": stage, "job_dir": job_dir}
         request["load"] = self._load_request()  # another unit's job can lose the worker that loaded it before this one's turn
+        request.update(finished_pieces.for_worker(job_dir))
         stream = _without_leftovers(self._channel.stream("separate", **request), audio_path)
         try:
             for event in stream:

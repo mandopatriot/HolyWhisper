@@ -150,6 +150,44 @@ def test_closing_the_generator_cancels_and_joins_the_thread(install_manager):
         assert not thread.is_alive(), "close() must join the separation thread, not orphan it"
 
 
+class _Joining:
+    """A manager that is past its last yield. It writes the voice when the test lets it."""
+
+    def __init__(self, voice):
+        self._voice = voice
+        self.go_on = threading.Event()
+
+    def preprocess_audio(self, audio_path, force=False, yield_cb=None, stage="Vocal Separation"):
+        """Join the voices of a long film, without a yield."""
+        self.go_on.wait(10)
+        self._voice.write_bytes(b"voice")
+        return str(self._voice)
+
+
+@pytest.mark.parametrize("paused", [True, False])
+def test_a_voice_that_is_ready_after_the_wait_is_removed(install_manager, monkeypatch, tmp_path, paused):
+    """After a pause the thread is waited for 30 s. A long film's voice can take longer, and then nobody knows of it.
+    A voice that the request has got stays."""
+    join = threading.Thread.join
+
+    manager = _Joining(tmp_path / "voice.wav")
+    install_manager("u4", manager)
+    before = set(threading.enumerate())
+    monkeypatch.setattr(threading.Thread, "join", lambda self, timeout=0.1: join(self, min(timeout, 0.1)))
+    stream = preprocessing_worker._separate("u4", "/tmp/clip.wav")
+    next(stream)
+    (thread,) = [t for t in threading.enumerate() if t not in before and t.name == "uvr-separate"]
+    if paused:
+        stream.close()
+        assert thread.is_alive(), "the wait has to end before the voice is ready"
+    manager.go_on.set()
+    if not paused:
+        assert list(stream)[-1]["path"] == str(tmp_path / "voice.wav")
+    join(thread, 10)
+    assert not thread.is_alive()
+    assert (tmp_path / "voice.wav").exists() is not paused
+
+
 def test_an_unknown_handle_is_reported_rather_than_crashing_the_worker():
     """The request loop turns this into an error response; it must not be a hard crash."""
     with pytest.raises(KeyError):
@@ -304,8 +342,8 @@ class _Separator:
         self.patched = types.MethodType(lambda self: self, self)
 
 
-class _LongFilmManager:
-    """Makes a separator for the one job, as a film too long for the RAM folder does. The patch makes it refer to itself."""
+class _DroppingManager:
+    """Drops a separator with the job, as the CPU try after a failed card does with both. The patch makes it refer to itself."""
 
     def __init__(self, ending: str):
         self._ending = ending
@@ -324,9 +362,9 @@ class _LongFilmManager:
 
 
 @pytest.mark.parametrize("ending", ["finished", "failed", "cancelled"])
-def test_the_separator_of_a_long_film_is_gone_after_the_job(install_manager, ending):
-    """It held 2.3 GB on the card until the next film's first piece, so that one ran with three separators on it."""
-    manager = _LongFilmManager(ending)
+def test_a_dropped_separator_is_gone_after_the_job(install_manager, ending):
+    """One held 2.3 GB on the card until the next film's first piece."""
+    manager = _DroppingManager(ending)
     install_manager("u9", manager)
     gc.disable()  # an automatic collection would hide it
     try:

@@ -194,16 +194,17 @@ class TestPreprocessAudio:
                     assert "relative_vocal.wav" in res
                     assert str(CACHE_DIR) in res
 
-    def test_preprocess_resolves_relative_stem_from_effective_separator_output_dir(self, prep_manager):
+    def test_preprocess_resolves_relative_stem_from_the_folder_it_was_written_to(self, prep_manager):
         with mock.patch("modules.inference.pipeline.preprocessing.config") as mock_cfg:
             mock_cfg.ENABLE_VOCAL_SEPARATION = True
             mock_sep = mock.MagicMock()
             mock_sep.separate.return_value = ["relative_vocal.wav"]
-            mock_sep.output_dir = "/alt/output"
             prep_manager._init_separator = mock.MagicMock(return_value=mock_sep)
 
             with (
                 mock.patch("modules.inference.pipeline.preprocessing.ort", mock.MagicMock()),
+                mock.patch("modules.inference.pipeline.preprocessing._candidate_output_dirs", return_value=["/alt/output"]),
+                mock.patch("os.makedirs"),
                 mock.patch(
                     "modules.inference.pipeline.preprocessing.utils.prepare_for_uvr",
                     side_effect=lambda path, **_: path,

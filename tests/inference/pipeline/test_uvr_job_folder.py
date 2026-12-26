@@ -52,6 +52,24 @@ def test_the_chunk_folder_without_a_job_is_where_it_was(job):
     assert os.path.dirname(folder) == tempfile.gettempdir()
 
 
+def test_a_killed_workers_chunk_folder_goes_before_the_next_one_is_made(job):
+    """Up to 2.5 GB for a long film. The job's other files stay, and so does everything outside the job's folder."""
+    chunk_folder.install()
+    left = tempfile.mkdtemp(prefix="audio-separator-chunks-")
+    kept = [
+        os.path.join(job, "voice.wav"),
+        os.path.join(job, "pieces", "voice"),
+        os.path.join(os.path.dirname(job), "audio-separator-chunks-x"),
+    ]
+    os.makedirs(os.path.dirname(kept[1]))
+    for path in [os.path.join(left, "chunk_0000.wav"), *kept]:
+        with open(path, "wb") as file:
+            file.write(b"RIFF")
+    new = tempfile.mkdtemp(prefix="audio-separator-chunks-")
+    assert (os.path.isdir(new), os.path.exists(left)) == (True, False)
+    assert all(os.path.exists(path) for path in kept)
+
+
 def test_the_worker_writes_to_the_folder_the_request_sends(job, monkeypatch):
     """The worker's thread has no task, so it used the shared folder, where a crash leaves files behind.
     The request keeps the folder locked meanwhile."""

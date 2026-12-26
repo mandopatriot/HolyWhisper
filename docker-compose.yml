@@ -332,6 +332,8 @@ services:
       - UVR_OPENVINO_OPTIONS=${UVR_OPENVINO_OPTIONS:-}
       # Isolate from the request's original media (44.1 kHz stereo) when it has some; false keeps the 16 kHz path.
       - UVR_FULL_BAND=${UVR_FULL_BAND:-false}
+      # Keep a film's finished pieces, so that a language detection in between costs none of them.
+      - UVR_KEEP_PIECES=${UVR_KEEP_PIECES:-false}
       # Vocal Separation Logic Toggles
       #
       # On in the GPU images and off in cpu (the image sets it; uncomment the line below to override).

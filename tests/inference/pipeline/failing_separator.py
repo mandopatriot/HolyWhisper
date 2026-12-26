@@ -45,8 +45,9 @@ class _Separator:
         self.output_dir = output_dir
 
     def load_model(self, _name):
-        """Build the onnxruntime session."""
+        """Build the onnxruntime session. The model has the folder for its voices, as the library's have."""
         self._run("load")
+        self.model_instance = SimpleNamespace(output_dir=self.output_dir)
 
     def separate(self, path, _names=None):
         """Run the model on the file. The preprocessing wraps the inner step, where it asks for a pause or a cancel."""

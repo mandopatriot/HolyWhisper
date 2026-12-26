@@ -3,7 +3,8 @@
 Audio longer than ``UVR_CHUNK_DURATION`` is separated in pieces, and audio-separator keeps the pieces and
 their stems in a folder it makes under the system temp root: about 2.5 GB for a two-hour film, left there
 when the worker crashes. Its one call for that folder takes no setting, so it is answered here: the job's
-own folder on persistent storage, which goes with the job (job_temp).
+own folder on persistent storage, which goes with the job (job_temp). What a killed worker left there goes when the
+next one asks for its folder, so a long film never needs the room twice.
 
 When that folder is full, another folder for the finished vocals doesn't help: the pieces go to the same one again.
 """
@@ -13,6 +14,7 @@ import errno
 import gc
 import os
 import re
+import shutil
 import tempfile
 import traceback
 import types
@@ -34,10 +36,23 @@ def install() -> None:
     def mkdtemp(*args, **kwargs):
         if kwargs.get("prefix") == PREFIX and not kwargs.get("dir"):
             kwargs["dir"] = job_temp.task_dir(config.PERSISTENT_DIR)
+            _remove_left_behind(kwargs["dir"])
         return make(*args, **kwargs)
 
     setattr(mkdtemp, "answers_chunk_folders", True)
     tempfile.mkdtemp = mkdtemp
+
+
+def _remove_left_behind(job_dir: str | None) -> None:
+    """Delete a killed worker's chunk folders. A job separates one sound at a time, so nobody uses them any more.
+
+    Without a job it's the shared temp root, where such a folder can be anybody's.
+    """
+    if job_dir is None:
+        return
+    for name in os.listdir(job_dir):
+        if name.startswith(PREFIX):
+            shutil.rmtree(os.path.join(job_dir, name), ignore_errors=True)
 
 
 def full_disk_code(error: BaseException) -> int | None:

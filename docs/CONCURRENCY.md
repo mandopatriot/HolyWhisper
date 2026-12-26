@@ -221,6 +221,11 @@ Whisper Pro implements a **Zero-Wait Detection** system that allows high-priorit
 >   detection every minute. From its second start on, only a lost client or a stop ends it.
 >   The pause stays asked for: the detection takes a unit that gets free, or this one right
 >   after the isolation, before the transcript (`test_film_isolation_starts_over_once.py`).
+> - With `UVR_KEEP_PIECES=true` the finished pieces of an isolation are kept as hard links in the
+>   job's folder, and the next start takes each one whose sound, model and settings are the same
+>   (`preprocessing/finished_pieces.py`). From the second start on a job can then give its
+>   isolation up again, but only after that start has kept a new piece, so it always gets
+>   further. Where nothing can be kept, the rule above holds (`test_finished_pieces.py`).
 > - Nothing already consumed is decoded twice, and the priority task's own detection runs
 >   on a free channel. `tests/inference/runtime/test_resumable_decode.py` pins the invariant;
 >   `test_resumable_decode_tail.py` and `test_resume_tail.py` pin the slice resume.
