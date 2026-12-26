@@ -88,7 +88,8 @@ def test_the_retry_forwards_every_option(tmp_path):
 
 
 def test_the_out_of_space_check():
-    """ENOSPC as an OSError, or in FFmpeg's stderr; nothing else."""
+    """A full disk or quota as an OSError, or in FFmpeg's stderr; nothing else."""
+    assert _out_of_space(OSError(errno.EDQUOT, "Disk quota exceeded"))
     assert _out_of_space(OSError(errno.ENOSPC, "No space left on device"))
     assert _out_of_space(_no_space())
     assert not _out_of_space(RuntimeError("FFmpeg failed with return code 1"))

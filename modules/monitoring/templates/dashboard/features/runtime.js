@@ -21,15 +21,36 @@ function _refreshAllowed(options) {
     return refreshEnabled || Boolean(options?.force);
 }
 
+// The timer waits for a refresh under way: on a slow line the next one overtook it each time, and nothing was ever drawn.
+// Ten megabytes can take minutes. One that takes longer than this has probably lost its line.
+const STALLED_REFRESH_MS = 300000;
+let refreshStartedAt = 0;
+
+function refreshOnTimer() {
+    if (Date.now() - refreshStartedAt > STALLED_REFRESH_MS) {
+        void updateStats();
+    }
+}
+
+// What a refresh under way brings is older than what the page shows now.
+function dropRunningRefresh() {
+    latestStatusRequestSeq += 1;
+    refreshStartedAt = 0;
+}
+
 async function updateStats(options) {
     if (!_refreshAllowed(options)) return;
     const requestSeq = ++latestStatusRequestSeq;
+    refreshStartedAt = Date.now();
     try {
         const data = await _loadStatusWithDetails(requestSeq);
         if (data) {
             _renderStatusData(data);
         }
     } catch (e) { console.error(e); }
+    if (requestSeq === latestStatusRequestSeq) {
+        refreshStartedAt = 0;
+    }
 }
 
 // /status carries no history or task details: those come from /history and /system/tasks/{id},
@@ -71,6 +92,9 @@ async function _fetchHistoryData() {
     try {
         const response = await _fetchAdmin('/history');
         _noteKeyAnswerOf(refresh, 'Admin API Key', response);
+        if (refresh === latestStatusRequestSeq) {
+            await noteRefusal(response);
+        }
         if (!response.ok) {
             console.warn('History fetch failed:', response.status, response.statusText);
             return null;
@@ -122,15 +146,28 @@ function _rememberTaskDetail(taskId, detail) {
     }
 }
 
+// /status is small. When its answer got lost, the next refresh asks again after this and not after STALLED_REFRESH_MS.
+const STATUS_FETCH_TIMEOUT_MS = 30000;
+
 async function _fetchStatusData() {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), STATUS_FETCH_TIMEOUT_MS);
+    try {
+        return await _readStatusData(controller.signal);
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+async function _readStatusData(signal) {
     const refresh = latestStatusRequestSeq;
-    const response = await fetch('/status', { headers: getAuthHeaders() });
+    const response = await fetch('/status', { headers: getAuthHeaders(), signal });
     _noteKeyAnswerOf(refresh, 'API Key', response);
     if (!response.ok) {
         console.warn('Status fetch failed:', response.status, response.statusText);
         return null;
     }
-    return response.json();
+    return await response.json();
 }
 
 function _hasValidStatusData(data) {

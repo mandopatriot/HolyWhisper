@@ -9,8 +9,9 @@ import os
 import sys
 import time
 
-from modules.core import config
+from modules.core import config, source_read
 from modules.inference import scheduler
+from modules.inference.engines.worker_channel import WorkerTimeoutError
 from modules.inference.pipeline import vad
 
 logger = logging.getLogger(__name__)
@@ -88,6 +89,8 @@ def run_batch_language_detection_direct(model, audio_path, segment_count):
             return _detect_segments_isolated(model, audio_path, segment_count)
         full_audio = vad.decode_audio(audio_path)
         return _detect_segments(model, model_manager, full_audio, segment_count)
+    except WorkerTimeoutError:
+        raise  # each further try would wait up to half an hour for the same card
     except (ImportError, RuntimeError, OSError, ValueError, AttributeError, KeyError, TypeError) as e:
         logger.exception("[Engine] Batch detection failed: %s", e)
         return []
@@ -104,7 +107,7 @@ def _detect_segments(model, model_manager, full_audio, segment_count) -> list:
             break
         end = min(start + segment_len, len(full_audio))
         chunk = full_audio[start:end].copy()
-        results.append(model_manager.run_language_detection_core(model, chunk, skip_vad=False))
+        results.append(sample_vote(model_manager.run_language_detection_core, model, chunk))
 
         # Granular progress for voting (Maps 60% -> 95%)
         progress = 60 + int(((i + 1) / segment_count) * 35)
@@ -112,6 +115,15 @@ def _detect_segments(model, model_manager, full_audio, segment_count) -> list:
         logger.info("[Engine] %s...", stage)
         scheduler.update_task_progress(progress, stage)
     return results
+
+
+def sample_vote(detect, model, chunk) -> dict:
+    """One sample's language, or an empty result when its check fails: it has no vote then, and the other samples keep theirs."""
+    try:
+        return detect(model, chunk, skip_vad=False)
+    except _ANY_EXCEPTION as exc:
+        logger.warning("[Engine] The language check of one sample failed: %s", exc)
+        return {}
 
 
 def _cleanup_batch_detection(full_audio):
@@ -170,14 +182,15 @@ def _detect(model, audio_input, speech_sec: float) -> dict:
         # the worker propagated out of run_batch_language_detection_direct's per-window loop
         # and lost every remaining window, where an in-process engine would have degraded to
         # transcription-based detection and carried on.
-        try:
-            return _detect_language_primary(model, audio_input, speech_sec)
-        except _ANY_EXCEPTION as e:
-            return _detect_language_fallback(model, audio_input, speech_sec, e)
+        return _detect_or_transcribe(model, audio_input, speech_sec)
+    return _detect_or_transcribe(model, _sanitized_or_original(audio_input), speech_sec)
 
-    audio_input = _sanitized_or_original(audio_input)
+
+def _detect_or_transcribe(model, audio_input, speech_sec: float) -> dict:
     try:
         return _detect_language_primary(model, audio_input, speech_sec)
+    except WorkerTimeoutError:
+        raise
     except _ANY_EXCEPTION as e:
         return _detect_language_fallback(model, audio_input, speech_sec, e)
 
@@ -316,8 +329,21 @@ def _detect_language_primary(model, audio_input, speech_sec: float) -> dict:
 
 def _get_ld_speech_ts(audio_input) -> list:
     if isinstance(audio_input, str):
-        return vad.get_speech_timestamps_from_path(audio_input, threshold=config.LD_VAD_THRESHOLD)
+        return _speech_in_file(audio_input)
     return vad.get_speech_timestamps(audio_input, threshold=config.LD_VAD_THRESHOLD)
+
+
+def _speech_in_file(path: str) -> list:
+    """The second try's scan. Only a broken film has no speech: a folder or a scan that fails is an error, as a later try can work."""
+    try:
+        return vad.get_speech_timestamps_from_path(path, threshold=config.LD_VAD_THRESHOLD, strict=True)
+    except _ANY_EXCEPTION as exc:
+        cause = exc.__cause__ or exc
+        source_read.stop_on_folder_error(cause, path)
+        if not source_read.is_broken_film(cause):
+            raise
+        logger.warning("[Engine] No speech was looked for, the file can't be read: %s", exc)
+        return []
 
 
 def _sanitize_ld_audio_input(audio_input):
@@ -329,7 +355,24 @@ def _sanitize_ld_audio_input(audio_input):
 
 
 def _detect_language_fallback(model, audio_input, speech_sec, e) -> dict:
+    """The language a short transcription hears. ``e``, the check's own error, stays the answer when that hears nothing either.
+
+    An engine that names no probabilities has only a placeholder in ``info`` until its first segment is decoded: English, 1.0.
+    Speech was looked for already. The engine's own filter is stricter, and where it drops everything, faster-whisper names the
+    language of plain silence.
+    """
     logger.info("[Engine] detect_language fallback: %s", e)
-    _, info = model.transcribe(audio_input, beam_size=1, task="transcribe")
-    all_probs = dict(info.all_language_probs) if info.all_language_probs else {}
-    return _answer(info.language, info.language_probability, all_probs, speech_sec)
+    segments, info = model.transcribe(audio_input, beam_size=1, task="transcribe", vad_filter=False)
+    all_probs = getattr(info, "all_language_probs", None)
+    if not all_probs and not _has_text(segments):
+        raise e
+    return _answer(info.language, info.language_probability, dict(all_probs or [(info.language, info.language_probability)]), speech_sec)
+
+
+def _has_text(segments) -> bool:
+    """Decode up to the first segment and no further. An engine that fails does it here, not in ``transcribe``."""
+    try:
+        return any(True for _ in segments)
+    finally:
+        if hasattr(segments, "close"):
+            segments.close()

@@ -138,6 +138,7 @@ Whisper Pro implements a **Zero-Wait Detection** system that allows high-priorit
 > - **Parallel Priority Capacity**: Priority tasks are not globally serialized; concurrent detect-language requests can run in parallel across multiple available/borrowed units.
 > - **Standard Task Yielding**: Standard tasks yield resource acquisition and loop-sleep instead of blocking on the model lock semaphore whenever priority tasks are present in the registry, preventing priority starvation.
 > - **Priority Preemption Bypass**: Running priority tasks ignore preemption requests, preventing them from pausing themselves if multiple priority tasks are queued.
+> - **One Film per Question**: A question picks the film it interrupts once, the first busy unit in order. A film whose vocal isolation already started over once doesn't give way again, so the question prefers any other film. If there is none, it waits for that isolation to end or for another unit to get free. It doesn't pick again when a film on another unit starts later.
 > - **Preemption Visibility**: Preempted tasks temporarily transition to `"queued"` status with a `"Paused for Priority Task"` stage, ensuring they display in the dashboard queue.
 > - **Unit-Only Gating Rule**: All pause/resume synchronization that affects execution is bound to `STATE.unit_sync[unit_id]`; shared events are compatibility mirrors only and must not gate execution.
 >
@@ -185,6 +186,13 @@ Whisper Pro implements a **Zero-Wait Detection** system that allows high-priorit
 >   waits in the ordinary flow, and then issues a new call for what is left -- the clips
 >   past the last consumed segment, or the VAD's speech after that point for a whole-file
 >   call. Gap-fill slices are consumed whole; their check runs between gaps.
+> - INTEL-WHISPER hands over all the lines of a chunk at once, so there the pause takes the
+>   lines that are ready first, for one second at most (`READY_LINES_SEC`). The worker is told
+>   to stop before its next chunk (`worker_runtime.before_next_piece`), so no line it has
+>   decoded is decoded again. Only with word timestamps, a last line that lasts whole
+>   seconds can be held back until the next one is known, and is then decoded again. When the
+>   question comes in the last chunk, nothing is left to decode, and the wait runs once the
+>   stream has ended. A stop or a lost client doesn't take the ready lines.
 > - Clips are handed only to engines that decode them (`engine_registry.CLIP_TIMESTAMP_ENGINES`:
 >   FASTER-WHISPER, PARAKEET). A whole-file decode -- a call that started without
 >   clips -- on any other engine resumes on a slice of the file instead (`resume_tail`); a
@@ -213,6 +221,12 @@ Whisper Pro implements a **Zero-Wait Detection** system that allows high-priorit
 >   detection every minute. From its second start on, only a lost client or a stop ends it.
 >   The pause stays asked for: the detection takes a unit that gets free, or this one right
 >   after the isolation, before the transcript (`test_film_isolation_starts_over_once.py`).
+> - With `UVR_KEEP_PIECES=true` the finished pieces of an isolation are kept as hard links in the
+>   job's folder, and the next start takes each one whose sound, model and settings are the same
+>   (`preprocessing/finished_pieces.py`). From the second start on a job can then give its
+>   isolation up again, but only after that start has kept a new piece, so it always gets
+>   further. The one that is made again after a failure isn't new. Where nothing can be kept,
+>   the rule above holds (`test_finished_pieces.py`).
 > - Nothing already consumed is decoded twice, and the priority task's own detection runs
 >   on a free channel. `tests/inference/runtime/test_resumable_decode.py` pins the invariant;
 >   `test_resumable_decode_tail.py` and `test_resume_tail.py` pin the slice resume.

@@ -5,6 +5,7 @@ Threads stand in for the containers. Each opens the lock file for itself, and fl
 
 from __future__ import annotations
 
+import contextlib
 import errno
 import fcntl
 import logging
@@ -13,11 +14,13 @@ import stat
 import threading
 from concurrent.futures import ThreadPoolExecutor, wait
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from modules.core import download_lock, model_integrity, model_provisioning, nemo_catalog
 from modules.inference.engines import faster_whisper_engine, intel_engine
+from modules.inference.pipeline.preprocessing import helpers
 
 _PARAKEET = next(iter(nemo_catalog.CATALOG.values()))
 
@@ -121,7 +124,7 @@ def test_a_job_doesn_t_delete_what_another_container_is_downloading(tmp_path, mo
     assert (first.downloads, second.downloads) == (1, 0)
 
 
-@pytest.mark.parametrize("answer", [errno.ENOLCK, errno.EOPNOTSUPP, errno.EACCES])
+@pytest.mark.parametrize("answer", [errno.ENOLCK, errno.EOPNOTSUPP])
 def test_a_share_without_locks_still_gets_its_model(tmp_path, monkeypatch, caplog, answer):
     """The start goes on without the lock, and the log says what that means."""
 
@@ -131,6 +134,123 @@ def test_a_share_without_locks_still_gets_its_model(tmp_path, monkeypatch, caplo
     monkeypatch.setattr(download_lock.fcntl, "flock", refuse)
     assert _Container(tmp_path / "whisper").start().finish() is True
     assert "No file locks in the model folder" in caplog.text
+
+
+@pytest.mark.parametrize("refusal", [errno.EACCES, errno.EAGAIN], ids=["an SMB share", "a disk"])
+def test_a_lock_somebody_has_is_waited_for(tmp_path, monkeypatch, refusal):
+    """Linux answers EACCES on an SMB share. Taken for a share without locks, both downloaded, and the second deleted the first's."""
+    flock = fcntl.flock
+
+    def _flock(*args):
+        try:
+            flock(*args)
+        except BlockingIOError as exc:
+            raise OSError(refusal, os.strerror(refusal)) from exc
+
+    monkeypatch.setattr(download_lock.fcntl, "flock", _flock)
+    first, second = _Container(tmp_path / "whisper").start(), _Container(tmp_path / "whisper").start()
+    assert not second.halfway.is_set()
+    assert first.finish() is True and second.finish() is True
+    assert (first.downloads, second.downloads) == (1, 0)
+
+
+def test_a_share_that_refuses_every_lock_is_given_up(tmp_path, monkeypatch, caplog):
+    """That looks like a lock somebody has. The start goes on when nothing was written for a while."""
+
+    def _refuse(*_args):
+        raise PermissionError(errno.EACCES, "Permission denied")
+
+    monkeypatch.setattr(download_lock, "STALL_SEC", 0.2)
+    monkeypatch.setattr(download_lock.fcntl, "flock", _refuse)
+    assert _Container(tmp_path / "whisper").start().finish() is True
+    assert "Nothing was written for" in caplog.text
+
+
+def test_other_downloads_keep_no_stale_lock_alive(tmp_path, monkeypatch):
+    """The machine went away before its model had a folder. A third container goes on writing beside it."""
+    monkeypatch.setattr(download_lock, "STALL_SEC", 0.3)
+    over = threading.Event()
+
+    def _write():
+        while not over.wait(0.02):
+            with open(tmp_path / "another model", "ab") as file:
+                file.write(b"x")
+
+    writer = threading.Thread(target=_write)
+    writer.start()
+    try:
+        with download_lock.held(tmp_path / "whisper"):
+            assert _Container(tmp_path / "whisper").start().halfway.wait(5)
+    finally:
+        over.set()
+        writer.join()
+
+
+def test_the_file_a_direct_download_fills_counts_as_written(tmp_path, monkeypatch):
+    """A model of one file has no folder, and it gets its own name at the end."""
+    monkeypatch.setattr(download_lock, "STALL_SEC", 1.5)
+    waiting = threading.Event()
+
+    def _second():
+        with download_lock.held(tmp_path / "model.onnx"):
+            waiting.set()
+
+    second = threading.Thread(target=_second, daemon=True)
+    with download_lock.held(tmp_path / "model.onnx"):
+        second.start()
+        for size in range(10):
+            (tmp_path / f"{download_lock.PART_PREFIX}abc").write_bytes(b"x" * size)
+            assert not waiting.wait(0.2)
+    second.join(5)
+    assert waiting.is_set()
+
+
+def test_a_job_doesn_t_delete_the_isolation_model_another_container_downloads(tmp_path, monkeypatch):
+    """audio-separator writes to the file's final name, so half a download looks like a broken file."""
+    model = tmp_path / "UVR-MDX-NET-Inst_HQ_3.onnx"
+    monkeypatch.setattr(model_integrity, "verify_onnx_model_file", lambda path, **_kwargs: Path(path).read_bytes() == b"whole")
+    downloads = []
+
+    def _library(_self, name):
+        downloads.append(name)
+        model.write_bytes(b"whole")
+        return (name, "MDX", name, str(model), None)
+
+    fetch = getattr(helpers, "_make_safe_download_model_files")(_library)
+    separator = SimpleNamespace(model_file_dir=str(tmp_path))
+    with ThreadPoolExecutor(1) as pool:
+        with download_lock.held(model):
+            model.write_bytes(b"half")
+            job = pool.submit(fetch, separator, model.name)
+            assert not wait([job], 0.5).done
+            assert model.read_bytes() == b"half"
+            model.write_bytes(b"whole")
+        assert job.result(20)[3] == str(model)
+    assert not downloads
+
+
+def test_an_own_isolation_model_that_is_there_needs_no_lock(tmp_path, monkeypatch):
+    """Nothing is downloaded. On a share that refuses every lock each load waited a quarter of an hour. One that's missing takes it."""
+    taken = []
+
+    @contextlib.contextmanager
+    def _held(target):
+        taken.append(Path(target).name)
+        yield
+
+    monkeypatch.setattr(helpers.download_lock, "held", _held)
+    fetch = getattr(helpers, "_make_safe_download_model_files")(lambda _self, name: (name, "MDX", name, "path", None))
+    (tmp_path / "own.onnx").write_bytes(b"whole")
+    for name in ("own.onnx", "missing.onnx"):
+        assert fetch(SimpleNamespace(model_file_dir=str(tmp_path)), name)[0] == name
+    assert taken == ["missing.onnx"]
+
+
+def test_a_start_that_holds_the_lock_can_download_through_the_library(tmp_path):
+    """Its download goes through the function that takes the lock for a job. It would wait for itself."""
+    fetch = getattr(helpers, "_make_safe_download_model_files")(lambda _self, name: (name, "MDX", name, "path", None))
+    with download_lock.held(tmp_path / "UVR-MDX-NET-Inst_HQ_3.onnx"):
+        assert fetch(SimpleNamespace(model_file_dir=str(tmp_path)), "UVR-MDX-NET-Inst_HQ_3.onnx")[1] == "MDX"
 
 
 def test_a_container_with_another_user_can_lock_too(tmp_path, monkeypatch):

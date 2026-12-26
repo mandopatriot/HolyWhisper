@@ -10,11 +10,13 @@ imports back from request_utils.py, avoiding a circular dependency.
 
 import logging
 import os
+import re
 import uuid
 from typing import Optional
 
 from modules.api.support.client_errors import ClientError
 from modules.api.support.local_path import (
+    approved_folder,
     get_approved_roots,
     is_path_approved,
     log_local_path_optimization,
@@ -50,7 +52,7 @@ def resolve_local_path(raw_path):
         if not p:
             continue
         normalized_p = os.path.realpath(p)
-        if not is_path_approved(normalized_p, approved_roots):
+        if not is_path_approved(normalized_p, approved_roots, approved_folder(p)):
             logger.warning("[System] Path not in approved roots (volume not mounted?): %s", p)
             return None
 
@@ -102,11 +104,16 @@ def _cleanup_temp_upload_on_error(tmp_path: Optional[str]):
         pass
 
 
+#: FFmpeg reads a file with one of these names as a list of other files. An upload is one media file, so it isn't given one.
+_PLAYLIST_EXTENSIONS = (".m3u8", ".m3u")
+_EXTENSION = re.compile(r"\.[A-Za-z0-9]{1,5}")
+
+
 def _valid_candidate_ext(candidate: Optional[str]) -> Optional[str]:
     if not candidate:
         return None
     ext = os.path.splitext(candidate.strip().strip('"').strip("'"))[1]
-    return ext if ext and len(ext) <= 6 else None
+    return ext if _EXTENSION.fullmatch(ext) and ext.lower() not in _PLAYLIST_EXTENSIONS else None
 
 
 def _extract_ext(original_filename: str, local_path: Optional[str]) -> str:

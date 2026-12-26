@@ -10,6 +10,8 @@ from unittest import mock
 import numpy as np
 import pytest
 
+from modules.inference.engines import worker_runtime
+
 mock_genai = mock.MagicMock()
 intel_engine = None
 
@@ -355,10 +357,10 @@ def test_intel_detect_language_branches():
         lang, _, _ = engine.detect_language(np.zeros(16000))
         assert lang == "fr"
 
-        # Failure
+        # A failure is the caller's to handle: a guessed language would be believed.
         engine.pipeline.generate.side_effect = RuntimeError("Detect Fail")
-        lang, _, _ = engine.detect_language(np.zeros(16000))
-        assert lang == "en"
+        with pytest.raises(RuntimeError, match="Detect Fail"):
+            engine.detect_language(np.zeros(16000))
 
 
 class TestDetectLanguageUsesOneWindow:
@@ -410,6 +412,21 @@ class TestDetectLanguageUsesOneWindow:
             engine.detect_language("/tmp/long.wav")
 
         assert len(self._sent_audio(engine)) == 30 * 16000
+
+
+def test_a_pause_ends_the_decode_between_two_chunks(monkeypatch):
+    """The parent asked for it during the first chunk: all of that chunk's lines come out, and the second one isn't begun."""
+    asked = [{"control": "pause"}]
+    monkeypatch.setattr(worker_runtime, "_STREAM", {"conn": Namespace(poll=lambda _wait: bool(asked), recv=asked.pop), "pause": False})
+    monkeypatch.setattr(intel_engine.config, "INTEL_ASR_CHUNK_DURATION", 60)
+    engine = intel_engine.IntelWhisperEngine("path", "GPU")
+    lines = [Namespace(start_ts=float(at), end_ts=at + 2.5, text=f" Line {at}.") for at in (1, 11, 21)]
+    engine.pipeline.generate.return_value = Namespace(chunks=lines, texts=["Line."], language="en", words=None, scores=[0.0])
+    segments, _ = engine.transcribe(np.ones(120 * 16000, dtype=np.float32), language="en")
+    heard = []
+    with pytest.raises(worker_runtime.CancelledByParent):
+        heard.extend(segment.text.strip() for segment in segments)
+    assert (heard, engine.pipeline.generate.call_count) == (["Line 1.", "Line 11.", "Line 21."], 1)
 
 
 class TestRepetitionPenaltyIsScopedToGreedy:

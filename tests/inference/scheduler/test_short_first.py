@@ -124,3 +124,11 @@ def test_an_unknown_value_is_the_default_and_says_so(monkeypatch, caplog, value,
     assert ("is not one of queue, off; using queue" in caplog.text) is warns
     monkeypatch.undo()
     importlib.reload(config_short_first)
+
+
+def test_a_detection_that_shares_an_answer_holds_nobody_up(line):
+    """It waits for another detection and never takes a unit, but every film behind it waited too, beside idle units."""
+    line.state.task_registry["shares an answer"] = {"status": "queued", "is_priority": False, "coalesced": True}
+    line.state.task_arrival_order["shares an answer"] = 0
+    line.add("film")
+    assert not ordering.has_earlier_task(line.state, "film", False)

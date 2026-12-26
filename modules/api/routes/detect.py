@@ -17,6 +17,7 @@ from modules.api.routes.detect_coalescing import CoalescedDetectResult, DetectRe
 from modules.api.support import film_window, job_threads
 from modules.api.support import request_utils as routes_utils
 from modules.api.support.local_path import normalize_bazarr_request_params
+from modules.api.support.readable_json import ReadableJSONResponse
 from modules.core import config, utils
 from modules.inference.pipeline import language_detection
 from modules.inference.runtime import model_manager
@@ -28,9 +29,12 @@ logger = logging.getLogger(__name__)
 # Deliberately broad handlers catch through this name: pylint flags a bare `except Exception` and inline disables are banned.
 _ANY_EXCEPTION: tuple[type[Exception], ...] = (Exception,)
 
+#: The fields this route reads, which are the ones the dashboard and the history show.
+_REQUEST_FIELDS = frozenset({"local_path", "file_path", "original_path", "file", "audio_file", "video_file", "encode", "raw_pcm", "is_pcm"})
 
-@router.post("/detect-language")
-@router.post("/detectlang")
+
+@router.post("/detect-language", response_class=ReadableJSONResponse)
+@router.post("/detectlang", response_class=ReadableJSONResponse)
 async def detect_language(
     request: Request,
     local_path: Optional[str] = Query(None),
@@ -88,12 +92,12 @@ def _build_detect_worker_context(
     resolved_local_path: Optional[str] = None,
     video_file: Optional[str] = None,
 ) -> dict:
-    params = normalize_bazarr_request_params(_build_request_params(request, form_data))
+    params = _build_request_params(request, form_data)
     if resolved_local_path:
         params["local_path"] = resolved_local_path
     return {
         "caller_info": _get_caller_info(request),
-        "request_json": _mask_sensitive_params(params),
+        "request_json": routes_utils.shown_fields(params),
         "endpoint": request.url.path,
         "input_flags": getattr(utils.THREAD_CONTEXT, "input_flags", None),
         "audio_source_mode": getattr(utils.THREAD_CONTEXT, "audio_source_mode", None),
@@ -102,35 +106,21 @@ def _build_detect_worker_context(
 
 
 def _build_request_params(request: Request, form_data: dict) -> dict:
-    """Dump form fields into a display/audit dict, skipping file uploads.
+    """The fields the route knows, as text for the dashboard and the history, skipping file uploads.
 
     `await request.form()` (Starlette) yields plain `starlette.datastructures.UploadFile`
     instances, not the `fastapi.UploadFile` subclass -- checking against the subclass
     here always failed, so uploads fell through to `str(v)` and leaked a raw
     'UploadFile(filename=...)' repr into the audit payload instead of being skipped."""
-    params = dict(request.query_params)
-    for k, v in form_data.items():
-        if not isinstance(v, StarletteUploadFile):
-            params[k] = str(v)
-    return params
-
-
-def _mask_sensitive_params(params: dict) -> dict:
-    sanitized = params.copy()
-    for key in ("hf_token", "api_key"):
-        if key in sanitized:
-            sanitized[key] = "[MASKED]"
-    return sanitized
+    sent = normalize_bazarr_request_params({**request.query_params, **form_data})
+    return {k: str(v) for k, v in sent.items() if k in _REQUEST_FIELDS and not isinstance(v, StarletteUploadFile)}
 
 
 def _get_caller_info(request: Request) -> dict:
     ip = "127.0.0.1"
     if request.client:
         ip = request.client.host
-    return {
-        "ip": ip,
-        "user_agent": request.headers.get("User-Agent", "Unknown"),
-    }
+    return routes_utils.shown_fields({"ip": ip, "user_agent": request.headers.get("User-Agent", "Unknown")})
 
 
 async def _run_detection_without_dedupe(

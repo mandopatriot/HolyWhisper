@@ -41,6 +41,13 @@ def set_unusable(kind: str, unusable: bool) -> None:
         logger.warning(_WARNINGS[kind])
 
 
+def no_npu(max_npu: int) -> int:
+    """How many NPUs an image without OpenVINO can use: none, also when the settings name one."""
+    set_unusable("NPU", has_npu_node(max_npu))
+    _unusable.add("NPU")  # without a node there's nothing to warn about, but a setting can still name one
+    return 0
+
+
 def usable_device(requested: str, detected: str) -> str:
     """``requested``, or the detected device when it's AUTO or names one OpenVINO can't use."""
     return detected if requested == "AUTO" or requested in _unusable else requested

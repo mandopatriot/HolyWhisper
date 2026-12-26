@@ -80,6 +80,76 @@ def test_a_folder_that_hangs_holds_one_thread(folders):
     assert len(set(asking)) == 1
 
 
+@pytest.mark.parametrize("link", ["film.mkv", "one.mkv", "a b.mkv"])
+def test_a_link_into_a_folder_that_hangs_leaves_its_own_folder_free(folders, link):
+    """One film of the disk lies on the NAS. The other films of the disk are found at once."""
+    root, asking = folders
+    (root / "disk" / "shelf").mkdir()
+    (root / "disk" / "shelf" / link).symlink_to(root / "nas" / "film.mkv")
+    name = link.replace(" ", "%2B")  # a plus sign for the space, as some clients send it
+    transcribed = mock.patch("modules.api.routes.asr.routes_utils.get_clean_wav_or_error", return_value=(None, ("found", 418)))
+    with transcribed:
+        (refused, _), (found, seconds) = _answers(("POST", f"/asr?local_path={root}/disk/shelf/{name}", {}), _asr(root, "disk"))
+    assert (refused.status_code, found.json()) == (503, {"error": "found"}) and seconds < 0.8
+    assert len(asking) == 1
+
+
+@pytest.fixture(name="linked")
+def _linked(folders, monkeypatch):
+    """The approved folder ``movies`` is a link itself. It comes after ``nas`` in the list."""
+    root, asking = folders
+    (root / "real").mkdir()
+    (root / "real" / "film.mkv").write_bytes(b"film")
+    (root / "real" / "inside.mkv").symlink_to("film.mkv")
+    (root / "movies").symlink_to(root / "real")
+    (root / "disk" / "shelf.mkv").symlink_to(root / "movies" / "film.mkv")
+    (root / "outside").mkdir()
+    (root / "outside" / "film.mkv").write_bytes(b"film")
+    (root / "real" / "out.mkv").symlink_to(root / "outside" / "film.mkv")
+    monkeypatch.setattr(config, "APPROVED_ROOTS", [*config.APPROVED_ROOTS, str(root / "movies")])
+    monkeypatch.setattr(local_path, "_LED_TO", {})
+    return root, asking
+
+
+@pytest.mark.parametrize("film", ["movies/film.mkv", "movies/inside.mkv", "disk/shelf.mkv"])
+def test_an_approved_folder_that_is_a_link_never_asks_the_one_that_hangs(linked, film):
+    """Its films are found at once, by their own name, by a link in there, and by one from another folder."""
+    root, asking = linked
+    transcribed = mock.patch("modules.api.routes.asr.routes_utils.get_clean_wav_or_error", return_value=(None, ("found", 418)))
+    with transcribed:
+        ((found, seconds),) = _answers(("POST", f"/asr?local_path={root}/{film}", {}))
+    assert found.json() == {"error": "found"} and seconds < 0.8
+    assert not asking
+
+
+def test_a_link_out_of_such_a_folder_is_refused_and_leaves_it_free(linked, monkeypatch):
+    """Its target is in no approved folder, with the hanging one in the list or without. The other films don't wait for it."""
+    root, _ = linked
+    out = ("POST", f"/asr?local_path={root}/movies/out.mkv", {})
+    transcribed = mock.patch("modules.api.routes.asr.routes_utils.get_clean_wav_or_error", return_value=(None, ("found", 418)))
+    with transcribed:
+        (refused, _), (found, seconds) = _answers(out, _asr(root, "movies"))
+    assert (refused.status_code, found.json()) == (503, {"error": "found"}) and seconds < 0.8
+    monkeypatch.setattr(config, "APPROVED_ROOTS", config.APPROVED_ROOTS[1:])
+    assert source_resolution.resolve_local_path(f"{root}/movies/out.mkv") is None
+
+
+def test_a_link_that_is_changed_counts_at_once(tmp_path, monkeypatch):
+    """What an approved folder led to before isn't approved any more, and its new place is."""
+    for name in ("old", "new"):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "film.mkv").write_bytes(b"film")
+    movies = tmp_path / "movies"
+    movies.symlink_to(tmp_path / "old")
+    monkeypatch.setattr(config, "APPROVED_ROOTS", [str(movies)])
+    monkeypatch.setattr(local_path, "_LED_TO", {})
+    assert source_resolution.resolve_local_path(f"{movies}/film.mkv") == str(tmp_path / "old" / "film.mkv")
+    movies.unlink()
+    movies.symlink_to(tmp_path / "new")
+    assert source_resolution.resolve_local_path(str(tmp_path / "old" / "film.mkv")) is None
+    assert source_resolution.resolve_local_path(f"{movies}/film.mkv") == str(tmp_path / "new" / "film.mkv")
+
+
 @pytest.mark.parametrize("field", ["local_path", "video_file"])
 def test_the_upload_is_used_when_the_folder_hangs(folders, field):
     """The job works on the upload and doesn't go to the folder again."""

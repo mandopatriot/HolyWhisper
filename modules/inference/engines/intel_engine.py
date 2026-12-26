@@ -12,6 +12,7 @@ import numpy as np
 
 from modules.core import config, config_intel, model_integrity, model_provisioning, utils
 from modules.inference.engines import extra_speech, intel_beam, intel_compact, intel_loop_redecode, intel_timing, intel_tokens, intel_words
+from modules.inference.engines.worker_runtime import before_next_piece
 from modules.inference.pipeline import vad
 
 logger = logging.getLogger(__name__)
@@ -320,6 +321,7 @@ class IntelWhisperEngine:
 
         def segment_generator():
             for i in range(total_chunks):
+                before_next_piece(i)
                 chunk_start = split_points[i]
                 chunk_end = split_points[i + 1]
                 start_idx = int(chunk_start * 16000)
@@ -550,16 +552,13 @@ class IntelWhisperEngine:
         gen_config.return_timestamps = False
         intel_words.apply_word_timestamps(gen_config, False)
 
-        try:
-            result = self.pipeline.generate(audio_data, gen_config)
-            lang_code = getattr(result, "language", "en")
-            # We don't get full probs from OV GenAI easily without full inference,
-            # so we return 1.0 for the detected one.
-            return lang_code, 1.0, [(lang_code, 1.0)]
-        except (RuntimeError, ValueError) as e:
-            logger.exception("[Intel] Language detection failed: %s", e)
-            # Fallback
-            return "en", 0.0, [("en", 0.0)]
+        # An error goes to the caller, as with the other engines: it tries a short transcription, and if that fails too the
+        # client hears of an error. A guessed language would be believed, and "no speech" would be kept as an answer.
+        result = self.pipeline.generate(audio_data, gen_config)
+        lang_code = getattr(result, "language", "en")
+        # We don't get full probs from OV GenAI easily without full inference,
+        # so we return 1.0 for the detected one.
+        return lang_code, 1.0, [(lang_code, 1.0)]
 
     def _parse_response(self, result: Any, requested_language: Optional[str]) -> Tuple[List[Namespace], Namespace]:
         """Convert OpenVINO GenAI result to standard (segments, info) tuple."""

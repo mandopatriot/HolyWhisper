@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typing import Any, Optional
 
 from modules.core import config, config_fw_vad, config_sung, download_lock, engine_registry, model_integrity, model_provisioning
-from modules.inference.engines import extra_speech, fw_flat_redecode, fw_word_lead
+from modules.inference.engines import extra_speech, fw_flat_redecode, fw_last_frame, fw_word_lead
 from modules.inference.engines.base import BaseASREngine
 
 logger = logging.getLogger(__name__)
@@ -86,6 +86,7 @@ def _ensure_ct2_weights(model_id: str) -> str:
 
 def _init_whisper_model(model_id: str, options: LoadOptions):
     faster_whisper = importlib.import_module("faster_whisper")
+    fw_last_frame.skip(faster_whisper.WhisperModel)
     return faster_whisper.WhisperModel(
         _ensure_ct2_weights(model_id),
         device=options.device,
@@ -273,7 +274,8 @@ class FasterWhisperEngine(BaseASREngine):
         uses_vad = bool(params["vad_filter"]) and "clip_timestamps" not in params
         with extra_speech.faster_whisper_vad(extra if uses_vad else []):
             result = self.model.transcribe(audio_path, language=language, task=task, **params)
-        result = fw_flat_redecode.wrap(self.model, audio_path, result, {**params, "language": language, "task": task})
+        asked, device = {**params, "language": language, "task": task}, getattr(self, "device", "")
+        result = fw_flat_redecode.wrap(self.model, audio_path, result, asked, device)
         return fw_word_lead.corrected(result, self.word_lead) if params["word_timestamps"] else result
 
     def detect_language(self, audio: Any):
@@ -286,7 +288,11 @@ class FasterWhisperEngine(BaseASREngine):
         reads ``waveform.dtype``. So a path reached it as a str and raised
         "'str' object has no attribute 'dtype'" -- an HTTP 500 from every gap-fill, but only
         with ASR_ISOLATE_ENGINES=0, which is why the isolated default never showed it.
+
+        An English-only model, such as small.en, can't be asked: CTranslate2 raises an error each time.
         """
+        if not self.model.model.is_multilingual:
+            return "en", 1.0, [("en", 1.0)]
         if isinstance(audio, str):
             # Resolved here rather than at module scope: vad reaches for faster-whisper's
             # audio helpers and raises when they are absent, which would make an optional

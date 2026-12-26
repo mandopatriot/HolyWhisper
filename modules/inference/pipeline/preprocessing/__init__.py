@@ -225,11 +225,10 @@ def _candidate_output_dirs() -> list[str]:
     return unique_candidates
 
 
-def _separate_with_fallback(sep, sep_factory, audio_path, yield_cb=None):
+def _separate_with_fallback(sep, audio_path, yield_cb=None):
     """Run UVR separation with ENOSPC fallback using module-local candidate rules."""
     return _separate_with_fallback_impl(
         sep,
-        sep_factory,
         audio_path,
         yield_cb=yield_cb,
         hooks={"candidate_dirs_fn": _candidate_output_dirs, "disk_usage_fn": shutil.disk_usage},
@@ -264,11 +263,10 @@ def create_manager(assigned_unit=None):
 
 
 class PreprocessingManager:
-    """
-    Orchestrates audio cleaning models (UVR/MDX-NET) for a specific hardware unit.
-    """
+    """Orchestrates audio cleaning models (UVR/MDX-NET) for a specific hardware unit."""
 
-    _loaded_elsewhere = False  # the model didn't load on the unit's own provider, so the CPU has it for this job
+    _loaded_elsewhere = False  # the model didn't load on the unit's own device, so another one has it for this job
+    _films_elsewhere = 0  # how many in a row another device had
     _cpu_because = ""  # why it's the CPU, as text: the error itself would keep its frames, and with them the card's memory
 
     def unload_model(self):
@@ -402,15 +400,14 @@ class PreprocessingManager:
 
     def _load_separator_model(self, separator):
         seen_before = onnx_session_watch.sessions_seen()
-        own_provider = getattr(separator, "onnx_execution_provider", None)
-        self._cpu_because = ""
+        own_provider, self._loaded_elsewhere, self._cpu_because = getattr(separator, "onnx_execution_provider", None), False, ""
         try:
             if openvino_resolver.is_openvino_target(self._device_type):
                 self._load_separator_model_openvino_serialized(separator)
             else:
                 self._load_separator_model_default(separator)
             mdx_batching.finish_load(getattr(separator, "model_instance", None), seen_before)
-            self._loaded_elsewhere = getattr(separator, "onnx_execution_provider", None) != own_provider
+            self._loaded_elsewhere |= getattr(separator, "onnx_execution_provider", None) != own_provider
         except Exception:
             self.separator = None
             raise
@@ -421,6 +418,7 @@ class PreprocessingManager:
         for candidate in openvino_resolver.alternate_openvino_candidates(retries, requested):
             loaded, first_error = _try_openvino_candidate_load(separator, self._device_id, candidate, first_error)
             if loaded:
+                self._loaded_elsewhere = candidate.upper().removesuffix(".0") != requested.removesuffix(".0")  # GPU is GPU.0
                 return True
             if openvino_resolver.is_openvino_runtime_loader_error(first_error):
                 logger.warning(
@@ -481,7 +479,6 @@ class PreprocessingManager:
             use_cpu_lock=use_cpu_lock,
             target_options=target_options,
             active_yield_cb=active_yield_cb,
-            lazy_import_separator=_lazy_import_separator,
             separate_with_fallback=_separate_with_fallback,
         )
 
@@ -510,9 +507,8 @@ class PreprocessingManager:
     def preprocess_audio(self, audio_path, force=False, yield_cb=None, stage=_DEFAULT_STAGE):
         """Perform vocal isolation on a file using the unit's separator.
 
-        ``stage`` lets a caller keep its own dashboard label. Language detection isolates
-        a short montage before the real transcription isolates the full file; stamping
-        both "Vocal Separation" made the dashboard look like it had gone backwards.
+        ``stage`` lets a caller keep its own dashboard label. Language detection isolates a montage before the whole
+        film is isolated, and one label for both looked as if the job had gone backwards.
         """
         if not config.ENABLE_VOCAL_SEPARATION and not force:
             return audio_path
@@ -522,7 +518,8 @@ class PreprocessingManager:
         except (AttributeError, ImportError, MemoryError, OSError, RuntimeError, TypeError, ValueError) as e:
             return self._handle_preprocess_error(audio_path, yield_cb, e, stage=stage)
         finally:
-            if self._loaded_elsewhere:  # not kept, or one full moment would have the unit isolate on the CPU from then on
+            self._films_elsewhere = (self._films_elsewhere + 1) * self._loaded_elsewhere
+            if self._films_elsewhere % 10 == 1:  # the unit's own device is tried for the film after the first, then every tenth
                 self.unload_model()
 
     def _handle_preprocess_error(self, audio_path, yield_cb, error: Exception, stage=_DEFAULT_STAGE):

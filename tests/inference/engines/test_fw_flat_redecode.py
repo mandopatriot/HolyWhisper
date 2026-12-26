@@ -1,6 +1,7 @@
 """fw_flat_redecode: FASTER-WHISPER's lowercase streams decoded again, segments streamed one at a time."""
 
 import importlib
+import re
 from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import List, Optional
@@ -33,17 +34,17 @@ class Segment:
 
 
 STREAM = [
-    Segment(0.0, 2.0, "Scandinavian cemetery."),
-    Segment(2.0, 5.0, "only dead men keep secrets"),
-    Segment(5.0, 8.0, "you taught me that son"),
-    Segment(8.0, 11.0, "fury why have you called"),
+    Segment(0.0, 2.0, "Municipal harbour."),
+    Segment(2.0, 5.0, "every old boat needs paint"),
+    Segment(5.0, 8.0, "you lent me that cup"),
+    Segment(8.0, 11.0, "marta why have you stopped"),
     Segment(11.0, 12.0, "Why?"),
 ]
 GOOD = [
-    Segment(0.0, 2.0, "Scandinavian cemetery."),
-    Segment(2.0, 4.0, "Only dead men keep secrets."),
-    Segment(4.0, 6.0, "You taught me that, son."),
-    Segment(6.0, 9.0, "Fury, why have you called?"),
+    Segment(0.0, 2.0, "Municipal harbour."),
+    Segment(2.0, 4.0, "Every old boat needs paint."),
+    Segment(4.0, 6.0, "You lent me that, cup."),
+    Segment(6.0, 9.0, "Marta, why have you stopped?"),
 ]
 
 
@@ -66,8 +67,8 @@ def test_an_accepted_redecode_replaces_the_stream_and_keeps_the_rest():
 @pytest.mark.parametrize(
     "new",
     [
-        [Segment(0.0, 11.0, "only dead men keep secrets you taught me that son fury why have you called")],
-        [Segment(0.0, 11.0, "Only dead men keep secrets. You taught me that, son. Fury, why have you called? And then a whole lot more.")],
+        [Segment(0.0, 11.0, "every old boat needs paint you lent me that cup marta why have you stopped")],
+        [Segment(0.0, 11.0, "Every old boat needs paint. You lent me that, cup. Marta, why have you stopped? And then a whole lot more.")],
         [],
     ],
     ids=["still-lowercase", "more-than-20-percent-added", "nothing"],
@@ -82,7 +83,7 @@ def test_a_worse_redecode_keeps_the_original(new):
     ("new", "reason"),
     [
         ([s.text.lower().rstrip(".") for s in GOOD[:3]], "no capitals or no punctuation, only 70.6% of the words kept"),
-        (["Scandinavian cemetery. Only dead men keep secrets."], "only 41.2% of the words kept"),
+        (["Municipal harbour. Every old boat needs paint."], "only 41.2% of the words kept"),
         ([*(s.text for s in GOOD), "Why?", "Why?", "Why?"], "a line more than 2 times"),
         ([*(s.text for s in GOOD), "What's that?", "I don't."], "the style text repeated, 23.5% more words"),
         ([*(s.text for s in GOOD), "And then a whole lot more."], "35.3% more words"),
@@ -94,6 +95,57 @@ def test_the_log_names_the_test_that_refused_a_redecode(new, reason, caplog):
     with caplog.at_level("INFO"):
         list(fw.repaired(iter(STREAM), _redecoder([Segment(0.0, 1.0, text) for text in new], [])))
     assert caplog.messages == [f"[FW] Kept a lowercase stream at 0.0-11.0 s (the re-decode didn't pass: {reason})."]
+
+
+TIMED = [
+    STREAM[0],
+    Segment(2.0, 5.0, " every old boat needs paint", [Word(2.0, 2.5, " every"), Word(2.5, 5.0, " old")]),
+    Segment(5.0, 8.0, " you lent me that cup", [Word(5.0, 6.0, " you")]),
+    Segment(8.0, 11.0, " marta why have you stopped", [Word(8.0, 9.0, " marta")]),
+    STREAM[4],
+]
+
+
+@pytest.mark.parametrize(
+    ("new", "reason"),
+    [
+        ([*(s.text for s in GOOD), "And then a whole lot more."], "35.3% more words, no word times"),
+        ([" ".join(s.text for s in GOOD).replace("cup", "cap")], "one segment for the whole stretch, no word times"),
+        ([s.text for s in GOOD], "no word times"),
+    ],
+)
+def test_with_keep_words_a_refused_redecode_gives_its_capitals(caplog, new, reason):
+    """The words and times of the first decode stay, misheard and added words don't come in, and the log says why."""
+    with caplog.at_level("INFO"):
+        out = list(fw.repaired(iter(TIMED), _redecoder([Segment(0.0, 11.0, text) for text in new], []), keep_words=True))
+    assert [re.findall("[a-z]+", s.text.lower()) for s in out] == [re.findall("[a-z]+", s.text.lower()) for s in TIMED]
+    assert [(s.start, s.end) for s in out] == [(s.start, s.end) for s in TIMED]
+    assert out[1].text == " Every old boat needs paint." and out[3].text.endswith("why have you stopped?")
+    assert out[1].words == [Word(2.0, 2.5, " Every"), Word(2.5, 5.0, " old")]
+    assert caplog.messages == [
+        f"[FW] Kept the words of a lowercase stream at 0.0-11.0 s, with the re-decode's capitals and punctuation ({reason})."
+    ]
+
+
+@pytest.mark.parametrize(
+    "new",
+    [
+        [s.text.lower() for s in GOOD],
+        ["Completely different. Nothing said here, really."],
+        [*(s.text for s in GOOD), "Why?", "Why?", "Why?"],
+        [*(s.text for s in GOOD), "What's that? I don't know, sir!"],
+        [],
+    ],
+    ids=["still-lowercase", "other-words", "a-loop", "the-style-text", "nothing"],
+)
+def test_with_keep_words_a_useless_redecode_still_changes_nothing(new):
+    """Without capitals, with other words, a loop or the style text, there's nothing to take from it."""
+    assert list(fw.repaired(iter(TIMED), _redecoder([Segment(0.0, 11.0, text) for text in new], []), keep_words=True)) == TIMED
+
+
+def test_with_keep_words_an_accepted_redecode_replaces_the_stream_as_before():
+    """The setting only changes what happens to a re-decode that doesn't pass."""
+    assert [s.text for s in fw.repaired(iter(STREAM), _redecoder(GOOD, []), keep_words=True)] == [s.text for s in GOOD] + ["Why?"]
 
 
 def test_a_failed_redecode_keeps_the_original(caplog):
@@ -243,9 +295,9 @@ def test_the_callers_prompt_is_kept_with_the_style_text(monkeypatch):
 
     monkeypatch.setattr(fw, "_decode_audio", lambda path, start, duration: np.zeros(16000, dtype=np.float32))
     info = SimpleNamespace(language="en", language_probability=0.95)
-    segments, _ = fw.wrap(Model(), "/a.wav", (iter(STREAM), info), {"language": "en", "initial_prompt": "Nick Fury."})
+    segments, _ = fw.wrap(Model(), "/a.wav", (iter(STREAM), info), {"language": "en", "initial_prompt": "Marta Lind."})
     list(segments)
-    assert seen["initial_prompt"] == "Nick Fury. " + fw.flat.STYLE_TEXT
+    assert seen["initial_prompt"] == "Marta Lind. " + fw.flat.STYLE_TEXT
 
 
 def test_the_engine_repairs_a_stream_with_the_default_configuration(monkeypatch):

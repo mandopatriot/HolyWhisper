@@ -65,7 +65,7 @@ services:
     restart: unless-stopped
     # Published on all interfaces. Set ADMIN_API_KEY (history, settings, logs, purge) in .env.
     # Set API_KEY (status, transcription) too only if every client can send a key. Bazarr and the
-    # Whisper Subtitles plugin can't. To keep it local, use "127.0.0.1:9000:9000".
+    # HolySubtitles plugin can't. To keep it local, use "127.0.0.1:9000:9000".
     ports:
       - "9000:9000"
     healthcheck:
@@ -109,7 +109,7 @@ services:
       - ZE_AFFINITY_MASK=${ZE_AFFINITY_MASK:-}
       - OCL_ICD_VENDORS=${OCL_ICD_VENDORS:-}
 
-      # Set ADMIN_API_KEY. Leave API_KEY empty with Bazarr or the Whisper Subtitles plugin, which
+      # Set ADMIN_API_KEY. Leave API_KEY empty with Bazarr or the HolySubtitles plugin, which
       # can't send a key. Passed through from .env / the shell; empty means unset.
       - API_KEY=${API_KEY:-}
       # Older name for API_KEY, used when API_KEY is empty (security.get_api_key).
@@ -117,6 +117,9 @@ services:
       - ADMIN_API_KEY=${ADMIN_API_KEY:-}
       # Counters for Prometheus at GET /metrics (docs/API.md), behind API_KEY when it's set.
       - METRICS_ENABLED=${METRICS_ENABLED:-false}
+      # The names you open this server's pages by, when that is a real domain name over plain http and API_KEY
+      # isn't set: whisper.example.org. IP addresses, container names and .lan or .local need nothing.
+      - TRUSTED_HOSTS=${TRUSTED_HOSTS:-}
 
       # --- [ENGINE CONFIGURATION] ---
       # Hardware Target: AUTO (Resolves CUDA -> Intel GPU -> Intel NPU -> CPU),
@@ -200,6 +203,9 @@ services:
       - INTEL_FLAT_REDECODE=${INTEL_FLAT_REDECODE:-true}
       # The same for FASTER-WHISPER (docs/TUNING.md, "Lowercase streams on FASTER-WHISPER").
       - FW_FLAT_REDECODE=${FW_FLAT_REDECODE:-true}
+      # On either engine, when the second decode isn't good enough: keep the old words, take its capitals and punctuation.
+      # Empty: on where the model runs on the processor, off on a card. true or false counts everywhere.
+      - FLAT_REDECODE_KEEP_WORDS=${FLAT_REDECODE_KEEP_WORDS:-}
       - FW_WORD_LEAD_SEC=${FW_WORD_LEAD_SEC:-}  # empty: each model its own lead (large-v3 0.15 s, turbo 0.08 s)
       # Zeros (s) added after a chunk that doesn't end on a 30 s multiple, never past the next one, so
       # the word-timestamp pass never decodes a last window of a few samples (30 = whole windows).
@@ -331,6 +337,8 @@ services:
       - UVR_OPENVINO_OPTIONS=${UVR_OPENVINO_OPTIONS:-}
       # Isolate from the request's original media (44.1 kHz stereo) when it has some; false keeps the 16 kHz path.
       - UVR_FULL_BAND=${UVR_FULL_BAND:-false}
+      # Keep a film's finished pieces, so that a language detection in between costs none of them.
+      - UVR_KEEP_PIECES=${UVR_KEEP_PIECES:-false}
       # Vocal Separation Logic Toggles
       #
       # On in the GPU images and off in cpu (the image sets it; uncomment the line below to override).

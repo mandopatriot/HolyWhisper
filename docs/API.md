@@ -115,11 +115,11 @@ With `start_ms` and `end_ms` in the query, only that part of the film is listene
 | `multilingual_suspected` | bool | `true` when the samples named more than one language. Missing when `voting_details` is |
 | `performance` | dict | Seconds spent: `inference_sec`, and with `voting_details` also `queue_sec`, `montage_sec` and `isolation_sec` |
 
-With no speech found, or a file FFmpeg can't read, the answer is `und` (undetermined) with a confidence of 0.0. Bazarr then takes no language from it. Up to 2.1 the answer was `en`.
+With no speech found, a film without a sound track (a part of one gets a `422`), or a file FFmpeg can't read at all, the answer is `und` (undetermined) with a confidence of 0.0. Bazarr then takes no language from it. Up to 2.1 the answer was `en`. Of a film that is cut off, the part that can still be read is checked. When the check itself fails, the answer is an error instead: a `503` if the film's folder gives a read error, and a `500` if the engine or the search for speech fails.
 
 On `INTEL-WHISPER` every sample with speech counts as 1.0, right or wrong. The answer's `confidence` is then the share of the speech whose samples named that language, and always 1.0 when they all agree or there was only one. A file or part of up to two minutes is one sample, one of up to 20 minutes is five. So ask for more than one part before you rely on a short one.
 
-**Observability**: Task status is visible on the dashboard with a `translate` icon and `/detect-language` label.
+**Observability**: Task status is visible on the dashboard with a `translate` icon and `/detect-language` label. The history keeps the request fields this route reads and the caller's `User-Agent`, up to 500 characters of each. A path of more than 4,096 characters is refused with `400`.
 
 ```bash
 curl -X POST -F "audio_file=@movie.mp4" http://localhost:9000/detect-language
@@ -237,7 +237,7 @@ When a request sets no `max_line_width` and doesn't ask for word highlighting (B
   - A cue ends `SUBTITLE_MIN_GAP` (84 ms, two frames at 24 fps) before the next one starts. The only exception is a cue whose successor starts at the same moment.
 - **Merging:** a one-line cue the next cue leaves no time for (under 1 s plus the gap) is joined with that next one-line cue as a two-line cue. That happens only when the pair lasts at most 5 s.
 - **Readability rules:** three more rules, all on by default. `SUBTITLE_READABILITY=off` switches them off, and a list such as `pauses,hold` switches on just the ones it names.
-  - `pauses`: a pause of up to 0.5 s after the gap is closed. The cue stays up until the gap, within `SUBTITLE_MAX_DURATION`, so the text doesn't blink off between two lines. Starts don't move.
+  - `pauses`: a pause of up to 0.5 s after the gap is closed. The cue stays up until the gap, within `SUBTITLE_MAX_DURATION`, so the text doesn't blink off between two lines. Starts don't move. Before a line whose late start is put right (`SUBTITLE_REPAIR_LATE_STARTS`) the cue goes off for the right start, once its last word is over and it was up for 0.8 s.
   - `hold`: with room, a short cue is held to 1.2 times `SUBTITLE_MIN_DURATION`, not just to the minimum. Every cue stays up 0.3 s after its last word, because word times often end before the word does. Without word times that counts from the segment's end.
   - `fragments`: a cue the next one leaves under 0.4 s is joined with it also when that one has two lines, if the two fit two lines together. The next one's text then comes up to half a second early.
   - What `pauses` and `hold` add stops `SUBTITLE_MIN_GAP` before somebody starts to speak again, also when that speech has no line of its own. The times come from the speech scan of the decode, so a request without one goes without this stop (`vad_filter=false` with a named language, except on `INTEL-WHISPER`, which scans anyway). The next cue's start, `SUBTITLE_MAX_DURATION` and the time a line needs to be read come first, as always.
@@ -298,7 +298,7 @@ When the server can read your library itself, a client can ask for one part of a
 | --- | --- | --- |
 | `400` | what to fix | A number that isn't whole, a start at or after the end, more than 15 minutes, no `local_path` in the query, a start past the film's end, or sound FFmpeg can't read |
 | `404` | `The film can't be read.` with `"reason": "not_readable"` | The film is missing, isn't a film, lies outside the approved roots, or was replaced while it was read. The answer doesn't say which. |
-| `404` | the same with `"reason": "folder_not_answering"` | The folder gave a read error or hasn't answered for 30 seconds. While it hangs, further requests for it are refused at once and other folders go on. Try again later. |
+| `404` | the same with `"reason": "folder_not_answering"` | The folder gave a read error, hasn't answered for 30 seconds, or was far too slow. A healthy folder that needs more than 30 seconds for one step counts too. While it hangs, further requests for it are refused at once and other folders go on. Try again later. |
 | `422` | `The film has no audio track 3.` | `audio_stream` is too high |
 | `503` | `The server's temp folder is full.` with `"reason": "no_temp_space"` | The temp folder and its disk are full |
 
@@ -449,8 +449,8 @@ curl -X POST -H "Content-Type: application/json" -H "X-API-Key: <ADMIN_KEY>" \
 Returns the 60 most recent finished tasks (up to 1000 are kept on disk), with their
 transcripts, logs and caller details. `/system/history` is an alias. It needs the admin key when
 `ADMIN_API_KEY` is set, otherwise the `API_KEY` when that's set, and with neither it answers only a
-request whose `Origin` or `Referer` is the request's own host or an origin listed in
-`CORS_ORIGINS`. Those headers can be forged by any client that isn't a browser, so set
+request whose `Origin` or `Referer` is [one of the server's own pages](#requests-from-web-pages-trusted_hosts).
+Those headers can be forged by any client that isn't a browser, so set
 `ADMIN_API_KEY` to keep the history private.
 
 ```bash
@@ -521,9 +521,9 @@ curl http://localhost:9000/help
 
 When configured via environment variables, the service supports API key authentication:
 
-- **`API_KEY`**: Secures transcription, language detection, status and `/metrics` endpoints, and task history and detail when `ADMIN_API_KEY` isn't set.
-- **`ADMIN_API_KEY`**: Distinct administrative credential that must be set explicitly. Secures `/history`, `/system/history`, `/system/tasks/{task_id}` (in place of `API_KEY`), `/system/settings`, `/system/history/clear`, `/system/telemetry/clear`, `/system/cleanup`, and `/logs/download`. It does not fall back to `API_KEY`.
-- **On the dashboard**, type the keys in Settings. The page keeps them in its memory only, so type them again after a reload. With `API_KEY` set, the analytics report opens in a tab of its own and needs the dashboard's tab kept open.
+- **`API_KEY`**: Secures transcription, language detection, status and `/metrics` endpoints. When `ADMIN_API_KEY` isn't set, it also secures everything listed for that key.
+- **`ADMIN_API_KEY`**: Distinct administrative credential that must be set explicitly. Secures `/history`, `/system/history`, `/system/tasks/{task_id}`, `/settings`, `/system/settings`, `/system/history/clear`, `/system/telemetry/clear`, `/system/cleanup`, and `/logs/download`. With this key set, `API_KEY` doesn't open them.
+- **On the dashboard**, type the keys in Settings. The page keeps them in its memory only, so type them again after a reload. Without an `ADMIN_API_KEY`, the API key alone is enough. With `API_KEY` set, the analytics report opens in a tab of its own and needs the dashboard's tab kept open.
 
 Pass the key using either standard header:
 
@@ -543,7 +543,20 @@ Letters, digits and plain punctuation are safest in a key, because some clients 
   - This controls what browsers are allowed to read (i.e. it affects CORS response headers such as `Access-Control-Allow-Origin` via CORSMiddleware).
 - **`CORS_ALLOW_ALL`**: Set to `true` to enable wildcard CORS (`*`). `CORS_ORIGINS=*` does the same. Defaults to `false` for defense-in-depth against cross-origin data exfiltration.
   - Wildcard CORS does **not** disable administrative anti-CSRF protection.
-- **Admin endpoints without a key**: If `ADMIN_API_KEY` is not configured, all admin endpoints, reading the settings and the log included, require an `Origin` or `Referer` header and validate it against the request host / trusted origins; missing both returns `403`.
+
+### Requests from web pages (`TRUSTED_HOSTS`)
+
+Where no key protects a route, the server looks at the page a request comes from, which browsers name in `Origin` or `Referer`:
+
+- **New jobs** (`POST` to `/asr`, `/v1/audio/*`, `/detect-language`, `/detectlang`): a request that names a page needs one of the server's own pages. Programs such as Bazarr and the HolyArrs plugin name none, and need no setting. With wildcard CORS (`CORS_ALLOW_ALL=true`, or a `*` in `CORS_ORIGINS`) any page may start jobs.
+- **Everything listed for `ADMIN_API_KEY`**: the request has to name a page, and it has to be one of the server's own.
+
+A page is the server's own when one of these is true. Anything else gets a `403` that names the setting to change.
+
+- It was opened at the address the request goes to, by an IP address, a name without a dot (`nas`), or a name ending in `.local`, `.lan`, `.home`, `.internal`, `.localdomain`, `.localhost`, `.home.arpa` or `.fritz.box`.
+- It was opened at that address by https, and the request came by https too. The server takes the browser's word for that (`Sec-Fetch-Site: same-origin`) or the proxy's (`X-Forwarded-Proto: https`). A browser from before 2023 behind a proxy that sends neither needs `TRUSTED_HOSTS`.
+- `TRUSTED_HOSTS` lists its name, for example `TRUSTED_HOSTS=whisper.example.org`. That's needed for a real domain name over plain http, such as a Tailscale name (`nas.example.ts.net`), and behind a proxy that doesn't pass on the name the page was opened at, or its port when that isn't the usual one (nginx with a bare `proxy_pass` passes on neither, see [SETUP.md](SETUP.md)). Write whole names with commas between them. An entry with a `*`, a port or `http://` is left out, and the log says so at startup.
+- `CORS_ORIGINS` lists its address.
 
 ---
 

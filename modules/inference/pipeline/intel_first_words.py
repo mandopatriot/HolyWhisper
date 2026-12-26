@@ -6,8 +6,9 @@ Two things make a line start after its first word was said, and the speech detec
   start was right, and speech was heard to start there. The word goes back to it.
 - The segment starts after its first word, although somebody speaks for most of the time between. It starts at the word.
 
-Neither goes to before the last word of the segment before it, whose line would have to go off while it's still said, and
-neither goes back by more than 1.5 s. A word or a voice further away belongs to something else more often than to the line.
+Neither goes to before the last word of the segment before it, whose line would have to go off while it's still said, nor to
+before that segment's start, or its end when it has no words. And neither goes back by more than 1.5 s. A word or a voice
+further away belongs to something else more often than to the line.
 The times of a JSON answer stay as they are.
 """
 
@@ -43,9 +44,15 @@ def corrected(segments: list[dict[str, Any]], starts: Sequence[float], voiced: S
     for segment in segments:
         if segment.get("words"):
             segment = _with_its_start(_with_its_first_word(segment, before, starts), before, voiced)
-            before = segment["words"][-1]["end"]
+        before = max(before, _earliest_after(segment))
         out.append(segment)
     return out
+
+
+def _earliest_after(segment: dict[str, Any]) -> float:
+    """Where the next segment may start: when this one's last word is said, and never before this one starts, or their texts swap."""
+    words = segment.get("words")
+    return max(segment["start"], words[-1]["end"] - _OVERLAP_SEC) if words else segment["end"]
 
 
 def _with_its_first_word(segment: dict[str, Any], before: float, starts: Sequence[float]) -> dict[str, Any]:
@@ -53,7 +60,7 @@ def _with_its_first_word(segment: dict[str, Any], before: float, starts: Sequenc
     first, *others = segment["words"]
     said_alone = bool(others) and first["word"].strip().endswith(_MARKS)
     start = _heard_at(segment["start"], first["start"], starts) if said_alone else None
-    if start is None or start < before - _OVERLAP_SEC:
+    if start is None or start < before:
         return segment
     return {**segment, "words": [{**first, "start": start}, *others]}
 
@@ -71,7 +78,7 @@ def _heard_at(start: float, word: float, starts: Sequence[float]) -> float | Non
 def _with_its_start(segment: dict[str, Any], before: float, voiced: Sequence[Sequence[int]]) -> dict[str, Any]:
     """The segment starting at its first word, if that was said shortly before it."""
     first, start = segment["words"][0]["start"], segment["start"]
-    if not _LATE_SEGMENT_SEC < start - first <= _LONGEST_MOVE_SEC or first < before - _OVERLAP_SEC:
+    if not _LATE_SEGMENT_SEC < start - first <= _LONGEST_MOVE_SEC or first < before:
         return segment
     return {**segment, "start": first} if _spoken_share(voiced, first, start) >= _SPOKEN_SHARE else segment
 

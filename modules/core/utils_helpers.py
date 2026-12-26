@@ -374,7 +374,7 @@ def _execute_ffmpeg_with_watchdog(command, duration, ffmpeg_timeout, format_dura
     }
 
     def _on_line(line: str):
-        progress_state["no_space"] = progress_state.get("no_space") or "No space left" in line
+        progress_state["no_space"] = progress_state.get("no_space") or line.rstrip().endswith(process_exec.FULL)
         stop_on_read_error(line)
         _update_ffmpeg_progress_state(line, duration, format_duration, progress_state, yield_cb=yield_cb)
 
@@ -570,9 +570,13 @@ def cleanup_old_logs(directory, days=7):
     """Delete the rotated logs in ``directory`` older than ``days`` days, and nothing else: the job history is in the same folder."""
     if not os.path.isdir(directory):
         return
-
+    try:
+        names = os.listdir(directory)
+    except OSError as e:
+        logger.warning("[System] Can't list the log folder, so old logs stay: %s", e)
+        return
     cutoff = time.time() - (days * 86400)
-    for name in os.listdir(directory):
+    for name in names:
         if name.startswith("whisper_pro.log."):
             _prune_file_if_old(directory, name, cutoff)
 

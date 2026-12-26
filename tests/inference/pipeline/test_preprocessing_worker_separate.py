@@ -22,6 +22,7 @@ from unittest import mock
 import pytest
 
 from modules.inference.pipeline import preprocessing_worker
+from modules.inference.pipeline.preprocessing import isolated
 
 
 class _FakeManager:
@@ -86,7 +87,7 @@ def test_a_completed_separation_ends_with_the_result_path(install_manager):
 
     events = list(preprocessing_worker._separate("u0", "/tmp/clip.wav"))
 
-    assert events[-1] == {"event": "result", "path": "/tmp/clip.wav.vocals.wav"}
+    assert events[-1] == {"event": "result", "path": "/tmp/clip.wav.vocals.wav", "state": mock.ANY}
 
 
 def test_ticks_are_emitted_while_the_separation_thread_is_alive(install_manager):
@@ -107,7 +108,7 @@ def test_ticks_are_emitted_while_the_separation_thread_is_alive(install_manager)
         # `assert manager.started.wait(...) or True` was a no-op (`or True` makes it
         # unconditionally true) that also paid a five-second wait for nothing.
         first = next(stream)
-        assert first == {"event": "tick"}
+        assert first["event"] == "tick"
         assert manager.started.is_set(), "a tick was emitted before the separation thread started"
     finally:
         release.set()
@@ -148,6 +149,44 @@ def test_closing_the_generator_cancels_and_joins_the_thread(install_manager):
     assert manager.yield_calls > 0, "the manager never reached a cancellable boundary"
     for thread in ours:
         assert not thread.is_alive(), "close() must join the separation thread, not orphan it"
+
+
+class _Joining:
+    """A manager that is past its last yield. It writes the voice when the test lets it."""
+
+    def __init__(self, voice):
+        self._voice = voice
+        self.go_on = threading.Event()
+
+    def preprocess_audio(self, audio_path, force=False, yield_cb=None, stage="Vocal Separation"):
+        """Join the voices of a long film, without a yield."""
+        self.go_on.wait(10)
+        self._voice.write_bytes(b"voice")
+        return str(self._voice)
+
+
+@pytest.mark.parametrize("paused", [True, False])
+def test_a_voice_that_is_ready_after_the_wait_is_removed(install_manager, monkeypatch, tmp_path, paused):
+    """After a pause the thread is waited for 30 s. A long film's voice can take longer, and then nobody knows of it.
+    A voice that the request has got stays."""
+    join = threading.Thread.join
+
+    manager = _Joining(tmp_path / "voice.wav")
+    install_manager("u4", manager)
+    before = set(threading.enumerate())
+    monkeypatch.setattr(threading.Thread, "join", lambda self, timeout=0.1: join(self, min(timeout, 0.1)))
+    stream = preprocessing_worker._separate("u4", "/tmp/clip.wav")
+    next(stream)
+    (thread,) = [t for t in threading.enumerate() if t not in before and t.name == "uvr-separate"]
+    if paused:
+        stream.close()
+        assert thread.is_alive(), "the wait has to end before the voice is ready"
+    manager.go_on.set()
+    if not paused:
+        assert list(stream)[-1]["path"] == str(tmp_path / "voice.wav")
+    join(thread, 10)
+    assert not thread.is_alive()
+    assert (tmp_path / "voice.wav").exists() is not paused
 
 
 def test_an_unknown_handle_is_reported_rather_than_crashing_the_worker():
@@ -304,8 +343,8 @@ class _Separator:
         self.patched = types.MethodType(lambda self: self, self)
 
 
-class _LongFilmManager:
-    """Makes a separator for the one job, as a film too long for the RAM folder does. The patch makes it refer to itself."""
+class _DroppingManager:
+    """Drops a separator with the job, as the CPU try after a failed card does with both. The patch makes it refer to itself."""
 
     def __init__(self, ending: str):
         self._ending = ending
@@ -324,9 +363,9 @@ class _LongFilmManager:
 
 
 @pytest.mark.parametrize("ending", ["finished", "failed", "cancelled"])
-def test_the_separator_of_a_long_film_is_gone_after_the_job(install_manager, ending):
-    """It held 2.3 GB on the card until the next film's first piece, so that one ran with three separators on it."""
-    manager = _LongFilmManager(ending)
+def test_a_dropped_separator_is_gone_after_the_job(install_manager, ending):
+    """One held 2.3 GB on the card until the next film's first piece."""
+    manager = _DroppingManager(ending)
     install_manager("u9", manager)
     gc.disable()  # an automatic collection would hide it
     try:
@@ -342,3 +381,40 @@ def test_the_separator_of_a_long_film_is_gone_after_the_job(install_manager, end
         assert manager.left is not None and manager.left() is None
     finally:
         gc.enable()
+
+
+class _SkippingManager:
+    """The first film's isolation is skipped after its job has gone, the second one waits until it's cancelled."""
+
+    def __init__(self, first):
+        self.first, self.gone = str(first), threading.Event()
+
+    def preprocess_audio(self, audio_path, yield_cb, **_options):
+        """A skipped isolation gives the film's own sound back."""
+        if audio_path == self.first:
+            assert self.gone.wait(30)
+            return audio_path
+        while True:
+            threading.Event().wait(0.01)
+            yield_cb()
+
+
+def test_a_film_that_waits_never_removes_the_sound_of_the_one_before_it(install_manager, monkeypatch, tmp_path):
+    """It's told of the dropped film's files, and a pause removes what it was told of. A paused film goes on with its sound later."""
+    first, second = tmp_path / "first.wav", tmp_path / "second.wav"
+    first.write_bytes(b"RIFF")
+    second.write_bytes(b"RIFF")
+    manager = _SkippingManager(first)
+    install_manager("u9", manager)
+    monkeypatch.setattr(preprocessing_worker, "_JOIN_SEC", 0.05)
+    monkeypatch.setattr(preprocessing_worker, "_LEFT_BEHIND", {})
+    dropped = preprocessing_worker._separate("u9", str(first))
+    next(dropped)
+    dropped.close()
+    waiting = vars(isolated)["_without_leftovers"](preprocessing_worker._separate("u9", str(second)), str(second))
+    assert next(waiting)["held_up"]
+    manager.gone.set()
+    while next(waiting).get("held_up"):
+        pass
+    waiting.close()
+    assert (first.exists(), second.exists()) == (True, True)

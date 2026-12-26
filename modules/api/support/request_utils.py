@@ -5,20 +5,22 @@ Private utilities and helpers for API routes.
 import asyncio
 import contextlib
 import logging
+import math
 import os
 import re
 import secrets
-import traceback
-from typing import Optional
+from typing import Any, Optional
 
 import anyio
 from fastapi import Request
 from fastapi.responses import JSONResponse
+from starlette.datastructures import UploadFile as StarletteUploadFile
 
 from modules.api.support import temp_space
 from modules.api.support.audio_standardization import get_clean_wav_or_error
 from modules.api.support.client_errors import ClientError
 from modules.api.support.local_path import ask_folder, extract_path_from_mapping_keys
+from modules.api.support.readable_json import readable
 from modules.api.support.source_resolution import (
     _build_upload_tmp_path,
     extract_ext,
@@ -432,7 +434,7 @@ def handle_error(err, context="ASR"):
     err = temp_space.named(err)
     if isinstance(err, ClientError):
         logger.warning("[%s] Invalid parameter: %s", context, err)
-        return str(err), err.status_code
+        return readable(str(err)), err.status_code
     if isinstance(err, utils_helpers.SourceReadError):
         logger.warning("[%s] %s", context, err)
         return err.ANSWER
@@ -463,7 +465,7 @@ def generic_error(err, context: str, status_code: int = 500):
         logger.warning("[%s] Error %s (HTTP 404): %s", context, error_id, err)
         logger.debug("[%s] Error %s traceback:", context, error_id, exc_info=err)
     else:
-        logger.error("[%s] Error %s (HTTP %d): %s\n%s", context, error_id, status_code, err, traceback.format_exc())
+        logger.error("[%s] Error %s (HTTP %d): %s", context, error_id, status_code, err, exc_info=err)
     return f"{_GENERIC_MESSAGES.get(status_code, 'Service error')} (error id {error_id})", status_code
 
 
@@ -540,8 +542,28 @@ def extract_local_path(local_path: str | None, form_data: dict, request: Request
     ]
     for val in candidates:
         if val and isinstance(val, str):
-            return val
+            return _possible_path(val)
     return None
+
+
+#: Linux ends a path here. A longer text would go into the job's name, its error, its log and the history.
+LONGEST_PATH = 4096
+
+
+def _possible_path(path: str) -> str:
+    if len(path) > LONGEST_PATH:
+        raise ClientError(f"The path is longer than {LONGEST_PATH} characters.")
+    if "\0" in path or not _has_bytes(path):
+        raise ClientError("The path has a character that no file name can have.")
+    return path
+
+
+def _has_bytes(path: str) -> bool:
+    """Whether the disk can have ``path``. A name that isn't valid UTF-8 can be one, half a character can't."""
+    try:
+        return bool(os.fsencode(path))
+    except UnicodeEncodeError:
+        return False
 
 
 def extract_video_file(form_data: dict, request: Request) -> str | None:
@@ -553,5 +575,17 @@ def extract_video_file(form_data: dict, request: Request) -> str | None:
     itself never resolves it as a filesystem path."""
     for val in (form_data.get("video_file"), request.query_params.get("video_file")):
         if val and isinstance(val, str):
-            return val
+            return _possible_path(val)
     return None
+
+
+def shown_fields(fields: dict) -> dict:
+    """What a request sent, as the dashboard, the history and the log keep it, without its files."""
+    return {name: shown(value) for name, value in fields.items() if not isinstance(value, StarletteUploadFile)}
+
+
+def shown(value: Any) -> Any:
+    """A switch, a number or nothing as it is. Anything else as text of up to 500 characters that every client can read."""
+    if value is None or isinstance(value, int) or (isinstance(value, float) and math.isfinite(value)):
+        return value
+    return readable(str(value)[:500])

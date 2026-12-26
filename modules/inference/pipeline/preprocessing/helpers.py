@@ -12,11 +12,11 @@ import time
 import types
 from pathlib import Path
 
-from modules.core import config, model_integrity, utils
+from modules.core import config, download_lock, model_integrity, utils
 from modules.inference import scheduler
 from modules.inference.pipeline import onnx_session_watch, openvino_resolver
 
-from . import onnx_errors
+from . import finished_pieces, onnx_errors
 from .chunk_folder import raise_unless_out_dir_is_full, release_frames
 
 logger = logging.getLogger(__name__)
@@ -37,72 +37,54 @@ def candidate_output_dirs() -> list[str]:
     return result
 
 
-def separate_with_fallback(sep, sep_factory, audio_path, yield_cb=None, hooks=None):
-    """Run UVR separation, retrying with the next directory when the finished vocals didn't fit in one."""
+def _point_at(sep, out_dir: str) -> None:
+    """Make the separator write to ``out_dir``. Its model got a copy of the folder when it was loaded, and writes there."""
+    sep.output_dir = sep.model_instance.output_dir = out_dir
+
+
+def separate_with_fallback(sep, audio_path, yield_cb=None, hooks=None):
+    """Run UVR separation, retrying with the next directory when the finished vocals didn't fit in one.
+
+    The caller holds the separator's lock, and gets it back pointed at the cache. So with the stems comes what
+    holds the ``output_dir`` they are in.
+    """
     hooks = hooks or {}
     candidate_dirs_fn = hooks.get("candidate_dirs_fn")
     disk_usage_fn = hooks.get("disk_usage_fn")
 
     folders = candidate_dirs_fn() if candidate_dirs_fn else candidate_output_dirs()
     candidates = _with_room(folders, audio_path)
-    current_sep = sep
     last_err = None
-    for i, out_dir in enumerate(candidates):
-        stems, current_sep, last_err = _try_separate_candidate(
-            current_sep,
-            sep_factory,
-            audio_path,
-            out_dir,
-            idx=i,
-            yield_cb=yield_cb,
-            disk_usage_fn=disk_usage_fn,
-        )
-        if stems is not None:
-            return stems, current_sep
+    try:
+        for out_dir in candidates:
+            stems, last_err = _try_separate_candidate(sep, audio_path, out_dir, yield_cb=yield_cb, disk_usage_fn=disk_usage_fn)
+            if stems is not None:
+                return stems, types.SimpleNamespace(output_dir=out_dir)
+    finally:
+        _point_at(sep, str(CACHE_DIR))
 
     # All candidates exhausted
     raise OSError(errno.ENOSPC, "No space left on any candidate output directory", ", ".join(folders)) from last_err
 
 
-def _try_separate_candidate(
-    current_sep,
-    sep_factory,
-    audio_path,
-    out_dir,
-    *,
-    idx: int,
-    yield_cb=None,
-    disk_usage_fn=None,
-):
+def _try_separate_candidate(sep, audio_path, out_dir, *, yield_cb=None, disk_usage_fn=None):
     try:
-        current_sep = _attempt_separation_in_output_dir(current_sep, sep_factory, audio_path, out_dir, idx=idx, yield_cb=yield_cb)
-        return current_sep.separate(audio_path), current_sep, None
+        os.makedirs(out_dir, exist_ok=True)
+        _point_at(sep, out_dir)
+        _initialize_chunk_tracking_context(sep, audio_path, yield_cb=yield_cb)
+        _ensure_separator_permanent_patch(sep)
+        return sep.separate(audio_path), None
     except (OSError, RuntimeError) as exc:
         raise_unless_out_dir_is_full(exc, out_dir)
         _log_no_space_fallback(out_dir, disk_usage_fn=disk_usage_fn)
         release_frames(exc)
-        return None, current_sep, exc
+        return None, exc
 
 
 def _with_room(candidates, audio_path):
     size = os.path.getsize(audio_path) if os.path.isfile(audio_path) else 0
     room = config.resolve_temp_dir(str(CACHE_DIR), config.PERSISTENT_TEMP_DIR, config.TEMP_DIR_MIN_FREE_BYTES, size)
     return candidates if room == os.path.abspath(CACHE_DIR) else [d for d in candidates if d != str(CACHE_DIR)]
-
-
-def _attempt_separation_in_output_dir(current_sep, sep_factory, audio_path, out_dir, *, idx: int, yield_cb=None):
-    os.makedirs(out_dir, exist_ok=True)
-    current_sep = _maybe_recreate_separator(current_sep, sep_factory, out_dir, idx)
-    _initialize_chunk_tracking_context(current_sep, audio_path, yield_cb=yield_cb)
-    _ensure_separator_permanent_patch(current_sep)
-    return current_sep
-
-
-def _maybe_recreate_separator(current_sep, sep_factory, out_dir, idx: int):
-    current_dir = getattr(current_sep, "output_dir", None)
-    if idx > 0 or (current_dir == str(CACHE_DIR) and out_dir != current_dir):
-        return sep_factory(out_dir)
-    return current_sep
 
 
 def _initialize_chunk_tracking_context(current_sep, audio_path, yield_cb=None):
@@ -167,7 +149,7 @@ def _ensure_separator_permanent_patch(current_sep):
 
 def _ensure_orig_separate_file_attr(current_sep):
     if not hasattr(current_sep, "_orig_separate_file"):
-        setattr(current_sep, "_orig_separate_file", getattr(current_sep, "_separate_file"))
+        setattr(current_sep, "_orig_separate_file", finished_pieces.not_made_twice(getattr(current_sep, "_separate_file")))
 
 
 def _separator_already_patched(current_sep) -> bool:
@@ -179,12 +161,12 @@ def _build_permanent_patched_separate_file():
         if _should_delegate_outer_chunk_call():
             return _run_outer_chunk_delegate(self, audio_file_path, custom_output_names)
         _update_chunk_progress_start(self)
-        _run_thread_yield_cb()
+        _run_thread_yield_cb(self)
         res = getattr(self, "_orig_separate_file")(audio_file_path, custom_output_names)
         if not res:
             raise RuntimeError(f"UVR separation failed on {audio_file_path}: separator produced no output stems")
         _update_chunk_progress_end(self)
-        _run_thread_yield_cb()
+        _run_thread_yield_cb(self)
         return res
 
     return permanent_patched_separate_file
@@ -199,7 +181,8 @@ def _should_delegate_outer_chunk_call() -> bool:
 def _run_outer_chunk_delegate(sep, audio_file_path, custom_output_names=None):
     utils.THREAD_CONTEXT.uvr_in_chunk_processing = True
     try:
-        return getattr(sep, "_orig_separate_file")(audio_file_path, custom_output_names)
+        with finished_pieces.of_film(sep, audio_file_path, progress_target()):
+            return getattr(sep, "_orig_separate_file")(audio_file_path, custom_output_names)
     finally:
         utils.THREAD_CONTEXT.uvr_in_chunk_processing = False
 
@@ -260,10 +243,23 @@ def _compute_chunk_progress(
     return min(done * chunk_dur, audio_dur_val), _ISOLATION_FROM + done / chunk_paths_len * _ISOLATION_SPAN
 
 
-def _run_thread_yield_cb():
+def _run_thread_yield_cb(sep):
+    """Let the job pause or end between two pieces.
+
+    That lets go of the separator's lock, and another job can use it meanwhile. So it is pointed at the cache with its
+    own piece length for that time: audio-separator sets both differently while it goes through the pieces.
+    """
     current_yield_cb = getattr(utils.THREAD_CONTEXT, "uvr_yield_cb", None)
-    if current_yield_cb:
+    if not current_yield_cb:
+        return
+    out_dir, chunk_duration = sep.output_dir, sep.chunk_duration
+    _point_at(sep, str(CACHE_DIR))
+    sep.chunk_duration = config.UVR_CHUNK_DURATION or None
+    try:
         current_yield_cb()
+    finally:
+        _point_at(sep, out_dir)
+        sep.chunk_duration = chunk_duration
 
 
 def _log_no_space_fallback(out_dir: str, disk_usage_fn=None):
@@ -330,14 +326,13 @@ def log_isolation_complete(unit_name: str, p_start: float, audio_dur: float, pro
     two, and the one quoted in reports. Measured on the RTX 5090 host, 2026-09-08.
     """
     dur = time.time() - p_start
-    speed_val = audio_dur / dur if dur > 0 else 0.0
     logger.info(
-        "[UVR] Isolation complete on %s [ONNX: %s] (Duration: %s | Audio: %s | Speed: %.2fx)",
+        "[UVR] Isolation complete on %s [ONNX: %s] (Duration: %s | Audio: %s | Speed: %s)",
         unit_name,
         provider or "unreported",
         utils.format_duration(dur),
         utils.format_duration(audio_dur),
-        speed_val,
+        finished_pieces.speed(audio_dur, dur),
     )
 
 
@@ -449,31 +444,24 @@ def _safe_load_model_data_using_hash(orig_load_hash, *args, **kwargs):
     return None
 
 
+#: The one isolation model whose checksum is known.
+_VERIFIED_MODEL = "UVR-MDX-NET-Inst_HQ_3.onnx"
+
+
 def _verified_local_uvr_model(model_filename, model_path):
     """The audio-separator model tuple for a verified local HQ_3 file, else None.
 
-    A downloaded file that fails verification is purged, so the caller falls through to a
-    fresh download instead of serving it.
+    One that fails verification may still be on its way, in another container.
     """
-    if not (os.path.exists(model_path) and model_filename == "UVR-MDX-NET-Inst_HQ_3.onnx"):
+    if not (os.path.exists(model_path) and model_filename == _VERIFIED_MODEL):
         return None
-    # The same digest model_provisioning._validate_uvr checks. A size-only
-    # check accepted any sufficiently large file, so a truncated-then-padded
-    # download, or a partially rewritten one, was served as valid here while
-    # the provisioning path would have rejected and re-fetched it.
+    # The digest model_provisioning._validate_uvr checks too. By its size alone, a file cut off and padded passed.
     if model_integrity.verify_onnx_model_file(model_path, min_bytes=10 * 1024 * 1024, expected_sha256=model_integrity.UVR_MDX_HQ3_SHA256):
-        return (
-            model_filename,
-            "MDX",
-            "UVR-MDX-NET-Inst_HQ_3",
-            model_path,
-            None,
-        )
+        return (model_filename, "MDX", "UVR-MDX-NET-Inst_HQ_3", model_path, None)
     logger.warning(
         "[UVR] Local model file %s failed integrity check.",
         model_path,
     )
-    model_integrity.purge_corrupted_path(model_path, description="UVR model file")
     return None
 
 
@@ -515,16 +503,28 @@ def _download_or_local(self, orig_download, model_filename, model_path):
         return local_model
 
 
+def _fetched_model(self, orig_download, model_filename, model_path):
+    """The model tuple: what another container has downloaded meanwhile, else a new download."""
+    local_model = _verified_local_uvr_model(model_filename, model_path)
+    if local_model is None:
+        if model_filename == _VERIFIED_MODEL:
+            model_integrity.purge_corrupted_path(model_path, description="UVR model file")
+        local_model = _download_or_local(self, orig_download, model_filename, model_path)
+    if local_model is None:
+        raise FileNotFoundError(f"Model file {model_filename} not found at {model_path}")
+    return local_model
+
+
 def _make_safe_download_model_files(orig_download):
     def safe_download_model_files(self, model_filename):
         model_path = os.path.join(self.model_file_dir, f"{model_filename}")
         local_model = _verified_local_uvr_model(model_filename, model_path)
         if local_model is not None:
             return local_model
-        local_model = _download_or_local(self, orig_download, model_filename, model_path)
-        if local_model is not None:
-            return local_model
-        raise FileNotFoundError(f"Model file {model_filename} not found at {model_path}")
+        if model_filename != _VERIFIED_MODEL and os.path.exists(model_path):  # taken as it is, so there's no download to wait for
+            return _fetched_model(self, orig_download, model_filename, model_path)
+        with download_lock.held(model_path):  # another container's download looks like a broken file until it's through
+            return _fetched_model(self, orig_download, model_filename, model_path)
 
     return safe_download_model_files
 

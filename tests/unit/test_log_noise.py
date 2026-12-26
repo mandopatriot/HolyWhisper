@@ -45,12 +45,22 @@ def test_uvr_progress_bars_show_only_on_a_terminal(monkeypatch, terminal):
     assert bool(stderr.getvalue()) is terminal
 
 
+@pytest.mark.parametrize("steps", [range(4, 0, -1), [0, 7, 14], [[0, 7], [14]]], ids=["VR and MDX", "MDXC", "MDXC in batches"])
+def test_every_step_of_a_model_is_a_sign_of_life(monkeypatch, steps):
+    """How audio-separator 0.48.0 loops over its bar. A model whose steps aren't heard is stopped at the limit for a hanging card."""
+    library, life = SimpleNamespace(tqdm=tqdm.tqdm), mock.Mock()
+    monkeypatch.setitem(sys.modules, "library_mdx", library)
+    monkeypatch.setattr(utils.THREAD_CONTEXT, "uvr_progress_sink", life, raising=False)
+    mdx_batching.finish_load(type("Model", (), {"__module__": "library_mdx"})(), seen_before=0, batch_size=1)
+    assert list(library.tqdm(steps)) == list(steps)
+    assert life.beat.call_count == len(steps)
+
+
 def test_a_separation_that_moves_to_the_next_folder_logs_no_error(caplog, tmp_path):
     """Out of space in one folder and fine in the next is a warning."""
-    full, roomy = mock.MagicMock(), mock.MagicMock()
-    full.separate.side_effect = OSError(errno.ENOSPC, "No space", str(tmp_path / "a" / "vocal.wav"))
-    roomy.separate.return_value = ["vocal.wav"]
+    separator = mock.MagicMock()
+    separator.separate.side_effect = [OSError(errno.ENOSPC, "No space", str(tmp_path / "a" / "vocal.wav")), ["vocal.wav"]]
     folders = [str(tmp_path / "a"), str(tmp_path / "b")]
     with mock.patch("modules.inference.pipeline.preprocessing._candidate_output_dirs", return_value=folders):
-        assert preprocessing._separate_with_fallback(full, lambda _dir: roomy, "audio.wav")[0] == ["vocal.wav"]
+        assert preprocessing._separate_with_fallback(separator, "audio.wav")[0] == ["vocal.wav"]
     assert [record.levelname for record in caplog.records if "No space left" in record.getMessage()] == ["WARNING"]

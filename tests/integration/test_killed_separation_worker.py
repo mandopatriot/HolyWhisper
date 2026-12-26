@@ -21,7 +21,7 @@ from modules.core import config, utils
 from modules.inference import scheduler, stopping
 from modules.inference.engines import worker_channel
 from modules.inference.pipeline import preprocessing, preprocessing_worker
-from modules.inference.pipeline.preprocessing import isolated, stems
+from modules.inference.pipeline.preprocessing import helpers, isolated, stems
 from modules.inference.runtime import model_manager, resumable_decode
 from tests.inference.pipeline import failing_separator
 from tests.polling_helpers import poll_until
@@ -225,6 +225,44 @@ def test_no_copy_of_the_film_stays_behind(separator, monkeypatch, tmp_path, kill
     assert (copies, list(temp.glob("*.wav"))) == ([1] * kills, [])
 
 
+@pytest.fixture(name="hang")
+def fixture_hang(separator, monkeypatch, tmp_path):
+    """The next separation hangs until its worker is ended, after 1.5 s. ``hang.temp`` is the folder with the films' copies."""
+    temp = tmp_path / "temp"
+    temp.mkdir()
+    monkeypatch.setenv("WHISPER_TEMP_DIR", str(temp))
+    monkeypatch.setenv(failing_separator.GIVE_UP_AFTER, "0.5")
+    monkeypatch.setattr(isolated, "_CALL_TIMEOUT_SEC", 1.5)
+    monkeypatch.setattr(worker_channel, "_ABANDON_DRAIN_TIMEOUT_SEC", 5.0)
+    film, ended = tmp_path / "film.wav", threading.Event()
+    film.write_bytes(b"RIFF")
+    separator.on_wait("separation", lambda pid: poll_until(lambda: pid not in _workers(), 60) and ended.set())
+    yield SimpleNamespace(film=str(film), copies=lambda: len(list(temp.glob("*.wav"))))
+    assert ended.wait(60)
+
+
+def test_a_hanging_separation_leaves_no_copy_of_the_film(separator, hang):
+    """The server ends that worker itself, and there's no second try that could clean up."""
+    with pytest.raises(worker_channel.WorkerTimeoutError):
+        separator.manager.preprocess_audio(hang.film, force=True)
+    assert hang.copies() == 0
+
+
+def test_nor_does_one_whose_client_left(separator, hang):
+    """Its worker lives on with the thread that hangs, until the next film needs it. That one is isolated by a new worker."""
+
+    def _leave():
+        if hang.copies():
+            raise stopping.JobAbandoned
+
+    with pytest.raises(stopping.JobAbandoned):
+        separator.manager.preprocess_audio(hang.film, force=True, yield_cb=_leave)
+    (worker,) = _workers()
+    assert hang.copies() == 0  # the server removes it as soon as nobody waits for this film
+    path = separator.manager.preprocess_audio(hang.film, force=True)
+    assert (os.path.basename(path), hang.copies(), worker in _workers()) == ("stem_(Vocals).wav", 0, False)
+
+
 def test_the_film_itself_is_never_removed(tmp_path):
     """Whatever a killed worker told of: the second one and the decode still need the input."""
     film, copy = tmp_path / "film.wav", tmp_path / "copy.wav"
@@ -238,6 +276,60 @@ def test_the_film_itself_is_never_removed(tmp_path):
     with pytest.raises(worker_channel.WorkerError):
         list(vars(isolated)["_without_leftovers"](_killed(), str(film)))
     assert (film.exists(), copy.exists()) == (True, False)
+
+
+def _half_voices(folder, monkeypatch, *names):
+    """These files in the one output folder, as audio-separator's atomic_output_path names them."""
+    monkeypatch.setattr(helpers, "candidate_output_dirs", lambda: [str(folder / "gone"), str(folder)])
+    files = [folder / name for name in names]
+    for file in files:
+        file.write_bytes(b"half")
+    return files
+
+
+def test_the_half_written_voice_goes_with_the_killed_worker(tmp_path, monkeypatch):
+    """Up to 1.3 GB, in memory with our compose. Another job's and a finished voice stay."""
+    copy, film = tmp_path / "tmpa__bcd_.wav", tmp_path / "tmpready.uvr-full-band.wav"
+    half, own, other, whole = _half_voices(
+        tmp_path,
+        monkeypatch,
+        ".tmpa_bcd_(Vocals)_model.wav.x1y2.wav",
+        ".tmpready.uvr-full-band_(Vocals).wav.x3.wav",
+        ".tmpother_(Vocals)_model.wav.x4.wav",
+        "tmpa_bcd_(Vocals)_model.wav",
+    )
+
+    def _killed():
+        yield {"event": "progress", "files": [str(copy)]}
+        raise worker_channel.WorkerError("killed")
+
+    with pytest.raises(worker_channel.WorkerError):
+        list(vars(isolated)["_without_leftovers"](_killed(), str(film)))
+    assert [file.exists() for file in (half, own, other, whole)] == [False, False, True, True]
+
+
+def test_a_pause_leaves_the_half_written_voice(tmp_path, monkeypatch):
+    """The worker is alive and may still be writing it. It removes the file itself."""
+    (half,) = _half_voices(tmp_path, monkeypatch, ".tmpcopy_(Vocals)_model.wav.x1.wav")
+    told = (event for event in [{"event": "progress", "files": [str(tmp_path / "tmpcopy.wav")]}, {"event": "tick"}])
+    events = vars(isolated)["_without_leftovers"](told, str(tmp_path / "film.wav"))
+    next(events)
+    events.close()
+    assert half.exists()
+
+
+@pytest.mark.parametrize("read", [1, 2])
+def test_a_voice_that_nobody_takes_is_removed(tmp_path, read):
+    """A pause can end the stream after the worker has handed its voice over, and before the server has read that."""
+    film, voice = tmp_path / "film.wav", tmp_path / "voice.wav"
+    film.write_bytes(b"RIFF")
+    voice.write_bytes(b"RIFF")
+    worker = ({"event": "progress", "files": [str(voice)]}, {"event": "result", "path": str(voice)})
+    events = vars(isolated)["_without_leftovers"]((event for event in worker), str(film))
+    for _event in range(read):
+        next(events)
+    events.close()
+    assert (film.exists(), voice.exists()) == (True, read == 2)
 
 
 def test_a_job_of_another_unit_goes_on_after_the_worker_was_killed(separator, monkeypatch, tmp_path):

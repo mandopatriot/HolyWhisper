@@ -18,6 +18,10 @@ call for what is left -- the remaining clips from the end of the last consumed s
 for a whole-file decode, the speech the VAD finds after that point. Segments already in hand
 are kept; nothing is decoded twice.
 
+INTEL-WHISPER hands over all the lines of a five-minute chunk at once. The worker is told of a pause
+at the first of them, sends the rest and stops before the next chunk. With only the line in hand kept,
+the rest of the chunk was decoded again after every pause.
+
 A worker that dies natively in the middle of a word-timestamp decode is resumed the same way.
 OpenVINO GenAI's word-timestamp pass can crash the INTEL-WHISPER worker (openvino.genai#5262: a
 window one mel frame long), and on an Arc A380 (2026-12-16) it did so 13 minutes into a
@@ -38,12 +42,14 @@ from __future__ import annotations
 import contextlib
 import logging
 import math
+import time
+from collections.abc import Callable
 
 from modules.core import config, temp_sweep, utils
 from modules.inference import scheduler
 from modules.inference.engines import extra_speech, worker_channel
 from modules.inference.pipeline import vad
-from modules.inference.pipeline.preprocessing import stems
+from modules.inference.pipeline.preprocessing import finished_pieces, stems
 from modules.inference.runtime import model_segment_processing, resume_tail, speech_clips, vad_threshold
 from modules.inference.runtime.concurrency import _determine_preemption_needed, _get_current_task_info
 
@@ -52,6 +58,9 @@ logger = logging.getLogger(__name__)
 #: How far past its target an INTEL-WHISPER chunk can end: find_split_points looks for a silent gap up to
 #: 60 s either side of the target (intel_engine._resolve_next_split_point).
 CHUNK_SPLIT_SLACK_SEC = 60.0
+
+#: How long a pause goes on taking lines that are already decoded: a worker that hangs doesn't hold up the priority task.
+READY_LINES_SEC = 1.0
 
 #: How far past phrases_span() the end of the words-off pass may move to reach a pause.
 PAUSE_SEARCH_SEC = 60.0
@@ -85,6 +94,26 @@ def preemption_pending() -> bool:
     return _determine_preemption_needed(unit_id)[0]
 
 
+def _pause_once_read(model, pending: Callable[[], bool], asked_at: list[float]) -> Callable[[], bool]:
+    """``pending``, but the lines of the piece in hand are taken first, for READY_LINES_SEC at most. A stop never waits."""
+
+    def pause() -> bool:
+        if not pending():
+            return False
+        if scheduler.abandoned.pending() or not (asked_at or _worker_told(model)):
+            return True
+        asked_at.append(time.monotonic())
+        left = asked_at[0] + READY_LINES_SEC - asked_at[-1]
+        return left <= 0 or not model.next_segment_is_ready(left)
+
+    return pause
+
+
+def _worker_told(model) -> bool:
+    """Whether ``model`` runs in a worker that ends its stream after the piece in hand, and has now been asked to."""
+    return getattr(type(model), "IS_ISOLATED_ENGINE", False) is True and model.pause_before_next_piece()
+
+
 class _PausePending(Exception):
     """Raised from inside a worker stream to abandon it; the blocking wait follows outside."""
 
@@ -98,18 +127,34 @@ def _isolate_to_the_end() -> None:
     """The yield of a job that has given up its isolation once: a priority task waits for the unit now, or takes another.
 
     Only a lost client or a stop still ends the isolation. The pause stays asked for, so the job pauses right after it.
+    When the finished pieces are kept, a pause ends it too, but only after this start has put a new piece aside. So every
+    interruption leaves the film at least one piece further on, however many questions come.
     """
     if scheduler.abandoned.pending():
         raise _PausePending
+    if finished_pieces.this_start_has_one():
+        _abandon_if_pause_pending()
     if not getattr(utils.THREAD_CONTEXT, "isolation_wait_logged", False) and preemption_pending():
         utils.THREAD_CONTEXT.isolation_wait_logged = True
         unit_id = _get_current_task_info()[2]
         logger.info(
-            "[UVR] A language detection waits for %s: a film's vocal isolation is running there and won't be interrupted again",
+            "[UVR] A language detection waits for %s: a film's vocal isolation is running there and won't be interrupted again%s",
             unit_id,
+            finished_pieces.if_kept(" before it has finished a new piece"),
         )
 
 
+@contextlib.contextmanager
+def _way_to_pause():
+    """The yield for one separation. After a job has given one up, the scheduler hears that its film stays on the unit."""
+    if not getattr(utils.THREAD_CONTEXT, "isolation_given_up", False):  # the job's, new with every request
+        yield _abandon_if_pause_pending
+        return
+    with scheduler.staying(_get_current_task_info()[2]):
+        yield _isolate_to_the_end
+
+
+@finished_pieces.removed_afterwards()
 def separate(preprocessor, audio_path: str, *, force: bool, stage: str, preemption_check) -> str:
     """Run vocal isolation on ``preprocessor``, releasing its worker whenever a pause is pending.
 
@@ -120,32 +165,35 @@ def separate(preprocessor, audio_path: str, *, force: bool, stage: str, preempti
     the channel). So the yield only asks; when a pause is pending it abandons the stream, the
     ordinary wait runs with the channel free, and the separation is started again. That
     happens once for a job, however many separations it has: with a question every minute a
-    film never got through. An in-process manager has no channel and keeps the blocking
-    yield it always had, which costs nothing.
+    film never got through. The scheduler hears of it, so a new question asks another film, if
+    there is one. When its finished pieces are kept (``UVR_KEEP_PIECES``) it goes on with them
+    and may be interrupted more often. An in-process manager has no channel and keeps the
+    blocking yield it always had, which costs nothing.
 
     Leftover stems go first, but none another job may still be decoding.
     """
     temp_sweep.sweep([config.PREPROCESSING_CACHE_DIR], temp_sweep.MAX_AGE_SEC + scheduler.longest_job_sec())
     if getattr(preprocessor, "yield_may_block", True):
-        return _record_skip(preprocessor.preprocess_audio(audio_path, force=force, yield_cb=preemption_check, stage=stage))
+        return _record_skip(preprocessor.preprocess_audio(audio_path, force=force, yield_cb=preemption_check, stage=stage), stage)
     while True:
-        given_up = getattr(utils.THREAD_CONTEXT, "isolation_given_up", False)  # the job's, new with every request
-        yield_cb = _isolate_to_the_end if given_up else _abandon_if_pause_pending
         try:
-            return _record_skip(preprocessor.preprocess_audio(audio_path, force=force, yield_cb=yield_cb, stage=stage))
+            with _way_to_pause() as yield_cb:
+                return _record_skip(preprocessor.preprocess_audio(audio_path, force=force, yield_cb=yield_cb, stage=stage), stage)
         except _PausePending:
             scheduler.abandoned.check()
             utils.THREAD_CONTEXT.isolation_given_up = True
             logger.info("[UVR] Paused during %s; the preprocessing worker is released for the priority task", stage)
             preemption_check()
-            logger.info("[UVR] Resuming %s from the start", stage)
+            logger.info("[UVR] Resuming %s %s", stage, finished_pieces.if_kept("with its finished pieces", "from the start"))
+            stems.clear_cpu_fallback(stage)
 
 
-def _record_skip(path: str) -> str:
-    """Mark the task when isolation was skipped, so /history shows it rather than a silent quality drop."""
+def _record_skip(path: str, stage: str) -> str:
+    """Mark the task when the film's isolation was skipped, so /history shows it rather than a silent quality drop."""
     reason = stems.take_isolation_skip()
     if reason:
         logger.warning("[UVR] This job runs on the unseparated audio: isolation was skipped (%s).", reason)
+    if reason and stage == stems.FILM_STAGE:  # a language check's clip says nothing about the film
         scheduler.update_task_metadata(isolation="skipped", isolation_skip_reason=reason)
     return path
 
@@ -171,7 +219,7 @@ def decode(model, processed_path: str, call: dict, clips: list | None, *, consum
         ):
             info = info or call_info
             watched = _CrashWatch(segments, watch=words and bool(call.get("word_timestamps")))
-            part, paused = _consume(watched, info, consume, progress_window)
+            part, *asked = _consume(watched, info, consume, progress_window, model=model)
         results.extend(part)
         context = {
             "spans": _decoded_so_far(clips, remaining),
@@ -181,7 +229,7 @@ def decode(model, processed_path: str, call: dict, clips: list | None, *, consum
             "path": processed_path,
             "tail": tail,
         }
-        remaining, phrases_until = _after_pass(segments, watched.crash, paused, (later, phrases_until), consume=consume, context=context)
+        remaining, phrases_until = _after_pass(segments, watched.crash, asked, (later, phrases_until), consume=consume, context=context)
         if not remaining:
             return results, info
 
@@ -191,12 +239,15 @@ def _with_words(call: dict, words: bool) -> dict:
     return call if words else {**call, "word_timestamps": False}
 
 
-def _after_pass(segments, crash, paused: bool, carry: tuple, *, consume: dict, context: dict) -> tuple:
+def _after_pass(segments, crash, asked: list, carry: tuple, *, consume: dict, context: dict) -> tuple:
     """``(what is left, until when words stay off)`` once a pass's stream has ended.
 
-    ``carry`` is ``(the spans after this pass, the current words-off bound)``.
+    ``asked`` is what _consume says of a pause, ``carry`` ``(the spans after this pass, the current words-off bound)``.
     """
     later, phrases_until = carry
+    paused, waiting = asked
+    if waiting:
+        consume["preemption_check"]()
     if crash is not None:
         until = _after_crash(crash, segments, context)
         left = _left(context["spans"], context["results"], context["info"], context["path"], call=context["call"], tail=context["tail"])
@@ -347,15 +398,21 @@ def _transcribed(model, processed_path: str, call: dict, remaining: list | None,
         yield opened
 
 
-def _consume(segments, info, consume: dict, progress_window) -> tuple:
-    return model_segment_processing.consume_until_pause(
+def _consume(segments, info, consume: dict, progress_window, *, model) -> tuple:
+    """``(segments, paused, waiting)``: whether the stream was left with more to decode, or ended by itself with a priority task waiting."""
+    asked_at: list[float] = []
+    part, paused = model_segment_processing.consume_until_pause(
         segments,
         info,
         consume["task"],
-        pause_pending=consume.get("pause_pending") or (lambda: False),
+        pause_pending=_pause_once_read(model, consume.get("pause_pending") or (lambda: False), asked_at),
         progress_window=progress_window,
         progress_from=consume.get("progress_from", 0),
     )
+    if not asked_at or paused:
+        return part, paused, False
+    stopped = model.stopped_early()
+    return part, stopped, not stopped
 
 
 def _pause(segments, consume: dict, *, spans: list | None, results: list, info, call: dict, path: str, tail: bool) -> list:

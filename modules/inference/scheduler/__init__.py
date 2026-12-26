@@ -47,6 +47,11 @@ def _select_preemption_target_unit():
     return scheduler_state_helpers.select_preemption_target_unit(STATE)
 
 
+def staying(unit_id):
+    """The film on this unit doesn't give way while this is open. A question prefers one that does."""
+    return scheduler_state_helpers.staying(STATE, unit_id)
+
+
 def _get_standard_task_state(task_id, thread_id):
     """Return whether another standard task is active/initializing."""
     return scheduler_state_helpers.get_standard_task_state(STATE, task_id, thread_id)

@@ -1,6 +1,7 @@
 """Requests for one window of a library file, through the real routes: the server cuts the film, only the engine is a stand-in."""
 
 import asyncio
+import errno
 import io
 import json
 import os
@@ -165,6 +166,7 @@ def test_the_language_of_a_window_is_the_wanted_tracks(server, two_tones, route)
 def test_a_window_without_speech_is_named_too(server, media, monkeypatch):
     """The answer is still one for this window."""
     monkeypatch.setattr(config, "ENABLE_LD_PREPROCESSING", False)
+    monkeypatch.setattr(vad, "decode_audio", lambda *_, **__: bytes(40000))
     monkeypatch.setattr(vad, "get_speech_timestamps", lambda *_, **__: [])
     answer = server.ask(media / "Film é.mkv", "/detect-language", **WINDOW).json()
     assert (answer["detected_language"], answer["confidence"]) == ("und", 0.0)
@@ -263,6 +265,8 @@ def test_every_refused_path_gets_the_same_answer(server, media, tmp_path):
         "no film": media / "notes.mkv",
         "an empty file": media / "empty.mkv",
         "a pipe": media / "pipe.mkv",
+        "a null byte": f"{media}/Film\0.mkv",
+        "a null byte outside": f"{outside}/Film\0.mkv",
     }
     answers = {name: server.ask(path, **WINDOW) for name, path in refused.items()}
     seen = {name: (answer.status_code, answer.data, dict(answer.headers)) for name, answer in answers.items()}
@@ -341,7 +345,8 @@ def fixture_hangs(disk, tmp_path, monkeypatch):
 def test_a_folder_that_hangs_is_given_up(server, media, hangs, folder, body):
     """The answer comes without waiting for the read, and the next ones from that folder at once, without another read.
 
-    It names the reason for an approved folder only, wherever the path itself starts. Other approved folders are served.
+    It names the reason for an approved folder only, wherever the path itself starts. Other approved folders are served, also
+    the one that holds the link.
     """
     outside = media.parent / "outside"
     (outside / "in").symlink_to(media / "nas")
@@ -349,15 +354,15 @@ def test_a_folder_that_hangs_is_given_up(server, media, hangs, folder, body):
     answers = [server.ask(f"{media.parent}/{folder}/{film}", **WINDOW) for film in ("Film.mkv", "Film.mkv", "Season 2/Film.mkv")]
     assert [(answer.status_code, answer.json()) for answer in answers] == [(404, body)] * 3
     assert len(hangs.touched) == 1
-    assert server.ask(hangs.disk, **WINDOW).status_code == 200
-    assert len(server.tasks) == 1
+    assert [server.ask(film, **WINDOW).status_code for film in (hangs.disk, media / "Film é.mkv")] == [200, 200]
+    assert len(server.tasks) == 2
 
 
 def test_a_mount_above_the_approved_folder_hangs(server, media, hangs, monkeypatch):
-    """The read hangs before it gets to the approved folder. It's still that folder that doesn't answer."""
+    """It's the approved folder that doesn't answer, as nothing in it can be reached."""
     monkeypatch.setattr(config, "APPROVED_ROOTS", [f"{media}/nas/films/"])
     assert server.ask(media / "nas" / "films" / "Film.mkv", **WINDOW).json() == NOT_ANSWERING
-    assert hangs.touched == [str(media / "nas")]
+    assert hangs.touched == [str(media / "nas" / "films" / "Film.mkv")]
 
 
 def test_a_folder_that_answers_again_is_served(server, media, hangs):
@@ -522,6 +527,53 @@ def test_a_film_ffmpeg_cannot_cut_is_refused(server, media, monkeypatch):
     answer = server.ask(media / "Film é.mkv", **WINDOW)
     assert (answer.status_code, answer.json()) == (400, {"error": "FFmpeg conversion failed - invalid media format"})
     assert not list(server.temp.iterdir())
+
+
+def test_a_cut_that_takes_far_too_long_is_not_the_films_fault(server, media, monkeypatch):
+    """It got on all the time, as from a slow cloud drive. A later try can work."""
+    monkeypatch.setattr(process_exec, "run_stream", mock.Mock(side_effect=process_exec.CommandTimeoutError("Command timed out")))
+    answer = server.ask(media / "Film é.mkv", **WINDOW)
+    assert (answer.status_code, answer.json()) == (404, NOT_ANSWERING)
+    assert not list(server.temp.iterdir())
+
+
+@pytest.mark.parametrize("command", ["stat", "ffprobe"])
+@pytest.mark.usefixtures("disk")
+def test_a_read_error_before_the_cut_is_the_folders(server, media, monkeypatch, command):
+    """A share that went down before the request. "Not readable" would tell the client that its path is wrong."""
+    stat, film = os.stat, media / "Film é.mkv"
+
+    def _down(path, *args, **kwargs):
+        if os.fspath(path) == str(film):
+            raise OSError(errno.EHOSTDOWN, os.strerror(errno.EHOSTDOWN))
+        return stat(path, *args, **kwargs)
+
+    if command == "stat":
+        monkeypatch.setattr(os, "stat", _down)
+    else:
+        failed = process_exec.CommandResult(1, "", f"{film}: {os.strerror(errno.EIO)}\n")
+        monkeypatch.setattr(process_exec, "run_capture", lambda *_args, **_kwargs: failed)
+    answer = server.ask(film, **WINDOW)
+    assert (answer.status_code, answer.json()) == (404, NOT_ANSWERING)
+
+
+def test_a_full_ram_folder_sends_the_cut_to_the_disk(server, media, monkeypatch, tmp_path):
+    """As for a whole film. The half file doesn't stay in memory."""
+    disk, run_stream, folders = tmp_path / "persistent", process_exec.run_stream, []
+    disk.mkdir()
+
+    def _run(command, timeout, on_line):
+        folders.append(os.path.dirname(command[-1]))
+        if folders[-1] == str(server.temp):
+            on_line(f"[out#0/wav @ 0x5dc2] Error writing trailer: {os.strerror(errno.ENOSPC)}\n")
+            raise process_exec.CommandExecutionError(command, 228)
+        return run_stream(command, timeout, on_line)
+
+    monkeypatch.setattr(config, "PERSISTENT_TEMP_DIR", str(disk))
+    monkeypatch.setattr(process_exec, "run_stream", _run)
+    assert server.ask(media / "Film é.mkv", **WINDOW).status_code == 200
+    assert folders[:2] == [str(server.temp), str(disk)]  # the job's own conversion comes after them
+    assert not [*server.temp.iterdir(), *disk.iterdir()]
 
 
 @pytest.mark.parametrize("route", ["/asr", "/detect-language"])

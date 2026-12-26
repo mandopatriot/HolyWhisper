@@ -75,6 +75,17 @@ def _clean_channels():
     isolated._CHANNELS.clear()
 
 
+def test_a_finished_isolation_doesnt_wait_for_the_next_films(monkeypatch):
+    """On the worker both units share, the other film's isolation has the line as soon as this one's stream is over."""
+    told = {"loaded": True, "providers": ["OpenVINOExecutionProvider"]}
+    channel = FakeChannel(stream_events=[{"event": "result", "path": "/tmp/voice.wav", "state": told}])
+    monkeypatch.setattr(isolated, "channel_for", lambda *_: channel)
+    prep = isolated.IsolatedPreprocessor({"id": "GPU.1", "type": "GPU"})
+    assert prep.preprocess_audio("/tmp/film.wav") == "/tmp/voice.wav"
+    assert [cmd for cmd, _ in channel.calls] == ["load", "separate"]
+    assert prep.separator.onnx_execution_provider == ["OpenVINOExecutionProvider"]
+
+
 class TestChannelForDeviceType:
     """One channel per device type -- two means two workers holding two UVR models."""
 
@@ -299,6 +310,12 @@ class TestOffloadAndUnload:
 
         assert prep._handle is None
         assert prep._state_cache == {"loaded": False, "providers": []}
+
+    @pytest.mark.parametrize("call", ["state", "offload", "unload"])
+    def test_a_worker_that_cannot_be_started_again_costs_nothing(self, call):
+        """No memory or process left for it (OSError) is as good as a dead one: a finished subtitle still goes out."""
+        prep = _preprocessor(FakeChannel(call_errors={call: OSError(12, "Cannot allocate memory")}))
+        {"state": prep.refresh_state, "offload": prep.offload, "unload": prep.unload_model}[call]()
 
     def test_unload_without_a_handle_is_a_no_op(self):
         """Unload without a handle is a no op."""

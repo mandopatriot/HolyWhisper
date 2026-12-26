@@ -16,7 +16,7 @@ Write switches as `true` or `false`. An empty value turns most of them off, even
 | `ASR_DEVICE` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `ASR_ENGINE` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `ASR_ISOLATE_ENGINES` | on | Run each ASR engine in its own worker process. `0`, `false`, `no` or `off` runs engines inside the API process. |
-| `ASR_ISOLATE_PREPROCESSING` | same as `ASR_ISOLATE_ENGINES` | Run vocal separation in its own worker process. It's a separate switch because UVR is where ONNX Runtime's CUDA provider holds device memory an in-process purge can't free, and where contexts from different vendors collide. |
+| `ASR_ISOLATE_PREPROCESSING` | same as `ASR_ISOLATE_ENGINES` | Run vocal separation in its own worker process. It's a separate switch because UVR is where ONNX Runtime's CUDA provider holds device memory an in-process purge can't free, and where contexts from different vendors collide. A film too long for the RAM folder gets a separator of its own, and only the worker process takes that one off the card as soon as its job ends. |
 | `ASR_MODEL` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `ASR_MULTILINGUAL_SEGMENTATION` | `true` | When the quick language vote suspects more than one language, scan the file per 30 s chunk and transcribe each language run on its own, instead of forcing one language across the file. A file with one language doesn't pay for that scan, but a request without `language` still takes longer, see [`/asr`](API.md#post-asr). |
 | `ASR_PREPROCESS_DEVICE` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
@@ -31,6 +31,7 @@ Write switches as `true` or `false`. An empty value turns most of them off, even
 | `FFMPEG_FILTER` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `FFMPEG_HWACCEL` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `FFMPEG_THREADS` | `1` | Threads each ffmpeg audio decode may use (request audio, the VAD's decode and language-detection clips). |
+| `FLAT_REDECODE_KEEP_WORDS` | unset: on where the model runs on the processor, off on a card | Lowercase lines whose second decode isn't good enough keep their words and still get its capitals and punctuation, and so do long English runs, which are decoded again in pieces for it (FASTER-WHISPER). `true` or `false` counts for every unit. Described in [TUNING.md, Lowercase streams (`INTEL_FLAT_REDECODE`)](TUNING.md#lowercase-streams-intel_flat_redecode). |
 | `FW_FLAT_REDECODE` | `true` | On FASTER-WHISPER, decode a lowercase stream again as its own clip; `false` turns it off. Described in [TUNING.md, Lowercase streams on FASTER-WHISPER](TUNING.md#lowercase-streams-on-faster-whisper-fw_flat_redecode). |
 | `FW_WORD_LEAD_SEC` | unset: `0.15` for large-v3, `0.08` for large-v3-turbo | Seconds added to every FASTER-WHISPER word time, never past the end of the audio. `0` turns it off; values outside 0–0.5 fall back to `0.15`. Set, one value applies to every model. Described in [TUNING.md, Word lead on FASTER-WHISPER](TUNING.md#word-lead-on-faster-whisper-fw_word_lead_sec). |
 | `HALLUCINATION_REPETITION_THRESHOLD` | — | Described in [ARCHITECTURE.md, Transcription Flow (/asr)](ARCHITECTURE.md#transcription-flow-asr). |
@@ -182,11 +183,12 @@ Write switches as `true` or `false`. An empty value turns most of them off, even
 | --- | --- | --- |
 | `SELECTIVE_ISOLATION_MUSIC` | `0` (off) | Isolate only the stretches where the sound tagger hears music at or above this probability (0–1), and decode the rest from the mix. A request's `selective_isolation` overrides it. Described in [TUNING.md, Selective isolation](TUNING.md#selective-isolation-selective_isolation_music). |
 | `UVR_FULL_BAND` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `UVR_KEEP_PIECES` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `UVR_MDX_BATCH_SIZE` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `UVR_MDX_OVERLAP` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `UVR_OPENVINO_OPTIONS` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `UVR_OPENVINO_PRECISION` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
-| `UVR_WORKER_CALL_TIMEOUT_SEC` | `1800` | Deadline for one call into the vocal-separation worker. On expiry the worker restarts, so a wedged separation doesn't hold the device for every later request. `0` turns the deadline off. |
+| `UVR_WORKER_CALL_TIMEOUT_SEC` | `1800` | Deadline for one call into the vocal-separation worker, and how long a separation may go without getting further. A slow one that gets on may take longer. On expiry the worker restarts, so a wedged separation doesn't hold the device for every later request. `0` turns the deadline off. |
 
 ## Worker processes
 
@@ -220,6 +222,7 @@ Write switches as `true` or `false`. An empty value turns most of them off, even
 | `CORS_ALLOW_ALL` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `CORS_ORIGINS` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `METRICS_ENABLED` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `TRUSTED_HOSTS` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `WHISPER_API_KEY` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 
 ## Paths and state

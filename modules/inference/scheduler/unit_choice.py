@@ -29,29 +29,34 @@ GPU is preferred to an idle NPU, which the same priority order already states.
 """
 
 import queue
+from collections.abc import Collection
 
 from modules.core import config, engine_registry
 from modules.monitoring import prometheus
 
 
-def take_idle_unit(pool: queue.Queue) -> dict:
-    """Take an idle unit from ``pool``, preferring one the ASR engine can drive.
+def take_idle_unit(pool: queue.Queue, passed_over: Collection[str] = ()) -> dict:
+    """Take an idle unit from ``pool``, but none of ``passed_over``, preferring one the ASR engine can drive.
 
-    Raises :class:`queue.Empty` when nothing is idle, exactly as ``pool.get(block=False)``
+    Raises :class:`queue.Empty` when no other is idle, exactly as ``pool.get(block=False)``
     did, so callers keep their existing handling. Done under the queue's own mutex with the
     same bookkeeping ``Queue.get`` performs, so a concurrent taker sees a consistent pool.
     """
     with pool.mutex:
-        units = list(pool.queue)
+        units = [unit for unit in pool.queue if unit["id"] not in passed_over]
         if not units:
             raise queue.Empty
-        drivable = [unit for unit in units if _drivable(unit)]
-        # min() returns the first of equal keys, so same-type units keep their FIFO rotation.
-        chosen = min(drivable, key=_speed_rank) if drivable else units[0]
+        chosen = _best(units)
         pool.queue.remove(chosen)
         pool.not_full.notify()
     prometheus.unit_taken(chosen["id"])
     return chosen
+
+
+def _best(units: list[dict]) -> dict:
+    drivable = [unit for unit in units if _drivable(unit)]
+    # min() returns the first of equal keys, so same-type units keep their FIFO rotation.
+    return min(drivable, key=_speed_rank) if drivable else units[0]
 
 
 def give_back(pool: queue.Queue, unit: dict) -> None:

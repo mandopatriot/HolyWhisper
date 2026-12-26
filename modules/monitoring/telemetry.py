@@ -38,6 +38,9 @@ _DISPLAYABLE_STATUSES: set[str] = {
 # dashboard polls do not produce duplicate log entries for the same orphan.
 _STALE_TASK_WARNED: set[str] = set()
 
+#: What a running job's detail adds when its isolation went to the processor or was skipped.
+_ISOLATION_FIELDS = {"isolation", "isolation_cpu_reason", "isolation_skip_reason"}
+
 
 def _clear_stale_task_warned() -> None:
     """Clear the stale-task deduplication set. Intended for test teardown."""
@@ -155,10 +158,11 @@ def _telemetry_worker() -> None:
 
 
 def get_task_detail(task_id: str) -> Optional[dict[str, Any]]:
-    """One active task's live text and logs, or None when no task has that id."""
+    """One active task's live text, its logs and what became of its isolation, or None when no task has that id."""
     for task in _get_dashboard_tasks_snapshot():
         if str(task.get("task_id")) == task_id:
-            return {"task_id": task_id, "live_text": task.get("live_text", ""), "logs": list(task.get("logs") or [])}
+            detail = {"task_id": task_id, "live_text": task.get("live_text", ""), "logs": list(task.get("logs") or [])}
+            return detail | {name: task[name] for name in _ISOLATION_FIELDS & task.keys()}
     return None
 
 

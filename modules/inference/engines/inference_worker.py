@@ -19,6 +19,7 @@ list in either process.
 
 import importlib
 import logging
+import math
 import os
 from collections.abc import Iterator
 from multiprocessing.connection import Connection
@@ -113,8 +114,8 @@ def _loaded_handles() -> list[str]:
 def _segment_to_dict(segment: Any) -> dict[str, Any]:
     """Flatten an engine segment. Engines yield dataclasses or Namespaces; both duck-type."""
     return {
-        "start": float(getattr(segment, "start", 0.0) or 0.0),
-        "end": float(getattr(segment, "end", 0.0) or 0.0),
+        "start": _num(segment, "start"),
+        "end": _num(segment, "end"),
         "text": getattr(segment, "text", "") or "",
         "words": _words_to_list(getattr(segment, "words", None)),
         **_word_timing(segment),
@@ -134,7 +135,8 @@ def _num(obj: Any, name: str) -> float:
     Folding both into one helper is what keeps the two converters below branch-free --
     every `or 0.0` inline was a separate decision point.
     """
-    return float(getattr(obj, name, 0.0) or 0.0)
+    value = float(getattr(obj, name, 0.0) or 0.0)
+    return value if math.isfinite(value) else 0.0  # a card that computes wrong can give NaN
 
 
 def _word_text(word: Any) -> str:
@@ -286,7 +288,7 @@ def _detect_language_batch(handle: str, audio_path: str, segment_count: int) -> 
     """
     engine = _get_engine(handle)
     vad = importlib.import_module(_VAD_MODULE)
-    run_language_detection_core = importlib.import_module("modules.inference.pipeline.language_detection_core").run_language_detection_core
+    core = importlib.import_module("modules.inference.pipeline.language_detection_core")
 
     full_audio = vad.decode_audio(audio_path)
     try:
@@ -302,7 +304,7 @@ def _detect_language_batch(handle: str, audio_path: str, segment_count: int) -> 
             yield {
                 "event": "detection",
                 "index": index,
-                "result": run_language_detection_core(engine, chunk, skip_vad=False),
+                "result": core.sample_vote(core.run_language_detection_core, engine, chunk),
             }
     finally:
         del full_audio

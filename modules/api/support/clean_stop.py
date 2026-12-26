@@ -84,8 +84,12 @@ class _Server(uvicorn.Server):
 
 
 def serve(app, host: str, port: int, sockets: list[socket.socket] | None = None) -> None:
-    """Serve ``app`` until a stop signal, as uvicorn.run does. ``sockets`` is the port if it is open already."""
-    server = _Server(uvicorn.Config(app, host=host, port=port, log_config=None))
+    """Serve ``app`` until a stop signal, as uvicorn.run does. ``sockets`` is the port if it is open already.
+
+    uvicorn's own request lines are off, since the app logs every request itself. So are WebSockets, which the app
+    doesn't have: an attempt is a plain request to it.
+    """
+    server = _Server(uvicorn.Config(app, host=host, port=port, log_config=None, access_log=False, ws="none"))
     with contextlib.suppress(KeyboardInterrupt):
         server.run(sockets)
     if not server.started:

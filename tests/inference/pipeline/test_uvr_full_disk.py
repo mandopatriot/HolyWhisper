@@ -50,20 +50,25 @@ def _job(tmp_path, monkeypatch):
 
 def _separate(error, folders):
     """One isolation whose first try fails with ``error``. Gives the result and the folders tried after it."""
-    factory = mock.MagicMock()
-    factory.return_value.separate.return_value = ["vocals.wav"]
-    first = mock.MagicMock(output_dir=folders[0])
-    first.separate.side_effect = error
+    separator, tried = mock.MagicMock(), []
+
+    def separate(_path):
+        tried.append(separator.output_dir)
+        if len(tried) == 1:
+            raise error
+        return ["vocals.wav"]
+
+    separator.separate = separate
     with (
         mock.patch.object(helpers, "_with_room", side_effect=lambda dirs, _path: dirs),
         mock.patch.object(helpers, "_initialize_chunk_tracking_context"),
         mock.patch.object(helpers, "_ensure_separator_permanent_patch"),
     ):
         try:
-            result = helpers.separate_with_fallback(first, factory, "in.wav", hooks={"candidate_dirs_fn": lambda: folders})[0]
+            result = helpers.separate_with_fallback(separator, "in.wav", hooks={"candidate_dirs_fn": lambda: folders})[0]
         except OSError as raised:
             result = raised
-    return result, [call.args[0] for call in factory.call_args_list]
+    return result, tried[1:]
 
 
 @pytest.mark.parametrize("code", [errno.ENOSPC, errno.EDQUOT])
@@ -229,7 +234,6 @@ def test_the_job_finishes_with_its_lines_and_says_once_why(job, caplog):
         mock.patch.object(config, "ENABLE_VOCAL_SEPARATION", True),
         mock.patch.object(preprocessing, "ort", mock.MagicMock(**{"get_available_providers.return_value": ["CPUExecutionProvider"]})),
         mock.patch.object(manager, "_init_separator", return_value=separator),
-        mock.patch.object(preprocessing, "_lazy_import_separator", return_value=lambda **_kwargs: separator),
         mock.patch.object(utils, "prepare_for_uvr", side_effect=lambda path, **_kwargs: path),
         mock.patch.object(model_manager, "_resolve_preprocessor_for_unit", return_value=manager),
         mock.patch.object(model_manager.speech_check, "drop_unspoken_stock_phrases", side_effect=lambda segments, _path: segments),

@@ -1,5 +1,8 @@
 # Performance Tuning
 
+> [!NOTE]
+> The accuracy numbers on this page come from each setting's own test runs. They're scored against the whole human subtitle, songs included, and "lines in silence" includes real lines shown at the wrong time. [COMPARISON.md](COMPARISON.md) scores dialogue on its own, so its numbers differ.
+
 ## Concurrency Safety First
 
 Before throughput tuning, keep liveness and lock safety stable:
@@ -23,7 +26,7 @@ The scheduler uses queued waiting and cooperative yielding under contention. Tun
 
 | Goal | Beam | Notes |
 | ------ | ------ | ------- |
-| **Quality** | 5 | Default, ~0.65x realtime |
+| **Quality** | 5 | Default |
 | **Speed** | 1 | Fastest, lower accuracy |
 | **Low RAM** | 1 | For <16GB systems |
 
@@ -174,7 +177,7 @@ The `vad_filter` parameter (default: `true`) enables Voice Activity Detection to
 
 **faster-whisper's speech padding (`VAD_SPEECH_PAD_MS`).** faster-whisper pads each speech region by its own default, 400 ms, before decoding. It gets `VAD_SPEECH_PAD_MS` only when that is set; unset, nothing changes. The same setting also sets INTEL-WHISPER's padding (default 500 ms, see [Intel segment timing](#intel-segment-timing)), so setting it changes both engines. Measured on the CPU (five episodes, turbo at the CPU defaults, scored against human subtitles, 2026-12-15 and 16), and kept as an option rather than a default.
 
-**A CPU accuracy setting: `VAD_SPEECH_PAD_MS=1200`.** faster-whisper on the CPU drops more quiet speech than subgen does (its deletions run about twice subgen's). A wider pad keeps more of it. With the CPU's word-based layout on, as by default:
+**A CPU accuracy setting: `VAD_SPEECH_PAD_MS=1200`.** faster-whisper on the CPU drops more quiet speech than subgen does (it misses about one and a half times as many words). A wider pad keeps more of it. With the CPU's word-based layout on, as by default:
 
 | | WER (mean per title) | spoken lines kept, of 2400 | lines starting within 0.2 s | lines over silence |
 | --- | --- | --- | --- | --- |
@@ -215,16 +218,25 @@ Film mixes put the dialogue in the centre channel (FC) and the score and effects
 
 Some concerts have next to nothing in the centre, so they keep the downmix. In a source of 10 minutes or more, 12 windows of 10 s spread over the file are checked, and the centre counts as empty when it is 20 dB or more under the louder front channel in more than half of them. Windows where the fronts are quiet too don't count. The check stops once half of the windows have a live centre, so most films need six.
 
-These numbers come from audio with the centre channel extracted ahead of time, not from the in-pipeline decode this setting turns on; the shipped path hasn't been measured end to end yet. Against the downmix:
+These numbers come from audio with the centre channel extracted ahead of time, not from the in-pipeline decode this setting turns on. Against the downmix:
 
 | | WER | deletions | spoken lines kept | lines in silence | time |
 | --- | --- | --- | --- | --- | --- |
 | CPU, faster-whisper, 3 titles (2026-12-15) | 0.134 → 0.128 | 0.047 → 0.037 (−21%) | 1303 → 1315 of 1427 | 4 → 10 | – |
 | Arc A380, turbo, same 3 titles (2026-12-16) | 0.133 → 0.118 | 0.049 → 0.042 | 1335 → 1346 | 1 → 3 | +13% |
 
-Lines over silence went up a little (4 to 10 on the CPU, 1 to 3 on the A380), against 12 and 11 more spoken lines kept. It's on by default for those lines, and the silence count is one of the numbers to watch when the shipped path is measured.
+Lines over silence went up a little (4 to 10 on the CPU, 1 to 3 on the A380), against 12 and 11 more spoken lines kept. It's on by default for those lines.
 
-The titles are Ted Lasso S01E01 (E-AC-3 5.1(side)), Secret Invasion S01E05 (AAC 5.1) and Kim's Convenience S01E01 (AAC 5.1). Together with vocal isolation it hasn't been measured yet.
+The titles are Ted Lasso S01E01 (E-AC-3 5.1(side)), Secret Invasion S01E05 (AAC 5.1) and Kim's Convenience S01E01 (AAC 5.1).
+
+The shipped path was measured on 2026-12-17 on the Arc A380 (commit 5f0e9ef, vocal isolation on), with each file's 5.1 track uploaded and then a mono mix of it:
+
+| | WER, mono → centre | spoken lines kept | sung lines kept | lines in silence |
+| --- | --- | --- | --- | --- |
+| A crime drama episode | 0.134 → 0.130 | 798 → 806 of 857 | 24 → 14 of 43 | 0 → 6 |
+| A hospital drama episode | 0.117 → 0.119 | 1073 → 1085 of 1145 | – | 1 → 8 |
+
+It keeps more spoken lines and fewer sung ones, since songs sit mostly in the side channels. The extra lines in silence read like background radio and crowd talk that the subtitles leave out.
 
 ### Intel VAD mode: mask or compact (`INTEL_VAD_MODE`)
 
@@ -395,7 +407,9 @@ The re-decode replaces the stream only when all of these hold:
 - it repeats no line three times;
 - it repeats no three words in a row of the style text that the original didn't have, since Whisper can echo its prompt.
 
-Otherwise the original stays. It also stays when the re-decode fails, when the stream's last segment has no end time (the clip would stop short), and on a request whose language is still being detected (its first chunk), since a short clip could detect another language. Words are matched with Unicode case and counted per occurrence.
+Otherwise the original stays. With `FLAT_REDECODE_KEEP_WORDS` on, for both engines, the stream then keeps its words and times but takes the capitals and punctuation of the second decode, at the words both have in the same order. At least half of the stream's words have to be there, and the second decode needs capitals and punctuation, no line three times and no echo of the style text. With the setting on, a second decode also doesn't pass when it is a single segment for a stretch of 10 s or more that had several, or has no word times where the first had them. Unset or empty, the setting is on for a unit whose model runs on the processor and off on a card, also when one server has both. `true` or `false` counts everywhere.
+
+The original also stays when the re-decode fails, when the stream's last segment has no end time (the clip would stop short), and on a request whose language is still being detected (its first chunk), since a short clip could detect another language. Words are matched with Unicode case and counted per occurrence.
 
 **Measured on the A380** (window 6, the defaults with and without the switch, S01E05, Chernobyl and Cars):
 
@@ -414,7 +428,11 @@ Otherwise the original stays. It also stays when the re-decode fails, when the s
 
 ### Lowercase streams on FASTER-WHISPER (`FW_FLAT_REDECODE`)
 
-faster-whisper on the CPU writes the same failure, less often: a run of segments in one lowercase stream. With `FW_FLAT_REDECODE` on (the default), three or more such segments in a row are decoded again as their own clip, as above. Each must have at least three words containing letters, at least one lowercase letter, no capitals, and none of `. , ! ? ; :`. The re-decode reads only that span of the audio, keeps the request's own prompt (the style text goes after it), and replaces the run only when it passes `INTEL_FLAT_REDECODE`'s tests and adds no more than 20% words. A run longer than 45 s stays as it is, and from that point it is passed on as it comes rather than held. A run that crosses a gap between the clips a call decoded (`clip_timestamps`) also stays as it is; that's known only when the run ends, so its segments are held until then, up to the same 45 s. An auto-language request uses faster-whisper's detected language when its probability is at least 0.5; below that the streams are left alone.
+faster-whisper on the CPU writes the same failure, less often: a run of segments in one lowercase stream. With `FW_FLAT_REDECODE` on (the default), three or more such segments in a row are decoded again as their own clip, as above. Each must have at least three words containing letters, at least one lowercase letter, no capitals, and none of `. , ! ? ; :`. The re-decode reads only that span of the audio, keeps the request's own prompt (the style text goes after it), and replaces the run only when it passes `INTEL_FLAT_REDECODE`'s tests and adds no more than 20% words. A run longer than 45 s stays as it is, except with `FLAT_REDECODE_KEEP_WORDS` (below), and from that point it is passed on as it comes rather than held. A run that crosses a gap between the clips a call decoded (`clip_timestamps`) also stays as it is; that's known only when the run ends, so its segments are held until then, up to the same 45 s. An auto-language request uses faster-whisper's detected language when its probability is at least 0.5; below that the streams are left alone.
+
+With `FLAT_REDECODE_KEEP_WORDS` on, as it is by itself on the processor, a run whose second decode doesn't pass takes its capitals and punctuation, as described above.
+
+Most lowercase lines are in runs longer than 45 s. With the setting on, an English one is decoded again too, in pieces of whole segments with at most 45 s of speech each, and so are one or two lowercase segments with 10 s of speech or more, because one segment can hold a whole 30 s window. A piece never replaces words, it only gives them its capitals and punctuation. The pauses in a piece are left out, as they are for the whole file. A word and the pause after it count as 1.5 s of speech at most; without word times a segment counts whole. A piece with fewer than 1.8 words in a second of speech stays as it is (songs and slow single lines cost the most for the fewest lines), and all pieces of one file have at most 15% of its length in speech. In other languages, with `vad_filter=false`, and in the rest of a decode that was paused, a long run stays as it is: the style text is English, long runs weren't measured in other languages, and without the VAD a piece would hold every pause. On a card, or with the setting off, nothing is decoded that wasn't before.
 
 Five titles on dev01's CPU (large-v3-turbo, SRT), off against on:
 

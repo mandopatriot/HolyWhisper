@@ -7,6 +7,7 @@ import logging
 import os
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import PurePosixPath
 from typing import Callable, Optional
 
 from modules.core import config, utils, utils_helpers
@@ -29,9 +30,15 @@ _MEDIA_PATH_EXTENSIONS = (
 
 #: A folder gets this long to answer. A disk that slept needs a part of it.
 _PATIENCE_SEC = 30.0
+#: As many links as the system itself follows.
+_MOST_LINKS = 40
 
 #: One thread for each approved folder, and one for the paths in none. So a folder that hangs holds one, however many ask for it.
 _THREADS: dict[str, ThreadPoolExecutor] = collections.defaultdict(lambda: ThreadPoolExecutor(1, "folder-check"))
+
+
+#: Where each approved folder led when it was asked last.
+_LED_TO: dict[str, str] = {}
 
 
 class FolderNotAnsweringError(utils_helpers.SourceReadError):
@@ -46,16 +53,69 @@ def approved_folder(path: str) -> str:
     return max((root for root in config.APPROVED_ROOTS if f"{plain}/".startswith(os.path.join(root, ""))), key=len, default="")
 
 
-async def ask_folder(resolve: Callable[[str], Optional[str]], path: str, upload) -> Optional[str]:
-    """``resolve(path)`` in the folder's own thread. Without an answer after ``_PATIENCE_SEC`` the ``upload`` has to do, if there is one."""
-    check = _THREADS[approved_folder(path)].submit(contextvars.copy_context().run, resolve, path)
+class Way:
+    """The way to a film, for a caller that wants to know which folder is being asked."""
+
+    def goes_to(self, place: str) -> None:
+        """The next step asks the folder of ``place``."""
+
+    def run(self, step: Callable, *args):
+        """``step`` on the folder's thread."""
+        return step(*args)
+
+
+async def ask_folder(resolve: Callable[[str], Optional[str]], path: str, upload, way: Optional[Way] = None) -> Optional[str]:
+    """``resolve`` for where the path's links lead, in that folder's own thread. Without an answer after ``_PATIENCE_SEC`` the
+    ``upload`` has to do, if there is one.
+
+    A healthy folder can hold a link into one that hangs, so the path is followed link by link first, each step in the
+    thread of the folder it asks. Otherwise the healthy folder's thread would hang, and with it every other film in there.
+    """
     try:
-        return await asyncio.wait_for(asyncio.wrap_future(check), _PATIENCE_SEC)
+        return await asyncio.wait_for(_ask(resolve, path, way or Way()), _PATIENCE_SEC)
     except TimeoutError as exc:
         if not upload:
             raise FolderNotAnsweringError("The film's folder doesn't answer") from exc
         logging.getLogger(__name__).warning("[System] The film's folder doesn't answer, so the upload is used.")
         return None
+
+
+async def _ask(resolve: Callable[[str], Optional[str]], path: str, way: Way) -> Optional[str]:
+    place = await _end_of_links(path, way)
+    return await _in_folder(place, way, resolve, place)
+
+
+def _in_folder(place: str, way: Way, step: Callable, *args) -> asyncio.Future:
+    way.goes_to(place)
+    return asyncio.wrap_future(_THREADS[approved_folder(place)].submit(contextvars.copy_context().run, way.run, step, *args))
+
+
+async def _end_of_links(path: str, way: Way) -> str:
+    """Where the path's links lead. A plus sign may stand for a space, as in resolve_local_path."""
+    plain = path.strip().strip('"').strip("'")
+    place = plain
+    for place in dict.fromkeys((plain, plain.replace("+", " "))):
+        for _ in range(_MOST_LINKS):
+            ahead = await _in_folder(place, way, _past_first_link, place)
+            if ahead in (None, place):
+                break
+            place = ahead
+        if ahead:
+            break
+    return place
+
+
+def _past_first_link(path: str) -> Optional[str]:
+    """``path`` with its first link replaced by where that leads, ``path`` itself when it has none, or None when nothing is there.
+
+    An approved folder that is a link itself counts as a plain one, as the path's own name tells whose thread it is.
+    """
+    folder, place, parts = f"{approved_folder(path).rstrip('/')}/", "/", PurePosixPath(path).parts
+    for done, part in enumerate(parts, 1):
+        place = os.path.normpath(os.path.join(place, part))
+        if not folder.startswith(f"{place}/") and os.path.islink(place):
+            return os.path.join(os.path.dirname(place), os.readlink(place), *parts[done:])
+    return path if os.path.lexists(place) else None
 
 
 def _app_owned_dirs() -> list[str]:
@@ -97,12 +157,13 @@ def get_approved_roots() -> list[str]:
     return list(config.APPROVED_ROOTS)
 
 
-def is_path_approved(normalized_path: str, approved_roots: list[str]) -> bool:
+def is_path_approved(normalized_path: str, approved_roots: list[str], own_root: str = "") -> bool:
     """Return True when the (realpath-normalized) path is under an approved root and outside
     every one of the service's own directories, whatever the roots contain.
 
     A real path has no links in it, so one that begins with a root's plain name is under that root. The roots
     are resolved only when no name fits, as that asks each folder, and one that hangs would hold up the others' films.
+    A root that is a link is asked before those: ``own_root``, the one the path was in by its name, and one that led there last time.
     """
 
     def _within(root: str) -> bool:
@@ -110,7 +171,18 @@ def is_path_approved(normalized_path: str, approved_roots: list[str]) -> bool:
 
     if any(map(_within, _app_owned_dirs())):
         return False
-    return any(map(_within, filter(None, approved_roots))) or any(map(_within, map(os.path.realpath, approved_roots)))
+
+    def _asked_later(root: str) -> bool:
+        return root != own_root and not _within(_LED_TO.get(root, root))
+
+    roots = [root for root in approved_roots if root]
+    return any(map(_within, roots)) or any(map(_within, map(_real_root, sorted(roots, key=_asked_later))))
+
+
+def _real_root(root: str) -> str:
+    """Always asked anew: where a link led last time only says which root to ask first."""
+    _LED_TO[root] = os.path.realpath(root)
+    return _LED_TO[root]
 
 
 def log_local_path_optimization(logger: logging.Logger, normalized_path: str):

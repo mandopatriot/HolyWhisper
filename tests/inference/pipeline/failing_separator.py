@@ -28,6 +28,8 @@ SETTING = "TEST_SEPARATION_FAILS"
 WAITING = "TEST_SEPARATION_WAITING"
 #: The providers onnxruntime has in the worker process, the unit's own first.
 PROVIDERS = "TEST_SEPARATION_PROVIDERS"
+#: How long the worker process waits for the thread of a dropped separation, in seconds.
+GIVE_UP_AFTER = "TEST_SEPARATION_GIVE_UP_AFTER"
 #: The steps that ran in this process, each with its provider.
 RAN = []
 
@@ -43,8 +45,9 @@ class _Separator:
         self.output_dir = output_dir
 
     def load_model(self, _name):
-        """Build the onnxruntime session."""
+        """Build the onnxruntime session. The model has the folder for its voices, as the library's have."""
         self._run("load")
+        self.model_instance = SimpleNamespace(output_dir=self.output_dir)
 
     def separate(self, path, _names=None):
         """Run the model on the file. The preprocessing wraps the inner step, where it asks for a pause or a cancel."""
@@ -114,4 +117,6 @@ def worker_main(conn):
     """The real worker process with the stand-ins in it."""
     install(providers=os.environ.get(PROVIDERS, "CPUExecutionProvider").split())
     utils.prepare_for_uvr = _copy_for_uvr
+    if GIVE_UP_AFTER in os.environ:
+        setattr(preprocessing_worker, "_JOIN_SEC", float(os.environ[GIVE_UP_AFTER]))
     REAL_WORKER_MAIN(conn)

@@ -129,3 +129,22 @@ def test_a_segment_goes_back_by_at_most_a_second_and_a_half(word, goes_back):
     """Its first word was said 1.4 s before it, and in the other case 1.6 s. Somebody speaks all the time."""
     segment = _segment(11.0, ("So", word, 10.4), ("you're", 10.4, 11.4))
     assert _laid(segment, voiced=[(9.0, 11.5)]) == [(word if goes_back else 11.0, word)]
+
+
+#: A line heard to start at 20.0 that was timed to 21.0, and lines ahead of it that a floor of their last word alone lets it pass.
+LATE_LINE = _segment(21.0, ("So", 20.2, 20.4), ("you're", 20.4, 20.7), ("never", 20.7, 21.0), ("going", 21.0, 21.4))
+AHEAD = [
+    pytest.param({"start": 19.0, "end": 20.9, "text": " Hm.", "words": []}, id="no words"),
+    pytest.param(_segment(20.8, ("Hm.", 19.0, 19.4)), id="its words lie before its own start"),
+]
+
+
+@pytest.mark.parametrize("ahead", AHEAD)
+def test_a_line_never_moves_ahead_of_the_one_before_it(ahead):
+    """Their texts would swap in the subtitle."""
+    speech_starts.begin(INTEL)
+    speech_starts.note((SECONDS, [20.25], [[round(20.2 / 0.032), round(21.0 / 0.032)]]))
+    out = late_first_words.for_layout({"segments": [ahead, LATE_LINE], "video_duration_sec": SECONDS})
+    first, second = out["segments"]
+    assert second["start"] >= first["start"]
+    assert second["start"] >= (first["end"] if not first["words"] else first["start"])

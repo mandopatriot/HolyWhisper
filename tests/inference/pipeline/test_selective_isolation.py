@@ -13,6 +13,7 @@ import numpy as np
 import pytest
 
 from modules.core import utils
+from modules.inference.engines import worker_channel
 from modules.inference.pipeline import selective_isolation as si
 from modules.inference.pipeline import sound_tagger, sung_lines
 from modules.inference.pipeline.preprocessing import stems
@@ -43,7 +44,9 @@ def _steps(music_seconds, total):
     return steps
 
 
-@pytest.mark.parametrize(("value", "expected"), [(None, None), ("0.5", 0.5), ("abc", None), ("2", 1.0), ("-1", 0.0), ("nan", None)])
+@pytest.mark.parametrize(
+    ("value", "expected"), [(None, None), ("0.5", 0.5), ("abc", None), ("2", 1.0), ("-1", 0.0), ("nan", None), (10**400, None)]
+)
 def test_a_request_value_becomes_a_threshold(value, expected):
     """Unreadable values are ignored rather than turning the feature on."""
     assert si.from_request(value) == expected
@@ -117,6 +120,26 @@ def test_music_nearly_everywhere_isolates_the_whole_file(on, monkeypatch):
     with mock.patch.object(si.full_band_isolation, "isolate_from_best_input", return_value="/iso.wav") as whole:
         assert si.isolate("/a.wav", "GPU.0", "run") == "/iso.wav"
     whole.assert_called_once()
+
+
+@pytest.mark.parametrize("music", [range(2, 28), [10]], ids=["music nearly everywhere", "the stretches failed"])
+def test_the_whole_files_isolation_has_the_samples_memory(on, monkeypatch, music):
+    """They're about 460 MB for two hours, and nobody needs them while the whole file is isolated."""
+    samples = []
+
+    def _decode(_path):
+        mix = np.zeros(30 * RATE, dtype=np.float32)
+        samples.append(weakref.ref(mix))
+        return mix
+
+    def _no_ffmpeg(*_args):  # a mock would keep the samples it was called with
+        raise OSError("no ffmpeg")
+
+    monkeypatch.setattr(si.vad, "decode_audio", _decode)
+    monkeypatch.setattr(si.sound_tagger, "tags", lambda *a, **k: _steps(music, 30))
+    monkeypatch.setattr(si, "_isolate_stretches", _no_ffmpeg)
+    monkeypatch.setattr(si.full_band_isolation, "isolate_from_best_input", lambda *_: "gone" if samples[0]() is None else "kept")
+    assert si.isolate("/a.wav", "GPU.0", "run") == "gone"
 
 
 @pytest.mark.parametrize("error", [OSError("no audio"), MemoryError()], ids=["no audio", "full memory"])
@@ -260,6 +283,14 @@ def test_a_full_disk_earlier_in_the_request_does_not_count(on, monkeypatch, tmp_
     assert _isolate_music(monkeypatch, tmp_path, run) == ("/iso.wav", "fallback: RuntimeError", 1)
 
 
+def test_a_separation_that_hangs_is_not_tried_with_the_whole_film(on, monkeypatch, tmp_path):
+    """The card hangs for that one too, for another half an hour."""
+    run = mock.Mock(side_effect=worker_channel.WorkerTimeoutError("got no further"))
+    with pytest.raises(worker_channel.WorkerTimeoutError):
+        _isolate_music(monkeypatch, tmp_path, run)
+    assert run.call_count == 1
+
+
 @pytest.mark.parametrize("step", ["tagging", "splice"])
 def test_a_full_memory_isolates_the_whole_file(on, monkeypatch, tmp_path, step):
     """The samples the failed step held are free again before the whole file's isolation starts."""
@@ -313,6 +344,46 @@ def test_a_disk_that_fills_up_is_a_skipped_isolation_in_the_history(on, monkeypa
     assert (task["isolation"], task["selective_isolation"]["outcome"]) == ("skipped", "skipped: the disk is full")
     folder = ": '/data/tmp'" if step == "separation" else ""
     assert task["isolation_skip_reason"] == f"the disk is full: [Errno 28] No space left on device{folder}"
+
+
+def test_a_full_ram_folder_sends_the_pieces_to_the_disk(on, monkeypatch, tmp_path):
+    """The stretches were left as they are, though the disk had room."""
+    ram, disk = tmp_path / "ram", tmp_path / "disk"
+    ram.mkdir()
+    disk.mkdir()
+    stem = tmp_path / "stem.wav"
+    stem.write_bytes(b"x")
+    asked = []
+
+    def folder(required_bytes=0):
+        asked.append(required_bytes)
+        return str(disk)
+
+    monkeypatch.setattr(si.config, "get_temp_dir", folder)
+    path, outcome, whole = _isolate_music(monkeypatch, ram, mock.Mock(return_value=str(stem)))
+    assert (os.path.dirname(path), outcome, whole) == (str(disk), "stretches", 0)
+    assert asked == [5 * 2 * RATE, 40 * 2 * RATE]  # second 10 with 2 s on each side, then the whole mix, at 16 kHz
+
+
+@pytest.mark.parametrize(("source", "expected"), [(None, 64_000), ({"path": "/tv/film.mkv"}, 352_800)])
+def test_the_room_the_cut_needs(source, expected):
+    """Two seconds of the 16 kHz WAV, or of the film's own sound at 44.1 kHz in stereo."""
+    token = si.full_band_isolation._SOURCE.set(source)
+    try:
+        assert si.full_band_isolation.input_bytes(2.0) == expected
+    finally:
+        si.full_band_isolation._SOURCE.reset(token)
+
+
+@pytest.mark.skipif(not (shutil.which("ffmpeg") and os.path.exists("/dev/full")), reason="needs ffmpeg and /dev/full")
+def test_a_disk_that_fills_up_while_ffmpeg_cuts_is_a_full_disk(tmp_path):
+    """ffmpeg gives no error number, so the whole file was isolated, which needs more room still."""
+    source, full = tmp_path / "in.wav", tmp_path / "out.wav"
+    si._write_wav(str(source), np.zeros(30 * RATE, dtype=np.float32))
+    full.symlink_to("/dev/full")
+    with pytest.raises(RuntimeError) as failed:
+        si._cut(str(source), [(0.0, 20.0)], str(full))
+    assert stems.full_disk_code(failed.value) == errno.ENOSPC
 
 
 def test_the_tagger_reads_music_from_the_same_pass(monkeypatch):

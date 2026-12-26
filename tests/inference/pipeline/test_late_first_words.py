@@ -75,10 +75,10 @@ def test_a_start_heard_long_before_the_first_word_belongs_to_another_sound(heard
     assert _times(_answer(line))[0].startswith(start)
 
 
-def test_the_line_before_stays_up_as_long():
-    """ "Uh" was heard at 98.836 s, and the line before stays until 99.052 s, so the start goes back to the gap after that."""
+def test_the_line_before_makes_room():
+    """ "Uh" was heard at 98.836 s. The line before is said by 98.43 s and was held until 99.052 s, so it goes off for that start."""
     _decoded_by(engine_registry.ENGINE_FASTER_WHISPER, STARTS)
-    assert _times(_answer(BEFORE, LATE)) == ["00:01:37,890 --> 00:01:39,052", "00:01:39,135 --> 00:01:41,099"]
+    assert _times(_answer(BEFORE, LATE)) == ["00:01:37,890 --> 00:01:38,751", "00:01:38,835 --> 00:01:41,099"]
 
 
 def test_the_setting_switches_it_off(monkeypatch):
@@ -136,6 +136,14 @@ def test_other_lines_stay(line, starts):
     """Without the mark, or without a start of speech since the segment before, the line starts at its first word."""
     _decoded_by(engine_registry.ENGINE_FASTER_WHISPER, starts)
     assert _times(_answer(BEFORE, line))[1].startswith("00:01:39,810")
+
+
+def test_a_start_heard_inside_the_line_before_is_that_lines():
+    """Its speaker went on after a breath. The mark is on the segment, as the layout alone would mostly hide a wrong one."""
+    long = ("What's up with you?", [(97.89, 98.29), (98.29, 98.43), (98.43, 99.2), (99.2, 99.4)])
+    _decoded_by(engine_registry.ENGINE_FASTER_WHISPER, STARTS)
+    assert "heard_start" in late_first_words.for_layout(_answer(BEFORE, LATE))["segments"][1]
+    assert "heard_start" not in late_first_words.for_layout(_answer(long, LATE))["segments"][1]
 
 
 def test_segments_without_words_stay():

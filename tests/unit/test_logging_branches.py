@@ -25,21 +25,27 @@ def test_contextual_filter_includes_step_info_when_present(monkeypatch):
     assert repr(filt) == "ContextualFilter()"
 
 
-def test_werkzeug_status_filter_demotes_to_debug_in_debug_mode():
-    """Status polling logs should be demoted instead of dropped when root logger is DEBUG."""
-    record = logging.LogRecord("werkzeug", logging.INFO, "p", 1, "GET /status HTTP/1.1", (), None)
-    filt = logging_setup.WerkzeugStatusFilter()
+def test_a_record_takes_one_line_whatever_its_values_hold():
+    """Line breaks and terminal codes in a value are written out, and a traceback is indented below its record."""
+    formatter = logging_setup.OneLineFormatter("%(levelname)s %(message)s")
+    with pytest.raises(ValueError) as caught:
+        raise ValueError("no such file: a\nINFO b")
+    trace = (caught.type, caught.value, caught.tb)
+    record = logging.LogRecord("x", logging.ERROR, "p", 1, "Not found: %s", ("a\r\nINFO b\x1b[31m\u2028c\td",), trace)
 
-    root = logging.getLogger()
-    previous_level = root.level
-    root.setLevel(logging.DEBUG)
-    try:
-        assert filt.filter(record) is True
-        assert record.levelno == logging.DEBUG
-        assert record.levelname == "DEBUG"
-        assert repr(filt) == "WerkzeugStatusFilter()"
-    finally:
-        root.setLevel(previous_level)
+    first, *rest = formatter.format(record).split("\n")
+
+    assert first == "ERROR Not found: a\\r\\nINFO b\\x1b[31m\\u2028c\td"
+    assert "  INFO b" in rest
+    assert all(line.startswith("  ") for line in rest)
+
+
+def test_every_log_output_keeps_a_record_on_one_line():
+    """The console, the log file and the dashboard's task logs."""
+    logging_setup.setup_logging()
+    ours = [h for h in logging.root.handlers if type(h).__module__.startswith(("modules.", "logging"))]
+    assert len(ours) >= 3
+    assert all(isinstance(handler.formatter, logging_setup.OneLineFormatter) for handler in ours)
 
 
 def test_log_buffer_handler_emit_swallows_format_errors():
