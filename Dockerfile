@@ -276,6 +276,7 @@ ENV ENABLE_VOCAL_SEPARATION=false
 COPY --from=ort-builder /out/cpu /app/libs/cpu
 USER root
 RUN /usr/local/build/strip_build_artifacts.sh && /usr/local/build/verify_mdx_without_diffq.sh \
+  && /usr/local/build/verify_audio_decoding.sh \
   && /usr/local/build/verify_no_openvino_telemetry.sh
 ENTRYPOINT ["/usr/local/bin/holywhisper-entrypoint"]
 EXPOSE 9000
@@ -294,6 +295,7 @@ COPY --from=ort-builder /out/cpu /app/libs/cpu
 COPY --from=ort-builder /out/intel /app/libs/intel
 USER root
 RUN /usr/local/build/strip_build_artifacts.sh && /usr/local/build/verify_mdx_without_diffq.sh \
+  && /usr/local/build/verify_audio_decoding.sh \
   && /usr/local/build/verify_no_openvino_telemetry.sh
 ENTRYPOINT ["/usr/local/bin/holywhisper-entrypoint"]
 EXPOSE 9000
@@ -310,6 +312,7 @@ COPY --from=ort-builder /out/cpu /app/libs/cpu
 COPY --from=ort-builder /out/nvidia /app/libs/nvidia
 USER root
 RUN /usr/local/build/strip_build_artifacts.sh && /usr/local/build/verify_mdx_without_diffq.sh \
+  && /usr/local/build/verify_audio_decoding.sh \
   && /usr/local/build/verify_uvr_cuda_provider.sh \
   && /usr/local/build/verify_no_openvino_telemetry.sh
 ENTRYPOINT ["/usr/local/bin/holywhisper-entrypoint"]
@@ -328,6 +331,7 @@ COPY --from=ort-builder /out/nvidia /app/libs/nvidia
 COPY --from=ort-builder /out/intel /app/libs/intel
 USER root
 RUN /usr/local/build/strip_build_artifacts.sh && /usr/local/build/verify_mdx_without_diffq.sh \
+  && /usr/local/build/verify_audio_decoding.sh \
   && /usr/local/build/verify_uvr_cuda_provider.sh \
   && /usr/local/build/verify_no_openvino_telemetry.sh
 ENTRYPOINT ["/usr/local/bin/holywhisper-entrypoint"]
@@ -353,6 +357,7 @@ COPY --from=ort-builder /out/intel /app/libs/intel
 USER root
 RUN /usr/local/build/verify_ort_provider_links.sh
 RUN /usr/local/build/strip_build_artifacts.sh && /usr/local/build/verify_mdx_without_diffq.sh \
+  && /usr/local/build/verify_audio_decoding.sh \
   && /usr/local/build/verify_uvr_cuda_provider.sh \
   && /usr/local/build/verify_no_openvino_telemetry.sh
 RUN /usr/local/build/clear_execstack.sh
