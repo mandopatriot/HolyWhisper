@@ -233,7 +233,8 @@ def _separate(
             outcome["error"] = f"{type(exc).__name__}: {exc}"
         finally:
             remove_intermediates(tracked, keep=(outcome.get("path"), audio_path))
-            relay.only_file_left(outcome.get("path"))
+            # A skipped isolation gives the film's own sound back. That's never told: a film that waits behind this one would remove it.
+            relay.only_file_left(None if outcome.get("path") == audio_path else outcome.get("path"))
             utils.REQUEST_TRACKED_FILES_VAR.reset(token)
             utils.THREAD_CONTEXT.uvr_progress_sink = None
             utils.THREAD_CONTEXT.job_temp_dir = None

@@ -22,6 +22,7 @@ from unittest import mock
 import pytest
 
 from modules.inference.pipeline import preprocessing_worker
+from modules.inference.pipeline.preprocessing import isolated
 
 
 class _FakeManager:
@@ -380,3 +381,40 @@ def test_a_dropped_separator_is_gone_after_the_job(install_manager, ending):
         assert manager.left is not None and manager.left() is None
     finally:
         gc.enable()
+
+
+class _SkippingManager:
+    """The first film's isolation is skipped after its job has gone, the second one waits until it's cancelled."""
+
+    def __init__(self, first):
+        self.first, self.gone = str(first), threading.Event()
+
+    def preprocess_audio(self, audio_path, yield_cb, **_options):
+        """A skipped isolation gives the film's own sound back."""
+        if audio_path == self.first:
+            assert self.gone.wait(30)
+            return audio_path
+        while True:
+            threading.Event().wait(0.01)
+            yield_cb()
+
+
+def test_a_film_that_waits_never_removes_the_sound_of_the_one_before_it(install_manager, monkeypatch, tmp_path):
+    """It's told of the dropped film's files, and a pause removes what it was told of. A paused film goes on with its sound later."""
+    first, second = tmp_path / "first.wav", tmp_path / "second.wav"
+    first.write_bytes(b"RIFF")
+    second.write_bytes(b"RIFF")
+    manager = _SkippingManager(first)
+    install_manager("u9", manager)
+    monkeypatch.setattr(preprocessing_worker, "_JOIN_SEC", 0.05)
+    monkeypatch.setattr(preprocessing_worker, "_LEFT_BEHIND", {})
+    dropped = preprocessing_worker._separate("u9", str(first))
+    next(dropped)
+    dropped.close()
+    waiting = vars(isolated)["_without_leftovers"](preprocessing_worker._separate("u9", str(second)), str(second))
+    assert next(waiting)["held_up"]
+    manager.gone.set()
+    while next(waiting).get("held_up"):
+        pass
+    waiting.close()
+    assert (first.exists(), second.exists()) == (True, True)
