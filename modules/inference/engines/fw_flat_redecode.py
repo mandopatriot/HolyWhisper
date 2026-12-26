@@ -238,6 +238,7 @@ def repaired(
     A run is held only while it could still be decoded again: once it passes MAX_SPAN_SEC it is
     let through as it comes, so a consumer never waits longer than that for a segment. With a ``limit``,
     the seconds of speech that may go into pieces of long runs, those take capitals and punctuation in pieces.
+    A consumer then waits while a piece gathers, up to MAX_SPAN_SEC of speech with its pauses, and is decoded again.
     """
     run = _Run(redecode, clips, keep_words) if limit is None else _LongRun(redecode, clips, limit)
     for segment in segments:
@@ -282,6 +283,12 @@ class _LongRun(_Run):
 
     def take(self, segment: Any) -> List[Any]:
         """The segments ready to go out after ``segment`` arrives: at most one piece is decoded for them."""
+        out = self._ready(segment)
+        if not out:  # a worker looks for a cancel between the segments it sends, and its parent ends it after 30 s without an answer
+            before_next_piece(1)
+        return out
+
+    def _ready(self, segment: Any) -> List[Any]:
         if not _is_flat(segment):
             out, self.held, self.cut = self.finish(), [segment], False
             return out

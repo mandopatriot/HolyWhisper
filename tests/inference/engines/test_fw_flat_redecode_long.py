@@ -199,3 +199,25 @@ def test_a_worker_asked_to_stop_decodes_no_other_piece(monkeypatch):
     with pytest.raises(worker_runtime.CancelledByParent):
         out.extend(segments)
     assert len(out) == 5 and len(clips) == 1
+
+
+def test_a_worker_asked_to_stop_while_the_lines_gather_stops_at_the_next_one(monkeypatch):
+    """The parent waits 30 s for the end of the stream, then it ends the worker, and the model has to load again. A slow processor
+    needs longer for the 45 s of speech in a piece."""
+    parent, child = multiprocessing.Pipe()
+    monkeypatch.setitem(vars(worker_runtime)["_STREAM"], "conn", child)
+    decoded = []
+
+    def lines():
+        for segment in LONG:
+            decoded.append(segment)
+            if segment is LONG[2]:
+                parent.send({"control": "cancel"})
+            yield segment
+
+    monkeypatch.setattr(config_intel, "FW_FLAT_REDECODE", True)
+    info = SimpleNamespace(language="en", language_probability=0.99, duration=2000.0)
+    segments, _ = fw.wrap(None, "/a.wav", (lines(), info), {"language": "en", "vad_filter": True}, "cpu")
+    with pytest.raises(worker_runtime.CancelledByParent):
+        list(segments)
+    assert decoded == LONG[:3]
