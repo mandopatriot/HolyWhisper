@@ -37,6 +37,10 @@ _MOST_LINKS = 40
 _THREADS: dict[str, ThreadPoolExecutor] = collections.defaultdict(lambda: ThreadPoolExecutor(1, "folder-check"))
 
 
+#: Where each approved folder led when it was asked last.
+_LED_TO: dict[str, str] = {}
+
+
 class FolderNotAnsweringError(utils_helpers.SourceReadError):
     """The film's folder hangs: reading it gives neither an answer nor an error."""
 
@@ -61,7 +65,8 @@ class Way:
 
 
 async def ask_folder(resolve: Callable[[str], Optional[str]], path: str, upload, way: Optional[Way] = None) -> Optional[str]:
-    """``resolve(path)`` in the folder's own thread. Without an answer after ``_PATIENCE_SEC`` the ``upload`` has to do, if there is one.
+    """``resolve`` for where the path's links lead, in that folder's own thread. Without an answer after ``_PATIENCE_SEC`` the
+    ``upload`` has to do, if there is one.
 
     A healthy folder can hold a link into one that hangs, so the path is followed link by link first, each step in the
     thread of the folder it asks. Otherwise the healthy folder's thread would hang, and with it every other film in there.
@@ -76,7 +81,8 @@ async def ask_folder(resolve: Callable[[str], Optional[str]], path: str, upload,
 
 
 async def _ask(resolve: Callable[[str], Optional[str]], path: str, way: Way) -> Optional[str]:
-    return await _in_folder(await _end_of_links(path, way), way, resolve, path)
+    place = await _end_of_links(path, way)
+    return await _in_folder(place, way, resolve, place)
 
 
 def _in_folder(place: str, way: Way, step: Callable, *args) -> asyncio.Future:
@@ -151,12 +157,13 @@ def get_approved_roots() -> list[str]:
     return list(config.APPROVED_ROOTS)
 
 
-def is_path_approved(normalized_path: str, approved_roots: list[str]) -> bool:
+def is_path_approved(normalized_path: str, approved_roots: list[str], own_root: str = "") -> bool:
     """Return True when the (realpath-normalized) path is under an approved root and outside
     every one of the service's own directories, whatever the roots contain.
 
     A real path has no links in it, so one that begins with a root's plain name is under that root. The roots
     are resolved only when no name fits, as that asks each folder, and one that hangs would hold up the others' films.
+    A root that is a link is asked before those: ``own_root``, the one the path was in by its name, and one that led there last time.
     """
 
     def _within(root: str) -> bool:
@@ -164,7 +171,18 @@ def is_path_approved(normalized_path: str, approved_roots: list[str]) -> bool:
 
     if any(map(_within, _app_owned_dirs())):
         return False
-    return any(map(_within, filter(None, approved_roots))) or any(map(_within, map(os.path.realpath, approved_roots)))
+
+    def _asked_later(root: str) -> bool:
+        return root != own_root and not _within(_LED_TO.get(root, root))
+
+    roots = [root for root in approved_roots if root]
+    return any(map(_within, roots)) or any(map(_within, map(_real_root, sorted(roots, key=_asked_later))))
+
+
+def _real_root(root: str) -> str:
+    """Always asked anew: where a link led last time only says which root to ask first."""
+    _LED_TO[root] = os.path.realpath(root)
+    return _LED_TO[root]
 
 
 def log_local_path_optimization(logger: logging.Logger, normalized_path: str):

@@ -16,6 +16,7 @@ from typing import Optional
 
 from modules.api.support.client_errors import ClientError
 from modules.api.support.local_path import (
+    approved_folder,
     get_approved_roots,
     is_path_approved,
     log_local_path_optimization,
@@ -51,7 +52,7 @@ def resolve_local_path(raw_path):
         if not p:
             continue
         normalized_p = os.path.realpath(p)
-        if not is_path_approved(normalized_p, approved_roots):
+        if not is_path_approved(normalized_p, approved_roots, approved_folder(p)):
             logger.warning("[System] Path not in approved roots (volume not mounted?): %s", p)
             return None
 
