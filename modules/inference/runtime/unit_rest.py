@@ -7,6 +7,7 @@ pool, as if a job had it: the line, the idle check and a language detection's re
 import functools
 import logging
 import threading
+from collections.abc import Collection
 
 from modules.core import config
 from modules.inference.scheduler import unit_choice
@@ -22,15 +23,18 @@ class EngineNotLoadedError(RuntimeError):
     """The unit's engine didn't load. The text is what the client gets."""
 
 
-def begin(state, unit: dict) -> bool:
+def begin(state, unit: dict, tried: Collection[str]) -> bool:
     """Keep ``unit``, which the calling job holds, out of the pool. False if no other unit can take the jobs.
 
-    Then those that rest come back too: with none that works, the next job tries them all.
+    When all others rest, they come back too: with none that works, the next job tries them all. One of them that this job
+    hasn't ``tried`` may work again by now, so then ``unit`` rests all the same, and the job goes on to that one.
     """
     with state.cond:
-        if not any(other["id"] not in (unit["id"], *state.resting_units) for other in config.HARDWARE_UNITS):
+        others = {other["id"] for other in config.HARDWARE_UNITS} - {unit["id"]}
+        if others <= set(state.resting_units):
             end_all(state)
-            return False
+            if others <= set(tried):
+                return False
         prometheus.unit_freed(unit["id"])  # no job has it
         timer = threading.Timer(REST_SEC, functools.partial(_end, state, unit))
         timer.daemon = True

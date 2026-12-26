@@ -135,6 +135,26 @@ def test_a_card_that_comes_back_is_used_again(server, monkeypatch):
     assert server.ran == ["GPU", "GPU", "cuda:0"]
 
 
+def test_a_job_tries_the_unit_that_rests_before_it_fails(server):
+    """The card works again while it rests, and then the other unit breaks. The job failed with the other one's error."""
+    assert server.send().status_code == 200
+    server.broken.clear()
+    server.broken.add("GPU")
+    model_manager.MODEL_POOL.clear()
+    assert server.send().status_code == 200
+    assert (server.loads, server.ran) == (["cuda:0", "GPU", "GPU", "cuda:0"], ["GPU", "cuda:0"])
+    assert list(scheduler.STATE.resting_units) == ["GPU"]
+
+
+def test_a_job_that_rests_every_unit_ends(server):
+    """The card is still broken when the job comes back to it."""
+    assert server.send().status_code == 200
+    server.broken.add("GPU")
+    model_manager.MODEL_POOL.clear()
+    assert server.send().status_code == 500
+    assert server.loads == ["cuda:0", "GPU", "GPU", "cuda:0"]
+
+
 def test_with_no_unit_that_works_each_job_tries_them_all(server, caplog):
     """And says why it failed. The first one that works again takes the next job, without a wait."""
     server.broken.add("GPU")

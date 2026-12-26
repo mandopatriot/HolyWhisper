@@ -234,13 +234,11 @@ def _wait_for_model_download(queued_added: bool) -> bool:
 
     Waiting here and not in init_unit, it neither holds a unit nor reports "active".
     """
-    # `or 0`, not a .get default: the key is always present, so a stored None skipped the
-    # default and put the literal "Downloading Model (None%)" on the dashboard.
+    # `or 0`, not a .get default: the key is always there, and a stored None put "Downloading Model (None%)" on the dashboard.
     percent = int(model_provisioning.get_progress().get("percent") or 0)
     stage = f"Downloading Model ({percent}%)"
     res = _mark_task_queued_once(queued_added, stage)
-    # Refresh every iteration so the dashboard tracks download progress. Stage-only
-    # updates pass progress=None because task progress is monotonic.
+    # Every time, so the dashboard shows how far the download is. progress=None, because a task's own progress only rises.
     scheduler.update_task_progress(None, stage, sample_temp=False)
     scheduler.STATE.cond.wait(timeout=_DOWNLOAD_CHECK_SEC)
     return res
@@ -278,23 +276,25 @@ def model_lock_ctx(priority=None):
 
 def _take_loaded_unit(is_priority) -> tuple[dict, bool, Any]:
     """A unit with its engine loaded, and whether it's borrowed. From one that can't load it the job goes on to another."""
+    tried = set()
     while True:
         unit, borrowed = _acquire_unit_for_task(is_priority)
+        tried.add(unit["id"])
         with _given_back_on_error(unit, borrowed):
-            model = _load_or_let_rest(unit, borrowed, is_priority)
+            model = _load_or_let_rest(unit, borrowed, is_priority, tried)
             if model is not None:
                 return unit, borrowed, model
         _go_on_without_it()  # out here, as the unit is no longer this job's to give back when its client leaves in there
 
 
-def _load_or_let_rest(unit: dict, borrowed: bool, is_priority) -> Any:
+def _load_or_let_rest(unit: dict, borrowed: bool, is_priority, tried: set) -> Any:
     """The unit's engine, or None when it didn't load and the unit rests now."""
     if is_priority:
         _handle_priority_unit_setup(unit)
     try:
         return _initialize_unit_model_and_preprocessor(unit)
     except unit_rest.EngineNotLoadedError:
-        if borrowed or not unit_rest.begin(scheduler.STATE, unit):
+        if borrowed or not unit_rest.begin(scheduler.STATE, unit, tried):
             raise
     return None
 
