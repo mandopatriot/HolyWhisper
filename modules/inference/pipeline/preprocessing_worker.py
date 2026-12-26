@@ -254,7 +254,7 @@ def _separate(
         if "error" in outcome:
             raise RuntimeError(outcome["error"])
         outcome["handed_over"] = True  # from here the parent owns the result and removes it
-        result = {"event": "result", "path": outcome.get("path", audio_path)}
+        result = {"event": "result", "path": outcome.get("path", audio_path), "state": _state(handle)}
         if outcome.get("skipped"):
             result["skipped"] = outcome["skipped"]  # why isolation was skipped, for the request's task
         yield result

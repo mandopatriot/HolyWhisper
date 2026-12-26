@@ -9,6 +9,7 @@ chunk, and the dashboard showed no separation progress. The worker now relays th
 from __future__ import annotations
 
 import types
+from unittest import mock
 
 import pytest
 
@@ -96,7 +97,7 @@ def test_the_worker_stream_carries_chunk_progress_before_the_result(registered, 
     assert progress[0]["metadata"] == {"current_position": 50.0}
     assert progress[0]["stage"].startswith("Vocal Separation (1/2 segments")
     assert isinstance(progress[0]["progress"], int)
-    assert events[-1] == {"event": "result", "path": "/tmp/clip.wav.vocals.wav"}
+    assert events[-1] == {"event": "result", "path": "/tmp/clip.wav.vocals.wav", "state": mock.ANY}
     assert events.index(progress[0]) < len(events) - 1
 
 

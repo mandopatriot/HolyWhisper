@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import threading
 import time
+from unittest import mock
 
 import pytest
 
@@ -59,7 +60,7 @@ def test_separate_yields_result_for_completed_manager(fake_manager):
     events = list(preprocessing_worker._separate("test:0", "/tmp/clip.wav", force=True, stage="Isolation"))
 
     voice = "/tmp/clip.wav.vocals.wav"
-    assert events == [{"event": "progress", "files": [voice]}, {"event": "result", "path": voice}]
+    assert events == [{"event": "progress", "files": [voice]}, {"event": "result", "path": voice, "state": mock.ANY}]
     assert fake_manager.calls == [("/tmp/clip.wav", True, "Isolation")]
 
 
@@ -88,7 +89,7 @@ def test_separate_emits_heartbeat_while_manager_is_running(fake_manager, monkeyp
     # result; what matters is that the result comes, once, and last.
     rest = list(stream)
     voice = "/tmp/long.wav.vocals.wav"
-    assert rest[-1] == {"event": "result", "path": voice}
+    assert rest[-1] == {"event": "result", "path": voice, "state": mock.ANY}
     assert [event for event in rest[:-1] if event["event"] != "tick"] == [{"event": "progress", "files": [voice]}]
 
 
@@ -181,7 +182,7 @@ def test_the_prep_copy_is_removed_and_the_returned_stem_kept(writing_manager, tm
     source.write_bytes(b"source")
     events = list(preprocessing_worker._separate("test:0", str(source)))
     voice = str(tmp_path / "tmpprep_(Vocals).wav")
-    assert events == [{"event": "progress", "files": [voice]}, {"event": "result", "path": voice}]
+    assert events == [{"event": "progress", "files": [voice]}, {"event": "result", "path": voice, "state": mock.ANY}]
     assert not (tmp_path / "tmpprep.wav").exists()
     assert (tmp_path / "tmpprep_(Vocals).wav").exists() and source.exists()
 

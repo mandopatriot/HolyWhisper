@@ -87,7 +87,7 @@ def test_a_completed_separation_ends_with_the_result_path(install_manager):
 
     events = list(preprocessing_worker._separate("u0", "/tmp/clip.wav"))
 
-    assert events[-1] == {"event": "result", "path": "/tmp/clip.wav.vocals.wav"}
+    assert events[-1] == {"event": "result", "path": "/tmp/clip.wav.vocals.wav", "state": mock.ANY}
 
 
 def test_ticks_are_emitted_while_the_separation_thread_is_alive(install_manager):

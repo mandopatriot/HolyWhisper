@@ -318,7 +318,7 @@ class IsolatedPreprocessor:
     def _separate_once(self, audio_path, force, yield_cb, stage):
         """One separation attempt against the current worker."""
         handle = self._ensure_loaded()
-        result_path = audio_path
+        result_path, state = audio_path, None
         job_dir = job_temp.task_dir(config.PERSISTENT_DIR)  # the worker has no task of its own to name one by
         request = {"handle": handle, "audio_path": audio_path, "force": force, "stage": stage, "job_dir": job_dir}
         request["load"] = self._load_request()  # another unit's job can lose the worker that loaded it before this one's turn
@@ -327,7 +327,7 @@ class IsolatedPreprocessor:
         try:
             for event in stream:
                 if event.get("event") == "result":
-                    result_path = event.get("path") or audio_path
+                    result_path, state = event.get("path") or audio_path, event.get("state")
                     # The worker skipped isolation and logged why: carry the reason to this request's thread.
                     utils.THREAD_CONTEXT.isolation_skip_reason = event.get("skipped")
                     break
@@ -337,9 +337,15 @@ class IsolatedPreprocessor:
                     yield_cb()
         finally:
             stream.close()
-        # Safe now: the stream is closed, so the channel lock is free.
-        self.refresh_state()
+        self._keep_state(state)
         return result_path
+
+    def _keep_state(self, told: Optional[dict[str, Any]]) -> None:
+        """The state as the result ``told`` it. Asking for it would wait for another unit's film that isolates in this worker by now."""
+        if told:
+            self._state_cache = told
+        else:
+            self.refresh_state()
 
     def _stop_if_stuck(self, stream: Generator[dict, None, None], event: dict) -> None:
         """End the worker when the separation hasn't got further for the whole limit: its ticks only say that the process lives.
