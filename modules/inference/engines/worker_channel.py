@@ -197,6 +197,8 @@ class WorkerChannel:
         # so a handle cached against a prior generation is reliably invalidated no
         # matter *why* the worker went away.
         self._state: dict[str, Any] = {"process": None, "conn": None, "generation": 0}
+        #: Whether this thread's last stream was stopped. By thread: another job's stream can begin before this one has asked.
+        self._ended = threading.local()
 
         # Set while shutdown() runs. With an unbounded deadline an in-flight call on a
         # hung worker would otherwise hold the lock forever and shutdown could never
@@ -448,7 +450,7 @@ class WorkerChannel:
             self._reject_if_shutdown_requested(cmd)
             self._ensure_worker()
             self._send_request(cmd, args, stream=True)
-            completed = self._state["stopped"] = False
+            completed = self._ended.early = False
             try:
                 while True:
                     message = self._receive(cmd)
@@ -458,7 +460,7 @@ class WorkerChannel:
                         # the abandon path. They are distinguished only so a cancelled stream
                         # is not mistaken for an exhausted one by anything reading the wire.
                         completed = True
-                        self._state["stopped"] = event == "cancelled"
+                        self._ended.early = event == "cancelled"
                         return
                     if event == "error":
                         # Terminal too: the worker has finished this request and left the
@@ -484,8 +486,8 @@ class WorkerChannel:
             return True
 
     def stopped_early(self) -> bool:
-        """Whether the worker ended the last stream because it was asked to, with more left to decode."""
-        return bool(self._state.get("stopped"))
+        """Whether the worker ended this thread's last stream because it was asked to, with more left to decode."""
+        return getattr(self._ended, "early", False)
 
     def _end_stream(self, completed: bool) -> None:
         """Under the stream's lock: clean up an abandoned stream, then honour retire_after_stream."""

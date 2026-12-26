@@ -4,6 +4,7 @@ INTEL-WHISPER hands over the lines of a five-minute chunk at once. Bazarr asked 
 one line was kept, and the rest of the chunk was decoded again after each such question.
 """
 
+import threading
 import time
 
 import pytest
@@ -103,6 +104,26 @@ def test_a_question_after_the_next_piece_has_begun_waits_for_it_once(engine_of, 
     assert [text for _, _, text in _decoded(model, film[0], questions)] == FILM
     assert film[1] == [4.0]
     assert questions.waits[0] < 2.0
+
+
+def test_another_film_on_the_same_worker_does_not_hide_a_pause(engine_of, film, monkeypatch, tmp_path):
+    """Two Intel units share one worker. The second film's stream begins between the end of the first one's and the look at why it ended."""
+    first = engine_of("12:4:0:2")
+    second = isolated_engine.IsolatedEngine("INTEL-WHISPER", "6:3:0:0", {"id": "test:1", "type": "NPU", "name": "Test 2"})
+    other = tmp_path / "other.wav"
+    other.write_text("0", encoding="utf-8")
+    real, lines = isolated_engine.IsolatedEngine.stopped_early, []
+
+    def after_the_other_film(self):
+        if not lines:
+            thread = threading.Thread(target=lambda: lines.extend(_decoded(second, str(other), Questions(at=()))))
+            thread.start()
+            thread.join(30)
+        return real(self)
+
+    monkeypatch.setattr(isolated_engine.IsolatedEngine, "stopped_early", after_the_other_film)
+    assert [text for _, _, text in _decoded(first, film[0], Questions(at=(1,)))] == FILM
+    assert len(lines) == 6
 
 
 def test_a_stop_takes_no_more_lines(engine_of, film, monkeypatch):
