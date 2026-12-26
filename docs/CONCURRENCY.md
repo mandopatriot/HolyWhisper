@@ -138,7 +138,7 @@ Whisper Pro implements a **Zero-Wait Detection** system that allows high-priorit
 > - **Parallel Priority Capacity**: Priority tasks are not globally serialized; concurrent detect-language requests can run in parallel across multiple available/borrowed units.
 > - **Standard Task Yielding**: Standard tasks yield resource acquisition and loop-sleep instead of blocking on the model lock semaphore whenever priority tasks are present in the registry, preventing priority starvation.
 > - **Priority Preemption Bypass**: Running priority tasks ignore preemption requests, preventing them from pausing themselves if multiple priority tasks are queued.
-> - **One Film per Question**: A question picks the film it interrupts once, the first busy unit in order. If that film's vocal isolation already started over once, it doesn't give way again, and the question waits for it to end or for another unit to get free, even if a film elsewhere could pause sooner.
+> - **One Film per Question**: A question picks the film it interrupts once, the first busy unit in order. A film whose vocal isolation already started over once doesn't give way again, so the question prefers any other film. If there is none, it waits for that isolation to end or for another unit to get free. It doesn't pick again when a film on another unit starts later.
 > - **Preemption Visibility**: Preempted tasks temporarily transition to `"queued"` status with a `"Paused for Priority Task"` stage, ensuring they display in the dashboard queue.
 > - **Unit-Only Gating Rule**: All pause/resume synchronization that affects execution is bound to `STATE.unit_sync[unit_id]`; shared events are compatibility mirrors only and must not gate execution.
 >

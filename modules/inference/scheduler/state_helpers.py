@@ -1,10 +1,11 @@
 """Read-only helper functions for scheduler state queries."""
 
+import contextlib
 import logging
 import queue
 import threading
 import time
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from types import SimpleNamespace
 from typing import Any, Optional
 
@@ -169,15 +170,30 @@ logger = logging.getLogger(__name__)
 
 
 def select_preemption_target_unit(state: Any) -> Optional[str]:
-    """Select best hardware unit to preempt."""
+    """Select best hardware unit to preempt: one whose film stays on it (:func:`staying`) only when no other film can pause."""
     with state.task_registry_lock:
-        active_units = get_sorted_active_standard_units(state)
+        active_units = _those_that_can_pause(state, get_sorted_active_standard_units(state))
         for uid in active_units:
             if is_unit_resumed(state, uid):
                 return uid
         if active_units:
             return active_units[0]
         return find_first_resumed_or_default_unit(state)
+
+
+@contextlib.contextmanager
+def staying(state: Any, unit_id: Optional[str]) -> Iterator[None]:
+    """The film on this unit doesn't give way for now, so a new question asks another film to pause."""
+    state.staying_units.add(unit_id)
+    try:
+        yield
+    finally:
+        state.staying_units.discard(unit_id)
+
+
+def _those_that_can_pause(state: Any, units: list[str]) -> list[str]:
+    """The units without those whose film stays, or all when every film stays."""
+    return [uid for uid in units if uid not in state.staying_units] or units
 
 
 def get_sorted_active_standard_units(state: Any) -> list[str]:
@@ -392,6 +408,7 @@ def build_scheduler_state(cfg: Any) -> SimpleNamespace:
         unit_ownership={},
         preemptible_units=set(),
         targeted_units=set(),
+        staying_units=set(),  # their films' isolation doesn't give way again (staying)
         pause_generation=0,
         confirmed_generation=None,
         engine_initialized=False,

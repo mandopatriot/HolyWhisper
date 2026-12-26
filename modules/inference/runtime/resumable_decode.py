@@ -144,6 +144,16 @@ def _isolate_to_the_end() -> None:
         )
 
 
+@contextlib.contextmanager
+def _way_to_pause():
+    """The yield for one separation. After a job has given one up, the scheduler hears that its film stays on the unit."""
+    if not getattr(utils.THREAD_CONTEXT, "isolation_given_up", False):  # the job's, new with every request
+        yield _abandon_if_pause_pending
+        return
+    with scheduler.staying(_get_current_task_info()[2]):
+        yield _isolate_to_the_end
+
+
 @finished_pieces.removed_afterwards()
 def separate(preprocessor, audio_path: str, *, force: bool, stage: str, preemption_check) -> str:
     """Run vocal isolation on ``preprocessor``, releasing its worker whenever a pause is pending.
@@ -155,9 +165,10 @@ def separate(preprocessor, audio_path: str, *, force: bool, stage: str, preempti
     the channel). So the yield only asks; when a pause is pending it abandons the stream, the
     ordinary wait runs with the channel free, and the separation is started again. That
     happens once for a job, however many separations it has: with a question every minute a
-    film never got through. When its finished pieces are kept (``UVR_KEEP_PIECES``) it goes on
-    with them and may be interrupted more often. An in-process manager has no channel and keeps
-    the blocking yield it always had, which costs nothing.
+    film never got through. The scheduler hears of it, so a new question asks another film, if
+    there is one. When its finished pieces are kept (``UVR_KEEP_PIECES``) it goes on with them
+    and may be interrupted more often. An in-process manager has no channel and keeps the
+    blocking yield it always had, which costs nothing.
 
     Leftover stems go first, but none another job may still be decoding.
     """
@@ -165,10 +176,9 @@ def separate(preprocessor, audio_path: str, *, force: bool, stage: str, preempti
     if getattr(preprocessor, "yield_may_block", True):
         return _record_skip(preprocessor.preprocess_audio(audio_path, force=force, yield_cb=preemption_check, stage=stage), stage)
     while True:
-        given_up = getattr(utils.THREAD_CONTEXT, "isolation_given_up", False)  # the job's, new with every request
-        yield_cb = _isolate_to_the_end if given_up else _abandon_if_pause_pending
         try:
-            return _record_skip(preprocessor.preprocess_audio(audio_path, force=force, yield_cb=yield_cb, stage=stage), stage)
+            with _way_to_pause() as yield_cb:
+                return _record_skip(preprocessor.preprocess_audio(audio_path, force=force, yield_cb=yield_cb, stage=stage), stage)
         except _PausePending:
             scheduler.abandoned.check()
             utils.THREAD_CONTEXT.isolation_given_up = True
