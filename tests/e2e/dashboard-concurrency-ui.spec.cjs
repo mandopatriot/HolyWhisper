@@ -40,13 +40,10 @@ test.describe("Dashboard Concurrency & Preemption UI E2E", () => {
     await expect.poll(() => page.locator("#task-list .task-card").count()).toBe(5);
 
     await page.click("#filter-asr");
-    await expect.poll(() => page.locator("#task-list .task-card").count()).toBe(2);
+    await expect.poll(() => page.locator("#task-list .task-card").count()).toBe(4);
 
     await page.click("#filter-detectlang");
     await expect.poll(() => page.locator("#task-list .task-card").count()).toBe(1);
-
-    await page.click("#filter-v1");
-    await expect.poll(() => page.locator("#task-list .task-card").count()).toBe(2);
 
     await page.click("#filter-all");
     await expect.poll(() => page.locator("#task-list .task-card").count()).toBe(5);

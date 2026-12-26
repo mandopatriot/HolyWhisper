@@ -51,7 +51,11 @@ def update_task_metadata(state: Any, **kwargs: Any) -> None:
 
 
 def _apply_metadata_update(state: Any, target_key: str | int, kwargs: dict[str, Any]) -> None:
+    before = state.task_registry[target_key].get("status")
     state.task_registry[target_key].update(kwargs)
+    # The next job in line may go once this one started or ended. One that only joins the line lets nobody go.
+    if state.task_registry[target_key].get("status") not in (before, "queued"):
+        state.cond.notify_all()
     # Any metadata write from the owning worker (e.g. current_position during
     # transcription/preprocessing) is itself evidence of liveness -- stamp the
     # same heartbeat used by update_task_progress so the staleness reaper
@@ -154,15 +158,24 @@ def task_progress(state: Any) -> int | float:
         return state.task_registry.get(_find_target_key(state, task_id, thread_id), {}).get("progress") or 0
 
 
-@contextlib.contextmanager
-def stage_only() -> Iterator[None]:
+def stage_only() -> contextlib.AbstractContextManager[None]:
     """A step inside a bigger job, with a 0-95 count of its own: its updates change the stage, not the job's percentage."""
-    before = getattr(utils.THREAD_CONTEXT, "stage_only", False)
-    utils.THREAD_CONTEXT.stage_only = True
+    return _marked("stage_only")
+
+
+def takes_unit_again() -> contextlib.AbstractContextManager[None]:
+    """The language detection ahead of a job's own transcription: a unit given back in here leaves the job in line, at its place."""
+    return _marked("takes_unit_again")
+
+
+@contextlib.contextmanager
+def _marked(name: str) -> Iterator[None]:
+    before = getattr(utils.THREAD_CONTEXT, name, False)
+    setattr(utils.THREAD_CONTEXT, name, True)
     try:
         yield
     finally:
-        utils.THREAD_CONTEXT.stage_only = before
+        setattr(utils.THREAD_CONTEXT, name, before)
 
 
 def _find_target_key(state: Any, task_id: str | None, thread_id: int) -> str | int | None:

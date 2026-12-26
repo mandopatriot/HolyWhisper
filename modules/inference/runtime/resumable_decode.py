@@ -39,7 +39,7 @@ import contextlib
 import logging
 import math
 
-from modules.core import config, temp_sweep
+from modules.core import config, temp_sweep, utils
 from modules.inference import scheduler
 from modules.inference.engines import extra_speech, worker_channel
 from modules.inference.pipeline import vad
@@ -94,6 +94,22 @@ def _abandon_if_pause_pending() -> None:
         raise _PausePending
 
 
+def _isolate_to_the_end() -> None:
+    """The yield of a job that has given up its isolation once: a priority task waits for the unit now, or takes another.
+
+    Only a lost client or a stop still ends the isolation. The pause stays asked for, so the job pauses right after it.
+    """
+    if scheduler.abandoned.pending():
+        raise _PausePending
+    if not getattr(utils.THREAD_CONTEXT, "isolation_wait_logged", False) and preemption_pending():
+        utils.THREAD_CONTEXT.isolation_wait_logged = True
+        unit_id = _get_current_task_info()[2]
+        logger.info(
+            "[UVR] A language detection waits for %s: a film's vocal isolation is running there and won't be interrupted again",
+            unit_id,
+        )
+
+
 def separate(preprocessor, audio_path: str, *, force: bool, stage: str, preemption_check) -> str:
     """Run vocal isolation on ``preprocessor``, releasing its worker whenever a pause is pending.
 
@@ -102,29 +118,36 @@ def separate(preprocessor, audio_path: str, *, force: bool, stage: str, preempti
     worker-side separation and frees the channel. The pipeline's blocking check inside that
     stream is what deadlocked the NUC's second run (the priority task's own montage UVR needed
     the channel). So the yield only asks; when a pause is pending it abandons the stream, the
-    ordinary wait runs with the channel free, and the separation is started again. An
-    in-process manager has no channel and keeps the blocking yield it always had.
+    ordinary wait runs with the channel free, and the separation is started again. That
+    happens once for a job, however many separations it has: with a question every minute a
+    film never got through. An in-process manager has no channel and keeps the blocking
+    yield it always had, which costs nothing.
 
     Leftover stems go first, but none another job may still be decoding.
     """
     temp_sweep.sweep([config.PREPROCESSING_CACHE_DIR], temp_sweep.MAX_AGE_SEC + scheduler.longest_job_sec())
     if getattr(preprocessor, "yield_may_block", True):
-        return _record_skip(preprocessor.preprocess_audio(audio_path, force=force, yield_cb=preemption_check, stage=stage))
+        return _record_skip(preprocessor.preprocess_audio(audio_path, force=force, yield_cb=preemption_check, stage=stage), stage)
     while True:
+        given_up = getattr(utils.THREAD_CONTEXT, "isolation_given_up", False)  # the job's, new with every request
+        yield_cb = _isolate_to_the_end if given_up else _abandon_if_pause_pending
         try:
-            return _record_skip(preprocessor.preprocess_audio(audio_path, force=force, yield_cb=_abandon_if_pause_pending, stage=stage))
+            return _record_skip(preprocessor.preprocess_audio(audio_path, force=force, yield_cb=yield_cb, stage=stage), stage)
         except _PausePending:
             scheduler.abandoned.check()
+            utils.THREAD_CONTEXT.isolation_given_up = True
             logger.info("[UVR] Paused during %s; the preprocessing worker is released for the priority task", stage)
             preemption_check()
             logger.info("[UVR] Resuming %s from the start", stage)
+            stems.clear_cpu_fallback(stage)
 
 
-def _record_skip(path: str) -> str:
-    """Mark the task when isolation was skipped, so /history shows it rather than a silent quality drop."""
+def _record_skip(path: str, stage: str) -> str:
+    """Mark the task when the film's isolation was skipped, so /history shows it rather than a silent quality drop."""
     reason = stems.take_isolation_skip()
     if reason:
         logger.warning("[UVR] This job runs on the unseparated audio: isolation was skipped (%s).", reason)
+    if reason and stage == stems.FILM_STAGE:  # a language check's clip says nothing about the film
         scheduler.update_task_metadata(isolation="skipped", isolation_skip_reason=reason)
     return path
 

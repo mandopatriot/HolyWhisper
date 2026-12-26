@@ -30,9 +30,9 @@ def _all_libs_present(path):
     return str(path).startswith("/app/libs/")
 
 
-def _resolve(device, preprocess_device, *, nvidia=False, intel=False, amd=False):
+def _resolve(device, preprocess_device, *, nvidia=False, intel=False):
     with mock.patch("modules.core.bootstrap.os.path.exists", side_effect=_all_libs_present):
-        return bootstrap._resolve_target_library(device, preprocess_device, nvidia, intel, amd)
+        return bootstrap._resolve_target_library(device, preprocess_device, nvidia, intel)
 
 
 class TestExplicitPreprocessDeviceWins:
@@ -63,12 +63,6 @@ class TestExplicitPreprocessDeviceWins:
         lib, reason = _resolve("cpu", "GPU", nvidia=True, intel=True)
         assert lib == "/app/libs/intel"
         assert reason == "Intel OpenVINO"
-
-    def test_amd_preprocess_beats_auto_asr(self):
-        """An explicit AMD preprocess device wins over an ASR device left on AUTO."""
-        lib, reason = _resolve("auto", "AMD", nvidia=True, amd=True)
-        assert lib == "/app/libs/amd"
-        assert reason == "AMD ROCm"
 
     def test_explicit_cuda_preprocess_still_selects_nvidia(self):
         """Naming CUDA for preprocessing selects the NVIDIA runtime, as before."""
@@ -110,7 +104,7 @@ class TestRequestedRuntimeMustExistInTheImage:
             return str(path) == "/app/libs/nvidia"
 
         with mock.patch("modules.core.bootstrap.os.path.exists", side_effect=only_nvidia):
-            lib, _ = bootstrap._resolve_target_library("auto", "GPU", True, True, False)
+            lib, _ = bootstrap._resolve_target_library("auto", "GPU", True, True)
 
         assert lib == "/app/libs/nvidia", "must not select an Intel runtime this image lacks"
 
@@ -131,7 +125,7 @@ class TestExplicitCpuAndAbsentRuntimes:
         runtime because the silicon happens to be there would override the operator on the
         one setting they stated explicitly.
         """
-        lib, reason = _resolve("auto", "cpu", nvidia=True, intel=True, amd=True)
+        lib, reason = _resolve("auto", "cpu", nvidia=True, intel=True)
         assert lib == "/app/libs/cpu"
         assert reason == "CPU"
 
@@ -151,16 +145,11 @@ class TestExplicitCpuAndAbsentRuntimes:
             return str(path) == "/app/libs/cpu"
 
         with mock.patch("modules.core.bootstrap.os.path.exists", side_effect=only_cpu):
-            lib, reason = bootstrap._resolve_target_library("cuda", "auto", True, False, False)
+            lib, reason = bootstrap._resolve_target_library("cuda", "auto", True, False)
 
         assert (lib, reason) == ("/app/libs/cpu", "CPU Runtime")
 
     def test_with_no_runtime_directories_at_all_resolution_reports_no_path(self):
         """Nothing to select is a real state, and it must be reported rather than guessed."""
         with mock.patch("modules.core.bootstrap.os.path.exists", return_value=False):
-            assert bootstrap._resolve_target_library("auto", "auto", False, False, False) == (None, "Default")
-
-    def test_a_dual_nvidia_amd_host_on_auto_takes_the_amd_runtime(self):
-        """Decided before either vendor's own check, so the order is not enumeration luck."""
-        lib, reason = _resolve("auto", "auto", nvidia=True, amd=True)
-        assert (lib, reason) == ("/app/libs/amd", "AMD ROCm")
+            assert bootstrap._resolve_target_library("auto", "auto", False, False) == (None, "Default")

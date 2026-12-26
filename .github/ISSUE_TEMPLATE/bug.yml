@@ -35,7 +35,7 @@ body:
       label: Client
       options:
         - Bazarr
-        - Whisper Subtitles plugin (HolyArrs)
+        - HolySubtitles plugin (HolyArrs)
         - OpenAI-compatible API
         - Other
   - type: textarea

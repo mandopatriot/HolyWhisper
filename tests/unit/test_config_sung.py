@@ -37,11 +37,15 @@ def _reloaded(name, raw):
         ("never", "never"),
         (" Never ", "never"),
         ("ALWAYS", "always"),
-        ("off", "auto"),
+        ("off", "never"),
+        ("False", "never"),
+        ("0", "never"),
+        ("no", "never"),
+        ("true", "auto"),
     ],
 )
 def test_the_mode_is_auto_always_or_never(raw, expected):
-    """Unset is auto; anything unrecognised falls back to auto."""
+    """Unset is auto; anything unrecognised falls back to auto. A plain false turns it off, a plain true doesn't say which."""
     assert _reloaded("SUNG_LINES", raw) == expected
 
 
@@ -59,6 +63,13 @@ def test_a_request_value_falls_back_to_the_given_default():
     assert config_sung.mode_from("", "always") == "always"
     assert config_sung.mode_from("auto", "never") == "auto"
     assert config_sung.mode_from("bogus", "never") == "never"
+
+
+@pytest.mark.parametrize("value", ["false", "0", "no", "off", False])
+def test_a_request_can_turn_it_off_with_a_plain_false(caplog, value):
+    """Without a warning, whatever the server's own mode is. The last one is a JSON body's."""
+    assert config_sung.mode_from(value, "always") == "never"
+    assert not caplog.text
 
 
 @pytest.mark.parametrize(
@@ -143,8 +154,8 @@ def test_a_tagger_step_between_the_two_allowed_values_says_so(caplog):
 
 @pytest.mark.parametrize(
     ("raw", "expected"),
-    [(None, False), ("", False), ("false", False), ("true", True), (" Yes ", True), ("1", True), ("on", False)],
+    [(None, False), ("", False), ("false", False), ("true", True), (" Yes ", True), ("1", True), ("on", True), ("2", False)],
 )
 def test_dropping_background_songs_is_off_unless_asked_for(raw, expected):
-    """SUNG_LINES_DROP_BACKGROUND: true, 1 or yes turn it on; anything else leaves it off."""
+    """SUNG_LINES_DROP_BACKGROUND: true, 1, yes or on turn it on; anything else leaves it off."""
     assert _reloaded("SUNG_LINES_DROP_BACKGROUND", raw) is expected

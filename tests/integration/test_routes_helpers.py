@@ -131,8 +131,16 @@ def test_routes_extract_new_params(query_params, expected):
         ({}, {"vad_filter": "yes"}, True),
         ({"vad_filter": "true"}, {}, True),
         ({}, {"vad_filter": "true"}, True),
+        ({"vad_filter": "on"}, {}, True),
+        ({}, {"vad_filter": "On"}, True),
     ],
 )
 def test_parse_bool_param_spellings(qp, fd, expected):
-    """Verify _parse_bool_param handles '1' and 'yes' from query_params and form_data."""
+    """Verify _parse_bool_param handles '1', 'yes' and 'on' from query_params and form_data."""
     assert _parse_bool_param(qp, fd, "vad_filter", False) is expected
+
+
+@pytest.mark.parametrize("value", ["false", "0", "no", "off", "2", "enabled"])
+def test_parse_bool_param_takes_any_other_value_as_off(value):
+    """A value nobody can read switches a parameter off, also one that is on by default."""
+    assert _parse_bool_param({"vad_filter": value}, {}, "vad_filter", True) is False

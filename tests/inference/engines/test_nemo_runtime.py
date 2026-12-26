@@ -53,9 +53,8 @@ def test_intel_gpu_gets_openvino_without_a_kernel_cache():
         # A CUDA unit in a worker that imported the CPU build must not claim CUDA.
         (CUDA_UNIT, ["CPUExecutionProvider"]),
         (GPU_UNIT, ["CUDAExecutionProvider", "CPUExecutionProvider"]),
-        # NPU and AMD run NeMo on the CPU by design.
+        # The NPU runs NeMo on the CPU by design.
         ({"type": "NPU", "id": "NPU"}, ["OpenVINOExecutionProvider", "CPUExecutionProvider"]),
-        ({"type": "AMD", "id": "amd:0"}, ["ROCMExecutionProvider", "CPUExecutionProvider"]),
         (CPU_UNIT, ["CUDAExecutionProvider", "CPUExecutionProvider"]),
     ],
 )

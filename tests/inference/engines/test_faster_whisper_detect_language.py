@@ -6,6 +6,8 @@ handed it straight to faster-whisper, whose detect_language skips decoding and r
 ASR_ISOLATE_ENGINES=0, which is why the isolated default never surfaced it.
 """
 
+from types import SimpleNamespace
+
 from modules.inference.engines.faster_whisper_engine import FasterWhisperEngine
 
 
@@ -14,8 +16,9 @@ def _must_not_decode():
 
 
 class _Model:
-    def __init__(self):
+    def __init__(self, *, multilingual=True):
         self.seen = None
+        self.model = SimpleNamespace(is_multilingual=multilingual)
 
     def detect_language(self, audio):
         self.seen = audio
@@ -49,3 +52,9 @@ class TestWhatLanguageDetectionIsHandedTheModel:
         model = _Model()
         assert self._engine(model).detect_language(samples) == ("en", 0.99)
         assert model.seen is samples
+
+    def test_an_english_only_model_is_not_asked(self):
+        """Its library refuses the question each time, and a transcription in its place names no language when it hears no text."""
+        model = _Model(multilingual=False)
+        assert self._engine(model).detect_language("/tmp/chunk.wav") == ("en", 1.0, [("en", 1.0)])
+        assert model.seen is None

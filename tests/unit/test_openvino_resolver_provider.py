@@ -1,7 +1,5 @@
 """Smoke tests for the OpenVINO provider compatibility wrappers."""
 
-from unittest import mock
-
 import pytest
 
 from modules.inference.pipeline import openvino_resolver_provider as provider
@@ -64,50 +62,12 @@ def test_dispatch_wrappers():
     assert provider.resolve_provider_config("CPU", "0", ["CPUExecutionProvider"]) == (["CPUExecutionProvider"], [{}])
 
 
-def test_auto_provider_config_amd_resolution():
-    """auto_provider_config_for_preprocessing respects explicit AMD and CUDA precedence."""
-    # Explicit AMD with ROCm provider available
-    with (
-        mock.patch("modules.inference.pipeline.openvino_provider_dispatch._has_amd_device_node", return_value=True),
-        mock.patch("os.path.exists", side_effect=lambda p: p in ["/dev/kfd"]),
-    ):
-        cfg = prep_provider.auto_provider_config_for_preprocessing(
-            ["ROCMExecutionProvider", "CPUExecutionProvider"],
-            [],
-            "/tmp",
-            4,
-            target_prep="AMD",
-        )
-        assert cfg[0] == ["ROCMExecutionProvider", "CPUExecutionProvider"]
+def test_auto_provider_config_takes_cuda_else_the_cpu():
+    """auto_provider_config_for_preprocessing picks CUDA when it is there, and the CPU when nothing is."""
+    cfg_cuda = prep_provider.auto_provider_config_for_preprocessing(["CUDAExecutionProvider", "CPUExecutionProvider"], [], "/tmp", 4)
+    assert cfg_cuda[0] == ["CUDAExecutionProvider", "CPUExecutionProvider"]
 
-        # AUTO with no CUDA selects AMD
-        cfg_auto = prep_provider.auto_provider_config_for_preprocessing(
-            ["ROCMExecutionProvider", "CPUExecutionProvider"],
-            [],
-            "/tmp",
-            4,
-            target_prep="AUTO",
-        )
-        assert cfg_auto[0] == ["ROCMExecutionProvider", "CPUExecutionProvider"]
-
-        # AUTO with CUDA present selects CUDA
-        cfg_cuda = prep_provider.auto_provider_config_for_preprocessing(
-            ["CUDAExecutionProvider", "ROCMExecutionProvider", "CPUExecutionProvider"],
-            [],
-            "/tmp",
-            4,
-            target_prep="AUTO",
-        )
-        assert cfg_cuda[0] == ["CUDAExecutionProvider", "CPUExecutionProvider"]
-
-    # Fallback to CPU when no AMD or accelerator matches
-    cfg_fallback = prep_provider.auto_provider_config_for_preprocessing(
-        ["CPUExecutionProvider"],
-        [],
-        "/tmp",
-        4,
-        target_prep="AUTO",
-    )
+    cfg_fallback = prep_provider.auto_provider_config_for_preprocessing(["CPUExecutionProvider"], [], "/tmp", 4)
     assert cfg_fallback == (["CPUExecutionProvider"], [{}])
 
 

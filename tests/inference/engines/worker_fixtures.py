@@ -5,8 +5,11 @@ the child; a locally-defined function could not be pickled.
 """
 
 import os
+import sys
 import time
 from types import SimpleNamespace
+
+import numpy as np
 
 from modules.inference.engines import inference_worker, worker_runtime
 
@@ -99,5 +102,68 @@ def engine_worker_main(conn):
             "loaded_handles": inference_worker._loaded_handles,
             "isolation_env_seen": _isolation_env_seen,
         },
+        stream_handlers={"transcribe": inference_worker._transcribe},
+    )
+
+
+#: Speech from 1 s to 2 s, and again from 2.24 s.
+_SPEECH_VALUES = [0.01] * 31 + [0.9] * 31 + [0.02] * 8 + [0.9] * 30
+_STEP = 512
+
+
+def fake_detector() -> SimpleNamespace:
+    """``faster_whisper.vad`` as 1.2.1 builds it: the regions come from the values of ``get_vad_model()``'s model."""
+    detector = SimpleNamespace(runs=0)
+
+    def _model(audio):
+        detector.runs += 1
+        assert len(audio) == len(_SPEECH_VALUES) * _STEP
+        return np.array(_SPEECH_VALUES, dtype=np.float32).reshape(-1, 1)
+
+    def _regions(audio, _options=None):
+        values = detector.get_vad_model()(audio)
+        return [{"start": int(np.argmax(values >= 0.5)) * _STEP, "end": len(audio)}]
+
+    detector.get_vad_model = lambda: _model
+    detector.get_speech_timestamps = _regions
+    return detector
+
+
+class ScanningEngine:
+    """An engine that scans the audio before it returns, as INTEL-WHISPER and FASTER-WHISPER do."""
+
+    device = "CPU"
+
+    def __init__(self, engine_type=""):
+        self.engine_type = engine_type
+
+    def transcribe(self, _audio_path, **params):
+        """One line of two equally long words, whose last word ends as the first stretch of speech does.
+
+        With the prompt "late" the line itself starts 0.6 s after its first word.
+        """
+        sys.modules["faster_whisper.vad"].get_speech_timestamps(np.zeros(len(_SPEECH_VALUES) * _STEP, dtype=np.float32))
+        info = SimpleNamespace(language="en", language_probability=1.0, duration=3.2)
+        words = [SimpleNamespace(start=1.0, end=1.5, word=" Good"), SimpleNamespace(start=1.5, end=2.0, word=" one.")]
+        start = 1.6 if params.get("initial_prompt") == "late" else 1.0
+        return iter([SimpleNamespace(start=start, end=2.0, text=" Good one.", words=words)]), info
+
+
+def _load_scanning_engine(engine_type, model_id, unit, env=None):
+    inference_worker._ENGINES[unit["id"]] = ScanningEngine()
+    return unit["id"]
+
+
+def _scans():
+    """How often this process ran the detector."""
+    return sys.modules["faster_whisper.vad"].runs
+
+
+def scanning_worker_main(conn):
+    """A worker whose engine scans the audio with :func:`fake_detector`."""
+    sys.modules["faster_whisper.vad"] = fake_detector()
+    worker_runtime.serve(
+        conn,
+        handlers={"load_model": _load_scanning_engine, "unload_all": inference_worker._unload_all, "scans": _scans},
         stream_handlers={"transcribe": inference_worker._transcribe},
     )

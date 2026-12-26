@@ -44,11 +44,34 @@ class CancelledByParent(Exception):
 #: Keyed by the *unit's* vendor rather than by the engine, because which accelerators a
 #: worker must be blind to follows the hardware it serves, not the engine it runs.
 ISOLATION_ENV: dict[str, dict[str, str]] = {
-    "GPU": {"CUDA_VISIBLE_DEVICES": "", "HIP_VISIBLE_DEVICES": ""},
-    "NPU": {"CUDA_VISIBLE_DEVICES": "", "HIP_VISIBLE_DEVICES": ""},
-    "CUDA": {"HIP_VISIBLE_DEVICES": ""},
-    "AMD": {"CUDA_VISIBLE_DEVICES": ""},
+    "GPU": {"CUDA_VISIBLE_DEVICES": ""},
+    "NPU": {"CUDA_VISIBLE_DEVICES": ""},
 }
+
+
+def card_number(unit: dict) -> int:
+    """Which NVIDIA card ``unit`` is, from its id (``cuda:1``). 0 for any other unit: CTranslate2 takes no other number on the CPU."""
+    kind, _, number = str(unit.get("id", "")).lower().partition(":")
+    return int(number) if kind == "cuda" and number.isdigit() else 0
+
+
+def worker_name(shared: str, unit: dict) -> str:
+    """The worker ``unit`` runs in: the ``shared`` one, or for a second NVIDIA card one of its own, so both cards work at the same time."""
+    card = card_number(unit)
+    return f"{shared}-{card}" if card else shared
+
+
+def on_own_card(unit: dict, env: dict[str, str]) -> dict[str, Any]:
+    """``unit`` and ``env`` as they go to its worker. A second card's worker sees only that card, which is then its first one.
+
+    audio-separator always takes the first card, whatever the unit says.
+    """
+    card = card_number(unit)
+    if not card:
+        return {"unit": unit, "env": env}
+    visible = os.environ.get("CUDA_VISIBLE_DEVICES", "").split(",")
+    own = visible[card].strip() if card < len(visible) else str(card)
+    return {"unit": unit | {"id": "cuda:0"}, "env": env | {"CUDA_VISIBLE_DEVICES": own}}
 
 
 def configure_worker_logging(tag: str) -> None:

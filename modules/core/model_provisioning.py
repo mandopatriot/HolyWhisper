@@ -18,7 +18,7 @@ import sys
 import tempfile
 import threading
 
-from modules.core import config_model_paths, config_nemo, config_sung, engine_registry, model_integrity, nemo_catalog
+from modules.core import config_model_paths, config_nemo, config_sung, download_lock, engine_registry, model_integrity, nemo_catalog
 
 logger = logging.getLogger(__name__)
 
@@ -163,7 +163,7 @@ def _stream_to_file(url, target_file, expected_sha256, timeout=120):
     os.makedirs(target_dir, exist_ok=True)
     with requests.get(url, stream=True, timeout=timeout) as resp:
         resp.raise_for_status()
-        temp_fd, temp_path = tempfile.mkstemp(dir=target_dir, prefix="model_dl_")
+        temp_fd, temp_path = tempfile.mkstemp(dir=target_dir, prefix=download_lock.PART_PREFIX)
         digest = hashlib.sha256()
         try:
             with os.fdopen(temp_fd, "wb") as handle:
@@ -280,7 +280,10 @@ def ensure_nemo_onnx(target_dir, spec, quantizations):
 
 def _fill_in_failed(target_dir, validate, download, spec) -> bool:
     """Whether an incomplete directory was there and couldn't be filled in place."""
-    return os.path.isdir(target_dir) and not validate(target_dir) and not _fill_in_missing_variant(download, spec)
+    if not os.path.isdir(target_dir) or validate(target_dir):
+        return False
+    with download_lock.held(target_dir):
+        return not validate(target_dir) and not _fill_in_missing_variant(download, spec)
 
 
 #: Tries at filling a partial NeMo directory in place. A fill never purges, so a second try is free.
@@ -374,7 +377,7 @@ def ensure_sung_models(target_dir, with_voice: bool = True) -> bool:
 def _engines_to_provision(config) -> list:
     """Every engine this deployment will load.
 
-    A hybrid host runs Faster-Whisper on its CUDA/AMD units and Intel-Whisper on its
+    A hybrid host runs Faster-Whisper on its CUDA units and Intel-Whisper on its
     Intel units, so it needs both weight formats present -- provisioning only the
     "primary" engine would leave half the pool unable to initialise.
     """

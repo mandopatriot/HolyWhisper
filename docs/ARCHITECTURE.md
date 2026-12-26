@@ -25,6 +25,7 @@ All core runtime modules are consolidated under `modules/core/` for improved org
 | `modules/core/utils.py` | Managed FFmpeg normalization, **16kHz WAV Standardization**, subtitle generation with `wrap_text()` layout control, and cross-platform utilities. |
 | `modules/core/subtitles.py` | Subtitle format generation (SRT, VTT, TSV, TXT) with text wrapping and layout customization. |
 | `modules/core/subtitle_layout.py` | Default SRT/VTT cue layout for `/asr` requests without `max_line_width`: professional-rule targets: 2 balanced lines of 42, phrase-aware breaks, word-timed splits when words are available, cues targeting 1–5 s and ≤20 cps as cue spacing allows, 84 ms gaps (settings in `config_subtitles.py`). |
+| `modules/core/unspaced_text.py` | Where text in Japanese, Chinese, Thai, Lao, Khmer and Burmese may break, and how wide it is, for the layout and `wrap_text()`. |
 
 ### Application Modules
 
@@ -32,7 +33,7 @@ All core runtime modules are consolidated under `modules/core/` for improved org
 | :--- | :--- |
 | `modules/inference/` | Inference stack grouped by concern: `runtime/` (`model_manager`, `concurrency`, segment consumption), `scheduler/` (nesting-safe locking via non-locking "_direct" sub-stage entry points, state/order/task helpers), `pipeline/` (`preprocessing/` package with orchestrator in `__init__.py` plus `helpers.py`, `provider.py`, `execution.py`, alongside `vad`, `language_detection`, `post_processing`), and `engines/` (`base`, `engine_factory`, `faster_whisper_engine`, `intel_engine` with `intel_words`, and the `nemo_*` modules behind `PARAKEET`). |
 | `modules/api/` | FastAPI application layer grouped by concern: `routes/` (`asr`, `detect`, `system`) and `support/` (`request_utils`, `upload_extraction`, `local_path`, `security`) for shared request/materialization/path-approval/security logic. |
-| `modules/monitoring/` | `dashboard` & `dashboard_ui` (Material Design UI renderer loading manifest-ordered modules from `templates/dashboard_js_files.txt`), `analytics_ui` (analytics dashboard loaded from `templates/analytics_js_files.txt`), `telemetry` & `telemetry_manager` (persistent telemetry history), `history_manager` (task history with dual-tier storage), and `metrics_discovery` (hardware metrics). |
+| `modules/monitoring/` | `dashboard` & `dashboard_ui` (Material Design UI renderer loading manifest-ordered modules from `templates/dashboard_js_files.txt`), `analytics_ui` (analytics dashboard loaded from `templates/analytics_js_files.txt`), `telemetry` & `telemetry_manager` (telemetry history, in memory), `history_manager` (task history with dual-tier storage), `metrics_discovery` (hardware metrics), and `prometheus` (the counters behind `GET /metrics`). |
 
 ### 🧩 Hardware Compatibility Matrix
 
@@ -87,11 +88,11 @@ graph TD
     FMT --> OUT["SRT / VTT / JSON / TXT / TSV"]
 ```
 
-**Speech check** (`modules/inference/pipeline/speech_check.py`, `SPEECH_CHECK`, on by default) runs on the decoded segments before the post-processing filters. A segment whose whole text is a stock phrase Whisper invents over silence ("you", "Thank you.", "I'm sorry.", "Thanks for watching" and so on) is dropped when Silero (at `VAD_THRESHOLD`, unpadded) finds no speech within `SPEECH_CHECK_PAD_SEC` (0.3 s) of it. The VAD pass runs only when such a segment exists. Outros (segments at least half made of `HALLUCINATION_PHRASES`, such as "Please subscribe") follow the same rule, so one that someone says is kept. An empty VAD result can't be told apart from a VAD failure, so it drops only the outros. Measured on the A380 runs, it removed 13 invented segments and no real line on S01E05. On Cars it removed 24 invented segments and 9 that the measure counts as real: lone "you"s within half a second of a Parakeet word, most likely invented too. Dropping every segment without speech would have cost 64 real lines on Cars, where Silero misses shouts over the score.
+**Speech check** (`modules/inference/pipeline/speech_check.py`, `SPEECH_CHECK`, on by default) runs on the decoded segments before the post-processing filters. A segment whose whole text is a stock phrase Whisper invents over silence ("you", "Thank you.", "I'm sorry.", "Thanks for watching" and so on) is dropped when Silero (at the request's threshold: `INTEL_VAD_THRESHOLD` on INTEL-WHISPER, else `VAD_THRESHOLD`; unpadded) finds no speech within `SPEECH_CHECK_PAD_SEC` (0.3 s) of it. The VAD pass runs only when such a segment exists. Outros (segments at least half made of `HALLUCINATION_PHRASES`, such as "Please subscribe") follow the same rule, so one that someone says is kept. An empty VAD result can't be told apart from a VAD failure, so it drops only the outros. Measured on the A380 runs, it removed 13 invented segments and no real line on S01E05. On Cars it removed 24 invented segments and 9 that the measure counts as real: lone "you"s within half a second of a Parakeet word, most likely invented too. Dropping every segment without speech would have cost 64 real lines on Cars, where Silero misses shouts over the score.
 
 **Sung lines** (`modules/inference/pipeline/sung_lines.py`, `SUNG_LINES`, `auto` by default) run next, on the same segments. A sound tagger (`sound_tagger.py`: PANNs MobileNetV2 on the request's audio, in numpy) gives Speech and Singing for every second (`SUNG_LINES_TAGGER_STEP_SEC`), and a segment is sung when Singing stands at `SUNG_LINES_RATIO` or more against Speech. By default every sung segment is flagged `sung` and none is dropped. With `SUNG_LINES_DROP_BACKGROUND=true`, on a request that isolated vocals, `voice_embedder.py` (WeSpeaker ResNet34 through ONNX Runtime, on the CPU) embeds each segment's voice from the stem, and `sung_rule.py` clusters the confidently spoken segments into the file's dialogue speakers (at least 30 s each). Sung segments less than 5 s apart form a run; a run whose mean voice matches a speaker (`SUNG_LINES_MATCH`) is scene singing and is flagged `sung`, and one that matches none is a background song and is dropped, except for segments with clear speech (`SUNG_LINES_KEEP_SPEECH`) and for runs holding less than `SUNG_LINES_MIN_RUN_SEC` of sung segments, which are too short to judge and are kept as ordinary lines. With `SUNG_LINES_RECOVER` above 0 (the default is 0.1, the least Singing level a second needs to be recovered, with Singing also at `SUNG_LINES_RATIO` or more against Speech; 0 turns it off), the tagger runs before the decode on the requests `auto` acts on: beside vocal isolation, on its own thread (`early_tagging.py`), when isolation runs on a GPU or an NPU, and after it when isolation runs on the CPU or with `SUNG_LINES_TAGGER_DURING_ISOLATION=false`. `sung_lines.prepare` takes the tags, and the seconds it hears as singing travel in the transcribe call (`extra_speech_regions`, `modules/inference/engines/extra_speech.py`): INTEL-WHISPER joins them to its VAD regions before masking, FASTER-WHISPER to its own VAD's chunks before compacting (through `vad.wrap_patched_vad`, so the VAD module's own re-patching keeps the hook), and a resumed decode keeps them. Only those two engines receive them, and only where their VAD masks the audio: a call with `vad_filter` off, or a FASTER-WHISPER call decoding clips, ignores them. `apply` then reuses the same tags. `auto` acts only on isolated requests of at least `SUNG_LINES_MIN_AUDIO_SEC`; `always` flags sung segments on any request and drops nothing. The two models (`sung_models.py`) are pinned by sha256. Startup provisioning downloads only what every request would use: the tagger under `always`, and also under `auto` with `ENABLE_VOCAL_SEPARATION=true`. The voice model is downloaded with it when `SUNG_LINES_DROP_BACKGROUND=true` too. Otherwise the first request that needs a model downloads and loads it, and a failed download is not retried for 10 minutes. They are unloaded with the engines. A failure in any of this returns the segments as decoded.
 
-**Post-processing filters** (`modules/inference/pipeline/post_processing.py`) run on the assembled segments before any output is formatted. They drop low-confidence segments (below `HALLUCINATION_SILENCE_THRESHOLD`, default 0.85), stock outros stretched over 10 s or more, and decoder loops: a segment whose compression ratio (UTF-8 length over zlib-compressed length) is above `HALLUCINATION_COMPRESSION_RATIO` (default 4.0, `config_loop_guards`). They also collapse a run of `HALLUCINATION_REPETITION_THRESHOLD` (default 3) or more back-to-back segments with the same text, ignoring case and punctuation, to its first segment. Text with no letters or digits (`♪`, `♫`) is compared as written, so different symbols are not one run. Shorter runs stay, so at the default a doubled line (ordinary dialogue) survives, unless the copies share a start: then they are one decode written twice and collapse whatever the threshold. The default SRT/VTT layout (`subtitle_layout`) also drops a cue that repeats the one before it (same speaker) within 0.1 s, which is what a long loop split by character share becomes. Values below 2 count as 2, which collapses doubled lines too. Measured on the A380 runs, 2 of 14 collapsed runs were real repeated shouts ("Customers." ×4, "Harv!" ×3 in Cars); the other 12 were decoder loops. A segment a filter empties, or one with punctuation only (".", "...": no letter, digit or music note), is removed from the result, not kept as an empty cue. The SRT, VTT and TXT writers apply the same rule, a segment's own `text` (word lists alone do not count), so no cue ever has a time and nothing to show. When a result has a `segments` list and none has text, SRT and VTT write their `[No dialogue detected]` placeholder and TXT is empty. The top-level `text` is used only when there is no `segments` list, because by the time a route renders the result, the pipeline has already stored the rendered SRT there.
+**Post-processing filters** (`modules/inference/pipeline/post_processing.py`) run on the assembled segments before any output is formatted. They drop stock outros stretched over 10 s or more and decoder loops: a segment whose compression ratio (UTF-8 length over zlib-compressed length) is above `HALLUCINATION_COMPRESSION_RATIO` (default 4.0, `config_loop_guards`). They also collapse a run of `HALLUCINATION_REPETITION_THRESHOLD` (default 3) or more back-to-back segments with the same text, ignoring case and punctuation, to its first segment. Text with no letters or digits (`♪`, `♫`) is compared as written, so different symbols are not one run. Shorter runs stay, so at the default a doubled line (ordinary dialogue) survives, unless the copies share a start: then they are one decode written twice and collapse whatever the threshold. The default SRT/VTT layout (`subtitle_layout`) also drops a cue that repeats the one before it (same speaker) within 0.1 s, which is what a long loop split by character share becomes. Values below 2 count as 2, which collapses doubled lines too. Measured on the A380 runs, 2 of 14 collapsed runs were real repeated shouts ("Customers." ×4, "Harv!" ×3 in Cars); the other 12 were decoder loops. A segment a filter empties, or one with punctuation only (".", "...": no letter, digit or music note), is removed from the result, not kept as an empty cue. The SRT, VTT and TXT writers apply the same rule, a segment's own `text` (word lists alone do not count), so no cue ever has a time and nothing to show. When a result has a `segments` list and none has text, SRT and VTT write their `[No dialogue detected]` placeholder and TXT is empty. The top-level `text` is used only when there is no `segments` list, because by the time a route renders the result, the pipeline has already stored the rendered SRT there.
 
 ### NVIDIA NeMo Engine (PARAKEET)
 
@@ -155,7 +156,7 @@ A paused decode resumes from the end of its last kept segment (`resumable_decode
 - **Priority Preemption Bypass**: Running priority tasks ignore preemption requests, preventing them from pausing themselves if multiple priority tasks are queued.
 - **Preemption Visibility**: Preempted tasks temporarily transition to `"queued"` status with a `"Paused for Priority Task"` stage, ensuring they display in the dashboard queue.
 - **Unit-Scoped Gating Only**: Pause/resume gates that affect execution are limited to per-hardware-unit sync entries in `STATE.unit_sync[unit_id]`. Shared scheduler events are compatibility mirrors only and are not used as execution gates.
-- **Arrival-Aware FIFO Acquisition**: The scheduler records a `task_arrival_order` timestamp for each task and uses `has_earlier_task()` to enforce FIFO only among tasks of the same priority tier at hardware-acquisition time.
+- **Arrival-Aware FIFO Acquisition**: The scheduler records a `task_arrival_order` timestamp for each task and uses `has_earlier_task()` to enforce FIFO only among tasks of the same priority tier at hardware-acquisition time. With `SHORT_REQUESTS_FIRST`, a short transcription goes ahead of the longer ones that wait ([CONCURRENCY.md](CONCURRENCY.md)).
 - **Waiting-Only Blocking Rule**: Same-tier FIFO blocking applies only while earlier tasks are still waiting for hardware (`initializing`/`queued` without `unit_id`), avoiding starvation when earlier tasks are already actively executing on another accelerator.
 - **Centralized Storage Hygiene**: Implements a request-scoped `tracked_files` registry. Every transient file (uploaded media, standardized WAVs, HQ prepared files, and isolated stems) is registered upon creation; AnyIO worker-thread context copies share that registry with the route. A mandatory `cleanup_files()` call in the request's `finally` block ensures a **100% deletion rate**, eliminating storage leaks even after fatal errors.
 
@@ -216,6 +217,7 @@ All ingested models and neural weights are protected by `modules/core/model_inte
 - **Structural & Checksum Verification**: Validates artifact completeness before inference (CTranslate2 structure & binary size $\ge 10\text{ MB}$, OpenVINO XML/BIN pairs with binary size $\ge 50\text{ MB}$, and SHA-256 for UVR & Silero VAD ONNX models).
 - **Auto-Purge & Redownload**: Damaged or truncated model files are automatically purged from disk cache with bounded retry mechanisms (`download_with_integrity_retry`) in preload scripts and inference engine initializers.
 - **Your own models stay**: The server deletes only what it downloaded itself into `OV_CACHE_DIR` (`modules/core/model_ownership.py`). A folder in `ASR_MODEL`, a folder or file you put in the cache, and anything behind a link stay as they are. The log says what is wrong with them.
+- **One download at a time**: Two containers can share a model folder. The second waits while the first one downloads a model, then uses it (`modules/core/download_lock.py`). On a share that refuses every lock, as some SMB servers do, each model that has to be downloaded starts 15 minutes later. On a share without file locks, or on an NFS share when the two run as different users, they can still delete each other's downloads, so start one after the other there the first time.
 
 ---
 
@@ -223,7 +225,7 @@ All ingested models and neural weights are protected by `modules/core/model_inte
 
 - **Intel NPU/GPU**: Leverages `/dev/dri` and `/dev/accel` nodes.
 - **NVIDIA CUDA**: Requires the **NVIDIA Container Toolkit** on the host.
-- **AMD GPU**: HolyWhisper ships no AMD (ROCm) image for now; AMD hosts run the `cpu` image. The AMD detection and metrics code is still in the service.
+- **AMD GPU**: HolyWhisper ships no AMD (ROCm) image for now; AMD hosts run the `cpu` image, and the service doesn't look for an AMD card.
 - **SSD Optimization**: All transient I/O is redirected to a RAM-backed `tmpfs` volume to prevent physical wear.
 - **Standardization Layer**: All incoming media (MKV, AVI, MP4, etc.) is standardized to 16kHz Mono WAV before entering the pipeline, ensuring consistent results across all formats.
 
@@ -283,7 +285,7 @@ graph TD
 │   ├── core/                # Core runtime modules
 │   │   ├── bootstrap.py     # Hardware path patching & library redirection
 │   │   ├── config.py        # Global settings (MODEL_IDLE_TIMEOUT, etc.)
-│   │   ├── config_helpers.py # Hardware detection helpers (AMD, Intel, CUDA state)
+│   │   ├── config_helpers.py # Hardware detection helpers (Intel, CUDA state)
 │   │   ├── constants.py     # Shared constants
 │   │   ├── engine_registry.py # AUTO default engine + device ordering, NeMo engine tables
 │   │   ├── nemo_catalog.py  # Pinned NeMo ONNX models (Parakeet) and their files
@@ -293,7 +295,10 @@ graph TD
 │   │   ├── logging_setup.py # Task-specific logging
 │   │   ├── process_exec.py  # Subprocess execution helpers
 │   │   ├── subtitles.py     # Subtitle formatting (SRT/VTT wrapping, promo card)
+│   │   ├── subtitle_breaks.py  # How good a place in a text is for a line or a cue to end
 │   │   ├── subtitle_layout.py  # Default SRT/VTT cue layout (no max_line_width)
+│   │   ├── subtitle_times.py   # How long each of its cues stays up
+│   │   ├── unspaced_text.py    # Line breaks and widths for scripts without spaces
 │   │   ├── config_subtitles.py # SUBTITLE_DEFAULT_LAYOUT and its limits
 │   │   ├── config_sung.py      # SUNG_LINES, its thresholds and tagger step; SUNG_LINES_MARKS
 │   │   ├── config_loop_guards.py # HALLUCINATION_COMPRESSION_RATIO
@@ -329,11 +334,14 @@ graph TD
 │   │   │   │   ├── helpers.py
 │   │   │   │   └── provider.py
 │   │   │   ├── openvino_provider_dispatch.py
-│   │   │   ├── mdx_batching.py  # UVR_MDX_BATCH_SIZE > 1: several MDX windows per model call
+│   │   │   ├── mdx_batching.py  # The server's MDX loop: no unused second pass, several windows per call above UVR_MDX_BATCH_SIZE 1
 │   │   │   ├── vad.py
 │   │   │   ├── language_detection.py
 │   │   │   ├── language_detection_core.py
 │   │   │   ├── speech_check.py
+│   │   │   ├── speech_starts.py # When speech starts again, for the subtitle layout
+│   │   │   ├── late_first_words.py # Lines that faster-whisper's rule for the word after a pause starts late
+│   │   │   ├── intel_first_words.py # INTEL-WHISPER's lines that start after their first word was said
 │   │   │   ├── sung_lines.py    # SUNG_LINES: flags sung segments, drops background songs on isolated requests
 │   │   │   ├── sung_rule.py     # The rule: sung by tagger ratio, runs matched to the file's dialogue speakers
 │   │   │   ├── sound_tagger.py  # Speech/Singing per second (PANNs MobileNetV2, numpy)
@@ -386,10 +394,9 @@ graph TD
 │       │   └── analytics/
 │       │       └── main.js
 │       ├── telemetry.py     # Real-time telemetry collection
-│       ├── telemetry_manager.py  # Persistent telemetry history
+│       ├── telemetry_manager.py  # Retention of telemetry and logs
 │       ├── history_manager.py    # Task history (dual-tier storage)
-│       ├── metrics_discovery.py  # Hardware metrics detection
-│       └── metrics_amd.py   # AMD GPU utilization tracking
+│       └── metrics_discovery.py  # Hardware metrics detection
 ├── tests/                   # Performance & Unit Test Suites
 │   ├── e2e/                 # Playwright Frontend E2E UI Specs (Lifecycle, Filters, Concurrency)
 │   ├── inference/           # Language Detection, Scheduler tests

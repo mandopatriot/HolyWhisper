@@ -1,10 +1,13 @@
 """A separator whose model load or separation raises, for the server's own process and for its worker process."""
 
 import os
+import shutil
 import sys
+import tempfile
+import time
 from types import ModuleType, SimpleNamespace
 
-from modules.core import utils
+from modules.core import config, utils
 from modules.inference.pipeline import preprocessing, preprocessing_worker
 
 
@@ -17,9 +20,16 @@ class Fail(Exception):
 ERRORS = {
     "onnxruntime": lambda: Fail("[ONNXRuntimeError] : 1 : FAIL : Failed to allocate memory for requested buffer of size 1"),
     "memory": lambda: MemoryError("Unable to allocate 1.18 GiB for an array"),
+    "exit": lambda: getattr(os, "_exit")(3),
 }
-#: "<error> <step> <provider or any>", in the environment because the worker process gets it too.
+#: "<error> <step> <provider or any>", in the environment because the worker process gets it too. With "waits" for the
+#: error the step waits instead, until its file in the folder WAITING is gone. The file is named by the process's id.
 SETTING = "TEST_SEPARATION_FAILS"
+WAITING = "TEST_SEPARATION_WAITING"
+#: The providers onnxruntime has in the worker process, the unit's own first.
+PROVIDERS = "TEST_SEPARATION_PROVIDERS"
+#: How long the worker process waits for the thread of a dropped separation, in seconds.
+GIVE_UP_AFTER = "TEST_SEPARATION_GIVE_UP_AFTER"
 #: The steps that ran in this process, each with its provider.
 RAN = []
 
@@ -54,7 +64,18 @@ class _Separator:
         RAN.append((step, provider))
         error, failing_step, failing_provider = os.environ.get(SETTING, "no no no").split()
         if step == failing_step and failing_provider in (provider, "any"):
-            raise ERRORS[error]()
+            if error == "waits":
+                _wait()
+            else:
+                raise ERRORS[error]()
+
+
+def _wait():
+    file = os.path.join(os.environ[WAITING], str(os.getpid()))
+    with open(file, "wb"):
+        pass
+    while os.path.exists(file):
+        time.sleep(0.02)
 
 
 def install(put=setattr, put_module=sys.modules.__setitem__, providers=("CPUExecutionProvider",)):
@@ -84,7 +105,17 @@ def fail_first(manager, error):
 REAL_WORKER_MAIN = preprocessing_worker.worker_main
 
 
+def _copy_for_uvr(path, **_kwargs):
+    """The 44.1 kHz copy that the worker makes in the temp folder."""
+    with tempfile.NamedTemporaryFile(suffix=".wav", delete=False, dir=config.TEMP_DIR) as copy:
+        utils.track_file(copy.name)
+    return shutil.copy(path, copy.name)
+
+
 def worker_main(conn):
     """The real worker process with the stand-ins in it."""
-    install()
+    install(providers=os.environ.get(PROVIDERS, "CPUExecutionProvider").split())
+    utils.prepare_for_uvr = _copy_for_uvr
+    if GIVE_UP_AFTER in os.environ:
+        setattr(preprocessing_worker, "_JOIN_SEC", float(os.environ[GIVE_UP_AFTER]))
     REAL_WORKER_MAIN(conn)

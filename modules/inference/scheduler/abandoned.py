@@ -1,6 +1,7 @@
-"""Stops a transcription at its next check once its client has gone, so the client's retry doesn't queue behind it.
+"""Stops a job at its next check once its client has gone, so the client's retry doesn't queue behind it.
 
-A stopping server stops every job there, language detection included.
+Language detections that share one answer (detect_coalescing) run to their end, as somebody else may still wait for it. A stopping
+server stops every job.
 """
 
 import asyncio
@@ -41,9 +42,10 @@ def check() -> None:
         raise JobAbandoned
 
 
-async def run(request, job, *, limiter=None) -> tuple:
-    """``job``'s ``(result, path, error)`` from a worker thread, stopped if the client leaves. The form must have been read."""
-    gone = utils.THREAD_CONTEXT.client_gone = threading.Event()
+@contextlib.asynccontextmanager
+async def watching(request):
+    """An event that is set once the client leaves. The form must have been read."""
+    gone = threading.Event()
 
     async def _watch() -> None:
         with contextlib.suppress(RuntimeError, TypeError, AttributeError):  # not known to be gone, so the job runs to its end
@@ -53,8 +55,15 @@ async def run(request, job, *, limiter=None) -> tuple:
 
     watcher = asyncio.ensure_future(_watch())
     try:
-        return await anyio.to_thread.run_sync(job, limiter=limiter)
-    except JobAbandoned:
-        return None, None, error()
+        yield gone
     finally:
         watcher.cancel()
+
+
+async def run(request, job, *, limiter=None) -> tuple:
+    """``job``'s ``(result, path, error)`` from a worker thread, stopped if the client leaves."""
+    async with watching(request) as utils.THREAD_CONTEXT.client_gone:
+        try:
+            return await anyio.to_thread.run_sync(job, limiter=limiter)
+        except JobAbandoned:
+            return None, None, error()

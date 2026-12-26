@@ -7,7 +7,9 @@ from unittest import mock
 
 import pytest
 
+from modules.api.support import film_window
 from modules.core import config
+from modules.inference.pipeline import language_detection
 from modules.monitoring import history_manager
 
 PAGE = {"Referer": "http://testserver/dashboard"}
@@ -39,6 +41,8 @@ def fixture_film(web, monkeypatch, tmp_path):
     line = {"id": 0, "start": 0.0, "end": 1.0, "text": "Hello", "words": [word], "confidence": float("nan")}
     result = {"text": "Hello", "segments": [line], "language": "en", "video_duration_sec": 2.0}
     monkeypatch.setattr("modules.api.routes.asr.model_manager.run_transcription", lambda *_args, **_kwargs: dict(result))
+    heard = {"detected_language": "en", "language": "en", "confidence": 1.0}
+    monkeypatch.setattr(language_detection, "run_voting_detection", lambda *_args, **_kwargs: dict(heard))
 
     def ask(route, name="film.wav", **body):
         with wave.Wave_write(str(tmp_path / name)) as sound:
@@ -102,6 +106,14 @@ def test_a_language_answer_with_such_a_number_arrives(web, film):
     assert web.get("/history", headers=PAGE).status_code == 200
 
 
+def test_so_does_the_one_for_a_window():
+    """That answer is built before the route's own."""
+    cut = film_window.WindowCut("cut.wav")
+    cut.answer = {"start_ms": 0, "end_ms": 1000}
+    answer = film_window.finish_answer(cut, {"detected_language": "en", "confidence": float("nan")})
+    assert json.loads(answer.body) == {"detected_language": "en", "confidence": None, "window": cut.answer}
+
+
 @pytest.mark.parametrize("name", ["a\nb.wav", "a\rb.wav", "a\x01b.wav", "a\x7fb.wav"])
 def test_a_control_character_in_a_name_costs_no_subtitle(film, name):
     """The web server refuses such a header, with the film already transcribed."""
@@ -117,3 +129,11 @@ def test_plain_values_stay_what_they_are(web):
     web.post("/asr", json=body)
     kept = _saved()[0]["request_json"]
     assert (kept["word_timestamps"], kept["max_line_width"], kept["initial_prompt"]) == (True, 42, None)
+
+
+@pytest.mark.parametrize("route", ["/asr", "/detect-language"])
+def test_a_very_long_path_of_a_window_stays_out_of_the_log(web, caplog, route):
+    """Each request wrote all of it. The answer is the one for any film that can't be read."""
+    answer = web.post(route, params={"local_path": "/tv/" + "A" * 20_000, "start_ms": 0, "end_ms": 1000})
+    assert (answer.status_code, answer.json()) == (404, {"error": "The film can't be read.", "reason": "not_readable"})
+    assert max(len(record.getMessage()) for record in caplog.records if not record.name.startswith("httpx")) < 1000

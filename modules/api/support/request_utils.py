@@ -7,13 +7,16 @@ import contextlib
 import logging
 import math
 import os
+import re
 import secrets
 from typing import Any, Optional
 
 import anyio
 from fastapi import Request
+from fastapi.responses import JSONResponse
 from starlette.datastructures import UploadFile as StarletteUploadFile
 
+from modules.api.support import temp_space
 from modules.api.support.audio_standardization import get_clean_wav_or_error
 from modules.api.support.client_errors import ClientError
 from modules.api.support.local_path import ask_folder, extract_path_from_mapping_keys
@@ -31,7 +34,7 @@ from modules.api.support.upload_extraction import (
     _is_valid_upload_file,
     extract_uploaded_file,
 )
-from modules.core import utils, utils_helpers
+from modules.core import config_paths, utils, utils_helpers
 from modules.inference.runtime import model_manager
 
 # Re-exported for existing callers/tests that import these from request_utils
@@ -204,7 +207,10 @@ def _write_upload_to_disk_sync_fallback(upload_file, tmp_path: str) -> bool:
         with open(tmp_path, "wb") as f:
             shutil_copy_file_in_chunks(upload_file.file, f)
         return True
-    except (AttributeError, OSError, ValueError, RuntimeError):
+    except (AttributeError, OSError, ValueError, RuntimeError) as exc:
+        if temp_space.is_full(exc):
+            _remove_path_if_exists(tmp_path)
+            raise temp_space.refusal() from exc
         return False
 
 
@@ -295,15 +301,30 @@ async def resolve_and_materialize_upload(local_path, audio_file, file, form_data
 
     uploaded_file = await _materialize_if_needed(uploaded_file, local_path=resolved_local_path)
     if uploaded_file:
+        _drop_raw_flags_for_media(uploaded_file)
         _record_audio_source_mode(f"Audio source: UPLOADED AUDIO -> materialized to {uploaded_file}")
 
     return resolved_local_path, uploaded_file
 
 
+#: How WAV, AVI, Matroska and WebM, Ogg, FLAC, MP3 with a tag, and MP4 begin. An MP3 without a tag isn't here: raw sound can begin like one.
+_MEDIA_START = re.compile(rb"RIFF.{4}(?:WAVE|AVI )|\x1a\x45\xdf\xa3|OggS|fLaC|ID3[\x02-\x04]|.{4}ftyp", re.DOTALL)
+
+
+def _drop_raw_flags_for_media(upload_path: str) -> None:
+    """Forget ``encode=false`` when the upload is a media file: read as raw sound it is noise, and nobody gets an error."""
+    if not utils.THREAD_CONTEXT.input_flags:
+        return
+    with contextlib.suppress(OSError), open(upload_path, "rb") as upload:
+        if _MEDIA_START.match(upload.read(12)):
+            utils.THREAD_CONTEXT.input_flags = None
+            logger.info("[Prep] The upload is a media file, not raw sound as the request says. Reading it as a media file.")
+
+
 def _is_raw_pcm_requested(request, form_data) -> bool:
     for key in ("raw_pcm", "is_pcm"):
         val = request.query_params.get(key) or form_data.get(key)
-        if val and str(val).strip().lower() in ("true", "1", "yes"):
+        if config_paths.switch_word(val):
             return True
     return False
 
@@ -313,7 +334,7 @@ def _setup_input_flags(request, form_data):
     if encode_val in (None, ""):
         encode_val = form_data.get("encode")
     raw_pcm = _is_raw_pcm_requested(request, form_data)
-    if str(encode_val).lower() == "false" or raw_pcm:
+    if config_paths.switch_word(encode_val) is False or raw_pcm:
         utils.THREAD_CONTEXT.input_flags = ["-f", "s16le", "-ar", "16000", "-ac", "1"]
     else:
         utils.THREAD_CONTEXT.input_flags = None
@@ -403,20 +424,29 @@ def cleanup_files(*args):
 def handle_error(err, context="ASR"):
     """Centralized error handling for routes: ``(message, status)`` for the JSON error body.
 
-    A :class:`ClientError` is the caller's mistake: 400 with its own message, which says what to fix.
+    A :class:`ClientError` is the caller's mistake: its own status, 400 as a rule, and its message, which says what to fix.
     Anything else, a library's ``ValueError`` included, is 404 (``FileNotFoundError``) or 500 with a
     generic message and an error id,
     logged under that id (:func:`generic_error`: a 500 at ERROR with its traceback, a 404 at
     WARNING with the traceback at DEBUG). Exception text can name
     internal paths, so it never goes into a 404 or 500 body (CodeQL py/stack-trace-exposure).
     """
+    err = temp_space.named(err)
     if isinstance(err, ClientError):
         logger.warning("[%s] Invalid parameter: %s", context, err)
-        return readable(str(err)), 400
+        return readable(str(err)), err.status_code
     if isinstance(err, utils_helpers.SourceReadError):
         logger.warning("[%s] %s", context, err)
         return err.ANSWER
     return generic_error(err, context, 404 if isinstance(err, FileNotFoundError) else 500)
+
+
+def error_response(err, context="ASR") -> JSONResponse:
+    """:func:`handle_error` as the route's answer. A :class:`ClientError` with a ``reason`` has it next to the message."""
+    err = temp_space.named(err)
+    msg, code = handle_error(err, context)
+    reason = {"reason": err.reason} if isinstance(err, ClientError) and err.reason else {}
+    return JSONResponse(content={"error": msg} | reason, status_code=code)
 
 
 #: The body's message for a status that gets no exception text.
@@ -517,12 +547,12 @@ def extract_local_path(local_path: str | None, form_data: dict, request: Request
 
 
 #: Linux ends a path here. A longer text would go into the job's name, its error, its log and the history.
-_LONGEST_PATH = 4096
+LONGEST_PATH = 4096
 
 
 def _possible_path(path: str) -> str:
-    if len(path) > _LONGEST_PATH:
-        raise ClientError(f"The path is longer than {_LONGEST_PATH} characters.")
+    if len(path) > LONGEST_PATH:
+        raise ClientError(f"The path is longer than {LONGEST_PATH} characters.")
     if "\0" in path or not _has_bytes(path):
         raise ClientError("The path has a character that no file name can have.")
     return path

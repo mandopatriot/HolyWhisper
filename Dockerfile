@@ -196,7 +196,12 @@ RUN --mount=type=cache,target=/root/.cache \
   # pip's openvino wheel (~183MB) is shadowed: the OpenVINO base puts its own copy first on
   # PYTHONPATH. Dropped only there; verify_openvino_versions.py then checks the base's release
   # against the one openvino-tokenizers pins.
-  if [ -d /opt/intel/openvino/python/openvino ]; then python3 -m pip uninstall -y openvino; fi && \
+  # The cpu image keeps the wheel, INTEL-WHISPER runs on a CPU too. Its GPU and NPU plugins (~61MB)
+  # go: they need Intel's drivers, which only the OpenVINO base has.
+  if [ -d /opt/intel/openvino/python/openvino ]; then python3 -m pip uninstall -y openvino; \
+  else rm -f /opt/venv/lib/python3*/site-packages/openvino/libs/libopenvino_intel_gpu_plugin.so \
+    /opt/venv/lib/python3*/site-packages/openvino/libs/libopenvino_intel_npu_plugin.so \
+    /opt/venv/lib/python3*/site-packages/openvino/libs/cache.json; fi && \
   # Swap the CUDA-bundling torch for the CPU build, in this same layer.
   # Versions come from the installed distributions, not from parsing pyproject.toml. That
   # grep returned the raw declaration, so it only ever worked because these two happen to
@@ -230,6 +235,9 @@ RUN --mount=type=cache,target=/root/.cache \
   python3 -m pip install --no-cache-dir "onnxruntime~=1.27.0" --target /out/cpu --no-dependencies && \
   python3 -m pip install --no-cache-dir "onnxruntime-gpu~=1.29.0" --target /out/nvidia --no-dependencies && \
   python3 -m pip install --no-cache-dir "onnxruntime-openvino~=1.24.0" --target /out/intel --no-dependencies && \
+  # onnxruntime-openvino holds OpenVINO's libraries three times (~66MB too much). The intel image gets them
+  # once, the NVIDIA images take /out/intel as it is for now.
+  cp -a /out/intel /out/intel-once && /usr/local/build/drop_library_copies.sh /out/intel-once/onnxruntime/capi && \
   { find /out -type d -name __pycache__ -prune -exec rm -rf {} + 2>/dev/null || true; }
 # The `|| true` is braced around the find alone. Unbraced it applied to the whole && chain,
 # because `||` binds looser than `&&`: a failed onnxruntime install then produced a
@@ -271,7 +279,9 @@ COPY --from=ort-builder /out/cpu /app/libs/cpu
 USER root
 RUN /usr/local/build/strip_build_artifacts.sh && /usr/local/build/verify_mdx_without_diffq.sh \
   && /usr/local/build/verify_no_openvino_telemetry.sh \
-  && python3 -B /usr/local/build/verify_package_files.py --removed nvidia --removed triton
+  && python3 -B /usr/local/build/verify_package_files.py --removed nvidia --removed triton \
+    --gone openvino/libs/libopenvino_intel_gpu_plugin.so --gone openvino/libs/libopenvino_intel_npu_plugin.so \
+    --gone openvino/libs/cache.json
 ENTRYPOINT ["/usr/local/bin/holywhisper-entrypoint"]
 EXPOSE 9000
 # The commit this image was built from (shown as "build" in / and /status). Last, so a new
@@ -286,11 +296,11 @@ ENV WHISPER_IMAGE_EDITION=intel
 # separation. Each can be set otherwise at run time.
 ENV ASR_ENGINE=INTEL-WHISPER ASR_DEVICE=AUTO INTEL_WORD_TIMESTAMPS=true ENABLE_VOCAL_SEPARATION=true
 COPY --from=ort-builder /out/cpu /app/libs/cpu
-COPY --from=ort-builder /out/intel /app/libs/intel
+COPY --from=ort-builder /out/intel-once /app/libs/intel
 USER root
 RUN /usr/local/build/strip_build_artifacts.sh && /usr/local/build/verify_mdx_without_diffq.sh \
   && /usr/local/build/verify_no_openvino_telemetry.sh \
-  && python3 -B /usr/local/build/verify_package_files.py --removed nvidia --removed triton
+  && python3 -B /usr/local/build/verify_package_files.py --removed nvidia --removed triton --copies onnxruntime/capi
 ENTRYPOINT ["/usr/local/bin/holywhisper-entrypoint"]
 EXPOSE 9000
 # The commit this image was built from (shown as "build" in / and /status). Last, so a new

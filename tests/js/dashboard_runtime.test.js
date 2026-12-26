@@ -196,7 +196,6 @@ describe("runtime.js", () => {
       expect(context._hardwareKind({ type: "NPU" })).toBe("npu");
       expect(context._hardwareKind({ type: "CPU" })).toBe("cpu");
       expect(context._hardwareKind({ type: "CUDA" })).toBe("cuda");
-      expect(context._hardwareKind({ type: "AMD" })).toBe("amd");
     });
 
     it("classifies GPU units as cuda or intel-gpu based on name", () => {
@@ -239,7 +238,6 @@ describe("runtime.js", () => {
     it("dispatches visuals per kind via _hardwareKindVisual", () => {
       expect(context._hardwareKindVisual("npu", {}, true, {}, []).icon).toBe("psychology_alt");
       expect(context._hardwareKindVisual("cpu", {}, false, {}, []).icon).toBe("settings_input_component");
-      expect(context._hardwareKindVisual("amd", {}, true, {}, []).icon).toBe("bolt");
       expect(context._hardwareKindVisual("intel-gpu", {}, true, {}, []).icon).toBe("developer_board");
       expect(context._hardwareKindVisual("cuda", { id: "CUDA:0" }, true, {}, []).icon).toBe("rocket_launch");
       expect(context._hardwareKindVisual("other", {}, false, {}, []).icon).toBe("memory");
@@ -378,7 +376,7 @@ describe("runtime.js", () => {
 
     it("fetches status and renders top stats/queue/hardware on success", async () => {
       await context.updateStats();
-      expect(fetchMock).toHaveBeenCalledWith("/status", { headers: expect.any(Object) });
+      expect(fetchMock).toHaveBeenCalledWith("/status", { headers: expect.any(Object), signal: expect.anything() });
       expect(dom.window.document.getElementById("app-version").innerText).toBe("Version 1.3.0");
       expect(evalInContext(context, "lastStatusData")).toBeTruthy();
     });
@@ -552,7 +550,7 @@ describe("runtime.js", () => {
     it("refreshes once while paused when forced (a task section was opened)", async () => {
       evalInContext(context, "refreshEnabled = false");
       await context.updateStats({ force: true });
-      expect(fetchMock).toHaveBeenCalledWith("/status", { headers: expect.any(Object) });
+      expect(fetchMock).toHaveBeenCalledWith("/status", { headers: expect.any(Object), signal: expect.anything() });
     });
 
     it("keeps an open task's last detail when the next detail fetch fails", async () => {
@@ -592,6 +590,73 @@ describe("runtime.js", () => {
     it("swallows unexpected errors without throwing", async () => {
       fetchMock.mockRejectedValueOnce(new Error("network down"));
       await expect(context.updateStats()).resolves.toBeUndefined();
+    });
+  });
+
+  describe("refreshOnTimer", () => {
+    const drawn = () => dom.window.document.getElementById("app-version").innerText;
+    const settle = () => new Promise((resolve) => { setTimeout(resolve, 0); });
+    let answers;
+
+    beforeEach(() => {
+      answers = [];
+      fetchMock.mockImplementation((url) => new Promise((resolve) => {
+        if (url === "/history") {
+          resolve({ ok: true, json: async () => [] });
+        } else {
+          answers.push((version) => resolve({ ok: true, json: async () => buildStatusData({ version }) }));
+        }
+      }));
+    });
+
+    it("waits for a refresh that takes longer than the interval, and goes on after it", async () => {
+      context.refreshOnTimer();
+      context.refreshOnTimer();
+      context.refreshOnTimer();
+      expect(answers).toHaveLength(1);
+      answers[0]("1.1");
+      await settle();
+      expect(drawn()).toBe("Version 1.1");
+      context.refreshOnTimer();
+      expect(answers).toHaveLength(2);
+    });
+
+    it("goes on after a failed refresh and doesn't wait for a lost one for ever", async () => {
+      fetchMock.mockRejectedValueOnce(new Error("down"));
+      context.refreshOnTimer();
+      await settle();
+      context.refreshOnTimer();
+      expect(answers).toHaveLength(1);
+      context.Date = { now: () => Date.now() + 301000 };
+      context.refreshOnTimer();
+      expect(answers).toHaveLength(2);
+    });
+
+    it("asks again soon after a lost /status, and keeps waiting for a long /history", async () => {
+      const limits = new Map();
+      const answerHistory = () => Promise.resolve({ ok: true, json: () => new Promise(() => {}) });
+      const lost = (url, { signal }) => new Promise((_resolve, reject) => {
+        signal.addEventListener("abort", () => reject(new Error(`${url} aborted`)));
+      });
+      fetchMock.mockImplementation((url, options) => (url === "/history" ? answerHistory() : lost(url, options)));
+      context.setTimeout = (run, wait) => { limits.set(wait, run); return wait; };
+      context.refreshOnTimer();
+      expect([...limits.keys()].sort((a, b) => a - b)).toEqual([5000, 30000]);
+      limits.get(30000)();
+      await settle();
+      fetchMock.mockClear();
+      context.refreshOnTimer();
+      expect(fetchMock).toHaveBeenCalledWith("/status", expect.anything());
+    });
+
+    it("doesn't draw what was asked for before a purge", async () => {
+      context.refreshOnTimer();
+      context.dropRunningRefresh();
+      answers[0]("old");
+      await settle();
+      expect(drawn()).not.toBe("Version old");
+      context.refreshOnTimer();
+      expect(answers).toHaveLength(2);
     });
   });
 });

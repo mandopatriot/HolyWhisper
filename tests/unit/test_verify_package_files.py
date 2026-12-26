@@ -162,3 +162,48 @@ def test_poetry_installs_one_after_the_other():
     """With two workers, two versions of a package write the same file at once."""
     text = (ROOT / "Dockerfile").read_text(encoding="utf-8")
     assert text.count("poetry install ") == text.count("POETRY_INSTALLER_MAX_WORKERS=1 ") == 2
+
+
+def test_a_file_dropped_on_purpose(tmp_path, capsys):
+    """--gone names one file. It must be missing, and a package must bring it."""
+    plugin = "openvino/libs/libopenvino_intel_gpu_plugin.so"
+    _package(tmp_path, "openvino-2026.5.1", {plugin: b"gpu", "openvino/libs/libopenvino.so": b"main"})
+    _write(tmp_path, "openvino/libs/libopenvino.so", b"main")
+    assert verify.main([str(tmp_path)]) == 1
+    assert f"{plugin}: missing" in capsys.readouterr().err
+    assert verify.main(["--gone", plugin, str(tmp_path)]) == 0
+    assert "1 files checked, 0 of them brought in two versions, 1 removed on purpose, 0 wrong" in capsys.readouterr().out
+    assert verify.main(["--gone", plugin, "--gone", "openvino/libs/typo.so", str(tmp_path)]) == 1
+    assert "openvino/libs/typo.so: named here, but no package file is missing there" in capsys.readouterr().err
+    _write(tmp_path, plugin, b"gpu")
+    assert verify.main(["--gone", plugin, str(tmp_path)]) == 1
+    assert f"{plugin}: still there, though it should be dropped" in capsys.readouterr().err
+
+
+def test_a_dropped_copy_needs_the_same_contents_beside_it(tmp_path, capsys):
+    """--copies allows a missing file only while another in its folder holds what it held."""
+    folder = "onnxruntime/capi"
+    files = {f"{folder}/libopenvino.so": b"main", f"{folder}/libopenvino.so.2541": b"main", f"{folder}/other.so": b"other"}
+    _package(tmp_path, "onnxruntime_openvino-1.24.0", files)
+    _write(tmp_path, f"{folder}/libopenvino.so.2541", b"main")
+    _write(tmp_path, f"{folder}/other.so", b"other")
+    assert verify.main([str(tmp_path)]) == 1
+    capsys.readouterr()
+    assert verify.main(["--copies", folder, str(tmp_path)]) == 0
+    assert "1 removed on purpose, 0 wrong" in capsys.readouterr().out
+    (tmp_path / folder / "other.so").unlink()
+    assert verify.main(["--copies", folder, str(tmp_path)]) == 1
+    assert f"{folder}/other.so: missing" in capsys.readouterr().err
+    (tmp_path / folder / "libopenvino.so.2541").unlink()
+    assert verify.main(["--copies", folder, str(tmp_path)]) == 1
+    assert f"{folder}/libopenvino.so.2541: missing" in capsys.readouterr().err
+
+
+def test_torch_programs(tmp_path, capsys):
+    """strip_build_artifacts.sh removes torch's programs but one, and that one may not be missing."""
+    _package(tmp_path, "torch-2.13.0", {"torch/bin/protoc": b"p", "torch/bin/torch_shm_manager": b"shm", "torch/version.py": b"v"})
+    _write(tmp_path, "torch/version.py", b"v")
+    assert verify.main([str(tmp_path)]) == 1
+    errors = capsys.readouterr().err
+    assert "torch/bin/torch_shm_manager: missing" in errors
+    assert "protoc" not in errors

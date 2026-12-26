@@ -5,7 +5,7 @@ function normalizeTaskFilterType(type) {
 }
 
 function isAsrLikeCategory(category) {
-    return category === 'asr' || category === 'v1';
+    return category === 'asr';
 }
 
 function matchesCategoryFilter(item, rawFilter) {
@@ -13,16 +13,14 @@ function matchesCategoryFilter(item, rawFilter) {
     const category = getTaskFilterCategory(item);
     if (selected === 'asr') return category === 'asr';
     if (selected === 'detectlang') return category === 'detectlang';
-    if (selected === 'v1') return category === 'v1';
     return true;
 }
 
 function getTaskFilterCategory(task) {
+    // The type only: a film goes through the stage "Vocal Separation" too.
     const typeLower = _taskFieldLower(task, 'type');
-    const stageLower = _taskFieldLower(task, 'stage');
 
-    if (_isV1TaskType(typeLower)) return 'v1';
-    if (_isDetectLanguageTaskType(typeLower, stageLower)) return 'detectlang';
+    if (_isDetectLanguageTaskType(typeLower)) return 'detectlang';
     if (_isAsrTaskType(typeLower)) return 'asr';
     return 'other';
 }
@@ -39,11 +37,7 @@ function _containsAnyKeyword(text, keywords) {
     return keywords.some((keyword) => text.includes(keyword));
 }
 
-function _isV1TaskType(typeLower) {
-    return _containsAnyKeyword(typeLower, ['/v1/audio/', 'v1/audio']);
-}
-
-function _isDetectLanguageTaskType(typeLower, stageLower) {
+function _isDetectLanguageTaskType(typeLower) {
     const detectTypeKeywords = [
         '/detect-language',
         '/detectlang',
@@ -53,14 +47,10 @@ function _isDetectLanguageTaskType(typeLower, stageLower) {
         'isolation',
         'uvr'
     ];
-    const detectStageKeywords = ['vocal', 'separation', 'uvr'];
-    return _containsAnyKeyword(typeLower, detectTypeKeywords) || _containsAnyKeyword(stageLower, detectStageKeywords);
+    return _containsAnyKeyword(typeLower, detectTypeKeywords);
 }
 
 function _isAsrTaskType(typeLower) {
-    if (_isV1TaskType(typeLower)) {
-        return false;
-    }
     return _containsAnyKeyword(typeLower, ['/asr', 'asr', 'transcription', 'trans']);
 }
 
@@ -112,6 +102,7 @@ function toggleRefresh() {
 
 function renderHistory() {
     const hList = document.getElementById('history-list');
+    globalThis.historyCardTasks?.clear();
     if (!fullTaskHistory || fullTaskHistory.length === 0) {
         hList.innerHTML = `<div class="empty-state"><span class="material-icons-sharp empty-icon">history</span><div><strong>No history yet</strong></div></div>`;
         return;
@@ -299,11 +290,24 @@ function _historyEndedEarly(status) {
     return ['failed', 'cancelled'].includes(normalizeStatus(status));
 }
 
+// Nor does it for a language detection, which only reads samples.
 function _historySpeedTag(h) {
-    if (_historyEndedEarly(h.status)) {
+    if (_historyEndedEarly(h.status) || _taskFieldLower(h, 'type').includes('language detection')) {
         return '';
     }
     return `<span class="meta-tag" title="Transcription Speed"><span class="material-icons-sharp" style="font-size:12px">speed</span>Speed: ${_historySpeedText(h)}</span>`;
+}
+
+// The isolation didn't run on its card: it ran on the processor, which takes far longer, or not at all.
+function isolationTag(task) {
+    if (task.isolation === 'cpu') {
+        return _isolationTagMarkup('Isolated on the CPU', task.isolation_cpu_reason);
+    }
+    return task.isolation === 'skipped' ? _isolationTagMarkup('Not isolated', task.isolation_skip_reason) : '';
+}
+
+function _isolationTagMarkup(what, why) {
+    return `<span class="meta-tag" title="Vocal Isolation" style="color:var(--md-sys-color-warning);"><span class="material-icons-sharp" style="font-size:12px">warning</span>${what}: ${escapeHtml(why || 'see the log')}</span>`;
 }
 
 function _historySpeedText(h) {
@@ -335,7 +339,7 @@ function _historyStatusMeta(status) {
 
 function _historyLanguageBadge(result) {
     const code = result.language || result.detected_language;
-    if (!code) {
+    if (!code || code === 'und') {
         return '';
     }
     return `<span class="badge badge-lang" style="margin-left:auto;">${escapeHtml(code.toUpperCase())}</span>`;
@@ -372,8 +376,7 @@ function _historyHardwareTag(h) {
 const _HISTORY_HARDWARE_ICON_PREFIXES = [
     ['CUDA', 'rocket_launch'],
     ['NPU', 'psychology_alt'],
-    ['GPU', 'developer_board'],
-    ['AMD', 'bolt']
+    ['GPU', 'developer_board']
 ];
 
 function _historyHardwareIconForType(unitType) {
@@ -398,7 +401,7 @@ function _historyResultSection(id, result, finalSrt, isAsrLike) {
         return '';
     }
     const contentHtml = _historyResultContent(result, finalSrt, isAsrLike);
-    const downloadButton = _historyResultDownloadButton(id, finalSrt);
+    const downloadButton = _historyResultDownloadButton(id, result.text);
     const openAttr = expandedElements.has(`${id}_trans`) ? 'open' : '';
     return `
             <div style="margin-top:12px; width:100%;">
@@ -416,8 +419,8 @@ function _historyResultSection(id, result, finalSrt, isAsrLike) {
             </div>`;
 }
 
-function _historyResultDownloadButton(id, finalSrt) {
-    if (!finalSrt) {
+function _historyResultDownloadButton(id, text) {
+    if (!text) {
         return '';
     }
     return `
@@ -478,6 +481,7 @@ function _renderHistoryCardHtml(card) {
                         <span class="meta-tag" title="Queue Time"><span class="material-icons-sharp" style="font-size:12px">hourglass_empty</span>Queue: ${formatDur(card.queueDuration)}</span>
                         ${card.speedTag}
                         ${card.hwTag}
+                        ${isolationTag(card.h)}
                         <span class="meta-tag" title="Processed Segments"><span class="material-icons-sharp" style="font-size:12px">segment</span>Segments: ${card.segmentsCount}</span>
                     </div>
                 </div>
