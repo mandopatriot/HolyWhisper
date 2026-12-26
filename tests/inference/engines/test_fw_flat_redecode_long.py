@@ -50,7 +50,7 @@ def _run(count, start=2.0, step=20.0):
 
 
 #: A line, ten lowercase segments with pauses of 10 s between them, a line; and the clips they should be decoded again in.
-LONG = [Segment(0.0, 2.0, "We met in Prague."), *_run(10), Segment(210.0, 211.0, "Why?")]
+LONG = [Segment(0.0, 2.0, "We met in town."), *_run(10), Segment(210.0, 211.0, "Why?")]
 PIECES = [(2.0, 72.0), (82.0, 152.0), (162.0, 192.0)]
 
 

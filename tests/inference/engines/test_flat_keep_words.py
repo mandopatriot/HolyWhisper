@@ -23,10 +23,10 @@ from modules.inference.engines import (
 )
 from modules.inference.engines.faster_whisper_engine import FasterWhisperEngine
 
-FLAT = ["only dead men keep secrets", "you taught me that son", "fury why have you called"]
+FLAT = ["every old boat needs paint", "you lent me that cup", "marta why have you stopped"]
 #: A second decode that lost the last line: 10 of 15 words are too few to replace the lines.
-REFUSED = ["Only dead men keep secrets.", "You taught me that, son."]
-DRESSED = ["Only dead men keep secrets.", "You taught me that, son.", "Fury why have you called"]
+REFUSED = ["Every old boat needs paint.", "You lent me that, cup."]
+DRESSED = ["Every old boat needs paint.", "You lent me that, cup.", "Marta why have you stopped"]
 ENGLISH = SimpleNamespace(language="en", language_probability=0.99)
 
 
@@ -242,9 +242,9 @@ def test_the_good_line_before_the_stretch_keeps_its_words_and_its_times(monkeypa
     lines = _dressed_by_faster_whisper() if engine == "FASTER-WHISPER" else _dressed_by_intel(monkeypatch)
     assert _words(lines[0]).strip() == lines[0][2].strip() == SENATOR
     assert [line[2].strip() for line in lines[1:]] == [
-        "Only dead men keep secrets.",
-        "You taught me that, son.",
-        "Fury why have you called",
+        "Every old boat needs paint.",
+        "You lent me that, cup.",
+        "Marta why have you stopped",
     ]
     assert [_words(line).strip() for line in lines] == [line[2].strip() for line in lines]
     assert _laid_out(lines[:1]) == _laid_out(before[:1])
@@ -252,9 +252,9 @@ def test_the_good_line_before_the_stretch_keeps_its_words_and_its_times(monkeypa
 
 def test_on_intel_a_word_timed_outside_its_line_goes_with_its_line(monkeypatch):
     """The decoder's word times and its lines' times disagree at the edges: here the last word of the stretch starts after its line's
-    end. The line said "Called." and the word "called", and with that the whole line lost its word times."""
+    end. The line said "Stopped." and the word "stopped", and with that the whole line lost its word times."""
     last = sum(len(line) for line in _spoken()) - 1
-    monkeypatch.setattr(sys.modules[__name__], "HEARD", f"{SENATOR} {' '.join(REFUSED)} Fury, why have you called?")
+    monkeypatch.setattr(sys.modules[__name__], "HEARD", f"{SENATOR} {' '.join(REFUSED)} Marta, why have you stopped?")
     lines = _dressed_by_intel(monkeypatch, {last: 18.05})
     assert [_words(line).strip() for line in lines] == [line[2].strip() for line in lines]
-    assert lines[-1][2].strip() == "Fury, why have you called?" and lines[-1][3][-1].start == 18.05
+    assert lines[-1][2].strip() == "Marta, why have you stopped?" and lines[-1][3][-1].start == 18.05

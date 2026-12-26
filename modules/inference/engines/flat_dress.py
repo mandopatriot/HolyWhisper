@@ -1,7 +1,7 @@
 """Put a second decode's capitals and punctuation on the words of the first one.
 
 A lowercase stream decoded again comes back with capitals and punctuation, but the second decode can mishear or drop a word that
-the first one had right ("garden" came back as "Gordon"). Here every word of the first decode stays, and so does its time. A word
+the first one had right ("pantry" came back as "Henry"). Here every word of the first decode stays, and so does its time. A word
 only takes the look it has in the second decode, where both have it in the same order. A word they don't share stays as it was.
 """
 

@@ -8,10 +8,10 @@ from modules.inference.engines import flat_dress
 @pytest.mark.parametrize(
     ("old", "new", "dressed"),
     [
-        (["only dead men", "keep secrets"], "Only dead men? Keep secrets!", ["Only dead men?", "Keep secrets!"]),
-        (["garden", "and them", "bring it over"], "Gordon. And them? Bring it over.", ["garden.", "And them?", "Bring it over."]),
+        (["every old boat", "needs paint"], "Every old boat? Needs paint!", ["Every old boat?", "Needs paint!"]),
+        (["pantry", "and them", "bring it over"], "Henry. And them? Bring it over.", ["pantry.", "And them?", "Bring it over."]),
         (["the painted shed", "later"], "The shed.", ["The painted shed.", "Later"]),
-        (["who was it", "grandma"], "Who was it, um, Grandma?", ["Who was it,", "Grandma?"]),
+        (["who was it", "neighbour"], "Who was it, um, Neighbour?", ["Who was it,", "Neighbour?"]),
         (["yes", "sir"], "Yes. Well, sir.", ["Yes.", "Sir."]),
         (["wait", "what"], "Wait... what?", ["Wait...", "what?"]),
         (["uh-oh its late"], "Uh, oh! It's late.", ["Uh-oh! It's late."]),
@@ -27,9 +27,9 @@ def test_words_stay_and_take_the_new_look(old, new, dressed):
 
 def test_no_word_comes_or_goes_and_spaces_stay():
     """Word pieces with their leading space: the same letters come out, in the same pieces."""
-    old = [" only", " dead", " men", " keep", " secrets"]
-    out = flat_dress.dress(old, "Only dead man, keep a secret.")
-    assert out == [" Only", " dead", " men,", " keep", " secrets"]
+    old = [" every", " old", " boat", " needs", " paint"]
+    out = flat_dress.dress(old, "Every old boot, needs a pint.")
+    assert out == [" Every", " old", " boat,", " needs", " paint"]
 
 
 def test_marks_that_are_there_stay():
