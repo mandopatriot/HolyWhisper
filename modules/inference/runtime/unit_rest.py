@@ -7,9 +7,10 @@ pool, as if a job had it: the line, the idle check and a language detection's re
 import functools
 import logging
 import threading
+import time
 from collections.abc import Collection
 
-from modules.core import config
+from modules.core import config, utils
 from modules.inference.scheduler import unit_choice
 from modules.monitoring import prometheus
 
@@ -23,18 +24,37 @@ class EngineNotLoadedError(RuntimeError):
     """The unit's engine didn't load. The text is what the client gets."""
 
 
+def passed_over(state) -> set[str]:
+    """The units that didn't load for this job in the last REST_SEC. Another job can bring them back sooner, but this job takes one it
+    hasn't tried: with three broken units and several jobs, one job loaded up to 19 times before its client got the error.
+
+    When all it hasn't tried rest, they come back now. No job works on one of them, so there's nothing else to wait for.
+    """
+    tried = getattr(utils.THREAD_CONTEXT, "units_tried", None) or {}
+    recent = {unit_id for unit_id, at in tried.items() if time.monotonic() - at < REST_SEC}
+    _end_if_all_others_rest(state, recent)
+    return recent
+
+
+def _end_if_all_others_rest(state, tried: set[str]) -> None:
+    with state.cond:
+        unit_ids = {unit["id"] for unit in config.HARDWARE_UNITS} - tried
+        if tried and unit_ids <= set(state.resting_units):
+            _end_some(state, unit_ids)
+
+
 def begin(state, unit: dict, tried: Collection[str]) -> bool:
-    """Keep ``unit``, which the calling job holds, out of the pool. False if no other unit can take the jobs.
+    """Keep ``unit``, which the calling job holds, out of the pool. False if the job has ``tried`` all others: then it ends.
 
     When all others rest, they come back too: with none that works, the next job tries them all. One of them that this job
-    hasn't ``tried`` may work again by now, so then ``unit`` rests all the same, and the job goes on to that one.
+    hasn't tried may work again by now, so then ``unit`` rests all the same, and the job goes on to that one.
     """
     with state.cond:
         others = {other["id"] for other in config.HARDWARE_UNITS} - {unit["id"]}
         if others <= set(state.resting_units):
             end_all(state)
-            if others <= set(tried):
-                return False
+        if others <= set(tried):  # also when another job has one of them right now, or this job would go round again
+            return False
         prometheus.unit_freed(unit["id"])  # no job has it
         timer = threading.Timer(REST_SEC, functools.partial(_end, state, unit))
         timer.daemon = True
@@ -50,9 +70,14 @@ def begin(state, unit: dict, tried: Collection[str]) -> bool:
 def end_all(state) -> None:
     """Every unit that rests goes back to the pool."""
     with state.cond:
-        for unit, timer in list(state.resting_units.values()):
-            timer.cancel()
-            _end(state, unit)
+        _end_some(state, set(state.resting_units))
+
+
+def _end_some(state, unit_ids: set[str]) -> None:
+    for unit_id in unit_ids:
+        unit, timer = state.resting_units[unit_id]
+        timer.cancel()
+        _end(state, unit)
 
 
 def _end(state, unit: dict) -> None:

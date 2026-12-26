@@ -121,15 +121,6 @@ def _borrow_any_preemptible_unit():
     return None
 
 
-def _try_take_idle_unit():
-    """Try to take an idle unit using a non-blocking semaphore acquire."""
-    try:
-        idle_count = scheduler.STATE.hw_pool.qsize()
-    except AttributeError:
-        idle_count = 0
-    return _try_acquire_unit_now() if idle_count > 0 else None
-
-
 def _priority_acquire_unit():
     """Attempt to acquire a unit for a priority task.
 
@@ -146,9 +137,9 @@ def _priority_acquire_unit():
             borrowed = True
         else:
             # If the targeted unit is not yet preemptible, fall back to any idle hardware.
-            unit = _try_take_idle_unit()
+            unit = _try_acquire_unit_now()
     else:
-        unit = _try_take_idle_unit()
+        unit = _try_acquire_unit_now()
         if not unit:
             # Otherwise, try to borrow a preemptible/targeted unit
             unit = _try_borrow_preemptible_unit()
@@ -169,11 +160,11 @@ def _mark_task_queued_once(queued_added, stage="Waiting for Hardware"):
 
 def _try_acquire_unit_now():
     """Try immediate semaphore+queue acquisition, returning unit or None."""
-
+    passed_over = unit_rest.passed_over(scheduler.STATE)
     if not scheduler.STATE.model_lock.acquire(blocking=False):
         return None
     try:
-        return unit_choice.take_idle_unit(scheduler.STATE.hw_pool)
+        return unit_choice.take_idle_unit(scheduler.STATE.hw_pool, passed_over)
     except queue.Empty:
         scheduler.STATE.model_lock.release()
         return None
@@ -276,10 +267,10 @@ def model_lock_ctx(priority=None):
 
 def _take_loaded_unit(is_priority) -> tuple[dict, bool, Any]:
     """A unit with its engine loaded, and whether it's borrowed. From one that can't load it the job goes on to another."""
-    tried = set()
+    tried = utils.THREAD_CONTEXT.units_tried = {}  # unit id -> when
     while True:
         unit, borrowed = _acquire_unit_for_task(is_priority)
-        tried.add(unit["id"])
+        tried[unit["id"]] = time.monotonic()
         with _given_back_on_error(unit, borrowed):
             model = _load_or_let_rest(unit, borrowed, is_priority, tried)
             if model is not None:
@@ -287,7 +278,7 @@ def _take_loaded_unit(is_priority) -> tuple[dict, bool, Any]:
         _go_on_without_it()  # out here, as the unit is no longer this job's to give back when its client leaves in there
 
 
-def _load_or_let_rest(unit: dict, borrowed: bool, is_priority, tried: set) -> Any:
+def _load_or_let_rest(unit: dict, borrowed: bool, is_priority, tried: dict) -> Any:
     """The unit's engine, or None when it didn't load and the unit rests now."""
     if is_priority:
         _handle_priority_unit_setup(unit)

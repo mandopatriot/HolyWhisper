@@ -1,6 +1,7 @@
 """Two units, and one of them can't load its engine: a card without free memory, or one whose driver is gone."""
 
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 
@@ -166,6 +167,45 @@ def test_with_no_unit_that_works_each_job_tries_them_all(server, caplog):
     server.broken.remove("cuda:0")
     assert server.send().status_code == 200
     assert server.ran == ["cuda:0"]
+
+
+@pytest.mark.parametrize("priority", [False, True])
+def test_with_three_broken_units_each_job_loads_once_on_each(server, monkeypatch, priority):
+    """While other jobs brought units back, a job went round and round: up to 19 loads before its client got the error.
+    None waits for a rest to end either, which is 5 minutes."""
+    began = time.monotonic()
+    monkeypatch.setattr("modules.core.config.HARDWARE_UNITS", [_CARD, _INTEL, {"type": "GPU", "id": "GPU.1", "name": "Intel card"}])
+    monkeypatch.setattr(scheduler, "STATE", scheduler.SchedulerState())
+    scheduler.STATE.engine_initialized = True
+    loads = {}
+
+    def _broken(_engine, _model, unit):
+        loads.setdefault(threading.get_ident(), []).append(unit["id"])
+        time.sleep(0.01 * len(unit["id"]))  # the units take different times to fail
+        raise RuntimeError("CUDA failed with error out of memory")
+
+    def _job(_number):
+        utils.THREAD_CONTEXT.reset()
+        utils.THREAD_CONTEXT.is_priority = priority
+        with pytest.raises(unit_rest.EngineNotLoadedError), scheduler.early_task_registration(filename="film.mkv"):
+            with concurrency.model_lock_ctx(priority=priority):
+                pass
+        return loads.pop(threading.get_ident())
+
+    monkeypatch.setattr(model_manager, "_build_engine", _broken)
+    with ThreadPoolExecutor(6) as pool:
+        each = list(pool.map(_job, range(12)))
+    assert [sorted(units) for units in each] == [["GPU", "GPU.1", "cuda:0"]] * 12
+    assert time.monotonic() - began < 60
+
+
+def test_a_job_goes_back_to_a_unit_once_its_rest_is_over(server, monkeypatch):
+    """The other unit works on a long film. The card is tried again after its rest and not only when the film is done."""
+    monkeypatch.setattr(unit_rest, "REST_SEC", 0.2)
+    utils.THREAD_CONTEXT.units_tried = {"cuda:0": time.monotonic()}
+    assert unit_rest.passed_over(scheduler.STATE) == {"cuda:0"}
+    time.sleep(0.25)
+    assert unit_rest.passed_over(scheduler.STATE) == set()
 
 
 def test_a_language_detection_pauses_the_film_on_the_other_unit(server, monkeypatch):
