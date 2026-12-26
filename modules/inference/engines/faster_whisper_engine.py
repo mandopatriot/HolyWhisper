@@ -274,7 +274,8 @@ class FasterWhisperEngine(BaseASREngine):
         uses_vad = bool(params["vad_filter"]) and "clip_timestamps" not in params
         with extra_speech.faster_whisper_vad(extra if uses_vad else []):
             result = self.model.transcribe(audio_path, language=language, task=task, **params)
-        result = fw_flat_redecode.wrap(self.model, audio_path, result, {**params, "language": language, "task": task})
+        asked, device = {**params, "language": language, "task": task}, getattr(self, "device", "")
+        result = fw_flat_redecode.wrap(self.model, audio_path, result, asked, device)
         return fw_word_lead.corrected(result, self.word_lead) if params["word_timestamps"] else result
 
     def detect_language(self, audio: Any):

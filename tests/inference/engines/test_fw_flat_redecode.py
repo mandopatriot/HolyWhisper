@@ -114,11 +114,10 @@ TIMED = [
         ([s.text for s in GOOD], "no word times"),
     ],
 )
-def test_with_keep_words_a_refused_redecode_gives_its_capitals(monkeypatch, caplog, new, reason):
+def test_with_keep_words_a_refused_redecode_gives_its_capitals(caplog, new, reason):
     """The words and times of the first decode stay, misheard and added words don't come in, and the log says why."""
-    monkeypatch.setattr(config_intel, "FLAT_REDECODE_KEEP_WORDS", True)
     with caplog.at_level("INFO"):
-        out = list(fw.repaired(iter(TIMED), _redecoder([Segment(0.0, 11.0, text) for text in new], [])))
+        out = list(fw.repaired(iter(TIMED), _redecoder([Segment(0.0, 11.0, text) for text in new], []), keep_words=True))
     assert [re.findall("[a-z]+", s.text.lower()) for s in out] == [re.findall("[a-z]+", s.text.lower()) for s in TIMED]
     assert [(s.start, s.end) for s in out] == [(s.start, s.end) for s in TIMED]
     assert out[1].text == " Only dead men keep secrets." and out[3].text.endswith("why have you called?")
@@ -139,21 +138,14 @@ def test_with_keep_words_a_refused_redecode_gives_its_capitals(monkeypatch, capl
     ],
     ids=["still-lowercase", "other-words", "a-loop", "the-style-text", "nothing"],
 )
-def test_with_keep_words_a_useless_redecode_still_changes_nothing(monkeypatch, new):
+def test_with_keep_words_a_useless_redecode_still_changes_nothing(new):
     """Without capitals, with other words, a loop or the style text, there's nothing to take from it."""
-    monkeypatch.setattr(config_intel, "FLAT_REDECODE_KEEP_WORDS", True)
-    assert list(fw.repaired(iter(TIMED), _redecoder([Segment(0.0, 11.0, text) for text in new], []))) == TIMED
+    assert list(fw.repaired(iter(TIMED), _redecoder([Segment(0.0, 11.0, text) for text in new], []), keep_words=True)) == TIMED
 
 
-def test_with_keep_words_an_accepted_redecode_replaces_the_stream_as_before(monkeypatch):
+def test_with_keep_words_an_accepted_redecode_replaces_the_stream_as_before():
     """The setting only changes what happens to a re-decode that doesn't pass."""
-    monkeypatch.setattr(config_intel, "FLAT_REDECODE_KEEP_WORDS", True)
-    assert [s.text for s in fw.repaired(iter(STREAM), _redecoder(GOOD, []))] == [s.text for s in GOOD] + ["Why?"]
-
-
-def test_keep_words_is_off_by_default():
-    """Nobody gets it without asking."""
-    assert config_intel.FLAT_REDECODE_KEEP_WORDS is False
+    assert [s.text for s in fw.repaired(iter(STREAM), _redecoder(GOOD, []), keep_words=True)] == [s.text for s in GOOD] + ["Why?"]
 
 
 def test_a_failed_redecode_keeps_the_original(caplog):

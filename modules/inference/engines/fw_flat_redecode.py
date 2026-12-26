@@ -8,7 +8,7 @@ when the re-decode passes the same tests as INTEL-WHISPER's (capitals and punctu
 least 80% of the words kept, no line three times, no echo of the style text) and adds no more
 than 20% words. Otherwise the original stays.
 
-With ``FLAT_REDECODE_KEEP_WORDS`` (off by default), a run whose re-decode doesn't pass keeps its
+With ``FLAT_REDECODE_KEEP_WORDS`` (by itself on the processor), a run whose re-decode doesn't pass keeps its
 words and times, and takes the capitals and punctuation of the re-decode where both have the same
 words (flat_dress). A re-decode that is one long segment, or has no word times, doesn't pass then.
 
@@ -68,7 +68,7 @@ def _untimed(new: List[Any], old: List[Any]) -> bool:
 
 def _shape_refusals(new: List[Any], old: List[Any]) -> List[str]:
     """What a re-decode may not lose besides words, with FLAT_REDECODE_KEEP_WORDS: the lines of the original, and its word times."""
-    if not config_intel.FLAT_REDECODE_KEEP_WORDS or not new:
+    if not new:
         return []
     one_line = flat.lost_its_lines(new, old[-1].end - old[0].start, old)
     return ["one segment for the whole stretch"] * one_line + ["no word times"] * _untimed(new, old)
@@ -146,7 +146,7 @@ def _decode_audio(audio_path: str, start: float, duration: float) -> Any:
     return importlib.import_module("modules.inference.pipeline.vad").decode_audio(audio_path, start_offset=start, duration=duration)
 
 
-def _flush(held: List[Any], redecode: Callable[[float, float], List[Any]], clips: tuple = ()) -> List[Any]:
+def _flush(held: List[Any], redecode: Callable[[float, float], List[Any]], clips: tuple, keep_words: bool) -> List[Any]:
     """``held`` as it is, or its re-decode when it holds a stream worth one and the re-decode passes."""
     if not _worth(held, clips):
         return held
@@ -156,16 +156,16 @@ def _flush(held: List[Any], redecode: Callable[[float, float], List[Any]], clips
     except _ERRORS as exc:
         logger.warning("[FW] Kept a lowercase stream at %.1f-%.1f s (the re-decode failed: %s).", start, end, exc)
         return held
-    if failed := _refusals(new, held) + _shape_refusals(new, held):
-        return _refused(held, new, failed)
+    if failed := _refusals(new, held) + (_shape_refusals(new, held) if keep_words else []):
+        return _refused(held, new, failed, keep_words)
     logger.info("[FW] Re-decoded a lowercase stream at %.1f-%.1f s: %d segments -> %d.", start, end, len(held), len(new))
     return new
 
 
-def _refused(held: List[Any], new: List[Any], failed: List[str]) -> List[Any]:
+def _refused(held: List[Any], new: List[Any], failed: List[str], keep_words: bool) -> List[Any]:
     """The stream after its re-decode didn't pass: as it was, or with FLAT_REDECODE_KEEP_WORDS in the look of ``new``."""
     start, end, why = held[0].start, held[-1].end, ", ".join(failed)
-    if config_intel.FLAT_REDECODE_KEEP_WORDS and new and flat.gives_look(new, held):
+    if keep_words and new and flat.gives_look(new, held):
         told = "[FW] Kept the words of a lowercase stream at %.1f-%.1f s, with the re-decode's capitals and punctuation (%s)."
         logger.info(told, start, end, why)
         return _dressed(held, new)
@@ -173,13 +173,17 @@ def _refused(held: List[Any], new: List[Any], failed: List[str]) -> List[Any]:
     return held
 
 
-def repaired(segments: Iterable[Any], redecode: Callable[[float, float], List[Any]], clips: tuple = ()) -> Iterator[Any]:
+def repaired(
+    segments: Iterable[Any], redecode: Callable[[float, float], List[Any]], clips: tuple = (), keep_words: bool = False
+) -> Iterator[Any]:
     """``segments`` with each lowercase stream decoded again where the re-decode is accepted.
+
+    With ``keep_words`` a stream whose re-decode isn't accepted takes its capitals and punctuation.
 
     A run is held only while it could still be decoded again: once it passes MAX_SPAN_SEC it is
     let through as it comes, so a consumer never waits longer than that for a segment.
     """
-    run = _Run(redecode, clips)
+    run = _Run(redecode, clips, keep_words)
     for segment in segments:
         yield from run.take(segment)
     yield from run.finish()
@@ -188,15 +192,15 @@ def repaired(segments: Iterable[Any], redecode: Callable[[float, float], List[An
 class _Run:
     """The segments held while a lowercase stream may be forming."""
 
-    def __init__(self, redecode: Callable[[float, float], List[Any]], clips: tuple) -> None:
-        self.redecode, self.clips = redecode, clips
+    def __init__(self, redecode: Callable[[float, float], List[Any]], clips: tuple, keep_words: bool) -> None:
+        self.redecode, self.clips, self.keep_words = redecode, clips, keep_words
         self.held: List[Any] = []
         self.passing = False
 
     def take(self, segment: Any) -> List[Any]:
         """The segments ready to go out after ``segment`` arrives."""
         if not _is_flat(segment):
-            out = _flush(self.held, self.redecode, self.clips)
+            out = _flush(self.held, self.redecode, self.clips, self.keep_words)
             self.held, self.passing = [segment], False
             return out
         if self.passing:
@@ -209,7 +213,7 @@ class _Run:
 
     def finish(self) -> List[Any]:
         """What is still held when the segments end."""
-        return _flush(self.held, self.redecode, self.clips)
+        return _flush(self.held, self.redecode, self.clips, self.keep_words)
 
 
 #: An auto-detected language below this probability is too unsure to decode a clip in.
@@ -225,8 +229,11 @@ def _language(params: dict, info: Any) -> Optional[str]:
     return None
 
 
-def wrap(model: Any, audio_path: Any, result: tuple, params: dict) -> tuple:
-    """The engine's ``(segments, info)``, with the segments repaired when FW_FLAT_REDECODE is on and a language is known."""
+def wrap(model: Any, audio_path: Any, result: tuple, params: dict, device: str = "") -> tuple:
+    """The engine's ``(segments, info)``, with the segments repaired when FW_FLAT_REDECODE is on and a language is known.
+
+    ``device`` is where the model runs, which decides on FLAT_REDECODE_KEEP_WORDS when that isn't set.
+    """
     if not config_intel.FW_FLAT_REDECODE or not isinstance(audio_path, str):
         return result
     segments, info = result
@@ -234,4 +241,4 @@ def wrap(model: Any, audio_path: Any, result: tuple, params: dict) -> tuple:
     if not language:
         return result
     redecode = _redecoder(model, audio_path, {**params, "language": language, "multilingual": False})
-    return repaired(segments, redecode, clip_spans(params)), info
+    return repaired(segments, redecode, clip_spans(params), config_intel.flat_redecode_keeps_words(device)), info
