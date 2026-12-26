@@ -436,7 +436,7 @@ Most lowercase lines are in runs longer than 45 s. With the setting on, an Engli
 
 What that gives and costs (large-v3-turbo on dev01's CPU, `FLAT_REDECODE_KEEP_WORDS` off against on, 2.3's code at 38fd31c5):
 
-- **Twelve films, 15.6 hours**, laid out by that code over saved decodes: 124 lines in lowercase stretches instead of 788. 1,589 of the reference's lines leave the screen more than 0.5 s before they should instead of 1,560, because a sentence that now ends with a full stop can end its line. 76 pieces were decoded again.
+- **Twelve films, 15.6 hours**, laid out by that code over saved decodes: 267 lines in lowercase stretches of three lines and more instead of 915. A line whose only capital is the word "I", or whose only point is the one after "mr", counts as lowercase here. The repair itself takes a segment with either of them for a normal one, and 194 of the 267 are in stretches with such a line. 1,589 of the reference's lines leave the screen more than 0.5 s before they should instead of 1,560, because a sentence that now ends with a full stop can end its line. 76 pieces were decoded again.
 - **Time, two episodes through the server** (cores 4–7, other work on the other cores, off and on twice each). The files that decide this are the same at 2e8b7f84, where it was measured:
 
   | episode | off | on | pieces | cost |
