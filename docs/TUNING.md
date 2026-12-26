@@ -207,6 +207,8 @@ Known limit: an outro such as "Thanks for watching." that lasts 10 seconds or mo
 
 Turbo is fetched into `whisper-openvino-turbo` on first start (about 1.6 GB). `ASR_MODEL=Systran/faster-whisper-large-v3` keeps INTEL-WHISPER on the earlier default, large-v3 (`OpenVINO/whisper-large-v3-fp16-ov` @ `220761e6`, in `whisper-openvino`). `ASR_MODEL=Systran/faster-whisper-medium` loads medium (`OpenVINO/whisper-medium-fp16-ov` @ `eddc8397`, in `whisper-openvino-medium`). It isn't measured on a card yet, so it runs with large-v3's token cap (224 for English) and word lead (0.17 s).
 
+These three folders belong to the server. When a model in one of them is damaged and a download made the folder (Hugging Face's records are in its `.cache/huggingface`), it's deleted and fetched again. That includes a copy you downloaded there yourself, so keep your own exports in a folder with another name and point `ASR_MODEL` at it.
+
 **Turbo can't translate.** It was trained to transcribe only; asked to translate, it returns the source language. So a translate request (`task=translate`, `/v1/audio/translations`) on a unit running turbo, here or the faster-whisper CPU default, runs on large-v3: the unit's engine is unloaded, large-v3 is loaded for the request (fetched once into its own cache directory: the OpenVINO export pinned to a revision, the CTranslate2 weights from `Systran/faster-whisper-large-v3`), and turbo is loaded back afterwards (`TRANSLATE_WITH_LARGE_V3`, on by default; `modules/inference/runtime/translation_swap.py`). It costs two model loads around a large-v3 decode. With the swap off, or on an engine without one (the NeMo engines' companion), the request gets HTTP 400 with a message saying so.
 
 ### Centre channel on surround audio (`CENTER_CHANNEL`)
