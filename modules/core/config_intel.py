@@ -228,11 +228,6 @@ INTEL_WORKER_RECYCLE_REQUESTS = int(config_paths.float_env("INTEL_WORKER_RECYCLE
 #: off. ``intel_flat_redecode``; measured in docs/TUNING.md ("Lowercase streams").
 INTEL_FLAT_REDECODE = os.environ.get("INTEL_FLAT_REDECODE", "true").strip().lower() not in ("0", "false", "no", "off")
 
-#: Let a segment of one or two words belong to the lowercase stream around it instead of ending it. A
-#: stream found this way keeps its words and times and only takes the re-decode's capitals and punctuation.
-#: Off by default; read only while INTEL_FLAT_REDECODE is on, for requests with word times.
-INTEL_FLAT_REDECODE_SHORT = os.environ.get("INTEL_FLAT_REDECODE_SHORT", "false").strip().lower() in ("1", "true", "yes", "on")
-
 #: Decode a decoder loop (6+ identical segments of 2 s or less in a row) again as its own clip
 #: (intel_loop_redecode). On by default; measured in docs/TUNING.md ("Decoder loops").
 INTEL_LOOP_REDECODE = os.environ.get("INTEL_LOOP_REDECODE", "true").strip().lower() not in ("0", "false", "no", "off")

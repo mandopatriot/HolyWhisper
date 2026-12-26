@@ -400,10 +400,6 @@ With `INTEL_FLAT_REDECODE` on (the default), three or more such segments in a ro
 - starting one segment earlier, so the clip begins on a sentence;
 - with a short punctuated style text added to `hotwords`, which GenAI passes to every window. Hotwords already set (by a request, say) are kept, with the style text after them.
 
-A segment of one or two words ("upstairs", "of course") ends a stream. With `INTEL_FLAT_REDECODE_SHORT` on (off by default) it counts as one of the stream's segments instead. At least two of them need three words or more, so a few "mm-hmm" in a row stay as they are. Only for requests with word times.
-
-A stream found only this way keeps its own words and times. It takes nothing but capitals and punctuation from the second decode, at the words both decodes have in the same order, and only when that decode passes the tests below. So a misheard word can't replace a right one, and a dropped word stays. What only the second decode heard isn't added.
-
 The re-decode replaces the stream only when all of these hold:
 
 - it has capitals and sentence punctuation;

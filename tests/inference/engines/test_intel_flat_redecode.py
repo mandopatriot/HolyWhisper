@@ -62,67 +62,37 @@ def test_three_lowercase_segments_in_a_row_are_a_stream_from_the_segment_before(
     assert not flat.streams(STREAM[:3])
 
 
-SHORT_BETWEEN = [
-    _chunk(0.0, 2.0, "Scandinavian cemetery."),
-    _chunk(2.0, 5.0, "only dead men keep secrets"),
-    _chunk(5.0, 5.5, "you know"),
-    _chunk(6.0, 8.0, "you taught me that"),
-    _chunk(8.0, 8.5, "son"),
-    _chunk(11.0, 12.0, "Why?"),
-]
-
-
-def test_a_line_of_one_or_two_words_does_not_end_a_stream():
-    """People say short things too: "you know" and "son" belong to the lowercase stream around them, also at its end."""
-    assert flat.streams(SHORT_BETWEEN, short=True) == [(0, 5)]
-
-
-@pytest.mark.parametrize("switch, word_times, clips", [(False, True, 0), (True, False, 0), (True, True, 1)])
-def test_short_lines_count_only_with_the_switch_and_word_times(monkeypatch, switch, word_times, clips):
-    """INTEL_FLAT_REDECODE_SHORT is off by default, and without word times it changes nothing."""
-    assert config_intel.INTEL_FLAT_REDECODE_SHORT is False
-    monkeypatch.setattr(config_intel, "INTEL_FLAT_REDECODE_SHORT", switch)
-    calls = _engine(monkeypatch, REDECODED)
-    config = SimpleNamespace(hotwords=None, language="<|en|>", word_timestamps=word_times)
-    result = SimpleNamespace(chunks=list(SHORT_BETWEEN), words=None, language="en")
-    flat.repair(None, np.zeros(16000 * 20, dtype=np.float32), config, result)
-    assert len(calls) == clips
-
-
-def _short_on(monkeypatch, new, words=None, chunks=None, old_words=None):
-    """The result with both new settings on, a request with word times, and ``new`` as the second decode."""
-    monkeypatch.setattr(config_intel, "INTEL_FLAT_REDECODE_SHORT", True)
+def _keep_words(monkeypatch, new, words=None, old_words=None, chunks=None):
+    """The result with FLAT_REDECODE_KEEP_WORDS on, for ``new`` as the second decode."""
     monkeypatch.setattr(config_intel, "FLAT_REDECODE_KEEP_WORDS", True)
     _engine(monkeypatch, new, words)
-    config = SimpleNamespace(hotwords=None, language="<|en|>", word_timestamps=True)
-    result = SimpleNamespace(chunks=list(chunks or SHORT_BETWEEN), words=old_words, language="en")
-    return flat.repair(SimpleNamespace(word_lead=0.0), np.zeros(16000 * 80, dtype=np.float32), config, result)
+    result = SimpleNamespace(chunks=list(chunks or STREAM), words=old_words, language="en")
+    return flat.repair(SimpleNamespace(word_lead=0.0), np.zeros(16000 * 80, dtype=np.float32), _config(), result)
 
 
-def test_a_stream_with_short_lines_keeps_its_words_and_times(monkeypatch, caplog):
-    """The second decode misheard "son" and dropped "know": both stay, and only capitals and marks come from it."""
-    new = [
-        _chunk(0.0, 5.0, "Scandinavian cemetery. Only dead men keep secrets."),
-        _chunk(5.0, 8.5, "You, you taught me that, sun."),
-    ]
-    spoken = " ".join(c.text for c in SHORT_BETWEEN).split()
+def test_a_refused_second_decode_gives_the_old_words_its_capitals(monkeypatch, caplog):
+    """It misheard "son" and stopped before the last line: every word and time stays, and only capitals and marks come from it."""
+    new = [_chunk(0.0, 5.0, "Scandinavian cemetery. Only dead men keep secrets."), _chunk(5.0, 8.0, "You taught me that, sun.")]
+    spoken = " ".join(c.text for c in STREAM).split()
     old_words = [_word(k * 0.6, k * 0.6 + 0.5, f" {word}") for k, word in enumerate(spoken[:-1])] + [_word(11.0, 11.4, " Why?")]
     with caplog.at_level("INFO"):
-        out = _short_on(monkeypatch, new, [_word(2.0, 2.4, " Only")], old_words=old_words)
-    assert [c.text for c in out.chunks[1:]] == ["Only dead men keep secrets.", "You, know", "you taught me that,", "son", "Why?"]
-    assert [(c.start_ts, c.end_ts) for c in out.chunks] == [(c.start_ts, c.end_ts) for c in SHORT_BETWEEN]
-    assert [w.start_ts for w in out.words] == [w.start_ts for w in old_words]
-    assert [w.word.lower().rstrip(",.?") for w in out.words] == [w.word.lower().rstrip(",.?") for w in old_words]
-    assert "".join(w.word for w in out.words).split() == " ".join(c.text for c in out.chunks).split()
-    assert caplog.messages == [
-        "[Intel] Kept the words of a lowercase stream with short lines at 0.0-8.5 s, with the re-decode's capitals and punctuation."
+        out = _keep_words(monkeypatch, new, [_word(2.0, 2.4, " Only")], old_words)
+    assert [c.text for c in out.chunks[1:]] == [
+        "Only dead men keep secrets.",
+        "You taught me that, son",
+        "fury why have you called",
+        "Why?",
     ]
+    assert [(c.start_ts, c.end_ts) for c in out.chunks] == [(c.start_ts, c.end_ts) for c in STREAM]
+    assert [w.start_ts for w in out.words] == [w.start_ts for w in old_words]
+    assert "".join(w.word for w in out.words).split() == " ".join(c.text for c in out.chunks).split()
+    assert caplog.messages == ["[Intel] Kept the words of a lowercase stream at 0.0-11.0 s, with the re-decode's capitals and punctuation."]
 
 
-def test_a_stream_with_short_lines_stays_when_the_second_decode_says_something_else(monkeypatch):
-    """Under 80% of the words: nothing is taken from it."""
-    out = _short_on(monkeypatch, [_chunk(0.0, 8.5, "Scandinavian cemetery. Only dead men, he said.")])
-    assert [c.text for c in out.chunks] == [c.text for c in SHORT_BETWEEN]
+def test_a_second_decode_that_says_something_else_gives_nothing(monkeypatch):
+    """Under half of the words, in their order: it's of something else."""
+    out = _keep_words(monkeypatch, [_chunk(0.0, 8.5, "Scandinavian cemetery. Only dead men, he said.")])
+    assert [c.text for c in out.chunks] == [c.text for c in STREAM]
 
 
 LONG_ONE = [_chunk(0.0, 11.0, "Scandinavian cemetery. Only dead men keep secrets. You taught me that, son. Fury, why have you called?")]
@@ -136,7 +106,7 @@ LONG_ONE = [_chunk(0.0, 11.0, "Scandinavian cemetery. Only dead men keep secrets
 def test_a_second_decode_without_the_lines_or_the_word_times_does_not_replace_them(monkeypatch, new, new_words):
     """It passes today's tests, and with the setting on the stream still keeps its lines and word times."""
     old_words = [_word(3.0, 3.2, " only"), _word(5.0, 5.2, " you")]
-    out = _short_on(monkeypatch, new, new_words, STREAM, old_words)
+    out = _keep_words(monkeypatch, new, new_words, old_words)
     assert [c.text for c in out.chunks[1:4]] == ["Only dead men keep secrets.", "You taught me that, son.", "Fury, why have you called?"]
     assert [(c.start_ts, c.end_ts) for c in out.chunks] == [(c.start_ts, c.end_ts) for c in STREAM]
     assert [w.start_ts for w in out.words] == [3.0, 5.0]
@@ -144,7 +114,7 @@ def test_a_second_decode_without_the_lines_or_the_word_times_does_not_replace_th
 
 def test_word_times_elsewhere_in_the_chunk_do_not_count_for_a_stream_without_them(monkeypatch):
     """The stream had no word times to lose, so a second decode without them replaces it."""
-    out = _short_on(monkeypatch, REDECODED, None, STREAM, [_word(11.2, 11.5, " Why?")])
+    out = _keep_words(monkeypatch, REDECODED, None, [_word(11.2, 11.5, " Why?")])
     assert [c.end_ts for c in out.chunks] == [c.end_ts for c in REDECODED] + [12.0]
     assert [w.word for w in out.words] == [" Why?"]
 
@@ -159,32 +129,11 @@ def test_a_second_decode_without_the_lines_is_let_in_as_before_without_keep_word
     assert len(out.chunks) == min(lines, 4)
 
 
-def test_a_stream_without_short_lines_is_replaced_as_before_with_the_settings_on(monkeypatch):
-    """The settings add streams and help refused re-decodes, and leave an accepted one alone."""
-    out = _short_on(monkeypatch, REDECODED, [_word(2.0, 2.4, " Only")], STREAM, [_word(3.0, 3.2, " only")])
+def test_an_accepted_second_decode_still_replaces_the_stream(monkeypatch):
+    """The setting only helps where the second decode is refused."""
+    out = _keep_words(monkeypatch, REDECODED, [_word(2.0, 2.4, " Only")], [_word(3.0, 3.2, " only")])
     assert [c.end_ts for c in out.chunks] == [c.end_ts for c in REDECODED] + [12.0]
     assert [w.start_ts for w in out.words] == [2.0]
-
-
-def test_a_stream_of_each_kind_in_one_chunk(monkeypatch):
-    """The stream with short lines comes first and keeps its segments, so the later one is still found where it was."""
-    later = [_chunk(c.start_ts + 20.0, c.end_ts + 20.0, c.text) for c in STREAM]
-    out = _short_on(monkeypatch, REDECODED, None, SHORT_BETWEEN + later)
-    assert len(out.chunks) == len(SHORT_BETWEEN) + len(REDECODED) + 1
-    assert out.chunks[7].text == "Only dead men keep secrets." and out.chunks[7].end_ts == 24.0
-
-
-def test_two_lines_of_a_stream_need_three_words():
-    """A few "mm-hmm" in a row, or one lowercase line between them, aren't a stream."""
-    hums = [_chunk(k, k + 1, "mm-hmm") for k in range(5)]
-    assert not flat.streams(hums, short=True)
-    assert not flat.streams([*hums[:2], _chunk(2, 4, "only dead men keep secrets"), *hums[3:]], short=True)
-
-
-@pytest.mark.parametrize("last", [_chunk(11.0, -1, "and"), _chunk(60.0, 61.0, "and")], ids=["no-end", "over-45-seconds"])
-def test_a_short_line_that_spoils_the_clip_is_left_out_of_it(last):
-    """Three longer lines were a stream without the short one after them, so they still are."""
-    assert flat.streams([*STREAM[:4], last], short=True) == [(0, 4)]
 
 
 def test_a_short_or_punctuated_line_is_not_lowercase():
@@ -340,11 +289,10 @@ def test_a_failed_redecode_keeps_the_original(monkeypatch, caplog):
 
 
 def test_compose_forwards_the_switch_with_the_codes_default():
-    """docker-compose.yml passes both switches through, with the same defaults as the code."""
+    """docker-compose.yml passes the switch through, with the same default as the code."""
     compose = yaml.safe_load((Path(__file__).resolve().parents[3] / "docker-compose.yml").read_text(encoding="utf-8"))
     passed = compose["services"]["whisper-pro-asr"]["environment"]
     assert "INTEL_FLAT_REDECODE=${INTEL_FLAT_REDECODE:-true}" in passed
-    assert "INTEL_FLAT_REDECODE_SHORT=${INTEL_FLAT_REDECODE_SHORT:-false}" in passed
 
 
 def test_an_auto_language_request_is_repaired_from_its_second_chunk_on():

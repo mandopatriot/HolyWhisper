@@ -201,9 +201,6 @@ services:
       # Decode lowercase streams again as their own clip: 3+ segments in a row, each with 3+ words,
       # lowercase letters and no capitals or sentence punctuation.
       - INTEL_FLAT_REDECODE=${INTEL_FLAT_REDECODE:-true}
-      # Segments of one or two words belong to the stream around them instead of ending it. Such a stream
-      # keeps its words and only takes the capitals and punctuation of the second decode.
-      - INTEL_FLAT_REDECODE_SHORT=${INTEL_FLAT_REDECODE_SHORT:-false}
       # The same for FASTER-WHISPER (docs/TUNING.md, "Lowercase streams on FASTER-WHISPER").
       - FW_FLAT_REDECODE=${FW_FLAT_REDECODE:-true}
       # On either engine, when the second decode isn't good enough: keep the old words, take its capitals and punctuation.

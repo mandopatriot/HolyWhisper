@@ -76,7 +76,6 @@ Write switches as `true` or `false`. An empty value turns most of them off, even
 | `INTEL_LOOP_REDECODE` | — | Described in [TUNING.md, Decoder loops (`INTEL_LOOP_REDECODE`)](TUNING.md#decoder-loops-intel_loop_redecode). |
 | `INTEL_HOLE_REDECODE` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `INTEL_FLAT_REDECODE` | — | Described in [TUNING.md, Lowercase streams (`INTEL_FLAT_REDECODE`)](TUNING.md#lowercase-streams-intel_flat_redecode). |
-| `INTEL_FLAT_REDECODE_SHORT` | `false` | On INTEL-WHISPER, lowercase lines of one or two words count too, and such lines keep their words and only get capitals and punctuation. Described in [TUNING.md, Lowercase streams (`INTEL_FLAT_REDECODE`)](TUNING.md#lowercase-streams-intel_flat_redecode). |
 | `INTEL_GPU_BEAM_SEARCH` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `INTEL_KEEP_DRIFTED_GRID_WORDS` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `INTEL_MAX_NEW_TOKENS` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |

@@ -15,13 +15,9 @@ Otherwise the original stays, as it does when the re-decode fails, when the stre
 segment with no end time, or before an auto-detected language is fixed. Measured in
 docs/TUNING.md ("Lowercase streams").
 
-With ``INTEL_FLAT_REDECODE_SHORT`` (off by default) and word times, a segment of one or two words
-("upstairs", "of course") belongs to the stream around it, as long as two segments have three words or
-more. A stream found only this way keeps its own words and times, and takes nothing but the
-capitals and punctuation of the re-decode (flat_dress).
-
-With ``FLAT_REDECODE_KEEP_WORDS`` (off by default) any stream whose re-decode doesn't pass takes them
-that way. A re-decode that is a single long segment, or has no word times, doesn't pass then.
+With ``FLAT_REDECODE_KEEP_WORDS`` a stream whose re-decode doesn't pass keeps its own words and times,
+and takes nothing but the capitals and punctuation of the re-decode (flat_dress). A re-decode that is
+a single long segment, or has no word times, doesn't pass then.
 """
 
 import itertools
@@ -29,7 +25,7 @@ import logging
 import re
 from collections import Counter
 from types import SimpleNamespace
-from typing import Any, Callable, Iterator, List, NamedTuple, Optional
+from typing import Any, Callable, List, NamedTuple, Optional
 
 from modules.core import config_intel
 from modules.inference.engines import flat_dress, intel_beam
@@ -41,8 +37,6 @@ SAMPLE_RATE = 16000
 STYLE_TEXT = "Yes. What's that? I don't know, sir!"
 MIN_SEGMENTS = 3
 MIN_WORDS = 3
-#: So many segments of a stream need MIN_WORDS words: a few "mm-hmm" in a row are no sentence.
-MIN_LONG_SEGMENTS = 2
 MAX_SPAN_SEC = 45.0
 MIN_OVERLAP = 0.8
 MAX_REPEATS = 2
@@ -101,34 +95,20 @@ def is_flat(item: Any) -> bool:
 
 
 def _closes(chunks: List[Any], first: int, stop: int) -> bool:
-    """Whether the lowercase segments ``first`` to ``stop`` - 1 make a stream worth decoding again."""
+    """Whether segments ``first`` to ``stop`` - 1 make a stream worth decoding again."""
     span_ok = end_of(chunks[stop - 1]) - start_of(chunks[first]) <= MAX_SPAN_SEC and not _open_ended(chunks[stop - 1])
-    enough = stop - first >= MIN_SEGMENTS and sum(map(is_flat, chunks[first:stop])) >= MIN_LONG_SEGMENTS
-    return enough and span_ok
+    return stop - first >= MIN_SEGMENTS and span_ok
 
 
-def _runs(chunks: List[Any], first: int, stop: int, test: Callable[[Any], bool]) -> Iterator[tuple]:
-    """``(first, stop)`` of every row of segments between ``first`` and ``stop`` that pass ``test``."""
-    for passed, group in itertools.groupby(range(first, stop), key=lambda index: test(chunks[index])):
-        row = list(group)
-        if passed:
-            yield row[0], row[-1] + 1
-
-
-def _in_row(chunks: List[Any], first: int, stop: int) -> List[tuple]:
-    """The streams in a row of lowercase segments: all of it, or else the parts of it without a short segment."""
-    if _closes(chunks, first, stop):
-        return [(first, stop)]
-    return [run for run in _runs(chunks, first, stop, is_flat) if _closes(chunks, *run)]
-
-
-def streams(chunks: List[Any], short: bool = False) -> List[tuple]:
-    """``(first, stop)`` slices of the segments to decode again: each stream plus the segment before it.
-
-    With ``short``, a segment under MIN_WORDS words belongs to the stream around it.
-    """
-    rows = _runs(chunks, 0, len(chunks), _is_lowercase if short else is_flat)
-    return [(max(0, first - 1), stop) for row in rows for first, stop in _in_row(chunks, *row)]
+def streams(chunks: List[Any]) -> List[tuple]:
+    """``(first, stop)`` slices of the segments to decode again: each stream plus the segment before it."""
+    found, index = [], 0
+    for flat, group in itertools.groupby(chunks, key=is_flat):
+        size = len(list(group))
+        if flat and _closes(chunks, index, index + size):
+            found.append((max(0, index - 1), index + size))
+        index += size
+    return found
 
 
 def _overlap(new_text: str, old_text: str) -> float:
@@ -274,16 +254,16 @@ def _lost_shape(new_result: Any, old: List[Any], old_words: List[int]) -> bool:
 
 
 class Kind(NamedTuple):
-    """What a second decode is for. ``accept(new, old)``: it may replace the segments; None, it never does.
-    ``look(new, old)``: if it doesn't, the old words may take its capitals and punctuation."""
+    """What a second decode is for. ``accept(new, old)``: it may replace the segments. ``look(new, old)``: if it doesn't,
+    the old words may take its capitals and punctuation."""
 
     label: str
-    accept: Optional[Callable[[List[Any], List[Any]], bool]]
+    accept: Callable[[List[Any], List[Any]], bool]
     look: Optional[Callable[[List[Any], List[Any]], bool]] = None
 
     def replaces(self, new: List[Any], old: List[Any], lost_shape: Callable[[], bool]) -> bool:
         """Whether the re-decode takes the segments' place; one that lost their shape doesn't where there is another way."""
-        return bool(self.accept and self.accept(new, old)) and not (self.look and lost_shape())
+        return self.accept(new, old) and not (self.look and lost_shape())
 
     def dresses(self, new: List[Any], old: List[Any]) -> bool:
         """Whether the old words take its capitals and punctuation."""
@@ -337,17 +317,6 @@ def _to_repair(chunks: List[Any], gen_config: Any) -> List[tuple]:
     return streams(chunks)
 
 
-def _only_with_short(chunks: List[Any], found: List[tuple]) -> List[tuple]:
-    """The streams that only short segments make long enough, apart from those ``found`` without them."""
-    return [span for span in streams(chunks, short=True) if not any(span[0] < stop and first < span[1] for first, stop in found)]
-
-
-def _short_too(gen_config: Any) -> bool:
-    """INTEL_FLAT_REDECODE_SHORT, for a request with word times and a known language."""
-    asked = config_intel.INTEL_FLAT_REDECODE and config_intel.INTEL_FLAT_REDECODE_SHORT
-    return asked and bool(getattr(gen_config, "word_timestamps", False)) and bool(getattr(gen_config, "language", None))
-
-
 def _repaired(result: Any, state: dict) -> Any:
     """The repaired result; words stay None when GenAI returned none."""
     kept_words = state["words"] if getattr(result, "words", None) is not None else None
@@ -358,9 +327,5 @@ def repair(engine: Any, audio: Any, gen_config: Any, result: Any) -> Any:
     """``result`` with each lowercase stream decoded again where the re-decode is accepted."""
     chunks, context = list(getattr(result, "chunks", None) or []), (engine, audio, gen_config)
     spans = _to_repair(chunks, gen_config)
-    if _short_too(gen_config):
-        # The second decode only gives its look here, so no segment comes or goes and ``spans`` still fits.
-        only_look = Kind("lowercase stream with short lines", accept=None, look=accepted)
-        result = repair_spans(context, result, _only_with_short(chunks, spans), only_look)
     look = gives_look if config_intel.FLAT_REDECODE_KEEP_WORDS else None
     return repair_spans(context, result, spans, Kind("lowercase stream", accepted, look))
