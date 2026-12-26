@@ -28,7 +28,7 @@ from types import SimpleNamespace
 from typing import Any, Callable, List, NamedTuple, Optional
 
 from modules.core import config_intel
-from modules.inference.engines import flat_dress, intel_beam
+from modules.inference.engines import flat_dress, intel_beam, intel_words
 
 logger = logging.getLogger(__name__)
 
@@ -225,13 +225,14 @@ def _with(item: Any, name: str, text: str) -> Any:
     return copy
 
 
-def _dress(state: dict, span: tuple, new: List[Any], bounds: tuple, lead: float) -> None:
-    """The stream keeps its segments, words and times, and takes the look of ``new``."""
+def _dress(state: dict, span: tuple, new: List[Any]) -> None:
+    """The stream keeps its segments, words and times, and takes the look of ``new``. A good segment before it stays untouched."""
     first, stop = span[:2]
-    old = state["chunks"][first:stop]
-    texts = dressed_texts(old, new)
-    state["chunks"][first:stop] = [_with(item, "text", text) for item, text in zip(old, texts)]
-    _write_words(state["words"], " ".join(texts), bounds, lead)
+    old, homes = state["chunks"][first:stop], intel_words.places(state["chunks"], state["words"])
+    for place, (item, text) in enumerate(zip(old, dressed_texts(old, new)), first):
+        if text != item.text:
+            state["chunks"][place] = _with(item, "text", text)
+            _write_words(state["words"], [index for index, home in enumerate(homes) if home == place], text)
 
 
 def _spoken_in(items: List[Any], bounds: tuple, lead: float) -> List[int]:
@@ -239,10 +240,9 @@ def _spoken_in(items: List[Any], bounds: tuple, lead: float) -> List[int]:
     return [index for index, word in enumerate(items) if bounds[0] <= start_of(word) + lead < bounds[1]]
 
 
-def _write_words(items: List[Any], text: str, bounds: tuple, lead: float) -> None:
-    """The words spoken within ``bounds`` written as in ``text``, the dressed segments: a good segment's words stay as they are."""
-    mine = _spoken_in(items, bounds, lead)
-    looks = flat_dress.dress([str(items[index].word) for index in mine], text)
+def _write_words(items: List[Any], mine: List[int], text: str) -> None:
+    """The words at ``mine``, those of one segment, written as in its ``text``. By its times alone a word at an edge would be missed."""
+    looks = flat_dress.copied([str(items[index].word) for index in mine], text)
     for index, look in zip(mine, looks):
         items[index] = _with(items[index], "word", look)
 
@@ -282,7 +282,7 @@ def _repair_one(context: tuple, state: dict, span: tuple, kind: Kind) -> None:
         _replace(state, span, new_result, bounds, lead)
     elif kind.dresses(new, old):
         logger.info("[Intel] Kept the words of a %s at %.1f-%.1f s, with the re-decode's capitals and punctuation.", kind.label, *bounds)
-        _dress(state, span, new, bounds, lead)
+        _dress(state, span, new)
     else:
         logger.info("[Intel] Kept a %s at %.1f-%.1f s (the re-decode didn't pass).", kind.label, *bounds)
 

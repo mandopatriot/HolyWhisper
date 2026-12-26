@@ -234,7 +234,7 @@ def _words(line):
     return "".join(word.word for word in line[3])
 
 
-@pytest.mark.parametrize("engine", ["FASTER-WHISPER"])
+@pytest.mark.parametrize("engine", ["FASTER-WHISPER", "INTEL-WHISPER"])
 def test_the_good_line_before_the_stretch_keeps_its_words_and_its_times(monkeypatch, engine):
     """It's only decoded again to begin on a sentence. "U.S. senator" became "Senator" and "p.m." became "p.M.", and with a word that
     isn't as in its text a line loses all its word times: its second half came seconds too early and was gone before it was said."""
@@ -248,3 +248,13 @@ def test_the_good_line_before_the_stretch_keeps_its_words_and_its_times(monkeypa
     ]
     assert [_words(line).strip() for line in lines] == [line[2].strip() for line in lines]
     assert _laid_out(lines[:1]) == _laid_out(before[:1])
+
+
+def test_on_intel_a_word_timed_outside_its_line_goes_with_its_line(monkeypatch):
+    """The decoder's word times and its lines' times disagree at the edges: here the last word of the stretch starts after its line's
+    end. The line said "Called." and the word "called", and with that the whole line lost its word times."""
+    last = sum(len(line) for line in _spoken()) - 1
+    monkeypatch.setattr(sys.modules[__name__], "HEARD", f"{SENATOR} {' '.join(REFUSED)} Fury, why have you called?")
+    lines = _dressed_by_intel(monkeypatch, {last: 18.05})
+    assert [_words(line).strip() for line in lines] == [line[2].strip() for line in lines]
+    assert lines[-1][2].strip() == "Fury, why have you called?" and lines[-1][3][-1].start == 18.05
