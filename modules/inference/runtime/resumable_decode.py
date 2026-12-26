@@ -202,7 +202,7 @@ def decode(model, processed_path: str, call: dict, clips: list | None, *, consum
         ):
             info = info or call_info
             watched = _CrashWatch(segments, watch=words and bool(call.get("word_timestamps")))
-            part, paused = _consume(watched, info, consume, progress_window, model=model)
+            part, *asked = _consume(watched, info, consume, progress_window, model=model)
         results.extend(part)
         context = {
             "spans": _decoded_so_far(clips, remaining),
@@ -212,7 +212,7 @@ def decode(model, processed_path: str, call: dict, clips: list | None, *, consum
             "path": processed_path,
             "tail": tail,
         }
-        remaining, phrases_until = _after_pass(segments, watched.crash, paused, (later, phrases_until), consume=consume, context=context)
+        remaining, phrases_until = _after_pass(segments, watched.crash, asked, (later, phrases_until), consume=consume, context=context)
         if not remaining:
             return results, info
 
@@ -222,12 +222,15 @@ def _with_words(call: dict, words: bool) -> dict:
     return call if words else {**call, "word_timestamps": False}
 
 
-def _after_pass(segments, crash, paused: bool, carry: tuple, *, consume: dict, context: dict) -> tuple:
+def _after_pass(segments, crash, asked: list, carry: tuple, *, consume: dict, context: dict) -> tuple:
     """``(what is left, until when words stay off)`` once a pass's stream has ended.
 
-    ``carry`` is ``(the spans after this pass, the current words-off bound)``.
+    ``asked`` is what _consume says of a pause, ``carry`` ``(the spans after this pass, the current words-off bound)``.
     """
     later, phrases_until = carry
+    paused, waiting = asked
+    if waiting:
+        consume["preemption_check"]()
     if crash is not None:
         until = _after_crash(crash, segments, context)
         left = _left(context["spans"], context["results"], context["info"], context["path"], call=context["call"], tail=context["tail"])
@@ -379,6 +382,7 @@ def _transcribed(model, processed_path: str, call: dict, remaining: list | None,
 
 
 def _consume(segments, info, consume: dict, progress_window, *, model) -> tuple:
+    """``(segments, paused, waiting)``: whether the stream was left with more to decode, or ended by itself with a priority task waiting."""
     asked_at: list[float] = []
     part, paused = model_segment_processing.consume_until_pause(
         segments,
@@ -389,11 +393,9 @@ def _consume(segments, info, consume: dict, progress_window, *, model) -> tuple:
         progress_from=consume.get("progress_from", 0),
     )
     if not asked_at or paused:
-        return part, paused
-    if model.stopped_early():
-        return part, True
-    consume["preemption_check"]()  # asked for in the last piece: nothing is left to decode, but the priority task waits
-    return part, False
+        return part, paused, False
+    stopped = model.stopped_early()
+    return part, stopped, not stopped
 
 
 def _pause(segments, consume: dict, *, spans: list | None, results: list, info, call: dict, path: str, tail: bool) -> list:

@@ -186,6 +186,13 @@ Whisper Pro implements a **Zero-Wait Detection** system that allows high-priorit
 >   waits in the ordinary flow, and then issues a new call for what is left -- the clips
 >   past the last consumed segment, or the VAD's speech after that point for a whole-file
 >   call. Gap-fill slices are consumed whole; their check runs between gaps.
+> - INTEL-WHISPER hands over all the lines of a chunk at once, so there the pause takes the
+>   lines that are ready first, for one second at most (`READY_LINES_SEC`). The worker is told
+>   to stop before its next chunk (`worker_runtime.before_next_piece`), so no line it has
+>   decoded is decoded again. Only with word timestamps, a last line that lasts whole
+>   seconds can be held back until the next one is known, and is then decoded again. When the
+>   question comes in the last chunk, nothing is left to decode, and the wait runs once the
+>   stream has ended. A stop or a lost client doesn't take the ready lines.
 > - Clips are handed only to engines that decode them (`engine_registry.CLIP_TIMESTAMP_ENGINES`:
 >   FASTER-WHISPER, PARAKEET). A whole-file decode -- a call that started without
 >   clips -- on any other engine resumes on a slice of the file instead (`resume_tail`); a

@@ -126,6 +126,16 @@ def test_another_film_on_the_same_worker_does_not_hide_a_pause(engine_of, film, 
     assert len(lines) == 6
 
 
+def test_a_question_in_the_last_piece_waits_without_a_slice_on_the_disk(engine_of, film, tmp_path):
+    """The cut-out rest of the film can be large, and the temp folder can be in memory."""
+    slices = []
+    questions = Questions()
+    waited = questions.answered
+    questions.answered = lambda: slices.append(sorted(path.name for path in tmp_path.glob("slice-*"))) or waited()
+    assert [text for _, _, text in _decoded(engine_of("12:4:0:1"), film[0], questions)] == FILM
+    assert slices == [[], [], []]
+
+
 def test_a_stop_takes_no_more_lines(engine_of, film, monkeypatch):
     """The client has left: the stream is closed at the first line, and the job ends."""
     told = []

@@ -16,6 +16,8 @@ Two request shapes are supported:
     yields. That check is what preserves cooperative preemption across the process
     boundary: the parent's per-segment ``preemption_check()`` sends ``cancel``, and the
     handler is closed at its next yield rather than decoding to the end.
+    A parent ``pause`` lets the handler go on to the end of the piece it is in: an engine
+    that hands over many lines at once asks for it in :func:`before_next_piece`.
 """
 
 import logging
@@ -33,7 +35,7 @@ _ANY_EXCEPTION: tuple[type[Exception], ...] = (Exception,)
 
 
 class CancelledByParent(Exception):
-    """Raised inside a stream handler when the parent asks it to stop."""
+    """Raised inside a stream handler, before its next piece, when the parent asks it to stop."""
 
 
 #: The running stream's pipe, and whether the parent has asked for a pause in it.
