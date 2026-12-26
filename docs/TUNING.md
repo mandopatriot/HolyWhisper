@@ -434,6 +434,18 @@ With `FLAT_REDECODE_KEEP_WORDS` on, as it is by itself on the processor, a run w
 
 Most lowercase lines are in runs longer than 45 s. With the setting on, an English one is decoded again too, in pieces of whole segments with at most 45 s of speech each, and so are one or two lowercase segments with 10 s of speech or more, because one segment can hold a whole 30 s window. A piece never replaces words, it only gives them its capitals and punctuation. The pauses in a piece are left out, as they are for the whole file. A word and the pause after it count as 1.5 s of speech at most; without word times a segment counts whole. A piece with fewer than 1.8 words in a second of speech stays as it is (songs and slow single lines cost the most for the fewest lines), and all pieces of one file have at most 15% of its length in speech. In other languages, with `vad_filter=false`, and in the rest of a decode that was paused, a long run stays as it is: the style text is English, long runs weren't measured in other languages, and without the VAD a piece would hold every pause. On a card, or with the setting off, nothing is decoded that wasn't before.
 
+What that gives and costs (large-v3-turbo on dev01's CPU, `FLAT_REDECODE_KEEP_WORDS` off against on, 2.3's code at 38fd31c5):
+
+- **Twelve films, 15.6 hours**, laid out by that code over saved decodes: 124 lines in lowercase stretches instead of 788. 1,589 of the reference's lines leave the screen more than 0.5 s before they should instead of 1,560, because a sentence that now ends with a full stop can end its line. 76 pieces were decoded again.
+- **Time, two episodes through the server** (cores 4–7, other work on the other cores, off and on twice each). The files that decide this are the same at 2e8b7f84, where it was measured:
+
+  | episode | off | on | pieces | cost |
+  | --- | --- | --- | --- | --- |
+  | show A (36.8 min) | 146.1 / 136.3 s | 157.6 / 157.4 s | 4 | +11.5% |
+  | show S (30.9 min) | 199.0 / 198.7 s | 227.0 / 227.3 s | 4 | +14.2% |
+
+  Both have more pieces in an hour than the twelve films (6.5 and 7.8, the films 4.9). In the films the second decodes took 8.9% of the first pass, from nothing to 23.3% by film. The server's subtitles were the same as the ones laid out from saved decodes, both times.
+
 Five titles on dev01's CPU (large-v3-turbo, SRT), off against on:
 
 | title | WER | spoken lines kept | lowercase streams | run-ons |
