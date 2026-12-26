@@ -181,7 +181,7 @@ def _should_delegate_outer_chunk_call() -> bool:
 def _run_outer_chunk_delegate(sep, audio_file_path, custom_output_names=None):
     utils.THREAD_CONTEXT.uvr_in_chunk_processing = True
     try:
-        with finished_pieces.of_film(sep, audio_file_path):
+        with finished_pieces.of_film(sep, audio_file_path, progress_target()):
             return getattr(sep, "_orig_separate_file")(audio_file_path, custom_output_names)
     finally:
         utils.THREAD_CONTEXT.uvr_in_chunk_processing = False
@@ -326,14 +326,13 @@ def log_isolation_complete(unit_name: str, p_start: float, audio_dur: float, pro
     two, and the one quoted in reports. Measured on the RTX 5090 host, 2026-09-08.
     """
     dur = time.time() - p_start
-    speed_val = audio_dur / dur if dur > 0 else 0.0
     logger.info(
-        "[UVR] Isolation complete on %s [ONNX: %s] (Duration: %s | Audio: %s | Speed: %.2fx)",
+        "[UVR] Isolation complete on %s [ONNX: %s] (Duration: %s | Audio: %s | Speed: %s)",
         unit_name,
         provider or "unreported",
         utils.format_duration(dur),
         utils.format_duration(audio_dur),
-        speed_val,
+        finished_pieces.speed(audio_dur, dur),
     )
 
 

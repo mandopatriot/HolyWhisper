@@ -39,6 +39,7 @@ def for_worker(job_dir: str | None) -> dict[str, str]:
     context = utils.THREAD_CONTEXT
     context.finished_pieces_starts = getattr(context, "finished_pieces_starts", 0) + 1
     context.finished_pieces = os.path.join(job_dir, FOLDER, f"{context.finished_pieces_starts:04d}-")
+    context.finished_pieces_before = len(_all_in(os.path.join(job_dir, FOLDER)))
     return {"pieces": context.finished_pieces}
 
 
@@ -53,11 +54,22 @@ def if_kept(words: str, otherwise: str = "") -> str:
 
 
 def this_start_has_one() -> bool:
-    """Whether a new piece of this start is aside. Never without hard links, or when the film has one piece."""
+    """Whether a new piece of this start is aside. Never without hard links, or when the film has one piece.
+
+    After a failure the last piece is made again. That one isn't new: a film whose worker dies at the same place each time would
+    be interrupted for ever.
+    """
     if not are_kept():
         return False
     folder, start = os.path.split(utils.THREAD_CONTEXT.finished_pieces)
-    return any(name.startswith(start) for name in _names(folder))
+    names = _all_in(folder)
+    return len(names) > utils.THREAD_CONTEXT.finished_pieces_before and any(name.startswith(start) for name in names)
+
+
+def speed(audio_dur: float, dur: float) -> str:
+    """The last isolation's speed for the log. ``dur`` is only its last start's time, so with pieces from an earlier one there's none."""
+    taken = getattr(utils.THREAD_CONTEXT, "uvr_pieces_taken", 0)
+    return f"not known, {taken} pieces were finished before" if taken else f"{audio_dur / dur if dur > 0 else 0.0:.2f}x"
 
 
 @contextlib.contextmanager
@@ -84,12 +96,15 @@ def not_made_twice(make):
 
 
 @contextlib.contextmanager
-def of_film(separator, film: str):
+def of_film(separator, film: str, job):
     """Keep and take pieces while audio-separator goes through ``film``. The caller holds the separator's lock.
+
+    ``job`` hears of it when a part of the voice comes from the processor.
 
     So a second start gets here only after the piece that was running at the pause is done and put aside too.
     """
     context = utils.THREAD_CONTEXT
+    context.uvr_pieces_taken = 0
     if not are_kept():
         yield
         return
@@ -98,9 +113,9 @@ def of_film(separator, film: str):
     try:
         yield
         context.uvr_pieces.mark_no_failure()
-        context.uvr_pieces.tell_units()
+        context.uvr_pieces.tell_units(job)
     finally:
-        context.uvr_pieces.tell_taken()
+        context.uvr_pieces_taken = context.uvr_pieces.tell_taken()
         context.uvr_pieces, context.uvr_yield_cb = None, yield_cb
 
 
@@ -150,7 +165,7 @@ class _Pieces:
 
     def _all(self) -> list[str]:
         """Every start's pieces, in the order they were made."""
-        return [name for name in _names(self._folder) if "-" in name]
+        return _all_in(self._folder)
 
     def _add(self, name: str) -> None:
         """Know a piece by its sound's checksum. The sound itself is deleted, before the film is cut again."""
@@ -233,16 +248,28 @@ class _Pieces:
             return False
         return True
 
-    def tell_taken(self) -> None:
-        """Say which pieces weren't isolated again."""
+    def tell_taken(self) -> int:
+        """Say which pieces weren't isolated again, and give their number."""
         if self._taken:
             logger.info("[UVR] Finished before and not isolated again: %s", ", ".join(self._taken))
+        return len(self._taken)
 
-    def tell_units(self) -> None:
-        """Say so when the voice isn't from one unit."""
+    def tell_units(self, job) -> None:
+        """Say so when the voice isn't from one unit.
+
+        A start that goes to the processor tells the job itself. One that took such pieces has to do it here: the job forgot of
+        them when it started again (stems.clear_cpu_fallback), as nobody knows by then which pieces will be taken.
+        """
+        if self._unit != "CPU" and self._units["CPU"]:
+            job.update_task_metadata(isolation="cpu", isolation_cpu_reason="the card failed before the isolation was interrupted")
         if len(self._units) > 1:
             made = " and ".join(f"{count} from {unit}" for unit, count in self._units.items())
             logger.info("[UVR] The pieces of this film's voice come from two units: %s", made)
+
+
+def _all_in(folder: str) -> list[str]:
+    """The finished pieces there, without a half one and the mark."""
+    return [name for name in _names(folder) if "-" in name]
 
 
 def _names(folder: str) -> list[str]:

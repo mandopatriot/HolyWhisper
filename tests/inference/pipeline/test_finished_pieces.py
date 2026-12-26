@@ -40,8 +40,11 @@ class _Channel:
         """The worker's own generator."""
         self._film.requests.append(request)
         events = preprocessing_worker._separate(**{**request, "load": None})
+        self._film.killed = False
         try:
             for event in events:
+                if self._film.killed:
+                    raise worker_channel.WorkerError("killed by signal 9")
                 yield event
         finally:
             self._film.let_go.set()
@@ -55,7 +58,7 @@ class _Film:
         self.path = str(folder / "film.wav")
         self.write(b"".join(bytes([65 + number]) * cutting_separator.PIECE for number in range(pieces))[:-30])
         self.made, self.requests, self.happens = [], [], {}
-        self.asked, self.answered = False, 0
+        self.asked, self.answered, self.killed = False, 0, False
         self.let_go = threading.Event()
         self.separator = separator
         separator.on_piece = staticmethod(self._on_piece)
@@ -85,6 +88,12 @@ class _Film:
         self.let_go.clear()
         self.asked = True
         assert not self.let_go.wait(0.2)
+
+    def kill_the_worker(self):
+        """Linux ends it. A film that was just interrupted doesn't hear of that any more."""
+        self.let_go.wait(0.3)
+        self.killed = True
+        raise SystemExit  # ends the separation's thread without a word
 
     def answer(self):
         """The pause of the film, in which the question gets its answer."""
@@ -196,6 +205,46 @@ def test_without_a_piece_aside_it_starts_over_once(film, monkeypatch, caplog, pi
     assert not _job_files()
 
 
+@pytest.mark.parametrize("place", [4, "the join"])
+def test_a_film_that_kills_its_worker_at_the_same_place_ends_with_questions_too(film, place):
+    """The last finished piece is made again after each kill. It isn't a new one, so the film isn't interrupted for it."""
+    last = 5 if place == "the join" else 3
+
+    def _on_piece(number, _provider):
+        film.made.append(number)
+        if number == place:
+            film.kill_the_worker()
+        if number == last:
+            film.let_go.clear()
+            film.asked = True
+
+    answer = film.answer
+
+    def _answer():
+        answer()
+        assert film.answered < 4, "it goes on for ever"
+
+    film.answer = _answer
+    film.separator.on_piece = staticmethod(_on_piece)
+    film.separator.on_join = staticmethod(film.kill_the_worker if place == "the join" else lambda: None)
+    with open(film.path, "rb") as file:
+        assert film.isolate() == file.read()
+    assert (film.answered, utils.THREAD_CONTEXT.isolation_skip_reason) == (1, None)
+    assert not _job_files()
+
+
+def test_the_speed_is_only_told_of_a_film_made_in_one_go(film, caplog):
+    """The time is the last start's and the length the whole film's."""
+    caplog.set_level(logging.INFO)
+    film.isolate()
+    film.happens[len(film.made) + 3] = film.ask
+    film.isolate()
+    film.isolate()
+    told = [line.rpartition("Speed: ")[2] for line in _log(caplog, "Isolation complete")]
+    assert len(told) == 3 and told[1] == "not known, 3 pieces were finished before)"
+    assert [line.endswith("x)") for line in told] == [True, False, True]
+
+
 def _card_error():
     raise failing_separator.ERRORS["onnxruntime"]()
 
@@ -221,6 +270,27 @@ def test_a_failure_and_then_a_pause(film, whole):
     film.happens = {3: _card_error, 6: film.ask}
     assert film.isolate() == whole
     assert film.made == [1, 2, 3, "2 CPU", "3 CPU", "4 CPU", 5]
+
+
+@pytest.mark.parametrize(
+    ("happens", "made", "mark"),
+    [
+        ({3: "fails", 5: "ask"}, [1, 2, 3, "2 CPU", "3 CPU", 4, 5], "cpu"),
+        ({1: "fails", 2: "ask"}, [1, "1 CPU", 2, 3, 4, 5], "cpu"),  # its only one is put aside after the pause
+        ({1: "fails", 2: "kill_the_worker"}, [1, "1 CPU", 1, 2, 3, 4, 5], None),  # lost with the worker
+        ({1: "fails", 3: "kill_the_worker"}, [1, "1 CPU", "2 CPU", 1, 2, 3, 4, 5], None),  # made again after the kill
+        ({2: "ask"}, [1, 2, 3, 4, 5], None),
+    ],
+)
+def test_the_job_knows_when_a_part_of_the_voice_comes_from_the_processor(film, monkeypatch, happens, made, mark):
+    """The start that finishes had its card. What it took from an earlier one counts too."""
+    marks = {}
+    monkeypatch.setattr(helpers.scheduler, "update_task_metadata", lambda **fields: marks.update(fields))
+    film.happens = {number: _card_error if what == "fails" else getattr(film, what) for number, what in happens.items()}
+    film.isolate()
+    assert film.made == made
+    reason = "the card failed before the isolation was interrupted" if mark else None
+    assert (marks.get("isolation"), marks.get("isolation_cpu_reason")) == (mark, reason)
 
 
 def _other_sound(film, _monkeypatch):
