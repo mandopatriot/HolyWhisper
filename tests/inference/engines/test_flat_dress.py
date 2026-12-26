@@ -47,3 +47,10 @@ def test_shared_counts_words_in_the_same_order():
     assert flat_dress.shared("no no no", "No, no.") == pytest.approx(2 / 3)
     assert flat_dress.shared("its late", "Late. It's") == 0.5
     assert flat_dress.shared("", "Yes.") == 0.0
+
+
+def test_words_written_as_in_their_own_text_get_no_capital_the_text_does_not_have():
+    """An abbreviation's full stop ends no sentence. The text knows that already, the words only copy it."""
+    text = '"What?" he said at 5 p.m. on the U.S. side. Then it was over.'
+    old = [" " + word.lower() for word in text.split()]
+    assert "".join(flat_dress.copied(old, text)).strip() == text

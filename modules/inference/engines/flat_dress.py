@@ -62,20 +62,39 @@ def _marks_after(index: int, new: List[_Look], pairs: dict) -> str:
     return after if after or place in pairs.values() else before
 
 
-def _dressed(old: List[_Look], new: List[_Look]) -> List[_Look]:
+def _capital(word: str) -> str:
+    return word[:1].upper() + word[1:]
+
+
+def _look_of(index: int, word: str, new: List[_Look], pairs: dict) -> tuple:
+    """What stands before the word, and the word: from ``new`` where that has it too."""
+    return new[pairs[index]][:2] if index in pairs else ("", word)
+
+
+def _dressed(old: List[_Look], new: List[_Look], capitals: bool) -> List[_Look]:
+    """``old`` in the look of ``new``. With ``capitals`` a word after the end of a sentence gets one, also where ``new`` has none."""
     pairs, out, starts = _pairs(old, new), [], False
     for index, (_, word, marks) in enumerate(old):
-        lead, look = new[pairs[index]][:2] if index in pairs else ("", word)
+        lead, look = _look_of(index, word, new, pairs)
         marks = marks or _marks_after(index, new, pairs)
-        out.append((lead, look[:1].upper() + look[1:] if starts else look, marks))
-        starts = _ends(marks)
+        out.append((lead, _capital(look) if starts else look, marks))
+        starts = capitals and _ends(marks)
     return out
 
 
 def dress(pieces: List[str], new_text: str) -> List[str]:
-    """``pieces`` (the old segments, or words, in order) with the capitals and punctuation of ``new_text``. No word comes or goes."""
+    """``pieces`` (the old segments, in order) with the capitals and punctuation of ``new_text``. No word comes or goes."""
+    return _written(pieces, new_text, capitals=True)
+
+
+def copied(words: List[str], text: str) -> List[str]:
+    """The ``words`` of one segment written as in its ``text``, which has its look already: "p.m." there ends no sentence."""
+    return _written(words, text, capitals=False)
+
+
+def _written(pieces: List[str], text: str, *, capitals: bool) -> List[str]:
     looks = [_looks(piece) for piece in pieces]
-    ready = iter(_dressed([look for piece in looks for look in piece], _looks(new_text)))
+    ready = iter(_dressed([look for piece in looks for look in piece], _looks(text), capitals))
     return [_WORD.sub(lambda match: _fit(match, next(ready)), piece) for piece in pieces]
 
 

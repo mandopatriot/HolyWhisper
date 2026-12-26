@@ -77,14 +77,18 @@ def _shape_refusals(new: List[Any], old: List[Any]) -> List[str]:
 def _written(segment: Any, text: str) -> Any:
     """The segment and its words written as in ``text``."""
     old = segment.words or []
-    looks = flat_dress.dress([word.word for word in old], text)
+    looks = flat_dress.copied([word.word for word in old], text)
     words = [dataclasses.replace(word, word=look) for word, look in zip(old, looks)]
     return dataclasses.replace(segment, text=text, words=words or segment.words)
 
 
 def _dressed(old: List[Any], new: List[Any]) -> List[Any]:
-    """The old segments with the capitals and punctuation of the new ones: the same words at the same times."""
-    return [_written(segment, text) for segment, text in zip(old, flat.dressed_texts(old, new))]
+    """The old segments with the capitals and punctuation of the new ones: the same words at the same times.
+
+    A good segment before the stream goes through untouched: a word that isn't as in its text costs the line its word times.
+    """
+    texts = flat.dressed_texts(old, new)
+    return [_written(segment, text) if text != segment.text else segment for segment, text in zip(old, texts)]
 
 
 def _shifted(segment: Any, offset: float) -> Any:

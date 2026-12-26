@@ -1,6 +1,7 @@
 """FLAT_REDECODE_KEEP_WORDS: on by itself where the model runs on the processor, and how it gets on with the other repairs and a pause."""
 
 import importlib
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
@@ -9,8 +10,17 @@ import numpy as np
 import pytest
 import yaml
 
-from modules.core import config_intel
-from modules.inference.engines import fw_flat_redecode, fw_last_frame, intel_beam, intel_engine, intel_loop_redecode, worker_runtime
+from modules.core import config_intel, subtitle_layout
+from modules.inference.engines import (
+    fw_flat_redecode,
+    fw_last_frame,
+    intel_beam,
+    intel_engine,
+    intel_flat_redecode,
+    intel_loop_redecode,
+    intel_words,
+    worker_runtime,
+)
 from modules.inference.engines.faster_whisper_engine import FasterWhisperEngine
 
 FLAT = ["only dead men keep secrets", "you taught me that son", "fury why have you called"]
@@ -21,13 +31,22 @@ ENGLISH = SimpleNamespace(language="en", language_probability=0.99)
 
 
 @dataclass
+class Word:
+    """A faster-whisper word."""
+
+    start: float
+    end: float
+    word: str
+
+
+@dataclass
 class Segment:
     """A faster-whisper segment."""
 
     start: float
     end: float
     text: str
-    words: None = None
+    words: list[Word] | None = None
 
 
 def _segments(texts):
@@ -157,3 +176,75 @@ def test_a_loop_and_a_stretch_without_words_are_still_only_replaced_whole(settin
     engine, config = SimpleNamespace(device="CPU", word_lead=0.0), SimpleNamespace(hotwords=None, language="<|en|>")
     out = intel_loop_redecode.redecoded(engine, np.zeros(16000 * 8, dtype=np.float32), config, result, masked=False)
     assert [chunk.text for chunk in out.chunks] == ["Thank you."] * 8
+
+
+#: A good line with marks in its middle, then a stretch without any. (text, start, end), and its words a third of a second apart.
+SENATOR = "Mr. Smith told the U.S. senator at 5 p.m. on Monday."
+SPOKEN = [(SENATOR, 0.0, 9.0), *((text, 9.0 + 3 * at, 12.0 + 3 * at) for at, text in enumerate(FLAT))]
+HEARD = f"{SENATOR} {' '.join(REFUSED)}"
+
+
+def _spoken():
+    """The words of SPOKEN, line by line. The good line has a pause of 4 s after "senator"."""
+    lines = []
+    for text, start, _ in SPOKEN:
+        pause = [4.0 if start == 0 and at > 5 else 0.0 for at in range(len(text.split()))]
+        lines.append(
+            [
+                Word(start + at / 3 + more, start + at / 3 + more + 0.3, f" {word}")
+                for at, (word, more) in enumerate(zip(text.split(), pause))
+            ]
+        )
+    return lines
+
+
+def _laid_out(lines):
+    """The subtitle's cues for ``(start, end, text, words)`` lines, and whether every line's own word times were used."""
+    segments = [
+        {"start": start, "end": end, "text": text.strip(), "words": [{"start": w.start, "end": w.end, "word": w.word} for w in words]}
+        for start, end, text, words in lines
+    ]
+    cues = subtitle_layout.lay_out(segments, max_line_width=42, max_lines=2)
+    return [(cue["start"], cue["end"], cue["text"].lower().replace(".", "").replace(",", "")) for cue in cues]
+
+
+def _dressed_by_faster_whisper():
+    """The lines of FASTER-WHISPER after a second decode that was refused."""
+    held = [Segment(start, end, f" {text}", words) for (text, start, end), words in zip(SPOKEN, _spoken())]
+    out = list(fw_flat_redecode.repaired(iter(held), lambda *_: [Segment(0.0, 18.0, HEARD)], keep_words=True))
+    return [(segment.start, segment.end, segment.text, segment.words) for segment in out]
+
+
+def _dressed_by_intel(monkeypatch, moved=None):
+    """The same of INTEL-WHISPER, with the word times its engine attaches. ``moved``: {place among all words: its start}."""
+    words = [SimpleNamespace(start_ts=w.start, end_ts=w.end, word=w.word) for line in _spoken() for w in line]
+    for place, start in (moved or {}).items():
+        words[place].start_ts, words[place].end_ts = start, start + 0.3
+    second = SimpleNamespace(chunks=[SimpleNamespace(start_ts=0.0, end_ts=18.0, text=HEARD)], words=None, language="en")
+    monkeypatch.setattr(intel_beam, "generate", lambda *_: second)
+    monkeypatch.setattr(config_intel, "FLAT_REDECODE_KEEP_WORDS", True)
+    first = SimpleNamespace(chunks=[SimpleNamespace(start_ts=a, end_ts=b, text=f" {t}") for t, a, b in SPOKEN], words=words, language="en")
+    config = SimpleNamespace(hotwords=None, language="<|en|>")
+    out = intel_flat_redecode.repair(SimpleNamespace(word_lead=0.0), np.zeros(16000 * 20, dtype=np.float32), config, first)
+    segments = [SimpleNamespace(start=c.start_ts, end=c.end_ts, text=c.text) for c in out.chunks]
+    return [(s.start, s.end, s.text, s.words) for s in intel_words.on_timeline(segments, intel_words.words_from_result(out, lead=0.0), 0.0)]
+
+
+def _words(line):
+    return "".join(word.word for word in line[3])
+
+
+@pytest.mark.parametrize("engine", ["FASTER-WHISPER"])
+def test_the_good_line_before_the_stretch_keeps_its_words_and_its_times(monkeypatch, engine):
+    """It's only decoded again to begin on a sentence. "U.S. senator" became "Senator" and "p.m." became "p.M.", and with a word that
+    isn't as in its text a line loses all its word times: its second half came seconds too early and was gone before it was said."""
+    before = [(start, end, text, words) for (text, start, end), words in zip(SPOKEN, _spoken())]
+    lines = _dressed_by_faster_whisper() if engine == "FASTER-WHISPER" else _dressed_by_intel(monkeypatch)
+    assert _words(lines[0]).strip() == lines[0][2].strip() == SENATOR
+    assert [line[2].strip() for line in lines[1:]] == [
+        "Only dead men keep secrets.",
+        "You taught me that, son.",
+        "Fury why have you called",
+    ]
+    assert [_words(line).strip() for line in lines] == [line[2].strip() for line in lines]
+    assert _laid_out(lines[:1]) == _laid_out(before[:1])
