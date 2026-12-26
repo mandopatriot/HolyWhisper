@@ -122,6 +122,26 @@ def test_music_nearly_everywhere_isolates_the_whole_file(on, monkeypatch):
     whole.assert_called_once()
 
 
+@pytest.mark.parametrize("music", [range(2, 28), [10]], ids=["music nearly everywhere", "the stretches failed"])
+def test_the_whole_files_isolation_has_the_samples_memory(on, monkeypatch, music):
+    """They're about 460 MB for two hours, and nobody needs them while the whole file is isolated."""
+    samples = []
+
+    def _decode(_path):
+        mix = np.zeros(30 * RATE, dtype=np.float32)
+        samples.append(weakref.ref(mix))
+        return mix
+
+    def _no_ffmpeg(*_args):  # a mock would keep the samples it was called with
+        raise OSError("no ffmpeg")
+
+    monkeypatch.setattr(si.vad, "decode_audio", _decode)
+    monkeypatch.setattr(si.sound_tagger, "tags", lambda *a, **k: _steps(music, 30))
+    monkeypatch.setattr(si, "_isolate_stretches", _no_ffmpeg)
+    monkeypatch.setattr(si.full_band_isolation, "isolate_from_best_input", lambda *_: "gone" if samples[0]() is None else "kept")
+    assert si.isolate("/a.wav", "GPU.0", "run") == "gone"
+
+
 @pytest.mark.parametrize("error", [OSError("no audio"), MemoryError()], ids=["no audio", "full memory"])
 def test_a_tagging_failure_isolates_the_whole_file(on, monkeypatch, error):
     """A failure before the decision falls back to today's full isolation."""
