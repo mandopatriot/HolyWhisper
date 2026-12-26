@@ -270,11 +270,11 @@ def _take_loaded_unit(is_priority) -> tuple[dict, bool, Any]:
     tried = utils.THREAD_CONTEXT.units_tried = {}  # unit id -> when
     while True:
         unit, borrowed = _acquire_unit_for_task(is_priority)
-        tried[unit["id"]] = time.monotonic()
         with _given_back_on_error(unit, borrowed):
             model = _load_or_let_rest(unit, borrowed, is_priority, tried)
             if model is not None:
                 return unit, borrowed, model
+        tried[unit["id"]] = time.monotonic()
         _go_on_without_it()  # out here, as the unit is no longer this job's to give back when its client leaves in there
 
 

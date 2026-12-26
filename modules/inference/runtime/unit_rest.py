@@ -19,21 +19,31 @@ logger = logging.getLogger(__name__)
 #: How long a unit rests (s). Then a job tries it again, and goes on to another unit if it still doesn't load.
 REST_SEC = 300.0
 
+#: How long a job passes over a unit it just tried, when that's back already and all others work (s). The jobs behind it wait too.
+PASS_OVER_SEC = 30.0
+
 
 class EngineNotLoadedError(RuntimeError):
     """The unit's engine didn't load. The text is what the client gets."""
 
 
-def passed_over(state) -> set[str]:
-    """The units that didn't load for this job in the last REST_SEC. Another job can bring them back sooner, but this job takes one it
-    hasn't tried: with three broken units and several jobs, one job loaded up to 19 times before its client got the error.
+def _tried_units() -> dict[str, float]:
+    """The units that didn't load for this job, each with the time."""
+    return getattr(utils.THREAD_CONTEXT, "units_tried", None) or {}
 
-    When all it hasn't tried rest, they come back now. No job works on one of them, so there's nothing else to wait for.
+
+def passed_over(state) -> set[str]:
+    """The units this job doesn't take now, because they didn't load for it. Another job can bring them back before their rest is over:
+    with three broken units and several jobs, one job loaded up to 19 times before its client got the error.
+
+    A unit it hasn't tried comes first. When all of those rest, they come back now: no job works on one of them, so there's nothing
+    else to wait for. When they all work, the job takes one it has tried again, but not within PASS_OVER_SEC.
     """
-    tried = getattr(utils.THREAD_CONTEXT, "units_tried", None) or {}
-    recent = {unit_id for unit_id, at in tried.items() if time.monotonic() - at < REST_SEC}
-    _end_if_all_others_rest(state, recent)
-    return recent
+    tried = _tried_units()
+    _end_if_all_others_rest(state, set(tried))
+    if any(unit["id"] not in tried for unit in list(state.hw_pool.queue)):
+        return set(tried)
+    return {unit_id for unit_id, at in tried.items() if time.monotonic() - at < PASS_OVER_SEC}
 
 
 def _end_if_all_others_rest(state, tried: set[str]) -> None:
