@@ -113,8 +113,12 @@ def test_without_an_ear_for_the_whole_film_nothing_moves(seconds, voiced):
     ("first", "pause", "moves"),
     [
         ("What", 3.0, True),
+        ("What", 2.1, True),
         ("What", 1.9, False),
         ("Mr.", 3.0, True),
+        ("Mrs.", 3.0, True),
+        ("Ms.", 3.0, True),
+        ("Dr.", 3.0, True),
         ("Marta,", 3.0, False),
         ("Marta,", 30.0, False),
         ("Stop!", 5.5, False),
@@ -134,6 +138,7 @@ def test_only_a_word_without_a_mark_moves(first, pause, moves):
     ("voiced", "moves"),
     [
         ([(10.0, 10.2), (13.4, 14.0)], False),
+        ([(10.0, 10.12), (13.4, 14.0)], False),
         ([(10.0, 10.06), (13.4, 14.0)], True),
         ([(10.2, 10.6), (13.4, 14.0)], False),
         ([(10.55, 11.0), (13.4, 14.0)], True),
@@ -142,6 +147,7 @@ def test_only_a_word_without_a_mark_moves(first, pause, moves):
     ],
     ids=[
         "somebody says the word",
+        "somebody is heard for a little more than half of it",
         "the end of another sound reaches into 30% of it",
         "the detector hears the word late",
         "somebody speaks only after it",
@@ -154,6 +160,22 @@ def test_the_detector_has_to_agree(voiced, moves):
     _heard([(8.0, 9.2), *voiced])
     start = late_first_words.for_layout(_answer(BEFORE, EARLY))["segments"][1]["start"]
     assert start == pytest.approx(13.0 if moves else 10.0)
+
+
+def test_a_long_word_that_was_heard_stays():
+    """Under half of a second-long word can still be somebody who says it."""
+    line = ("Well that is all.", [(10.0, 11.0), (14.0, 14.2), (14.2, 14.4), (14.4, 15.0)])
+    _heard([(8.0, 9.2), (10.0, 10.45), (14.1, 15.0)])
+    assert late_first_words.for_layout(_answer(BEFORE, line))["segments"][1]["start"] == 10.0
+
+
+def test_a_word_without_a_length_goes_to_the_start_of_the_second():
+    """faster-whisper gives some words the same start and end."""
+    line = ("What am I to do?", [(10.0, 10.0), *EARLY[1][1:]])
+    _heard()
+    moved = late_first_words.for_layout(_answer(BEFORE, line))["segments"][1]
+    assert (moved["start"], moved["words"][0]["start"], moved["words"][0]["end"]) == (13.2, 13.2, 13.2)
+    assert _cues(_answer(BEFORE, line))[1] == ("00:00:13,199", "What am I to do?")
 
 
 @pytest.mark.parametrize("fmt", ["srt", "vtt"])

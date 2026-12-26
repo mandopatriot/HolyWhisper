@@ -23,8 +23,9 @@ from modules.inference.pipeline.speech_starts import STEP_SEC
 
 #: The silence after the first word.
 _SILENCE_SEC = 2.0
-#: Speech for more than this share of the word: somebody said it there. The end of the line before may reach into it.
-_HEARD_SHARE = 0.5
+#: Speech for more than this share of the word, or for longer than this: somebody said it there. The end of the line before
+#: may reach into it.
+_HEARD_SHARE, _HEARD_SEC = 0.5, 0.25
 #: The detector hears a start this long after the voice begins, so a word that was said can be heard this long after its end.
 _DETECTOR_LAG_SEC = 0.3
 #: Somebody has to be heard at most this long after the second word starts. Under music the detector is late with a start.
@@ -46,7 +47,7 @@ def _with_its_words(segment: dict[str, Any], before: float, voiced: Sequence[Seq
         return segment
     (start, end), second = span(words[0]), span(words[1])[0]
     moved = max(second - (end - start), before)
-    if not start < moved < second:
+    if not start < moved <= second:
         return segment
     return {**segment, "start": moved, "words": [{**words[0], "start": moved, "end": second}, *words[1:]]}
 
@@ -56,7 +57,7 @@ def _left_behind(words: list[dict[str, Any]], voiced: Sequence[Sequence[int]]) -
     (start, end), second = span(words[0]), span(words[1])[0]
     if second - end < _SILENCE_SEC or not _goes_on(str(words[0].get("word") or "").strip()):
         return False
-    said = _heard(voiced, start, end + _DETECTOR_LAG_SEC) > _HEARD_SHARE * (end - start)
+    said = _heard(voiced, start, end + _DETECTOR_LAG_SEC) > min(_HEARD_SHARE * (end - start), _HEARD_SEC)
     return not said and _heard(voiced, second, second + _HEARD_WITHIN_SEC) > 0
 
 
