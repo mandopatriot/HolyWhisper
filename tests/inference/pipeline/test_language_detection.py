@@ -156,7 +156,7 @@ def test_ld_find_best_offset_fallback():
 def test_ld_format_empty():
     """Cover empty voting details in _format_detection_result."""
     res = language_detection._format_detection_result({}, 5)
-    assert res["confidence"] == 0.0
+    assert (res["language_code"], res["confidence"]) == ("und", 0.0)
 
 
 def test_ld_lazy_load_sf():

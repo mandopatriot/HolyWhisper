@@ -107,28 +107,6 @@ class TestLoadModel:
         # nothing about the message.
         assert not mock_local.called, "isolation must not also build an in-process engine"
 
-    def test_amd_units_are_isolated_through_the_generic_path(self):
-        """AMD needs no engine-specific worker: it uses the same isolation as every unit.
-
-        CTranslate2 has no ROCm backend, so Faster-Whisper on an AMD unit runs on the CPU
-        by design (engine_factory._resolve_device_str). The isolation value for AMD is
-        crash containment and reclamation, which the generic path already provides.
-        """
-        unit = {"id": "amd:0", "type": "AMD", "name": "AMD GPU 0"}
-        proxy = mock.MagicMock()
-
-        # engine_for_unit is patched here as it is in the neighbouring isolation tests.
-        # Without it this test read the ambient config.ASR_ENGINE, so what it asserted
-        # depended on how the resolved engine happened to fall out on the machine running
-        # it.
-        with mock.patch("modules.core.config.ISOLATE_ENGINES", True):
-            with mock.patch("modules.core.config.engine_for_unit", return_value="FASTER-WHISPER"):
-                with mock.patch("modules.inference.engines.isolated_engine.IsolatedEngine", return_value=proxy) as mock_isolated:
-                    model_manager.init_unit(unit)
-
-        assert model_manager.MODEL_POOL["amd:0"] is proxy
-        mock_isolated.assert_called_once()
-
     def test_init_unit_failure(self):
         """Test error handling during unit initialization."""
         unit = {"id": "CPU", "type": "CPU", "name": "CPU"}

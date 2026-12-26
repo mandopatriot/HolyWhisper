@@ -12,7 +12,7 @@ from modules.core import config, job_temp, logging_setup, utils
 from modules.inference.scheduler import abandoned
 from modules.inference.scheduler import state_helpers as scheduler_state_helpers
 from modules.inference.scheduler import task_helpers as scheduler_task_helpers
-from modules.monitoring import history_manager
+from modules.monitoring import history_manager, prometheus
 
 logger = logging.getLogger(__name__)
 
@@ -374,7 +374,6 @@ def _register_task_in_state(task_id, display_name, task_type, stage, is_priority
         }
         with STATE.task_order_lock:
             STATE.task_arrival_order[task_id] = arrival_time
-        STATE.cond.notify_all()
 
 
 def _finalize_registered_task(task_id):
@@ -388,6 +387,7 @@ def _finalize_registered_task(task_id):
     if history_task is not None:
         try:
             history_manager.log_completed_task(history_task)
+            prometheus.job_ended(history_task)
         except (RuntimeError, OSError, ValueError, TypeError, KeyError, AttributeError) as err:
             logger.exception("[Scheduler] Failed to persist task history for %s: %s", task_id, err)
 
@@ -520,6 +520,7 @@ def task_progress():
 
 
 stage_only = scheduler_task_helpers.stage_only
+takes_unit_again = scheduler_task_helpers.takes_unit_again
 
 
 def increment_active_session():

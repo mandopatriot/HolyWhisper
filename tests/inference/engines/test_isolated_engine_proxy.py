@@ -30,6 +30,7 @@ class FakeChannel:
         self.cancelled = False
         self.shutdowns = 0
         self.closed = 0
+        self.lock = threading.Lock()
 
     def generation(self):
         """The channel's current worker generation."""
@@ -112,7 +113,7 @@ class TestChannelRegistry:
         assert built == ["faster_whisper-worker"], "the engine name becomes a process name"
 
     def test_different_engine_types_get_their_own_workers(self, monkeypatch):
-        """Mutually exclusive runtimes -- CUDA vs OpenVINO, CUDA torch vs ROCm torch -- can
+        """Mutually exclusive runtimes -- CUDA vs OpenVINO -- can
         only coexist in one deployment by living in separate processes."""
         monkeypatch.setattr(isolated_engine.worker_channel, "WorkerChannel", lambda *a, **k: FakeChannel())
         assert isolated_engine.channel_for("FASTER-WHISPER") is not isolated_engine.channel_for("INTEL-WHISPER")
@@ -183,6 +184,17 @@ class TestReloadingAfterAWorkerRestart:
         # device over a prediction, and the proxy has to ask the worker for it.
         assert [c[0] for c in channel.calls] == ["load_model", "engine_device"]
         assert engine._generation == 5
+
+    @pytest.mark.parametrize(("busy", "loads"), [(False, 1), (True, 0)])
+    def test_a_job_s_look_beforehand_never_waits_for_another_unit_s_job(self, busy, loads):
+        """Two units can share a worker, and one's film holds the lock to its end. The other isolates its vocals meanwhile."""
+        channel = FakeChannel(generation=5)
+        engine = _engine(channel)
+        engine._generation = 4
+        if busy:
+            channel.lock.acquire()
+        engine.load_again_if_ended()
+        assert [c[0] for c in channel.calls].count("load_model") == loads
 
 
 class TestTranscribeStreamFraming:

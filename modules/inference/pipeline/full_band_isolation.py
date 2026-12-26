@@ -40,6 +40,11 @@ def remembered_source() -> dict | None:
     return _SOURCE.get()
 
 
+def input_bytes(seconds: float) -> int:
+    """The room so much of :func:`isolation_input` needs: 44.1 kHz stereo from the original media, else 16 kHz mono."""
+    return int(seconds * (32_000 if _SOURCE.get() is None else 176_400))
+
+
 def isolation_input(audio_path: str) -> str:
     """The file isolation should read: the full-band preparation, else ``audio_path``."""
     source = _SOURCE.get()

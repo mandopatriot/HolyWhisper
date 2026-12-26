@@ -6,6 +6,7 @@ import pytest
 
 from modules.inference.engines import worker_channel
 from modules.inference.pipeline.preprocessing import isolated
+from modules.inference.stopping import JobAbandoned
 from tests.inference.engines import prep_worker_fixtures
 
 UNIT = {"id": "cuda:0", "type": "CUDA", "name": "NVIDIA GPU 0"}
@@ -41,9 +42,9 @@ def test_a_separation_that_hangs_is_ended_and_the_next_film_gets_through(channel
 
 def _drop_a_film(prep):
     def _gone():
-        raise ConnectionError("the client went away")
+        raise JobAbandoned
 
-    with pytest.raises(ConnectionError):
+    with pytest.raises(JobAbandoned):
         prep.preprocess_audio("/tmp/one.wav", yield_cb=_gone)
 
 

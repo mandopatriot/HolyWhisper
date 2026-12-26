@@ -38,6 +38,9 @@ _DISPLAYABLE_STATUSES: set[str] = {
 # dashboard polls do not produce duplicate log entries for the same orphan.
 _STALE_TASK_WARNED: set[str] = set()
 
+#: What a running job's detail adds when its isolation went to the processor or was skipped.
+_ISOLATION_FIELDS = {"isolation", "isolation_cpu_reason", "isolation_skip_reason"}
+
 
 def _clear_stale_task_warned() -> None:
     """Clear the stale-task deduplication set. Intended for test teardown."""
@@ -155,10 +158,11 @@ def _telemetry_worker() -> None:
 
 
 def get_task_detail(task_id: str) -> Optional[dict[str, Any]]:
-    """One active task's live text and logs, or None when no task has that id."""
+    """One active task's live text, its logs and what became of its isolation, or None when no task has that id."""
     for task in _get_dashboard_tasks_snapshot():
         if str(task.get("task_id")) == task_id:
-            return {"task_id": task_id, "live_text": task.get("live_text", ""), "logs": list(task.get("logs") or [])}
+            detail = {"task_id": task_id, "live_text": task.get("live_text", ""), "logs": list(task.get("logs") or [])}
+            return detail | {name: task[name] for name in _ISOLATION_FIELDS & task.keys()}
     return None
 
 
@@ -175,6 +179,7 @@ def get_service_stats() -> dict[str, Any]:
 
     return {
         "version": config.VERSION,
+        "features": ["path_window"],  # what a client may use; near the top, as one may read only the start of the answer
         "edition": config.IMAGE_EDITION,
         "version_display": config.VERSION_DISPLAY,
         "build": config.IMAGE_BUILD,
@@ -399,6 +404,12 @@ def _resolve_uvr_status(tasks: list[dict[str, Any]]) -> str:
     return "loaded" if model_manager.is_uvr_actually_loaded() else "ready"
 
 
+def clear_telemetry() -> None:
+    """Forget the points kept so far, which the dashboard's charts are drawn from."""
+    with _TELEMETRY_LOCK:
+        TELEMETRY_HISTORY.clear()
+
+
 def _get_telemetry_snapshot() -> list[dict[str, Any]]:
     with _TELEMETRY_LOCK:
         return _downsample_telemetry(TELEMETRY_HISTORY)
@@ -417,7 +428,7 @@ def _get_latest_telemetry(telemetry_snap: list[dict[str, Any]]) -> dict[str, Any
 
 def _downsample_telemetry(telemetry_snap: list[dict[str, Any]]) -> list[dict[str, Any]]:
     if len(telemetry_snap) <= 300:
-        return telemetry_snap
+        return list(telemetry_snap)
     sampled = [telemetry_snap[int(i * len(telemetry_snap) / 299.0)] for i in range(299)]
     sampled.append(telemetry_snap[-1])
     return sampled

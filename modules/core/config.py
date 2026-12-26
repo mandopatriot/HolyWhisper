@@ -33,7 +33,7 @@ HOST = os.environ.get("HOST") or ".".join(["0", "0", "0", "0"])
 # --- [CORE SERVICE CONFIG] ---
 APP_NAME = "HolyWhisper"
 VERSION = "2.1.0"
-#: Which image this container was built from (cpu, intel, nvidia, amd, nvidia-intel,
+#: Which image this container was built from (cpu, intel, nvidia, nvidia-intel,
 #: full), stamped per target in the Dockerfile. Two containers can run the same VERSION
 #: with very different accelerator support, so the dashboard shows both. Empty when the
 #: app runs outside a shipped image (local checkout, tests).
@@ -53,7 +53,6 @@ CPU_CORE_LIMIT = config_paths.int_env("CPU_CORE_LIMIT", 4)
 MAX_CUDA = get_unit_limit("MAX_CUDA_UNITS", 1, min_value=0)
 MAX_GPU = get_unit_limit("MAX_GPU_UNITS", 1, min_value=0)
 MAX_NPU = get_unit_limit("MAX_NPU_UNITS", 1, min_value=0)
-MAX_AMD = get_unit_limit("MAX_AMD_UNITS", 1, min_value=0)
 MAX_CPU = get_unit_limit("MAX_CPU_UNITS", 1, min_value=1)
 
 # Memory reclamation behavior (unloads models when idle if True)
@@ -70,7 +69,7 @@ MODEL_IDLE_TIMEOUT = config_paths.int_env("MODEL_IDLE_TIMEOUT", 300)
 # An empty value is treated as unset so `ASR_ENGINE=` in an env file cannot fail validation.
 ASR_ENGINE_ENV = (os.environ.get("ASR_ENGINE") or "AUTO").strip().upper()
 ASR_DEVICE_ENV = os.environ.get("ASR_DEVICE", "AUTO").upper()
-ASR_COMPUTE_ENV = os.environ.get("ASR_COMPUTE_TYPE", "AUTO").upper()
+ASR_COMPUTE_ENV = (os.environ.get("ASR_COMPUTE_TYPE", "").strip() or "AUTO").upper()
 
 _DETECTED_ENGINE = "FASTER-WHISPER"
 
@@ -96,25 +95,21 @@ else:
 # Engines and vocal separation each run in their own worker process. Declared before
 # hardware detection because device assignment below depends on whether preprocessing is
 # isolated: the cross-vendor restriction only applies when contexts share an interpreter.
-ISOLATE_ENGINES = (os.environ.get("ASR_ISOLATE_ENGINES") or "1").strip().lower() not in ("0", "false", "no")
+ISOLATE_ENGINES = config_paths.switch_word(os.environ.get("ASR_ISOLATE_ENGINES")) is not False
 #: Vocal separation runs out-of-process too. Separate switch from ISOLATE_ENGINES because
 #: the trade-offs differ: UVR is where ONNX Runtime's CUDA provider parks device memory
 #: the in-process purge cannot reclaim, and where cross-vendor contexts collide.
-ISOLATE_PREPROCESSING = (os.environ.get("ASR_ISOLATE_PREPROCESSING") or ("1" if ISOLATE_ENGINES else "0")).strip().lower() not in (
-    "0",
-    "false",
-    "no",
-)
+ISOLATE_PREPROCESSING = config_paths.switch_word(os.environ.get("ASR_ISOLATE_PREPROCESSING") or ISOLATE_ENGINES) is not False
 
 # --- [HARDWARE DETECTION] ---
 logger.debug("Performing hardware detection...")
-_DETECTED_DEVICE, _DETECTED_PREP_DEVICE, _DETECTED_COMPUTE = detect_hardware(MAX_CUDA, MAX_GPU, MAX_NPU, MAX_AMD, HARDWARE_UNITS)
+_DETECTED_DEVICE, _DETECTED_PREP_DEVICE, _DETECTED_COMPUTE = detect_hardware(MAX_CUDA, MAX_GPU, MAX_NPU, HARDWARE_UNITS)
 
 # --- [DEVICE ASSIGNMENT] ---
 DEVICE = intel_gpu.usable_device(ASR_DEVICE_ENV, _DETECTED_DEVICE)
 
 ASR_PREPROCESS_DEVICE_ENV = os.environ.get("ASR_PREPROCESS_DEVICE", "AUTO").upper()
-ACCELERATED_PREPROCESS_DEVICES = frozenset({"CUDA", "GPU", "NPU", "OPENVINO", "AMD"})
+ACCELERATED_PREPROCESS_DEVICES = frozenset({"CUDA", "GPU", "NPU", "OPENVINO"})
 PREPROCESS_DEVICE = intel_gpu.usable_device(ASR_PREPROCESS_DEVICE_ENV, _DETECTED_PREP_DEVICE)
 
 # Initializing an OpenVINO GPU/NPU (Level-Zero/OpenCL) context in the same
@@ -133,8 +128,7 @@ PREPROCESS_DEVICE = intel_gpu.usable_device(ASR_PREPROCESS_DEVICE_ENV, _DETECTED
 # Lifted when ISOLATE_PREPROCESSING is on: UVR then runs in its own process, so the
 # OpenVINO context is never created in the interpreter holding the CUDA one and the
 # driver-level crash cannot occur. That is what lets a hybrid host run ASR on CUDA while
-# vocal separation uses the Intel iGPU -- and equally lets an AMD host drive UVR with
-# ROCm alongside a CUDA or CPU ASR engine.
+# vocal separation uses the Intel iGPU.
 if DEVICE == "CUDA" and PREPROCESS_DEVICE in ("GPU", "NPU", "INTEL", "OPENVINO") and not ISOLATE_PREPROCESSING:
     logger.warning(
         "[Config] ASR_DEVICE=CUDA with Intel OpenVINO preprocessing (%s) is unsupported: mixing a "
@@ -176,7 +170,7 @@ DETECTED_UNITS: list[dict[str, str]] = _ENGINE_RESOLUTION["DETECTED_UNITS"]
 # file left "CUDA " unequal to the resolved "CUDA", so the comparison below thought the
 # device had moved and rewrote ASR_DEVICE on every start.
 _ASR_DEVICE_REQUESTED = (os.environ.get("ASR_DEVICE") or "AUTO").strip().upper()
-if DEVICE != _ASR_DEVICE_REQUESTED and DEVICE in ("CUDA", "AMD", "GPU", "NPU", "CPU"):
+if DEVICE != _ASR_DEVICE_REQUESTED and DEVICE in ("CUDA", "GPU", "NPU", "CPU"):
     os.environ["ASR_DEVICE"] = DEVICE
 
 # Redirect MODEL_ID if using Intel engine and local OpenVINO model exists
@@ -321,7 +315,7 @@ if config_paths.bool_env("VERIFY_RUNTIME", True) and DEVICE == "NPU" and ASR_ENG
         # It could never run: reaching this point requires DEVICE == "NPU", and every route
         # to that leaves an NPU-ONLY pool. ASR_DEVICE=NPU makes
         # _restrict_pool_to_requested_device narrow to the NPU before this probe, and
-        # ASR_DEVICE=AUTO only resolves to NPU when nothing outranks it (CUDA > AMD > GPU >
+        # ASR_DEVICE=AUTO only resolves to NPU when nothing outranks it (CUDA > GPU >
         # NPU), which again means no other unit is present. Measured across every reachable
         # shape: the removal never fired once. It was dead code describing a scenario the
         # resolution order makes impossible.
@@ -343,7 +337,7 @@ if config_paths.bool_env("VERIFY_RUNTIME", True) and DEVICE == "NPU" and ASR_ENG
         logger.error("ASR falls back to the CPU; the NPU stays available for UVR preprocessing.")
 
 # --- [UI & LOGGING DESCRIPTORS] ---
-DEVICE_DISPLAY_NAMES = {"CUDA": "NVIDIA GPU", "AMD": "AMD GPU"}
+DEVICE_DISPLAY_NAMES = {"CUDA": "NVIDIA GPU"}
 ASR_DEVICE_NAME = DEVICE_DISPLAY_NAMES.get(DEVICE, DEVICE)
 PREPROCESS_DEVICE_NAME = DEVICE_DISPLAY_NAMES.get(PREPROCESS_DEVICE, PREPROCESS_DEVICE)
 
@@ -440,7 +434,7 @@ INITIAL_STEPS_RATIO = 2.8
 
 
 # 2. Vocal Separation Model (UVR) Resolution
-UVR_ENV = os.environ.get("VOCAL_SEPARATION_MODEL", DEFAULT_UVR)
+UVR_ENV = os.environ.get("VOCAL_SEPARATION_MODEL", "").strip() or DEFAULT_UVR
 SYS_UVR_DIR = os.path.join(_SYSTEM_MODELS_DIR, "uvr")
 
 if UVR_ENV == DEFAULT_UVR and os.path.exists(SYS_UVR_DIR) and os.listdir(SYS_UVR_DIR):
@@ -510,7 +504,7 @@ os.environ["ORT_INTER_OP_NUM_THREADS"] = "1"
 
 # FFmpeg concurrency for audio preparation
 FFMPEG_THREADS = config_paths.int_env("FFMPEG_THREADS", 1)
-FFMPEG_HWACCEL = os.environ.get("FFMPEG_HWACCEL", "none")
+FFMPEG_HWACCEL = os.environ.get("FFMPEG_HWACCEL", "").strip() or "none"
 FFMPEG_FILTER = os.environ.get("FFMPEG_FILTER", "dynaudnorm")
 
 
@@ -539,7 +533,7 @@ CPU_PARALLEL_LIMIT = calculate_cpu_parallel_limit(MAX_CPU, CPU_CORE_LIMIT, ASR_T
 
 def get_parallel_limit(device):
     """Determine parallel task limit based on physical resource units."""
-    if device not in ["CUDA", "GPU", "NPU", "AMD"]:
+    if device not in ["CUDA", "GPU", "NPU"]:
         return CPU_PARALLEL_LIMIT
     return _accelerator_parallel_limit(device)
 
@@ -562,14 +556,13 @@ ENABLE_LD_PREPROCESSING = config_paths.bool_env("ENABLE_LD_PREPROCESSING", True)
 # Coalesce concurrent identical detect-language requests (same local path) into one leader execution.
 ENABLE_LD_REQUEST_COALESCING = config_paths.bool_env("ENABLE_LD_REQUEST_COALESCING", True)
 # Aggressiveness of VAD during language detection (0.0 to 1.0)
-LD_VAD_THRESHOLD = config_paths.float_env("LD_VAD_THRESHOLD", 0.3)
+LD_VAD_THRESHOLD = config_paths.float_env("LD_VAD_THRESHOLD", 0.3, maximum=1.0)
 # Minimum confidence threshold to consider a segment's vote in language detection
-LD_MIN_CONFIDENCE = config_paths.float_env("LD_MIN_CONFIDENCE", 0.5)
+LD_MIN_CONFIDENCE = config_paths.float_env("LD_MIN_CONFIDENCE", 0.5, maximum=1.0)
 
 
 # --- [HALLUCINATION FILTERING] ---
 # Known "silence" or "credit" hallucination phrases for removal during post-processing
-HALLUCINATION_SILENCE_THRESHOLD = config_paths.float_env("HALLUCINATION_SILENCE_THRESHOLD", 0.85)
 HALLUCINATION_REPETITION_THRESHOLD = config_paths.int_env("HALLUCINATION_REPETITION_THRESHOLD", 3)
 
 

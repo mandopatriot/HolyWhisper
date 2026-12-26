@@ -51,8 +51,8 @@ def test_absent_edition_leaves_the_version_unchanged():
 
 def test_whitespace_is_trimmed():
     """A padded value in the environment must not reach the dashboard."""
-    _version, edition, _display = _reload({"WHISPER_IMAGE_EDITION": "  amd  "})
-    assert edition == "amd"
+    _version, edition, _display = _reload({"WHISPER_IMAGE_EDITION": "  intel  "})
+    assert edition == "intel"
 
 
 def _build(env):

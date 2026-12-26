@@ -2,8 +2,7 @@
 
 import anyio
 
-# A job holds its thread while it waits for its turn, and waiting jobs keep waking each other. So more threads make the
-# server slower: with 100 waiting jobs, GET / took 7 s. A job beyond the limit waits without a thread.
+# A job holds its thread while it waits for its turn. A job beyond the limit waits without one.
 _LIMIT = 40
 
 TRANSCRIPTIONS = anyio.CapacityLimiter(_LIMIT)

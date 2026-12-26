@@ -150,6 +150,18 @@ def test_the_job_logs_that_it_runs_unseparated(caplog):
         mock.patch.object(resumable_decode.scheduler, "update_task_metadata") as update,
         caplog.at_level("WARNING"),
     ):
-        assert resumable_decode.__dict__["_record_skip"]("/in.wav") == "/in.wav"
+        assert resumable_decode.__dict__["_record_skip"]("/in.wav", stems.FILM_STAGE) == "/in.wav"
     update.assert_called_once_with(isolation="skipped", isolation_skip_reason="separation failed (RuntimeError)")
     assert "runs on the unseparated audio" in caplog.text
+
+
+def test_a_language_check_without_isolation_says_nothing_about_the_film(caplog):
+    """Its short clip has the log line, and the film's own isolation is still to come."""
+    with (
+        mock.patch.object(stems, "take_isolation_skip", return_value="separation failed (RuntimeError)"),
+        mock.patch.object(resumable_decode.scheduler, "update_task_metadata") as update,
+        caplog.at_level("WARNING"),
+    ):
+        assert resumable_decode.__dict__["_record_skip"]("/clip.wav", "Vocal Isolation") == "/clip.wav"
+    update.assert_not_called()
+    assert "isolation was skipped (separation failed (RuntimeError))" in caplog.text

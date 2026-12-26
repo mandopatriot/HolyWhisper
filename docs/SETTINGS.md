@@ -15,14 +15,14 @@ Write switches as `true` or `false`. An empty value turns most of them off, even
 | `ASR_COMPUTE_TYPE` | `AUTO` | Compute precision for the engine, passed as given in lower case (for example `float16`, `int8_float16`, `int8`). `AUTO` picks `int8` on the CPU. On an NVIDIA card it picks `float16`, or the best type CTranslate2 has for an older card without it. The startup banner shows the choice. On the CPU, half-precision types run as `int8`. `INTEL-WHISPER` doesn't use it, and with `PARAKEET` only the Whisper companion does. |
 | `ASR_DEVICE` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `ASR_ENGINE` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
-| `ASR_ISOLATE_ENGINES` | on | Run each ASR engine in its own worker process. `0`, `false` or `no` runs engines inside the API process. |
+| `ASR_ISOLATE_ENGINES` | on | Run each ASR engine in its own worker process. `0`, `false`, `no` or `off` runs engines inside the API process. |
 | `ASR_ISOLATE_PREPROCESSING` | same as `ASR_ISOLATE_ENGINES` | Run vocal separation in its own worker process. It's a separate switch because UVR is where ONNX Runtime's CUDA provider holds device memory an in-process purge can't free, and where contexts from different vendors collide. A film too long for the RAM folder gets a separator of its own, and only the worker process takes that one off the card as soon as its job ends. |
 | `ASR_MODEL` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
-| `ASR_MULTILINGUAL_SEGMENTATION` | `true` | When the quick language vote suspects more than one language, scan the file per 30 s chunk and transcribe each language run on its own, instead of forcing one language across the file. Single-language files never pay for the scan. |
+| `ASR_MULTILINGUAL_SEGMENTATION` | `true` | When the quick language vote suspects more than one language, scan the file per 30 s chunk and transcribe each language run on its own, instead of forcing one language across the file. A file with one language doesn't pay for that scan, but a request without `language` still takes longer, see [`/asr`](API.md#post-asr). |
 | `ASR_PREPROCESS_DEVICE` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `ASR_PREPROCESS_THREADS` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `ASR_THREADS` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
-| `CPU_CORE_LIMIT` | `4` | CPU cores to plan for. ASR and preprocessing threads are each capped at this. A `MAX_CPU_UNITS` above 1 divides it between the CPU tasks, and `ALL` or `AUTO` runs as many tasks at once as fit in it. If preprocessing and FFmpeg threads together exceed it by more than 2, the log has a warning. |
+| `CPU_CORE_LIMIT` | `4` | CPU cores to plan for. ASR and preprocessing threads are each capped at this. A `MAX_CPU_UNITS` above 1 divides it, so each job gets fewer threads. If preprocessing and FFmpeg threads together exceed it by more than 2, the log has a warning. |
 | `CENTER_CHANNEL` | `true` | Decode a surround track from its centre channel; `false` always downmixes. Described in [TUNING.md, Centre channel on surround audio](TUNING.md#centre-channel-on-surround-audio-center_channel). |
 | `DEBUG` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `ENABLE_LD_PREPROCESSING` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
@@ -34,25 +34,28 @@ Write switches as `true` or `false`. An empty value turns most of them off, even
 | `FW_FLAT_REDECODE` | `true` | On FASTER-WHISPER, decode a lowercase stream again as its own clip; `false` turns it off. Described in [TUNING.md, Lowercase streams on FASTER-WHISPER](TUNING.md#lowercase-streams-on-faster-whisper-fw_flat_redecode). |
 | `FW_WORD_LEAD_SEC` | unset: `0.15` for large-v3, `0.08` for large-v3-turbo | Seconds added to every FASTER-WHISPER word time, never past the end of the audio. `0` turns it off; values outside 0–0.5 fall back to `0.15`. Set, one value applies to every model. Described in [TUNING.md, Word lead on FASTER-WHISPER](TUNING.md#word-lead-on-faster-whisper-fw_word_lead_sec). |
 | `HALLUCINATION_REPETITION_THRESHOLD` | — | Described in [ARCHITECTURE.md, Transcription Flow (/asr)](ARCHITECTURE.md#transcription-flow-asr). |
-| `HALLUCINATION_SILENCE_THRESHOLD` | — | Described in [ARCHITECTURE.md, Transcription Flow (/asr)](ARCHITECTURE.md#transcription-flow-asr). |
+| `HALLUCINATION_SILENCE_THRESHOLD` | unset | Removed in 2.2, because it never dropped a line. Setting it only logs a warning. |
 | `HOST` | `0.0.0.0` | Address the HTTP server listens on. The image's health check asks `127.0.0.1`, so with any other single address the container shows as unhealthy. |
 | `HYBRID_ENGINES` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `INITIAL_PROMPT` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `INTEL_ASR_CHUNK_DURATION` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
-| `LD_MIN_CONFIDENCE` | `0.5` | A language-detection vote counts only at this confidence or above. The same bar applies when a run of another language is split out. |
+| `LD_MIN_CONFIDENCE` | `0.5` | A language-detection vote counts only at this confidence (0–1) or above. The same bar applies when a run of another language is split out. |
 | `LD_VAD_THRESHOLD` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `LOG_RETENTION_DAYS` | `7` | Days of rotated log files kept. Also shown and changeable on the dashboard (`/system/settings`, 1–90). A change there lasts until the container restarts. |
-| `MAX_AMD_UNITS` | `1` | Max AMD GPUs to use (`ALL` or `AUTO` for every one found), like `MAX_CUDA_UNITS` and `MAX_GPU_UNITS` in [REFERENCE.md](REFERENCE.md#configuration-reference). |
+| `MAX_AMD_UNITS` | unset | Removed in 2.2, because the server doesn't use AMD cards. Setting it only logs a warning. |
 | `MAX_CPU_UNITS` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `MAX_CUDA_UNITS` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `MAX_GPU_UNITS` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `MAX_NPU_UNITS` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `MODEL_IDLE_TIMEOUT` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `OPEN_PORT_FIRST` | `false` | Open port 9000 as the first step of a start, before the libraries load. A client that asks meanwhile waits for its answer. With `false` it is refused, and Bazarr drops a film after three tries in 12 seconds, until its next search. On a slow machine, or after an update, a start can take longer than that. With `true` Bazarr gets through a start of up to about 20 seconds, because it stops an upload that makes no progress for 5 seconds. |
+| `SHORT_REQUESTS_FIRST` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `SHORT_REQUEST_MAX_SEC` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `SMART_SAMPLING_SEARCH` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `SUBTITLE_PROMO_DURATION` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `SUBTITLE_PROMO_ENABLED` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `SUBTITLE_PROMO_TEXT` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
-| `TELEMETRY_RETENTION_HOURS` | `24` | Hours of dashboard telemetry kept. Also shown and changeable on the dashboard (`/system/settings`, 1–720). A change there lasts until the container restarts. |
+| `TELEMETRY_RETENTION_HOURS` | `24` | Hours of dashboard telemetry kept in memory. A restart clears it. Also shown and changeable on the dashboard (`/system/settings`, 1–720). A change there lasts until the container restarts. |
 | `UVR_CHUNK_DURATION` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `VAD_MIN_SILENCE_DURATION_MS` | `500` | Silence the speech VAD needs before it ends a speech region, for every engine and the gap filler. |
 | `VAD_SPEECH_PAD_MS` | `500`; unset, faster-whisper's decode keeps its own `400` | Speech padding around VAD regions, a whole number of ms (0 or more). Unset or blank means the defaults below; any other value is ignored with a warning. Its `500` default pads INTEL-WHISPER's mask (see [TUNING.md, Intel segment timing](TUNING.md#intel-segment-timing)) and, on every engine, the VAD scans of the gap filler and the resume path, and NeMo's chunking. faster-whisper's own decode VAD gets it only when it's set; unset, it keeps faster-whisper's 400 ms. See [TUNING.md, VAD Filter](TUNING.md#vad-filter). |
@@ -149,6 +152,8 @@ Write switches as `true` or `false`. An empty value turns most of them off, even
 | `SUBTITLE_MAX_LINE_WIDTH` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `SUBTITLE_MIN_DURATION` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `SUBTITLE_MIN_GAP` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `SUBTITLE_READABILITY` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `SUBTITLE_REPAIR_LATE_STARTS` | `true` | Some lines are timed late by the engine. This starts them where the speech detector heard the voice, at most 1.5 s earlier. It covers both `FASTER-WHISPER` and `INTEL-WHISPER`, where the server lays the subtitle out from word timings. JSON answers don't change. |
 | `TRANSLATE_WITH_LARGE_V3` | `true` | A translate request on a unit running large-v3-turbo, which can't translate, runs on large-v3 instead: the unit's engine is swapped for the request and back afterwards, and large-v3's weights are fetched once, pinned. `false` refuses such requests with HTTP 400. |
 
 ## Sung lines
@@ -192,15 +197,15 @@ Write switches as `true` or `false`. An empty value turns most of them off, even
 
 | Variable | Default | Description |
 | --- | --- | --- |
-| `CUDA_VISIBLE_DEVICES` | *(unset)* | Standard CUDA setting. The service sets it to empty in its GPU and NPU worker processes, both engine and vocal-separation workers, and in AMD ones. In a separation worker an empty value means CUDA can't start, so an OpenVINO session runs without a CUDA context beside it. |
-| `DEVICE` | `auto` | Older name for `ASR_DEVICE`, read only at startup to choose library paths, and only when `ASR_DEVICE` is unset. |
-| `HIP_VISIBLE_DEVICES` | *(unset)* | ROCm's counterpart of `CUDA_VISIBLE_DEVICES`. The service sets it to empty in its GPU, NPU and CUDA worker processes (engine and separation), and reads it the same way. |
+| `CUDA_VISIBLE_DEVICES` | *(unset)* | Standard CUDA setting. The service sets it to empty in its GPU and NPU worker processes, both engine and vocal-separation workers. In a separation worker an empty value means CUDA can't start, so an OpenVINO session runs without a CUDA context beside it. |
+| `DEVICE` | `auto` | Older name for `ASR_DEVICE`, read only at startup to choose library paths, and only when `ASR_DEVICE` is unset or empty. |
+| `HIP_VISIBLE_DEVICES` | unset | Removed in 2.2, because the server doesn't use AMD cards. Setting it only logs a warning. |
 | `INTEL_DEEP_OV_PROBE` | `false` | At startup, also ask OpenVINO for each GPU/NPU's full device name and log it. Off by default because the probe opens each device. |
 | `INTEL_OPENVINO_DIR` | `/opt/intel/openvino` (set by the images) | Where the OpenVINO runtime lives. The images set it, together with `LD_LIBRARY_PATH`; see the OpenVINO runtime env note in [SETUP.md](SETUP.md#runtime-notes). |
 | `LD_LIBRARY_PATH` | set by the images | Library search path; the Intel images extend it with OpenVINO's runtime libraries. See `INTEL_OPENVINO_DIR`. |
-| `LIBVA_DRIVER_NAME` | *(unset)* | Logged at startup with the other Intel runtime variables, for support. The service doesn't otherwise read it. |
+| `LIBVA_DRIVER_NAME` | `iHD` (set by the images) | Logged at startup with the other Intel runtime variables, for support. The service doesn't otherwise read it. |
 | `OCL_ICD_VENDORS` | *(unset)* | Logged at startup with the other Intel runtime variables, for support. The service doesn't otherwise read it. |
-| `ROCM_PATH` | *(unset)* | Set by ROCm installs. Its presence, or `/opt/rocm`, tells hardware detection that the image can drive an AMD GPU. |
+| `ROCM_PATH` | unset | Removed in 2.2, because the server doesn't use AMD cards. Setting it only logs a warning. |
 | `WHISPER_WORKER_CONTEXT` | *(unset)* | Set by the service itself on the processes it starts for engines and separation. `1` makes a process skip hardware probing, because the parent assigns its unit. Not a user setting. |
 | `ZE_AFFINITY_MASK` | *(unset)* | Logged at startup with the other Intel runtime variables, for support. The service doesn't otherwise read it. |
 
@@ -213,6 +218,7 @@ Write switches as `true` or `false`. An empty value turns most of them off, even
 | `CORS_ALLOWED_ORIGINS` | *(empty)* | Older name for `CORS_ORIGINS`, read only when `CORS_ORIGINS` is unset. |
 | `CORS_ALLOW_ALL` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `CORS_ORIGINS` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `METRICS_ENABLED` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `TRUSTED_HOSTS` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `WHISPER_API_KEY` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 
@@ -224,8 +230,8 @@ Write switches as `true` or `false`. An empty value turns most of them off, even
 | `WHISPER_APPROVED_ROOTS` | — | Described in [API.md, `POST /asr`](API.md#post-asr). |
 | `WHISPER_AUTO_APPROVE_MOUNTS` | — | Described in [API.md, `POST /asr`](API.md#post-asr). |
 | `WHISPER_LOG_DIR` | the state directory | Where log files are written. Falls back to the state directory, then a runtime directory, if it isn't writable. |
-| `WHISPER_PERSISTENT_DIR` | `/app/data` | Directory for state that must survive container recreation (history, telemetry). Falls back to `.state` under the OpenVINO cache directory if it isn't writable. |
-| `WHISPER_STATE_DIR` | the persistent directory | Directory for runtime state, such as the task history and telemetry. The first writable candidate wins. |
+| `WHISPER_PERSISTENT_DIR` | `/app/data` | Directory for state that must survive container recreation (task history, analytics). Falls back to `.state` under the OpenVINO cache directory if it isn't writable. |
+| `WHISPER_STATE_DIR` | the persistent directory | Directory for runtime state, such as the task history and analytics. The first writable candidate wins. |
 | `WHISPER_TEMP_DIR` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `WHISPER_TEMP_MIN_FREE_MB` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 

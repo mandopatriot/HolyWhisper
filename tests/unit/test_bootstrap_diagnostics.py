@@ -80,20 +80,10 @@ def test_resolve_target_library_prefers_intel_for_auto_preprocess_when_intel_ava
     """Bootstrap should prefer Intel ONNX path when AUTO preprocessing can use Intel hardware."""
     resolve_target_library = getattr(bootstrap, "_resolve_target_library")
     with mock.patch.object(bootstrap.os.path, "exists", side_effect=lambda path: path in {"/app/libs/intel", "/app/libs/nvidia"}):
-        target, reason = resolve_target_library("auto", "auto", False, True, False)
+        target, reason = resolve_target_library("auto", "auto", False, True)
 
     assert target == "/app/libs/intel"
     assert reason == "Intel OpenVINO"
-
-
-def test_resolve_target_library_dual_gpu_selects_amd_onnx():
-    """AUTO dual NVIDIA+AMD hosts must load the AMD ONNX library, not NVIDIA."""
-    resolve_target_library = getattr(bootstrap, "_resolve_target_library")
-    with mock.patch.object(bootstrap.os.path, "exists", side_effect=lambda path: path in {"/app/libs/amd", "/app/libs/nvidia"}):
-        target, reason = resolve_target_library("auto", "auto", True, False, True)
-
-    assert target == "/app/libs/amd"
-    assert reason == "AMD ROCm"
 
 
 def test_has_intel_drm_vendor_handles_oserror_and_finds_intel():
@@ -315,18 +305,6 @@ def test_device_open_probe_success_closes_fd_and_access_diag_handles_uid_failure
     logger.warning.assert_not_called()
 
 
-def test_detect_amd_hardware_wsl_without_driver_returns_false():
-    """_detect_amd_hardware returns False when /dev/dxg exists without AMD WSL driver."""
-    detect_amd = getattr(bootstrap, "_detect_amd_hardware")
-    # Shared os.path.exists mock controls /dev/kfd and /dev/dxg check branches
-    with (
-        mock.patch.object(bootstrap.os.path, "exists", side_effect=lambda p: p == "/dev/dxg"),
-        mock.patch.object(bootstrap, "_has_amd_drm_vendor", return_value=False),
-        mock.patch("modules.core.config_helpers._is_amd_wsl_driver_present", return_value=False),
-    ):
-        assert detect_amd() is False
-
-
 def test_ensure_wsl_library_path_absent():
     """_ensure_wsl_library_path does nothing when /usr/lib/wsl/lib does not exist."""
     ensure_wsl = getattr(bootstrap, "_ensure_wsl_library_path")
@@ -368,7 +346,7 @@ def test_explicit_cuda_falls_back_to_cpu_when_nvidia_libs_absent():
     """
     resolve_target_library = getattr(bootstrap, "_resolve_target_library")
     with mock.patch.object(bootstrap.os.path, "exists", side_effect=lambda path: path == "/app/libs/cpu"):
-        target, reason = resolve_target_library("cuda", "auto", True, False, False)
+        target, reason = resolve_target_library("cuda", "auto", True, False)
 
     assert target == "/app/libs/cpu"
     assert reason == "CPU Runtime"
@@ -378,7 +356,7 @@ def test_explicit_intel_falls_back_to_cpu_when_intel_libs_absent():
     """Explicit intel/gpu/npu on an NVIDIA-only image must degrade to the CPU runtime."""
     resolve_target_library = getattr(bootstrap, "_resolve_target_library")
     with mock.patch.object(bootstrap.os.path, "exists", side_effect=lambda path: path == "/app/libs/cpu"):
-        target, reason = resolve_target_library("gpu", "auto", False, True, False)
+        target, reason = resolve_target_library("gpu", "auto", False, True)
 
     assert target == "/app/libs/cpu"
     assert reason == "CPU Runtime"

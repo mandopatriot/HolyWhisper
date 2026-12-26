@@ -7,6 +7,7 @@ import logging
 import os
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import PurePosixPath
 from typing import Callable, Optional
 
 from modules.core import config, utils, utils_helpers
@@ -29,6 +30,8 @@ _MEDIA_PATH_EXTENSIONS = (
 
 #: A folder gets this long to answer. A disk that slept needs a part of it.
 _PATIENCE_SEC = 30.0
+#: As many links as the system itself follows.
+_MOST_LINKS = 40
 
 #: One thread for each approved folder, and one for the paths in none. So a folder that hangs holds one, however many ask for it.
 _THREADS: dict[str, ThreadPoolExecutor] = collections.defaultdict(lambda: ThreadPoolExecutor(1, "folder-check"))
@@ -40,18 +43,73 @@ class FolderNotAnsweringError(utils_helpers.SourceReadError):
     ANSWER = ("The film's folder doesn't answer", 503)
 
 
-async def ask_folder(resolve: Callable[[str], Optional[str]], path: str, upload) -> Optional[str]:
-    """``resolve(path)`` in the folder's own thread. Without an answer after ``_PATIENCE_SEC`` the ``upload`` has to do, if there is one."""
+def approved_folder(path: str) -> str:
+    """The approved folder a path is in by its name alone, or "". No folder is asked, so one that hangs can't hold this up."""
     plain = os.path.normpath(path.strip().strip('"').strip("'"))
-    folder = max((root for root in config.APPROVED_ROOTS if f"{plain}/".startswith(os.path.join(root, ""))), key=len, default="")
-    check = _THREADS[folder].submit(contextvars.copy_context().run, resolve, path)
+    return max((root for root in config.APPROVED_ROOTS if f"{plain}/".startswith(os.path.join(root, ""))), key=len, default="")
+
+
+class Way:
+    """The way to a film, for a caller that wants to know which folder is being asked."""
+
+    def goes_to(self, place: str) -> None:
+        """The next step asks the folder of ``place``."""
+
+    def run(self, step: Callable, *args):
+        """``step`` on the folder's thread."""
+        return step(*args)
+
+
+async def ask_folder(resolve: Callable[[str], Optional[str]], path: str, upload, way: Optional[Way] = None) -> Optional[str]:
+    """``resolve(path)`` in the folder's own thread. Without an answer after ``_PATIENCE_SEC`` the ``upload`` has to do, if there is one.
+
+    A healthy folder can hold a link into one that hangs, so the path is followed link by link first, each step in the
+    thread of the folder it asks. Otherwise the healthy folder's thread would hang, and with it every other film in there.
+    """
     try:
-        return await asyncio.wait_for(asyncio.wrap_future(check), _PATIENCE_SEC)
+        return await asyncio.wait_for(_ask(resolve, path, way or Way()), _PATIENCE_SEC)
     except TimeoutError as exc:
         if not upload:
             raise FolderNotAnsweringError("The film's folder doesn't answer") from exc
         logging.getLogger(__name__).warning("[System] The film's folder doesn't answer, so the upload is used.")
         return None
+
+
+async def _ask(resolve: Callable[[str], Optional[str]], path: str, way: Way) -> Optional[str]:
+    return await _in_folder(await _end_of_links(path, way), way, resolve, path)
+
+
+def _in_folder(place: str, way: Way, step: Callable, *args) -> asyncio.Future:
+    way.goes_to(place)
+    return asyncio.wrap_future(_THREADS[approved_folder(place)].submit(contextvars.copy_context().run, way.run, step, *args))
+
+
+async def _end_of_links(path: str, way: Way) -> str:
+    """Where the path's links lead. A plus sign may stand for a space, as in resolve_local_path."""
+    plain = path.strip().strip('"').strip("'")
+    place = plain
+    for place in dict.fromkeys((plain, plain.replace("+", " "))):
+        for _ in range(_MOST_LINKS):
+            ahead = await _in_folder(place, way, _past_first_link, place)
+            if ahead in (None, place):
+                break
+            place = ahead
+        if ahead:
+            break
+    return place
+
+
+def _past_first_link(path: str) -> Optional[str]:
+    """``path`` with its first link replaced by where that leads, ``path`` itself when it has none, or None when nothing is there.
+
+    An approved folder that is a link itself counts as a plain one, as the path's own name tells whose thread it is.
+    """
+    folder, place, parts = f"{approved_folder(path).rstrip('/')}/", "/", PurePosixPath(path).parts
+    for done, part in enumerate(parts, 1):
+        place = os.path.normpath(os.path.join(place, part))
+        if not folder.startswith(f"{place}/") and os.path.islink(place):
+            return os.path.join(os.path.dirname(place), os.readlink(place), *parts[done:])
+    return path if os.path.lexists(place) else None
 
 
 def _app_owned_dirs() -> list[str]:

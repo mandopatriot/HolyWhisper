@@ -8,10 +8,20 @@ must not execute in that path, or the main ``torch`` stack lands in the child
 ``sys.modules`` before the worker sets itself up.
 """
 
+import importlib
+import signal
+import sys
+
+if __name__ == "__main__":
+    # In a container this is process 1, which ignores a signal without a handler, and Docker then kills it after 10 s.
+    # uvicorn sets its own handler once the imports are through.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    early_port = importlib.import_module("modules.early_port")  # nothing else of the server's yet
+    _SOCKETS = early_port.open_port()
+
 # Spawn bootstrap re-imports this file as __mp_main__; skip app imports there.
 if __name__ != "__mp_main__":
     import functools
-    import importlib
     import logging
     import os
     import time
@@ -29,7 +39,7 @@ if __name__ != "__mp_main__":
     from modules.api.routes import asr as routes_asr
     from modules.api.routes import detect as routes_detect
     from modules.api.routes import system as routes_system
-    from modules.api.support import clean_stop, request_utils, security
+    from modules.api.support import clean_stop, request_utils, security, temp_space
 
     # CRITICAL: Bootstrap hardware path before ANY other first-party imports
     from modules.core import bootstrap, config, job_temp, logging_setup, model_provisioning, temp_sweep, utils
@@ -131,7 +141,7 @@ if __name__ != "__mp_main__":
         log below is logged at the same level."""
         body_log, params_log, ct_log = _optional_request_log_suffixes(request)
 
-        log_func = logger.debug if request.url.path in ("/status", "/health", "/") else logger.info
+        log_func = logger.debug if request.url.path in ("/status", "/health", "/metrics", "/") else logger.info
         path = request_utils.shown(request.url.path)
         log_func(">>> %s %s [Source: %s]%s%s%s", request.method, path, _client(request), body_log, params_log, ct_log)
         return log_func
@@ -241,6 +251,7 @@ if __name__ != "__mp_main__":
         if not testing:
             security.log_unauthenticated_exposure_warning()
         _register_request_lifecycle_middleware(fastapi_app)
+        temp_space.answer_for_uploads(fastapi_app)
 
         # Mount static assets
         fastapi_app.mount("/static", StaticFiles(directory="static"), name="static")
@@ -265,4 +276,4 @@ if __name__ != "__mp_main__":
     app = create_app()
 
     if __name__ == "__main__":
-        clean_stop.serve(app, host=config.HOST, port=9000)
+        clean_stop.serve(app, host=config.HOST, port=early_port.PORT, sockets=_SOCKETS)

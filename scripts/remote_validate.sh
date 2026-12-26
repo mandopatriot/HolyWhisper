@@ -18,7 +18,7 @@
 # Options:
 #   --target NAME   Build target. Default: whatever the remote audit recommends.
 #   --device DEV    ASR_DEVICE for the run (AUTO|CPU|GPU|NPU|CUDA). Default: AUTO.
-#                   AUTO ranks CUDA > AMD > GPU > NPU, so pass NPU explicitly to test it.
+#                   AUTO ranks CUDA > GPU > NPU, so pass NPU explicitly to test it.
 #   --full          Sync the tree, build the target, start it, and run the accuracy suite.
 #   --engine NAME   ASR_ENGINE for the run (FASTER-WHISPER|INTEL-WHISPER|PARAKEET).
 #                   Default: AUTO, which resolves to FASTER-WHISPER.
@@ -35,7 +35,7 @@
 #                       under reports/engine_eval/<host>/)
 #   --compose NAME  Which docker-compose.NAME.yml override starts the stack, when it is not
 #                   the target's own. The full image lists every vendor's devices and Compose
-#                   refuses to start it on a host missing one (/dev/kfd on a CUDA-only box),
+#                   refuses to start it on a host missing one (/dev/dri on a CUDA-only box),
 #                   so validating the full image there is `--target full --compose nvidia`.
 #   --fixtures      Sync the generated audio matrix (~3.2G). Needed for smoke and above;
 #                   only the ~10-language core tier is committed.
@@ -140,9 +140,9 @@ while [[ $# -gt 0 ]]; do
 		;;
 	--device)
 		DEVICE="${2:?--device needs a value}"
-		case "$DEVICE" in AUTO | CPU | GPU | NPU | CUDA | AMD) ;;
+		case "$DEVICE" in AUTO | CPU | GPU | NPU | CUDA) ;;
 		*)
-			echo "unknown --device '${DEVICE}' (AUTO|CPU|GPU|NPU|CUDA|AMD)" >&2
+			echo "unknown --device '${DEVICE}' (AUTO|CPU|GPU|NPU|CUDA)" >&2
 			exit 2
 			;;
 		esac
@@ -177,9 +177,9 @@ while [[ $# -gt 0 ]]; do
 		;;
 	--preprocess)
 		PREPROCESS="${2:?--preprocess needs a value}"
-		case "$PREPROCESS" in AUTO | CPU | GPU | NPU | CUDA | AMD) ;;
+		case "$PREPROCESS" in AUTO | CPU | GPU | NPU | CUDA) ;;
 		*)
-			echo "unknown --preprocess '${PREPROCESS}' (AUTO|CPU|GPU|NPU|CUDA|AMD)" >&2
+			echo "unknown --preprocess '${PREPROCESS}' (AUTO|CPU|GPU|NPU|CUDA)" >&2
 			exit 2
 			;;
 		esac
@@ -707,7 +707,7 @@ if [[ "$WSL" = true ]]; then
 	if ! grep -q '"wsl_nvidia_smi":"[^"]' <<<"$AUDIT"; then
 		note "NOTE: nvidia-smi is not visible inside WSL, so CUDA cannot be validated here yet."
 		note "      Only NVIDIA reaches Linux containers on Windows; Intel GPU/NPU never do, and"
-		note "      AMD appears via /dev/dxg but falls back to CPU. Treat a pass as CPU-only."
+		note "      an AMD card isn't used. Treat a pass as CPU-only."
 	fi
 else
 	# Piped so the remote needs nothing checked out. Never assume which vendor is present:

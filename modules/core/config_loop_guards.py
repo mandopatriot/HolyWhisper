@@ -3,7 +3,15 @@
 Kept out of config.py, which is at its module-length limit.
 """
 
+import logging
+import os
+
 from modules.core import config_paths
+
+logger = logging.getLogger(__name__)
+
+if os.environ.get("HALLUCINATION_SILENCE_THRESHOLD"):
+    logger.warning("[Config] HALLUCINATION_SILENCE_THRESHOLD was removed in 2.2. It never dropped a line, no engine rates whole segments.")
 
 #: Drop a segment whose text compresses more than this (len / zlib-compressed len, Whisper's
 #: compression ratio). A decoder loop ("a, a, a, ..." 220 times) compresses 26-44 times; no

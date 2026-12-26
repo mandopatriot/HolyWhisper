@@ -327,20 +327,10 @@ def clear_gpu_cache():
 
 
 # --- [GLOBAL CONCURRENCY CONTROL] ---
-# Semaphore to limit CPU-bound tasks (ASR, UVR on CPU, FFmpeg)
-_CPU_LOCK = threading.Semaphore(config.CPU_PARALLEL_LIMIT)
-
 # Track active standard (non-priority) FFmpeg processes to allow priority tasks to yield/wait appropriately
 STANDARD_FFMPEG_LOCK = threading.Lock()
 STANDARD_FFMPEG_STATE = {"count": 0}
 STANDARD_FFMPEG_COND = threading.Condition(STANDARD_FFMPEG_LOCK)
-
-
-@contextlib.contextmanager
-def cpu_lock_ctx():
-    """Context manager for CPU-heavy tasks to prevent core over-subscription."""
-    with _CPU_LOCK:
-        yield
 
 
 # --- [FFMPEG STANDARDS] ---
@@ -460,8 +450,8 @@ def _convert_base(
 
 
 def _out_of_space(err) -> bool:
-    """Whether a failed conversion ran out of space: ENOSPC itself, or FFmpeg's output saying so (utils_helpers marks it)."""
-    return getattr(err, "errno", None) == errno.ENOSPC or "No space left" in str(err)
+    """Whether a failed conversion ran out of space: a full disk or quota itself, or FFmpeg's output saying so (utils_helpers marks it)."""
+    return getattr(err, "errno", None) in (errno.ENOSPC, errno.EDQUOT) or "No space left" in str(err)
 
 
 def _validate_source_path_for_conversion(source_path, tag: str) -> bool:
@@ -489,15 +479,14 @@ def _run_optional_yield(yield_cb=None):
 
 
 def _log_and_cleanup_conversion_failure(tag: str, err: Exception, output_path: str, retried: bool):
-    """Log the failure and remove the half-made file. A film that couldn't be read to its end is raised on, so the client hears it."""
+    """Log the failure and remove the half-made file. A film that couldn't be read to its end, or no space, is raised for the client."""
     logger.log(logging.WARNING if retried else logging.ERROR, "[%s] Media standardization failed: %s", tag, err)
-    if os.path.exists(output_path):
-        try:
-            os.remove(output_path)
-        except OSError:
-            pass
+    with contextlib.suppress(OSError):
+        os.remove(output_path)
     if isinstance(err, utils_helpers.SourceReadError):
         raise err
+    if _out_of_space(err) and not retried:
+        raise utils_helpers.NoTempSpaceError(str(err)) from err
 
 
 def _run_ffmpeg_standardization(

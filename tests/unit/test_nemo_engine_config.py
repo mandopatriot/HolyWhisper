@@ -46,10 +46,10 @@ def test_nemo_engine_names_validate(name):
 
 @pytest.mark.parametrize(
     ("engine", "unit_type", "supported"),
-    [(PARAKEET, "CUDA", True), (PARAKEET, "GPU", True), (PARAKEET, "CPU", True), (PARAKEET, "NPU", False), (PARAKEET, "AMD", False)],
+    [(PARAKEET, "CUDA", True), (PARAKEET, "GPU", True), (PARAKEET, "CPU", True), (PARAKEET, "NPU", False)],
 )
 def test_unit_support(engine, unit_type, supported):
-    """CUDA and the Intel GPU accelerate; NPU and AMD do not."""
+    """CUDA and the Intel GPU accelerate; the NPU does not."""
     assert engine_registry.engine_supports_unit(engine, unit_type) is supported
 
 
@@ -66,7 +66,6 @@ def test_only_engines_that_decode_clips_are_given_them():
         (PARAKEET, "CUDA", "PARAKEET-CUDA"),
         (PARAKEET, "GPU", "PARAKEET-INTEL"),
         (PARAKEET, "NPU", "PARAKEET-INTEL"),
-        (PARAKEET, "AMD", "PARAKEET-AMD"),
         (PARAKEET, "CPU", "PARAKEET-CPU"),
         (PARAKEET, "", "PARAKEET-CPU"),
         # Whisper engines keep one worker per engine, exactly as before.

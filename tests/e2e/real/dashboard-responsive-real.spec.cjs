@@ -1,4 +1,9 @@
+const fs = require("fs");
+const path = require("path");
 const { test, expect } = require("@playwright/test");
+const { resetRealBackendState, useAdminKeyInDashboard } = require("./helpers");
+
+const FIXTURE_WAV = path.join(__dirname, "..", "fixtures", "silence.wav");
 
 // Part 4 gap: responsive_shared.css defines three real breakpoints (768px/600px/480px)
 // and dark/light theme logic exists, but no prior spec ever set a viewport or forced a
@@ -38,6 +43,29 @@ test.describe("Real backend: dashboard responsive layout", () => {
       expect(settingsHasHorizontalOverflow).toBe(false);
     });
   }
+
+  test("a long file name without spaces stays inside its card on a phone", async ({ page, request }) => {
+    await resetRealBackendState(request);
+    const name = "A.Long.Film.Name.2019.2160p.UHD.BluRay.REMUX.HDR.HEVC.TrueHD.7.1.Atmos_GROUP.wav";
+    const answer = await request.post("/v1/audio/transcriptions?output=json", {
+      multipart: { file: { name, mimeType: "audio/wav", buffer: fs.readFileSync(FIXTURE_WAV) } },
+    });
+    expect(answer.ok()).toBeTruthy();
+    await page.setViewportSize({ width: 375, height: 667 });
+    await page.goto("/dashboard");
+    await useAdminKeyInDashboard(page);
+    await page.click("#tab-history");
+    const shown = page.locator("#history-section .item-primary", { hasText: name });
+    await expect(shown).toBeVisible();
+
+    // The name's own text, not its box: the box keeps its width when the text runs out of it.
+    const edges = await shown.evaluate((el) => {
+      const text = document.createRange();
+      text.selectNodeContents(el);
+      return [text.getBoundingClientRect().right, el.closest(".history-card").getBoundingClientRect().right];
+    });
+    expect(edges[0]).toBeLessThanOrEqual(edges[1]);
+  });
 
   test(`analytics page has no horizontal overflow at a mobile width`, async ({ page }) => {
     await page.setViewportSize({ width: 479, height: 900 });

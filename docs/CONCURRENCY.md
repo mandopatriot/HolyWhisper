@@ -52,7 +52,7 @@ Under the queue's own mutex, and with the same bookkeeping `Queue.get` performs,
 1. an idle unit the serving engine can drive (`engine_registry.engine_supports_unit`) in
    preference to one it cannot, and
 2. among drivable idle units, the fastest kind by `AUTO_DEVICE_PRIORITY`
-   (CUDA > AMD > GPU > NPU > CPU), keeping FIFO order between units of the same kind.
+   (CUDA > GPU > NPU > CPU), keeping FIFO order between units of the same kind.
 
 Only the choice among *idle* units changes; nothing waits longer, no lock is added, and a
 non-drivable or slower unit is still taken when it is the only one free -- the pool keeps
@@ -70,6 +70,20 @@ single lock and finite call deadline as every other engine worker.
 - Unit resume waits remain active until the targeted hardware unit is resumed.
 - Hardware acquisition loops remain queued until a unit becomes available.
 - Liveness is protected by cooperative yielding and regression tests, not timeout exceptions.
+
+### What Wakes a Waiting Job
+
+A job in line sleeps on `STATE.cond` and wakes nobody while it waits. The change that may let a job go wakes all of them, under the same lock, and each looks for itself whether it's its turn:
+
+| Wakes the line | Where |
+| :--- | :--- |
+| A unit is free again, or can be borrowed | `concurrency._cleanup_unit_after_task`, `concurrency._set_pause_confirmed` |
+| A job starts, fails, is cancelled or completes | `task_helpers.update_task_metadata`, on every new status except `queued` |
+| A job is gone, or a language detection no longer holds the transcriptions back | `scheduler._finalize_registered_task`, `scheduler.release_priority` |
+
+A job that joins the line wakes nobody. Code that lets a waiting job go in a new way has to wake the line too.
+
+Some things wake nobody: a client that left, a stop, and a busy preprocessor on a unit that could be borrowed. For those the first job in line looks again every 0.5 s and the ones behind it every 5 s. While the models download, each job looks every 2 s. `tests/inference/scheduler/test_queue_wakeups.py` runs the line without these timers.
 
 ### Resource Orchestration Flow
 
@@ -116,7 +130,7 @@ Whisper Pro implements a **Zero-Wait Detection** system that allows high-priorit
 3. **Saturation Signal**: If all units are busy, the scheduler marks a targeted hardware unit as paused in `STATE.unit_sync[unit_id]`.
 4. **Cooperative Yield**: The active transcription thread owning that unit checks the unit pause event at yield boundaries, releases its claimed hardware unit, confirms pause for the matching generation token, and waits on that same unit's resume event.
 5. **Priority Execution**: The priority task claims the now-free unit and executes its batch montage pipeline.
-6. **Automated Resumption**: Once the priority task completes, the `release_priority()` function is called (integrated into the `early_task_registration` cleanup). This clears the targeted unit pause request and sets that unit's resume event. The transcription thread re-acquires its unit and continues exactly where it left off.
+6. **Automated Resumption**: Once the priority task completes, the `release_priority()` function is called (integrated into the `early_task_registration` cleanup). This clears the targeted unit pause request and sets that unit's resume event. The transcription thread re-acquires its unit and continues exactly where it left off. Only a vocal isolation in a worker process starts over, once at most.
 
 > [!NOTE]
 > **Current Priority Yielding Behavior**:
@@ -124,6 +138,7 @@ Whisper Pro implements a **Zero-Wait Detection** system that allows high-priorit
 > - **Parallel Priority Capacity**: Priority tasks are not globally serialized; concurrent detect-language requests can run in parallel across multiple available/borrowed units.
 > - **Standard Task Yielding**: Standard tasks yield resource acquisition and loop-sleep instead of blocking on the model lock semaphore whenever priority tasks are present in the registry, preventing priority starvation.
 > - **Priority Preemption Bypass**: Running priority tasks ignore preemption requests, preventing them from pausing themselves if multiple priority tasks are queued.
+> - **One Film per Question**: A question picks the film it interrupts once, the first busy unit in order. If that film's vocal isolation already started over once, it doesn't give way again, and the question waits for it to end or for another unit to get free, even if a film elsewhere could pause sooner.
 > - **Preemption Visibility**: Preempted tasks temporarily transition to `"queued"` status with a `"Paused for Priority Task"` stage, ensuring they display in the dashboard queue.
 > - **Unit-Only Gating Rule**: All pause/resume synchronization that affects execution is bound to `STATE.unit_sync[unit_id]`; shared events are compatibility mirrors only and must not gate execution.
 >
@@ -131,6 +146,8 @@ Whisper Pro implements a **Zero-Wait Detection** system that allows high-priorit
 >
 > - **Arrival Tracking**: The scheduler records per-task arrival timestamps (`task_arrival_order`) at early registration.
 > - **Same-Tier FIFO**: Resource acquisition blocks only when an earlier task of the same priority tier is still waiting for hardware.
+> - **Short Requests First**: Transcriptions of up to `SHORT_REQUEST_MAX_SEC` (130 s by default) go ahead of waiting films, three in a row at most. `SHORT_REQUESTS_FIRST=off` keeps the order they came in. It works for the first 40 transcriptions, the running ones included.
+> - **A Unit That Can't Load**: With more than one unit, one whose engine doesn't load rests for 5 minutes, and its jobs go to the others. The log says so. `/status` still shows it as `ready`.
 > - **No False Blocking**: Earlier tasks already running on a unit do not block later same-tier tasks from taking other available units.
 > - **Priority Preserved**: Detect-language (priority) tasks are never blocked by earlier standard ASR tasks.
 > - **Alias Equivalence**: `/detect-language` and `/detectlang` are treated identically by scheduler priority logic.
@@ -193,6 +210,10 @@ Whisper Pro implements a **Zero-Wait Detection** system that allows high-priorit
 >   which the manager's contract turns into a cancelled worker-side separation and a freed
 >   channel, the ordinary wait runs, and the separation is started again
 >   (`resumable_decode.separate`). An in-process manager keeps its blocking yield.
+> - A transcription gives up its isolation once at most, or it would never be done with a
+>   detection every minute. From its second start on, only a lost client or a stop ends it.
+>   The pause stays asked for: the detection takes a unit that gets free, or this one right
+>   after the isolation, before the transcript (`test_film_isolation_starts_over_once.py`).
 > - Nothing already consumed is decoded twice, and the priority task's own detection runs
 >   on a free channel. `tests/inference/runtime/test_resumable_decode.py` pins the invariant;
 >   `test_resumable_decode_tail.py` and `test_resume_tail.py` pin the slice resume.
@@ -235,7 +256,7 @@ The service supports a configurable **Model Idle Timeout** as an alternative to 
 
 | Variable | Default | Behavior |
 | :--- | :--- | :--- |
-| `AGGRESSIVE_OFFLOAD` | `false` | Immediately unload all models when active sessions reach zero. |
+| `AGGRESSIVE_OFFLOAD` | `false` | With `MODEL_IDLE_TIMEOUT=0`, unload all models as soon as active sessions reach zero. Whatever the timeout, unload the isolation model after every isolation. |
 | `MODEL_IDLE_TIMEOUT` | `300` | A deferred `threading.Timer` is started after the last task completes. Models are only purged after the configured number of seconds with zero active sessions. New incoming tasks cancel and reschedule the timer. A timer that has already fired unloads nothing while a session is active. |
 
 When `MODEL_IDLE_TIMEOUT > 0` (or defaults to `300`), it takes precedence over `AGGRESSIVE_OFFLOAD`. This allows models to remain warm in memory for rapid response to subsequent requests within the timeout window. If a new task arrives while the cleanup routine is actively executing (not just waiting for the timer), the system allows the cleanup to complete and re-initializes models on demand for the new task.
@@ -251,10 +272,10 @@ The service implements a **Centralized Storage Hygiene** strategy. Every transie
 
 ### 5. CPU Constraint Enforcement
 
-On hardware with very limited resources (e.g., 1-CPU systems), the service automatically wraps **all** AI inference (including Whisper and UVR) in the `_CPU_LOCK`. This prevents the "thundering herd" problem where multiple AI engines attempt to over-utilize the same single CPU core, which previously caused significant latency spikes and high memory overhead.
+Vocal isolation on the CPU holds the `_CPU_LOCK`, so by default only one runs at a time in a process and several don't fight over the same cores. A film that is paused for a language detection gives its place back until it goes on, because the detection may need one. Decoding doesn't take the lock. A host without a card or an NPU has one CPU unit, so it runs one job at a time.
 
 > [!IMPORTANT]
-> **Hardware Enforcement**: The service automatically resolves and enforces thread limits based on your host's physical silicon. User-provided `ASR_THREADS` in `docker-compose.yml` are treated as maximums, not guarantees.
+> **Hardware Enforcement**: `ASR_THREADS` and `ASR_PREPROCESS_THREADS` are maximums. The service caps both at `CPU_CORE_LIMIT` (4 by default, not read from the host).
 
 ---
 
