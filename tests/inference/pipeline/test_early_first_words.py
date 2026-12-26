@@ -115,14 +115,14 @@ def test_without_an_ear_for_the_whole_film_nothing_moves(seconds, voiced):
         ("What", 3.0, True),
         ("What", 1.9, False),
         ("Mr.", 3.0, True),
-        ("Sonya,", 4.5, False),
-        ("Oh,", 5.5, True),
+        ("Marta,", 3.0, False),
+        ("Marta,", 30.0, False),
         ("Stop!", 5.5, False),
         ("yeah", 5.5, False),
     ],
 )
-def test_the_mark_after_the_word_decides_how_long_the_pause_must_be(first, pause, moves):
-    """Somebody may well wait after a name. After a full stop or a shout the sentence is over. Lowercase text has no marks."""
+def test_only_a_word_without_a_mark_moves(first, pause, moves):
+    """Somebody may well wait after a name, however long. After a full stop or a shout the sentence is over. Lowercase text has no marks."""
     second = 10.2 + pause
     _heard([(8.0, 9.2), (second + 0.2, second + 1.0)])
     line = (f"{first} is that you?", [(10.0, 10.2), (second, second + 0.2), (second + 0.2, second + 0.5), (second + 0.5, second + 1.0)])
