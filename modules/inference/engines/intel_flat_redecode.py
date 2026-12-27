@@ -155,7 +155,7 @@ def accepted(new: List[Any], old: List[Any]) -> bool:
 
 def lost_its_lines(new: List[Any], length: float, old: List[Any]) -> bool:
     """One segment of ``length`` seconds came back for several: seen on a card as a line of 47 s for 27."""
-    return len(new) == 1 < len(old) and length >= ONE_SEGMENT_SEC
+    return bool(len(new) == 1 < len(old) and length >= ONE_SEGMENT_SEC)  # faster-whisper's times are numpy's, and so was the answer
 
 
 def gives_look(new: List[Any], old: List[Any]) -> bool:

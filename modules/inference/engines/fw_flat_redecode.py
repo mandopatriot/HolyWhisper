@@ -53,6 +53,8 @@ MIN_WORDS_PER_SEC = 1.8
 _WORD = re.compile(r"[^\W_]+(?:'[^\W_]+)*")
 _LETTER_WORD = re.compile(r"[^\W\d_]+")
 _ERRORS = (RuntimeError, ValueError, OSError, ImportError)
+#: A fault in our own checks of a re-decode. They decode nothing, so no stop, lost worker or full card comes from there.
+_FAULTS = (TypeError, ValueError, AttributeError, LookupError, ArithmeticError)
 
 
 def _is_flat(segment: Any) -> bool:
@@ -191,8 +193,21 @@ def _again(held: List[Any], redecode: Callable[[float, float], List[Any]]) -> Op
 def _flush(held: List[Any], redecode: Callable[..., List[Any]], clips: tuple, keep_words: bool) -> List[Any]:
     """``held`` as it is, or its re-decode when it holds a stream worth one and the re-decode passes."""
     new = _again(held, redecode) if _worth(held, clips) else None
-    if new is None:
+    return held if new is None else _checked(held, new, functools.partial(_replaced, keep_words=keep_words))
+
+
+def _checked(held: List[Any], new: List[Any], check: Callable[[List[Any], List[Any]], List[Any]]) -> List[Any]:
+    """What ``check`` makes of ``held`` and its re-decode, or ``held`` as it was: a fault in the check is no reason to lose the job."""
+    try:
+        return check(held, new)
+    except _FAULTS as exc:  # only the error's kind: its message may hold a line's text
+        start, end = held[0].start, held[-1].end
+        logger.warning("[FW] Kept the lines at %.1f-%.1f s (checking their re-decode failed: %s).", start, end, type(exc).__name__)
         return held
+
+
+def _replaced(held: List[Any], new: List[Any], keep_words: bool) -> List[Any]:
+    """The re-decode of a stream when it passes, else what :func:`_refused` leaves."""
     start, end = held[0].start, held[-1].end
     if failed := _refusals(new, held) + (_shape_refusals(new, held) if keep_words else []):
         return _refused(held, new, failed, keep_words)
@@ -214,8 +229,11 @@ def _refused(held: List[Any], new: List[Any], failed: List[str], keep_words: boo
 def _in_its_look(run: List[Any], redecode: Callable[..., List[Any]]) -> List[Any]:
     """A piece of a long run with the capitals and punctuation of its re-decode, or as it was. It keeps its words either way."""
     new = _again(run, functools.partial(redecode, piece=True))
-    if new is None:
-        return run
+    return run if new is None else _checked(run, new, _looking_like)
+
+
+def _looking_like(run: List[Any], new: List[Any]) -> List[Any]:
+    """``run`` in the look of its re-decode, when that has enough of it."""
     start, end = run[0].start, run[-1].end
     if not flat.gives_look(new, run):
         logger.info("[FW] Kept a piece of a long lowercase run at %.1f-%.1f s (the re-decode has too little of it).", start, end)
