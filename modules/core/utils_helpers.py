@@ -313,17 +313,17 @@ def _seconds_after_start(pts: float, probe_result: dict) -> float:
 
 
 def _delay_filter_for_ms(delay_ms: int) -> str | None:
-    """Mirrors Bazarr's encode_audio_stream(): positive delay (audio starts late) inserts
-    silence via adelay; negative delay (audio starts early) trims the leading offset via
-    atrim. Delays within the sync threshold are left uncorrected."""
+    """Audio that starts late gets silence via adelay, as in Bazarr's encode_audio_stream().
+    Delays within the sync threshold are left uncorrected.
+
+    Audio that starts early isn't trimmed, unlike there: ffmpeg has already left out what the
+    file marks as not played, and it moves any other early start to zero. Trimming after that
+    cut off sound that is heard, and every subtitle came early by as much."""
     if delay_ms > _STREAM_ALIGNMENT_SYNC_THRESHOLD_MS:
         # all=1 applies the delay to every channel regardless of channel count --
         # a hardcoded two-value "delay|delay" form only covers stereo and silently
         # leaves extra channels on a multi-channel source (e.g. 5.1) undelayed.
         return f"adelay={delay_ms}:all=1"
-    if delay_ms < -_STREAM_ALIGNMENT_SYNC_THRESHOLD_MS:
-        trim_start = abs(delay_ms) / 1000.0
-        return f"atrim=start={trim_start},asetpts=PTS-STARTPTS"
     return None
 
 
