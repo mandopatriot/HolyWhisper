@@ -28,6 +28,8 @@ FURTHER_SEC = 3.0
 PATIENCE = 8.0
 _EARLIER_SEC = 0.3  # a second search can put the same stamp a little earlier
 _FRAMES_PER_SEC = 100
+#: What a second search can end with. None of it is worth the film, which has its first answer already.
+_FAULTS = (ArithmeticError, AttributeError, LookupError, MemoryError, RuntimeError, TypeError, ValueError)
 _WINDOW = threading.local()
 
 
@@ -103,10 +105,10 @@ def _second_search(first: tuple, ask: Callable[[Any], tuple], options: Any, stam
         return first
     try:
         second = ask(dataclasses.replace(options, patience=PATIENCE, temperatures=[0.0]))
-    except (RuntimeError, ValueError) as error:
-        logger.warning("[FasterWhisper] The second search of a window failed, its first answer stays: %s", error)
+        taken = _is_better(first, second, options, stamps)
+    except _FAULTS as error:
+        logger.warning("[FasterWhisper] The second search of a window failed, its first answer stays: %r", error)
         return first
-    taken = _is_better(first, second, options, stamps)
     logger.info("[FasterWhisper] A window closed %.1f s early was searched again: %s", left, "taken" if taken else "nothing better")
     return second if taken else first
 

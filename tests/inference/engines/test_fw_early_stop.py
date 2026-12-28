@@ -1,6 +1,7 @@
 """A window that FASTER-WHISPER closed early is searched once more, and the longer answer is taken only when it's better."""
 
 import dataclasses
+import importlib
 import logging
 import sys
 from types import SimpleNamespace
@@ -90,8 +91,19 @@ def test_a_longer_and_better_answer_is_taken(window, caplog):
     assert "closed 28.0 s early" in caplog.text
 
 
-def test_the_switch_is_off_by_default(monkeypatch, window):
-    """Nothing is searched twice, and today's answer stays."""
+def test_the_switch_is_off_when_nobody_sets_it(monkeypatch):
+    """Empty is what the Compose file hands on when it isn't set."""
+    for value, wanted in ((None, False), ("", False), ("false", False), ("true", True)):
+        with monkeypatch.context() as patch:
+            patch.delenv("FW_EARLY_STOP_SEARCH", raising=False)
+            if value is not None:
+                patch.setenv("FW_EARLY_STOP_SEARCH", value)
+            assert importlib.reload(config_intel).FW_EARLY_STOP_SEARCH is wanted
+    importlib.reload(config_intel)
+
+
+def test_nothing_is_searched_twice_without_the_switch(monkeypatch, window):
+    """Today's answer stays."""
     monkeypatch.setattr(config_intel, "FW_EARLY_STOP_SEARCH", False)
     tokens, asked = window()
     assert tokens == SHORT and len(asked) == 1
@@ -154,8 +166,23 @@ def test_no_better_answer(window, second):
     assert tokens == SHORT and len(asked) == 2
 
 
+@pytest.mark.parametrize(
+    ("starts", "ends", "taken"),
+    [
+        (1.8, 9.0, True),  # the second answer puts the same stamp 0.2 s earlier
+        (1.6, 9.0, False),  # 0.4 s: the line began before the old stamp, so it isn't a new one
+        (2.0, 5.0, True),  # 3 s further
+        (2.0, 4.98, False),
+    ],
+)
+def test_where_the_new_line_has_to_lie(window, starts, ends, taken):
+    """It begins at the old stamp, 2 s, with 0.3 s of room, and ends 3 s behind it."""
+    second = [BEGIN, 7, BEGIN + round(starts / 0.02), BEGIN + round(starts / 0.02), 9, BEGIN + round(ends / 0.02)]
+    assert (window(second=_answer(second, -0.2))[0] == second) is taken
+
+
 def test_a_last_line_without_a_stamp_reaches_the_end(window):
-    """The library times it to the window's end too."""
+    """The library then goes on from the last closed line, so nothing behind it is lost."""
     unclosed = [*SHORT, BEGIN + 100, 9, 10]
     assert window(second=_answer(unclosed, -0.2))[0] == unclosed
 
@@ -173,10 +200,18 @@ def test_without_the_librarys_limits_only_the_score_counts(window):
     assert window(_answer(SHORT, -3.0), _answer(LONG, -2.0, ratio=9.0), options=free)[0] == LONG
 
 
-def test_a_fault_in_the_second_search_keeps_the_first_answer(window, caplog):
+@pytest.mark.parametrize("fault", [RuntimeError("no room"), MemoryError("no room"), IndexError("no room")])
+def test_a_fault_in_the_second_search_keeps_the_first_answer(window, caplog, fault):
     """A repair never costs the film."""
-    tokens, _asked = window(second=RuntimeError("out of memory"))
-    assert tokens == SHORT and "out of memory" in caplog.text
+    tokens, _asked = window(second=fault)
+    assert tokens == SHORT and "no room" in caplog.text
+
+
+def test_an_answer_that_cant_be_judged_keeps_the_first_one(window, caplog):
+    """A library that gives no score back is a fault of the second search too."""
+    unscored = _answer(LONG)
+    unscored[0].scores = []
+    assert window(second=unscored)[0] == SHORT and "IndexError" in caplog.text
 
 
 def test_a_library_without_these_methods_still_loads(caplog):
