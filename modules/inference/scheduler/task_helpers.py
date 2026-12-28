@@ -164,8 +164,15 @@ def stage_only() -> contextlib.AbstractContextManager[None]:
 
 
 def takes_unit_again() -> contextlib.AbstractContextManager[None]:
-    """The language detection ahead of a job's own transcription: a unit given back in here leaves the job in line, at its place."""
+    """A step the same job takes a unit after, such as its transcription: a unit given back in here leaves it in line, at its place."""
     return _marked("takes_unit_again")
+
+
+def status_without_unit() -> str:
+    """After a job gave its unit back: done with it, or in line for its next step. A detection counts as waiting only when it's queued."""
+    if not getattr(utils.THREAD_CONTEXT, "takes_unit_again", False):
+        return "post-processing"
+    return "queued" if getattr(utils.THREAD_CONTEXT, "is_priority", False) else "initializing"
 
 
 @contextlib.contextmanager
