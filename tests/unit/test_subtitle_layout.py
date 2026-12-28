@@ -8,8 +8,8 @@ import pytest
 from modules.core import config_subtitles, subtitle_layout, subtitles
 
 _LONG = (
-    "Was that floating like a Cadillac or was that stinging like a beamer I'm confused "
-    "and I want to know which one of those it was before the race starts again"
+    "Was that climbing like a mountain or was that swinging like a ladder I'm thinking "
+    "and I want to know which one of those it was before the rain starts again"
 )
 
 
@@ -60,9 +60,9 @@ class TestCues:
 
     def test_cue_break_prefers_a_sentence_end(self):
         """Two sentences that need two cues are split between them."""
-        text = "I told you I had a plan for taking the earth as our own. The heroes of Earth will react to it quickly"
+        text = "I told you I had a list for moving the piano by the sea. The people of Paris will answer to it quickly"
         cues = _cues([{"start": 0.0, "end": 9.0, "text": text}])
-        assert " ".join(_lines(cues[0])) == "I told you I had a plan for taking the earth as our own."
+        assert " ".join(_lines(cues[0])) == "I told you I had a list for moving the piano by the sea."
 
     def test_cue_never_ends_on_an_article(self):
         """A break right after "the" or "a" is avoided when another fits."""
@@ -72,12 +72,12 @@ class TestCues:
 
     def test_an_abbreviation_is_not_a_sentence_end(self):
         """An abbreviation like "U.S." does not attract a break the way a full stop does."""
-        cue = _cues([{"start": 0.0, "end": 3.0, "text": "There are scrolls inside the U.S. government."}])[0]
+        cue = _cues([{"start": 0.0, "end": 3.0, "text": "There are letters inside the U.S. government."}])[0]
         assert _lines(cue)[0].split()[-1] != "U.S."
 
     def test_of_does_not_start_a_cue(self):
-        """ "of" binds to the noun before it, so a cue break avoids "... manor | of yours"."""
-        text = "One of the two occupants of that lovely country manor of yours is catching a bullet today."
+        """ "of" binds to the noun before it, so a cue break avoids "... choir | of yours"."""
+        text = "One of the six musicians of that little village choir of yours is boarding a flight today."
         cues = _cues([{"start": 0.0, "end": 7.0, "text": text}])
         assert all(not cue["text"].startswith("of ") for cue in cues[1:])
 
@@ -195,19 +195,19 @@ class TestLines:
 
     def test_two_lines_are_balanced(self):
         """The two lines of a cue differ by little, not filled top-first."""
-        text = "Was that floating like a Cadillac or was that stinging like a beamer"
+        text = "Was that climbing like a mountain or was that swinging like a ladder"
         top, bottom = _lines(_cues([{"start": 0.0, "end": 4.0, "text": text}])[0])
         assert abs(len(top) - len(bottom)) <= 10
         assert max(len(top), len(bottom)) <= 42
 
     def test_line_break_prefers_a_comma(self):
         """A clause end near the middle wins over the exact middle."""
-        text = "If you want to win this race, you are going to need a crew chief"
-        assert _lines(_cues([{"start": 0.0, "end": 4.0, "text": text}])[0])[0] == "If you want to win this race,"
+        text = "If you want to win this game, you are going to need a good coach"
+        assert _lines(_cues([{"start": 0.0, "end": 4.0, "text": text}])[0])[0] == "If you want to win this game,"
 
     def test_writer_keeps_the_layout_line_breaks(self):
         """The SRT writer does not re-wrap the balanced lines greedily."""
-        text = "Was that floating like a Cadillac or was that stinging like a beamer"
+        text = "Was that climbing like a mountain or was that swinging like a ladder"
         with mock.patch("modules.core.config.SUBTITLE_PROMO_ENABLED", False):
             srt = subtitles.generate_srt({"segments": [{"start": 0.0, "end": 4.0, "text": text}]}, default_layout=True)
         assert _blocks(srt)[0][2:] == _lines(_cues([{"start": 0.0, "end": 4.0, "text": text}])[0])
@@ -258,7 +258,7 @@ class TestMerge:
 
     def test_a_two_line_cue_is_never_joined(self):
         """Only one-line cues are joined, so a joined cue never needs a third line."""
-        long = "Was that floating like a Cadillac or was that stinging like a beamer"
+        long = "Was that climbing like a mountain or was that swinging like a ladder"
         cues = _cues([{"start": 0.0, "end": 0.5, "text": long}, {"start": 0.6, "end": 2.0, "text": "What up?"}])
         assert len(cues) == 2
 

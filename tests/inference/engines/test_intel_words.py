@@ -402,26 +402,26 @@ class TestAttachWordsByText:
         """As on film D: no timings for the last two words of a line; every other segment still gets exactly its words."""
         segments = [
             _seg(0.0, 2.0, " Coffee cup? It's mine now."),
-            _seg(2.0, 4.0, " How do I look in summer blue?"),
+            _seg(2.0, 4.0, " Who went north in summer blue?"),
             _seg(4.0, 6.0, " In your garden, perhaps."),
         ]
-        spoken = ["Coffee cup? It's mine now.", "How do I look in", "In your garden, perhaps."]
+        spoken = ["Coffee cup? It's mine now.", "Who went north in", "In your garden, perhaps."]
         words = [*_spoken(spoken[0], 0.0), *_spoken(spoken[1], 2.0), *_spoken(spoken[2], 4.0)]
         assert _texts(intel_words.attach_words(segments, words)) == spoken
 
     def test_a_hallucinated_loop_in_the_words_is_dropped(self):
         """As on film D: the same words five times over, in no segment's text."""
-        segments = [_seg(0.0, 2.0, " I remember when somebody asked."), _seg(12.0, 14.0, " May I have this window?")]
+        segments = [_seg(0.0, 2.0, " I remember when somebody asked."), _seg(12.0, 14.0, " May I open this window?")]
         loop = _spoken("on we go Lalala and " * 5, 3.0, step=0.1)
-        words = [*_spoken("I remember when somebody asked.", 0.0), *loop, *_spoken("I have this window?", 12.2)]
+        words = [*_spoken("I remember when somebody asked.", 0.0), *loop, *_spoken("I open this window?", 12.2)]
         first, second = intel_words.attach_words(segments, words)
-        assert _texts([first, second]) == ["I remember when somebody asked.", "I have this window?"]
+        assert _texts([first, second]) == ["I remember when somebody asked.", "I open this window?"]
 
     def test_a_word_sharing_only_a_letter_with_the_text_is_dropped(self):
         """Fewer than half its letters line up with any segment: not that segment's word."""
-        segments = [_seg(0.0, 2.0, " May I have this window?")]
-        words = [_word(0.0, 0.5, " Lalalam"), *_spoken("I have this window?", 0.5)]
-        assert _texts(intel_words.attach_words(segments, words)) == ["I have this window?"]
+        segments = [_seg(0.0, 2.0, " May I open this window?")]
+        words = [_word(0.0, 0.5, " Lalalam"), *_spoken("I open this window?", 0.5)]
+        assert _texts(intel_words.attach_words(segments, words)) == ["I open this window?"]
 
     def test_a_chunk_where_only_one_segment_differs_keeps_every_other_segment_exact(self):
         """The old all-or-nothing check sent this whole chunk to overlap, shifting every boundary word."""

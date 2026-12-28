@@ -16,9 +16,9 @@ def _chunk(start, end, text):
 
 
 SORRY = SimpleNamespace(text=" I'm sorry.")
-HOLD = SimpleNamespace(text=" I was just trying to get a hold of you.")
+HOLD = SimpleNamespace(text=" I was only looking for a way to ask you.")
 LOOPED = [_chunk(0.0, 2.0, "Hello there.")] + [_chunk(2.0 + k, 3.0 + k, "I'm sorry.") for k in range(8)] + [_chunk(10.0, 12.0, "Bye.")]
-FIXED = [_chunk(0.0, 3.0, "I'm sorry."), _chunk(3.0, 6.0, "I was just trying to get a hold of you."), _chunk(6.0, 8.0, "Where were you?")]
+FIXED = [_chunk(0.0, 3.0, "I'm sorry."), _chunk(3.0, 6.0, "I was only looking for a way to ask you."), _chunk(6.0, 8.0, "Where were you?")]
 
 
 @pytest.fixture(autouse=True)
@@ -71,7 +71,7 @@ def test_an_accepted_redecode_replaces_the_loop(monkeypatch):
     assert [c.text for c in out.chunks] == [
         "Hello there.",
         "I'm sorry.",
-        "I was just trying to get a hold of you.",
+        "I was only looking for a way to ask you.",
         "Where were you?",
         "Bye.",
     ]
@@ -107,17 +107,17 @@ def test_a_long_first_segment_or_an_open_end_is_not_part_of_a_loop():
 def test_redecoded_runs_loops_then_lowercase_streams(monkeypatch):
     """A loop and a later lowercase stream in one chunk's result: both re-decoded, in that order, both replaced."""
     stream = [
-        _chunk(10.0, 13.0, "only dead men keep"),
-        _chunk(13.0, 16.0, "secrets you taught me"),
-        _chunk(16.0, 19.0, "that son fury why"),
+        _chunk(10.0, 13.0, "every old boat needs"),
+        _chunk(13.0, 16.0, "paint you lent me"),
+        _chunk(16.0, 19.0, "that cup marta why"),
     ]
     chunks = list(LOOPED[:-1]) + stream + [_chunk(19.0, 21.0, "Bye.")]
     # The stream's clip starts at the segment before it ("Where were you?", 8-10 s after the loop's repair).
     punctuated = [
         _chunk(0.0, 2.0, "Where were you?"),
-        _chunk(2.0, 5.0, "Only dead men keep secrets."),
-        _chunk(5.0, 8.0, "You taught me that, son."),
-        _chunk(8.0, 11.0, "Fury, why?"),
+        _chunk(2.0, 5.0, "Every old boat needs paint."),
+        _chunk(5.0, 8.0, "You lent me that, cup."),
+        _chunk(8.0, 11.0, "Marta, why?"),
     ]
     replies = [FIXED, punctuated]
     calls = []
@@ -132,11 +132,11 @@ def test_redecoded_runs_loops_then_lowercase_streams(monkeypatch):
     assert [c.text for c in out.chunks] == [
         "Hello there.",
         "I'm sorry.",
-        "I was just trying to get a hold of you.",
+        "I was only looking for a way to ask you.",
         "Where were you?",
-        "Only dead men keep secrets.",
-        "You taught me that, son.",
-        "Fury, why?",
+        "Every old boat needs paint.",
+        "You lent me that, cup.",
+        "Marta, why?",
         "Bye.",
     ]
     assert [length for length, _ in calls] == [16000 * 8, 16000 * 11]
