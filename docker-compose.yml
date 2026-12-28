@@ -198,11 +198,12 @@ services:
       - INTEL_TOKEN_GUARD=${INTEL_TOKEN_GUARD:-off}
       - INTEL_TOKEN_GUARD_LOOP_MB=${INTEL_TOKEN_GUARD_LOOP_MB:-1600}
       - INTEL_TOKEN_GUARD_SAFE_CAP=${INTEL_TOKEN_GUARD_SAFE_CAP:-224}
+      # FASTER-WHISPER: true searches a 30-second window again when its text stops 8 s or more before its sound does.
+      - FW_EARLY_STOP_SEARCH=${FW_EARLY_STOP_SEARCH:-}
       # Decode lowercase streams again as their own clip: 3+ segments in a row, each with 3+ words,
       # lowercase letters and no capitals or sentence punctuation.
       - INTEL_FLAT_REDECODE=${INTEL_FLAT_REDECODE:-true}
       # The same for FASTER-WHISPER (docs/TUNING.md, "Lowercase streams on FASTER-WHISPER").
-      - FW_EARLY_STOP_SEARCH=${FW_EARLY_STOP_SEARCH:-}
       - FW_FLAT_REDECODE=${FW_FLAT_REDECODE:-true}
       # On either engine, when the second decode isn't good enough: keep the old words, take its capitals and punctuation.
       # Empty: on where the model runs on the processor, off on a card. true or false counts everywhere.
