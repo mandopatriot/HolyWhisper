@@ -8,16 +8,17 @@ Such a window, with 8 s or more of its sound left, is searched again from the sa
 patience. When the second answer has a line behind the old stamp, goes on for 3 s or more, passes the library's own tests
 and scores better, its lines behind that stamp are added to the first answer.
 
-Nothing else changes. The first answer's lines keep their words and their times. The joined answer ends on a single stamp
-as well, so the next window begins where it would have begun, and it is handed the same end of the last word as before.
-The second search draws nothing by lot, so answers of a higher temperature further on stay the same too.
+Nothing else changes. The first answer's lines keep their words and their times, only its last line ends earlier when it
+would reach into the first added one. The joined answer ends on a single stamp as well, so the next window begins where it
+would have begun, and it is handed the same end of the last word as before. The second search draws nothing by lot, so
+answers of a higher temperature further on stay the same too.
+The added lines are marked, and fw_added_lines leads them around the lowercase repair.
 """
 
 from __future__ import annotations
 
 import dataclasses
 import functools
-import itertools
 import logging
 import re
 import threading
@@ -26,40 +27,29 @@ from typing import Any, Callable, List, NamedTuple, Optional
 import numpy as np
 
 from modules.core import config_intel
+from modules.inference.engines.fw_added_lines import AddedTokens
 
 logger = logging.getLogger(__name__)
 
 LEFT_SEC = 8.0
 FURTHER_SEC = 3.0
 PATIENCE = 8.0
-_EARLIER_SEC = 0.3  # a second search can put the same stamp a little earlier
+_ROOM_SEC = 0.3  # a second search can put the same stamp a little earlier, and the last one a little behind the sound
 _FRAMES_PER_SEC = 100
 _REPEAT_WORDS = 3
 _WORD = re.compile(r"[^\W_]+(?:'[^\W_]+)?")
 _METHODS = ("generate_with_fallback", "encode", "add_word_timestamps")
 #: What a second search can end with. None of it is worth the film, which has its first answer already.
 _FAULTS = (ArithmeticError, AttributeError, LookupError, MemoryError, RuntimeError, TypeError, ValueError)
+_WINDOW = threading.local()
 
 
-class _Window(threading.local):
-    """The window this thread decodes. Before the first one its length isn't known, and nothing was added to it."""
+@dataclasses.dataclass
+class _Added:
+    """What was added, kept with the tokenizer: the library makes one for each call, so nothing decoded in between mixes in."""
 
-    seconds = 0.0
-    kept = 0  # tokens of the first answer, when lines were added behind them
+    today: int = 0  # how many lines the first answer has, when others were added behind them
     ends: tuple = (None, None)  # where the last word ended with the added lines, and where without them
-
-    def first_lines(self, lines: List[dict]) -> List[dict]:
-        """The first answer's lines, when others were added behind them."""
-        held = itertools.accumulate(len(line["tokens"]) for line in lines)
-        return [dict(line) for line, so_far in zip(lines, held) if so_far <= self.kept]
-
-    def end_without_added(self, last_end: float) -> float:
-        """Where the last word ended before this window, had nothing been added to the one before."""
-        with_added, without = self.ends
-        return without if last_end == with_added else last_end
-
-
-_WINDOW = _Window()
 
 
 class _Joined(NamedTuple):
@@ -68,6 +58,11 @@ class _Joined(NamedTuple):
     sequences_ids: List[List[int]]
     scores: List[float]
     no_speech_prob: float
+
+
+def _seconds() -> float:
+    """How much sound the window has, 0 before the first one."""
+    return getattr(_WINDOW, "seconds", 0.0)
 
 
 def _remember_window(features: Any) -> None:
@@ -108,9 +103,9 @@ def _is_silence(answer: tuple, options: Any) -> bool:
 
 
 def _seconds_left(answer: tuple, begin: int, step: float) -> float:
-    """Sound behind the single stamp that closes the answer, 0 when it ends another way."""
+    """Sound behind the single stamp that closes the answer, 0 when it ends another way. A stamp of 0 closes nothing."""
     stamp = _closing_stamp(answer[0].sequences_ids[0], begin)
-    return 0.0 if stamp is None else _WINDOW.seconds - stamp * step
+    return _seconds() - stamp * step if stamp else 0.0
 
 
 def _scores_better(first: tuple, second: tuple) -> bool:
@@ -130,20 +125,22 @@ def _repeats(lines: List[List[int]], before: List[List[int]], tokenizer: Any) ->
     return size >= _REPEAT_WORDS and said in (had[:size], had[-size:])
 
 
-def _lines_behind(today: List[int], tokens: List[int], tokenizer: Any, earliest: float) -> List[List[int]]:
-    """The lines that begin at today's last stamp or later and end behind it, but not one that only repeats today's last line.
+def _lines_behind(today: List[int], tokens: List[int], tokenizer: Any, step: float) -> List[List[int]]:
+    """The lines that begin at today's last stamp or later and end behind it.
 
     A line that begins before the stamp stays out whole: its first words are in today's answer already, and there are no word
-    times yet to cut it at. So does a line the window's end cuts off, which has no closing stamp."""
-    begin = tokenizer.timestamp_begin
-    lines = [line for line in _closed_lines(tokens, begin) if line[0] >= earliest and line[-1] > today[-1]]
+    times yet to cut it at. So does a line the window's end cuts off, which has no closing stamp, one that ends behind the
+    sound, and one that only repeats today's last line."""
+    begin, room = tokenizer.timestamp_begin, _ROOM_SEC / step
+    sound_ends = begin + _seconds() / step + room
+    lines = [line for line in _closed_lines(tokens, begin) if line[0] >= today[-1] - room and today[-1] < line[-1] <= sound_ends]
     return lines[1:] if _repeats(lines, _closed_lines(today, begin), tokenizer) else lines
 
 
 def _new_lines(first: tuple, second: tuple, tokenizer: Any, step: float) -> List[int]:
     """The tokens of the second answer's lines behind the first one's stamp, none when they end less than 3 s behind it."""
     today = first[0].sequences_ids[0]
-    lines = _lines_behind(today, second[0].sequences_ids[0], tokenizer, today[-1] - _EARLIER_SEC / step)
+    lines = _lines_behind(today, second[0].sequences_ids[0], tokenizer, step)
     if not lines or lines[-1][-1] < today[-1] + FURTHER_SEC / step:
         return []
     lines[0][0] = max(lines[0][0], today[-1])
@@ -154,18 +151,25 @@ def _better_lines(first: tuple, second: tuple, options: Any, tokenizer: Any, ste
     return _new_lines(first, second, tokenizer, step) if _passes(second, options) and _scores_better(first, second) else []
 
 
-def _join(first: tuple, lines: List[int], begin: int) -> tuple:
+def _join(first: tuple, lines: List[int], tokenizer: Any) -> tuple:
     """The library begins an answer of one line with the window, whatever its stamp says, and does so no longer when more follow."""
     result, *judged = first
-    today = list(result.sequences_ids[0])
-    if not any(min(pair) >= begin for pair in zip(today, today[1:])):
+    begin, today = tokenizer.timestamp_begin, list(result.sequences_ids[0])
+    pairs = sum(min(pair) >= begin for pair in zip(today, today[1:]))
+    if not pairs:
         today[: today[0] >= begin] = [begin]  # in the place of its opening stamp, or before the first word without one
-    _WINDOW.kept = len(today)
+    tokenizer.early_stop.today = pairs + 1
     return _Joined([[*today, *lines]], result.scores, result.no_speech_prob), *judged
 
 
+def _keeps_its_word(options: Any) -> bool:
+    """With word times only: without them a line over a pause the VAD took out would stand for all of it. And not with two
+    options the server never sets: the added lines would change the next window's prompt, or its start."""
+    return options.word_timestamps and not options.condition_on_previous_text and options.hallucination_silence_threshold is None
+
+
 def _can_gain(first: tuple, options: Any) -> bool:
-    return options.beam_size > 1 and options.patience < PATIENCE and not _is_silence(first, options)
+    return options.beam_size > 1 and options.patience < PATIENCE and not _is_silence(first, options) and _keeps_its_word(options)
 
 
 def _second_search(first: tuple, ask: Callable[[Any], tuple], options: Any, tokenizer: Any, step: float) -> tuple:
@@ -176,7 +180,7 @@ def _second_search(first: tuple, ask: Callable[[Any], tuple], options: Any, toke
     try:
         second = ask(dataclasses.replace(options, patience=PATIENCE, temperatures=[0.0]))
         lines = _better_lines(first, second, options, tokenizer, step)
-        answer = _join(first, lines, tokenizer.timestamp_begin) if lines else first
+        answer = _join(first, lines, tokenizer) if lines else first
     except _FAULTS as error:
         logger.warning("[FasterWhisper] The second search of a window failed, its first answer stays: %r", error)
         return first
@@ -189,17 +193,41 @@ def _last_word_end(lines: List[dict]) -> float:
     return next((words[-1]["end"] for words in (line["words"] for line in reversed(lines)) if words), lines[-1]["end"])
 
 
-def _time_words(timed: Callable, segments: List[List[dict]], last_end: float) -> Any:
-    """Time a window's words. The first answer's lines are timed by themselves, as they are without the added ones."""
-    last_end = _WINDOW.end_without_added(last_end)
-    today = _WINDOW.first_lines(segments[0]) if _WINDOW.kept else []
-    if today:
-        timed([today], last_end)
-    got = timed(segments, last_end)
-    if today:
-        segments[0][: len(today)] = today
-        _WINDOW.ends = _last_word_end(segments[0]), _last_word_end(today)
-    return got
+def _last_start(line: dict) -> float:
+    """Where the line's last word begins, or the line when it has none."""
+    return max([line["start"], *(word["start"] for word in line["words"])])
+
+
+def _end_before(line: dict, start: float) -> dict:
+    """The line, ending where the first added one begins at the latest."""
+    words = [{**word, "end": min(word["end"], start)} for word in line["words"]]
+    return {**line, "words": words, "end": min(line["end"], start)}
+
+
+def _side_by_side(today: List[dict], timed_together: List[dict]) -> List[dict]:
+    """Today's lines as they were timed alone, then the added ones.
+
+    The two timings don't know of each other. When today's last word even begins behind the first added line, that word was
+    found too late, and its line takes the times it has with the others. Is there no room for it then, nothing is added."""
+    size = len(today)
+    added = timed_together[size:]
+    start = added[0]["start"]
+    last = next((line for line in (today[-1], timed_together[size - 1]) if _last_start(line) < start), None)
+    added = [{**line, "tokens": AddedTokens(line["tokens"])} for line in added]
+    return [*today[:-1], _end_before(last, start), *added] if last else today
+
+
+def _time_words(timed: Callable, window: List[dict], last_end: float, state: _Added) -> None:
+    """Time a window lines were added to. Today's are timed by themselves, as they are without the others."""
+    today = [dict(line) for line in window[: state.today]]
+    timed([today], last_end)
+    try:
+        timed([window], last_end)
+        window[:] = _side_by_side(today, window)
+    except _FAULTS as error:
+        logger.warning("[FasterWhisper] The added lines of a window couldn't be timed and stay out: %r", error)
+        window[:] = today
+    state.ends = _last_word_end(window), _last_word_end(today)
 
 
 def listen_on(library_model: Any) -> None:
@@ -218,7 +246,7 @@ def listen_on(library_model: Any) -> None:
 
     @functools.wraps(generate)
     def _generate_with_fallback(self: Any, encoder_output: Any, prompt: Any, tokenizer: Any, options: Any) -> tuple:
-        _WINDOW.kept = 0
+        tokenizer.early_stop = _Added(ends=getattr(tokenizer, "early_stop", _Added()).ends)
         ask = functools.partial(generate, self, encoder_output, prompt, tokenizer)
         first = ask(options)
         if not config_intel.FW_EARLY_STOP_SEARCH or not _can_gain(first, options):
@@ -226,14 +254,16 @@ def listen_on(library_model: Any) -> None:
         return _second_search(first, ask, options, tokenizer, self.time_precision)
 
     @functools.wraps(time_words)
-    def _add_word_timestamps(self: Any, segments: list, *args: Any, **kwargs: Any) -> Any:
-        if "last_speech_timestamp" not in kwargs:  # not the library's window by window way, which gives it by name
-            return time_words(self, segments, *args, **kwargs)
-
+    def _add_word_timestamps(self: Any, segments: list, tokenizer: Any, *args: Any, **kwargs: Any) -> Any:
         def _timed(lines: list, last_end: float) -> Any:
-            return time_words(self, lines, *args, **{**kwargs, "last_speech_timestamp": last_end})
+            return time_words(self, lines, tokenizer, *args, **{**kwargs, "last_speech_timestamp": last_end})
 
-        return _time_words(_timed, segments, kwargs["last_speech_timestamp"])
+        state = getattr(tokenizer, "early_stop", None)
+        if state is None or "last_speech_timestamp" not in kwargs:  # only the library's window by window way gives it by name
+            return time_words(self, segments, tokenizer, *args, **kwargs)
+        with_added, without = state.ends
+        last_end = without if kwargs["last_speech_timestamp"] == with_added else kwargs["last_speech_timestamp"]
+        return _time_words(_timed, segments[0], last_end, state) if state.today else _timed(segments, last_end)
 
     library_model.encode = _encode
     library_model.generate_with_fallback = _generate_with_fallback

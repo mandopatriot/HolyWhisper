@@ -4,6 +4,7 @@ import dataclasses
 import importlib
 import logging
 import sys
+import threading
 from types import SimpleNamespace
 
 import numpy as np
@@ -11,6 +12,7 @@ import pytest
 
 from modules.core import config_intel
 from modules.inference.engines import faster_whisper_engine, fw_early_stop
+from modules.inference.engines.fw_added_lines import AddedTokens
 
 BEGIN = 1000
 SHORT = [BEGIN, 7, 8, BEGIN + 100]  # one line, closed at 2 s
@@ -27,9 +29,14 @@ class _Options:
     log_prob_threshold: float | None = -1.0
     compression_ratio_threshold: float | None = 2.4
     no_speech_threshold: float | None = 0.6
+    word_timestamps: bool = True
+    condition_on_previous_text: bool = False
+    hallucination_silence_threshold: float | None = None
 
 
-_TOKENIZER = SimpleNamespace(timestamp_begin=BEGIN, decode=lambda tokens: " ".join(f"Word{token}" for token in tokens))
+def _tokenizer():
+    """The library makes a new one for each call."""
+    return SimpleNamespace(timestamp_begin=BEGIN, decode=lambda tokens: " ".join(f"Word{token}" for token in tokens))
 
 
 def _answer(tokens, score=-0.5, temperature=0.0, ratio=1.0, no_speech=0.0):
@@ -83,11 +90,12 @@ def fixture_window(monkeypatch, tmp_path):
         features = np.zeros((80, 3000), dtype=np.float32)
         features[:, :frames] = -0.5
         encoded = library.encode(features) if encode else "encoded elsewhere"
-        got = library.generate_with_fallback(encoded, ["prompt"], _TOKENIZER, options or _Options())
+        decode.tokenizer = _tokenizer()
+        got = library.generate_with_fallback(encoded, ["prompt"], decode.tokenizer, options or _Options())
         decode.library, decode.answer = library, got
         return got[0].sequences_ids[0], library.asked
 
-    monkeypatch.setattr(fw_early_stop, "_WINDOW", type(vars(fw_early_stop)["_WINDOW"])())
+    monkeypatch.setattr(fw_early_stop, "_WINDOW", threading.local())
     return decode
 
 
@@ -163,32 +171,92 @@ def _lines(tokens):
     return [{"start": (cut[0] - BEGIN) / 50, "end": (cut[-1] - BEGIN) / 50, "tokens": cut} for cut in cuts]
 
 
-def _time(library, lines, last_end):
-    got = library.add_word_timestamps([lines], _TOKENIZER, "encoded", 3000, last_speech_timestamp=last_end)
-    assert got == "the end"
+def _time(library, tokenizer, lines, last_end=0.5):
+    library.add_word_timestamps([lines], tokenizer, "encoded", 3000, last_speech_timestamp=last_end)
     return lines
 
 
 def test_todays_words_and_the_next_window_get_todays_times(window):
     """Today's line is timed by itself. The next window is told where the last word ended without the added lines."""
-    today = _time(_Library(), _lines(SHORT), 0.5)
+    today = _time(_Library(), _tokenizer(), _lines(SHORT))
     tokens, _asked = window()
-    lines = _time(window.library, _lines(tokens), 0.5)
-    assert lines[0] == today[0] and len(lines) == 3 and all(line["words"] for line in lines)
-    window.library.generate_with_fallback("encoded", ["prompt"], _TOKENIZER, _Options())
-    _time(window.library, _lines(SHORT), lines[-1]["words"][-1]["end"])
+    lines = _time(window.library, window.tokenizer, _lines(tokens))
+    assert len(lines) == 3 and all(line["words"] for line in lines)
+    assert [isinstance(line["tokens"], AddedTokens) for line in lines] == [False, True, True]
+    assert lines[0] == {**today[0], "end": 2.0, "words": [{"start": 0.0, "end": 2.0}]}  # the stand-in lets it reach into the next one
+    window.library.generate_with_fallback("encoded", ["prompt"], window.tokenizer, _Options())
+    _time(window.library, window.tokenizer, _lines(SHORT), lines[-1]["words"][-1]["end"])
     assert window.library.timed == [0.5, 0.5, today[-1]["words"][-1]["end"]]
 
 
+def test_another_call_in_between_changes_nothing(window):
+    """The lowercase repair decodes a piece while the film's decode waits, and the piece can get lines too."""
+    without = _time(_Library(), _tokenizer(), _lines(SHORT))[-1]["words"][-1]["end"]
+    tokens, _asked = window()
+    library, film, piece = window.library, window.tokenizer, _tokenizer()
+    lines = _time(library, film, _lines(tokens))
+    library.asked.clear()
+    library.generate_with_fallback("encoded", ["prompt"], piece, _Options())
+    _time(library, piece, _lines(tokens), 7.0)
+    library.generate_with_fallback("encoded", ["prompt"], film, _Options())
+    _time(library, film, _lines(SHORT), lines[-1]["words"][-1]["end"])
+    assert library.timed == [0.5, 0.5, 7.0, 7.0, without]
+
+
 def test_a_window_nothing_was_added_to_is_timed_once(window):
-    """As ever, also when no line has a word."""
+    """As ever, also when no line has a word, and in the library's other way, which gives the last end without its name."""
     tokens, _asked = window(second=_Library.first)
-    _time(window.library, _lines(tokens), 0.5)
-    window()
+    _time(window.library, window.tokenizer, _lines(tokens))
     wordless = [{"start": 0.0, "end": 2.0, "tokens": [BEGIN, BEGIN + 100]}]
-    assert _time(window.library, wordless, 0.5)[0]["words"] == []
-    window.library.add_word_timestamps([_lines(SHORT)], _TOKENIZER, "encoded", 3000)
+    assert _time(window.library, _tokenizer(), wordless)[0]["words"] == []
+    assert window.library.add_word_timestamps([_lines(SHORT)], window.tokenizer, "encoded", 3000) == "the end"
     assert window.library.timed == [0.5, 0.5, 0.0]
+
+
+def _word(start, end):
+    return {"start": start, "end": end}
+
+
+@pytest.mark.parametrize(
+    ("alone", "together", "kept"),
+    [
+        ([_word(0.0, 1.0), _word(1.0, 1.9)], [], [_word(0.0, 1.0), _word(1.0, 1.9)]),  # it ends before the added line: as it is
+        ([_word(0.0, 1.0), _word(1.0, 2.6)], [], [_word(0.0, 1.0), _word(1.0, 2.0)]),  # it only ends earlier
+        ([_word(0.0, 1.0), _word(20.0, 21.0)], [_word(0.1, 1.0), _word(1.5, 2.2)], [_word(0.1, 1.0), _word(1.5, 2.0)]),
+        ([_word(20.0, 21.0)], [_word(5.0, 6.0)], None),  # no room for it: nothing is added
+    ],
+)
+def test_todays_last_line_ends_where_the_first_added_one_begins(window, monkeypatch, alone, together, kept):
+    """The two timings don't know of each other. Its end alone is still what the next window is told."""
+    tokens, _asked = window()
+
+    def timed(_self, segments, *_args, **_kwargs):
+        lines = segments[0]
+        for line in lines:
+            line["words"] = [_word(line["start"], line["end"])]
+        lines[0]["words"] = [dict(word) for word in (alone if len(lines) == 1 else together)]
+        lines[0].update(start=lines[0]["words"][0]["start"], end=lines[0]["words"][-1]["end"]) if lines[0]["words"] else None
+
+    monkeypatch.setattr(_Library, "add_word_timestamps", timed)
+    window()
+    lines = _time(window.library, window.tokenizer, _lines(tokens))
+    assert len(lines) == (3 if kept else 1)
+    assert lines[0]["words"] == (kept or alone) and lines[0]["end"] == (kept or alone)[-1]["end"]
+    assert window.tokenizer.early_stop.ends == (lines[-1]["words"][-1]["end"], alone[-1]["end"])
+
+
+def test_added_lines_that_cant_be_timed_stay_out(window, monkeypatch, caplog):
+    """More text needs more memory than today's. The film goes on with what it had."""
+
+    def timed(_self, segments, *_args, **_kwargs):
+        if len(segments[0]) > 1:
+            raise RuntimeError("no room")
+        segments[0][0]["words"] = [_word(0.0, 1.8)]
+
+    monkeypatch.setattr(_Library, "add_word_timestamps", timed)
+    tokens, _asked = window()
+    lines = _time(window.library, window.tokenizer, _lines(tokens))
+    assert [line["words"] for line in lines] == [[_word(0.0, 1.8)]] and "no room" in caplog.text
 
 
 def test_the_switch_is_off_when_nobody_sets_it(monkeypatch):
@@ -215,6 +283,7 @@ def test_nothing_is_searched_twice_without_the_switch(monkeypatch, window):
         [BEGIN, 7, BEGIN + 1101],  # 7.98 s left
         LONG[:-1],  # the last line isn't closed, so the library goes on from it
         [*LONG[:4], BEGIN + 100],  # a pair at the end, the library goes on from there as well
+        [BEGIN, 7, 8, BEGIN],  # a line without a length
         [BEGIN + 100],
         [],
     ],
@@ -231,6 +300,13 @@ def test_the_end_of_the_sound_is_no_early_stop(window):
     assert len(window(frames=1000)[1]) == 2
 
 
+def test_an_added_line_never_lies_behind_the_sound(window):
+    """The model does write such stamps in a window with less than 30 s of sound."""
+    second = [*SHORT, BEGIN + 100, 9, BEGIN + 400, BEGIN + 400, 11, BEGIN + 700]
+    assert window(second=_answer(second, -0.2), frames=1200)[0] == second[:7]
+    assert window(second=_answer(second, -0.2), frames=1380)[0] == second  # 0.2 s behind it is only rounding
+
+
 def test_a_window_of_unknown_length_is_left_alone(window):
     """Without the features there's no telling where the sound ends."""
     assert len(window(encode=False)[1]) == 1
@@ -242,9 +318,18 @@ def test_a_window_the_library_drops_as_silence_is_left_alone(window):
     assert len(window(first=_answer(SHORT, -0.5, no_speech=0.9))[1]) == 2
 
 
-@pytest.mark.parametrize("options", [_Options(beam_size=1), _Options(patience=8.0)])
-def test_nothing_to_gain_from_more_patience(window, options):
-    """One candidate has no patience, and a caller who asked for as much had it already."""
+@pytest.mark.parametrize(
+    "options",
+    [
+        _Options(beam_size=1),  # one candidate has no patience
+        _Options(patience=8.0),  # as much as the second search has
+        _Options(word_timestamps=False),  # a line over a pause the VAD took out would stand for all of it
+        _Options(condition_on_previous_text=True),  # the added lines would be the next window's prompt
+        _Options(hallucination_silence_threshold=2.0),  # they would count for where it begins
+    ],
+)
+def test_options_without_a_second_search(window, options):
+    """Nothing to gain with the first two. With the others more than the added lines would change."""
     assert len(window(options=options)[1]) == 1
 
 
