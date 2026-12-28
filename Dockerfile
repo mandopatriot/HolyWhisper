@@ -7,11 +7,11 @@
 # os-openvino (intel), os-openvino-cuda (nvidia-intel, full).
 ARG OS_BASE=os-openvino
 
-FROM ghcr.io/mandopatriot/holywhisper-base:ubuntu-latest@sha256:40eb27ad9c0372882ad0583113620b74ceafbe87fb6c1e873dc0ff7a601c6414 AS os-ubuntu
-FROM ghcr.io/mandopatriot/holywhisper-base:ubuntu-cuda-latest@sha256:e8b2477b55135fbb0f5bd9e9b649cf034f291a7093775435126666fed47ce74f AS os-ubuntu-cuda
-FROM ghcr.io/mandopatriot/holywhisper-base:openvino-2026.5.1-latest@sha256:647acd737e08988ed62b549d418e82cb5b3694b97e639b4ee0dee3d90c9ddf49 AS os-openvino
-FROM ghcr.io/mandopatriot/holywhisper-base:openvino-2026.5.1-cuda-latest@sha256:e7675d98621576a4978a71175a9cf08fee16f0b96a3b00bc0a1764ab19a05113 AS os-openvino-cuda
-FROM ghcr.io/mandopatriot/holywhisper-base:ffmpeg-9.0.3-latest@sha256:1168933a0a32d746cfc9e867d2ec18b761fe6af44e70b79b03270184ad659ff5 AS ffmpeg-bin
+FROM ghcr.io/mandopatriot/holywhisper-base:ubuntu-latest@sha256:f63f3ddf40d4e2623a9ee092acebd208dd95053af10c94700c331e33b72fd8fd AS os-ubuntu
+FROM ghcr.io/mandopatriot/holywhisper-base:ubuntu-cuda-latest@sha256:cb8f63f1bda555d96ff10e519d77ac9f650f3869a40e03567f173b5d615eb5c3 AS os-ubuntu-cuda
+FROM ghcr.io/mandopatriot/holywhisper-base:openvino-2026.5.1-latest@sha256:fdf58a27e61d602ec62db5ed22be25683f1ddb74bb32467c19693ced458fca6a AS os-openvino
+FROM ghcr.io/mandopatriot/holywhisper-base:openvino-2026.5.1-cuda-latest@sha256:3546e645dc533204a249b45d3c796b005ae4d0bce7d1d78ddb2341e5cdd1ec40 AS os-openvino-cuda
+FROM ghcr.io/mandopatriot/holywhisper-base:ffmpeg-9.0.3-latest@sha256:1a7edb1151829ac6599d3a318e52d19a4abb9f9f92043d76780266e88b8ed500 AS ffmpeg-bin
 
 # Stage 0: Swagger UI Assets
 FROM swaggerapi/swagger-ui:v5.36.0@sha256:a6c9dae9b7bf7aa691ad8cf76574d0a9c3c8ce6e0d3946d6bb55acc36f24c4e5 AS swagger-ui-source
