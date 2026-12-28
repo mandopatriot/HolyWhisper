@@ -142,6 +142,13 @@ def test_a_line_that_repeats_todays_last_one_stays_out(window, said, added):
     assert len(window(first=_answer(today), second=alone)[0]) == len(today) + len(line)
 
 
+def test_an_answer_without_a_whole_line_gets_the_others_behind_it(window, caplog):
+    """The library makes a line of it although no stamp opens it. There's nothing to repeat then, and that's no fault."""
+    odd = [7, 8, BEGIN + 100]
+    assert window(first=_answer(odd))[0] == [BEGIN, *odd, *LONG[4:]]
+    assert "failed" not in caplog.text
+
+
 def test_a_single_line_still_begins_with_the_window(window):
     """Without other lines the library begins it there, whatever its stamp says."""
     assert window(first=_answer([BEGIN + 40, 7, BEGIN + 100]))[0][:3] == [BEGIN, 7, BEGIN + 100]

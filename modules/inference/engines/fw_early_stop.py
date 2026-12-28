@@ -119,13 +119,13 @@ def _scores_better(first: tuple, second: tuple) -> bool:
     return first[2] > 0 or second[0].scores[0] > first[0].scores[0]
 
 
-def _words(line: List[int], tokenizer: Any) -> List[str]:
-    return _WORD.findall(tokenizer.decode(line[1:-1]).lower())
+def _words(lines: List[List[int]], tokenizer: Any) -> List[str]:
+    return [word for line in lines for word in _WORD.findall(tokenizer.decode(line[1:-1]).lower())]
 
 
-def _repeats(lines: List[List[int]], before: List[int], tokenizer: Any) -> bool:
-    """Whether the first line only says again what the one before it ends or begins with. Up to two words are often said twice."""
-    said, had = [word for line in lines[:1] for word in _words(line, tokenizer)], _words(before, tokenizer)
+def _repeats(lines: List[List[int]], before: List[List[int]], tokenizer: Any) -> bool:
+    """Whether the first line only says again what the last one before it ends or begins with. Up to two words are often said twice."""
+    said, had = _words(lines[:1], tokenizer), _words(before[-1:], tokenizer)
     size = len(said)
     return size >= _REPEAT_WORDS and said in (had[:size], had[-size:])
 
@@ -137,7 +137,7 @@ def _lines_behind(today: List[int], tokens: List[int], tokenizer: Any, earliest:
     times yet to cut it at. So does a line the window's end cuts off, which has no closing stamp."""
     begin = tokenizer.timestamp_begin
     lines = [line for line in _closed_lines(tokens, begin) if line[0] >= earliest and line[-1] > today[-1]]
-    return lines[1:] if _repeats(lines, _closed_lines(today, begin)[-1], tokenizer) else lines
+    return lines[1:] if _repeats(lines, _closed_lines(today, begin), tokenizer) else lines
 
 
 def _new_lines(first: tuple, second: tuple, tokenizer: Any, step: float) -> List[int]:
@@ -159,7 +159,7 @@ def _join(first: tuple, lines: List[int], begin: int) -> tuple:
     result, *judged = first
     today = list(result.sequences_ids[0])
     if not any(min(pair) >= begin for pair in zip(today, today[1:])):
-        today[0] = begin
+        today[: today[0] >= begin] = [begin]  # in the place of its opening stamp, or before the first word without one
     _WINDOW.kept = len(today)
     return _Joined([[*today, *lines]], result.scores, result.no_speech_prob), *judged
 
