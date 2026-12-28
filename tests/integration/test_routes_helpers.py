@@ -69,12 +69,12 @@ class TestHelperFunctions:
         result = {"text": "Hello", "segments": [], "language": "en"}
         params = {"output_format": "srt"}
         stats = {"active_sessions": 0}
-        unicode_path = "/movies/Liceenii Extemporal la dirigenție (1987) DVD-R.mkv"
+        unicode_path = "/movies/Un Film Oarecare la stație (1987) DVD-R.mkv"
         response = build_response(result, params, stats, unicode_path, 100.0)
         assert "text/plain" in response.headers["content-type"]
         cd_header = response.headers["Content-Disposition"]
-        assert 'filename="Liceenii Extemporal la dirigenie (1987) DVD-R.en-ai.srt"' in cd_header
-        assert "filename*=UTF-8''Liceenii%20Extemporal%20la%20dirigen%C8%9Bie%20%281987%29%20DVD-R.en-ai.srt" in cd_header
+        assert 'filename="Un Film Oarecare la staie (1987) DVD-R.en-ai.srt"' in cd_header
+        assert "filename*=UTF-8''Un%20Film%20Oarecare%20la%20sta%C8%9Bie%20%281987%29%20DVD-R.en-ai.srt" in cd_header
 
 
 @pytest.mark.parametrize(

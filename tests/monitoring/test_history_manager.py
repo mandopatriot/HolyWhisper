@@ -236,7 +236,7 @@ def test_log_completed_task_backfills_generic_filename(tmp_path, monkeypatch):
         "task_id": "bazarr-1",
         "filename": "",
         "request_json": {
-            "local_path": "/tv/Doc - In Your Hands/Season 3/Doc (IT) - S03E01 - Awakenings WEBDL-1080p.mkv",
+            "local_path": "/tv/The Show - Long Name/Season 3/The Show (IT) - S03E01 - Some Title WEBDL-1080p.mkv",
             "audio_file": "",
         },
         "status": "completed",
@@ -247,13 +247,13 @@ def test_log_completed_task_backfills_generic_filename(tmp_path, monkeypatch):
         monkeypatch.setattr(history_manager, "HISTORY_CACHE", [])
         history_manager.log_completed_task(task_data)
 
-        assert history_manager.HISTORY_CACHE[0]["filename"] == "Doc (IT) - S03E01 - Awakenings WEBDL-1080p.mkv"
+        assert history_manager.HISTORY_CACHE[0]["filename"] == "The Show (IT) - S03E01 - Some Title WEBDL-1080p.mkv"
 
 
 def test_get_history_backfills_filename_from_bazarr_json_path_key(tmp_path, monkeypatch):
     """Legacy history entries may store the media path as request_json object key."""
     history_file = tmp_path / "task_history.json"
-    path = "/tv/Doc - In Your Hands/Season 3/Doc (IT) - S03E01 - Awakenings WEBDL-1080p.mkv"
+    path = "/tv/The Show - Long Name/Season 3/The Show (IT) - S03E01 - Some Title WEBDL-1080p.mkv"
     history_file.write_text(
         json.dumps(
             [
@@ -272,13 +272,13 @@ def test_get_history_backfills_filename_from_bazarr_json_path_key(tmp_path, monk
         monkeypatch.setattr(history_manager, "HISTORY_CACHE", [])
         history = history_manager.get_history()
 
-    assert history[0]["filename"] == "Doc (IT) - S03E01 - Awakenings WEBDL-1080p.mkv"
+    assert history[0]["filename"] == "The Show (IT) - S03E01 - Some Title WEBDL-1080p.mkv"
 
 
 def test_get_history_backfills_request_json_from_bazarr_path_key(tmp_path, monkeypatch):
     """Serving history should normalize Bazarr path-as-key request payloads."""
     history_file = tmp_path / "task_history.json"
-    path = "/tv/Doc - In Your Hands/Season 3/Doc (IT) - S03E01 - Awakenings WEBDL-1080p.mkv"
+    path = "/tv/The Show - Long Name/Season 3/The Show (IT) - S03E01 - Some Title WEBDL-1080p.mkv"
     history_file.write_text(
         json.dumps(
             [

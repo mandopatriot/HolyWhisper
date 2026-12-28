@@ -123,7 +123,7 @@ if __name__ != "__mp_main__":
     def _optional_request_log_suffixes(request: Request) -> tuple[str, str, str]:
         """Build the optional ' | Body:'/' | Params:'/' | Content-Type:' log
         suffixes, each empty when the corresponding header/query data is absent."""
-        content_length = request.headers.get("content-length", "0")
+        content_length = request_utils.shown(request.headers.get("content-length", "0"))
         body_log = f" | Body: {content_length} bytes" if content_length != "0" else ""
         query_str = sanitize_query_params(request.query_params)
         params_log = f" | Params: {request_utils.shown(query_str)}" if query_str else ""

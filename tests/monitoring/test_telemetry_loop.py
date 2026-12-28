@@ -106,6 +106,17 @@ def test_telemetry_worker_unit(clean_telemetry: None):
                         assert found, f"Mocked CPU telemetry not found in history: {telemetry.TELEMETRY_HISTORY}"
 
 
+def test_the_history_can_grow_while_status_is_written(clean_telemetry: None):
+    """The worker adds a point every two seconds. In the first ten minutes /status could answer 500 for it."""
+    telemetry.TELEMETRY_HISTORY.extend({"timestamp": at} for at in range(3))
+    being_written = iter(telemetry._get_telemetry_snapshot())
+    next(being_written)
+
+    telemetry.TELEMETRY_HISTORY.append({"timestamp": 3})
+
+    assert [point["timestamp"] for point in being_written] == [1, 2]
+
+
 def test_get_service_stats_structure(clean_telemetry: None):
     """Test that get_service_stats returns the expected schema."""
     _seed_task_registry(

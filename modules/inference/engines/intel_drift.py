@@ -18,10 +18,10 @@ from modules.inference.engines import intel_timing
 logger = logging.getLogger(__name__)
 
 #: How closely the segments of a drifted grid run must agree on how far their words are
-#: from them. A run the decoder slid off its speech moves as one: on Squid Game (2021) S01E02
+#: from them. A run the decoder slid off its speech moves as one: on an episode of show F
 #: (Korean, Arc A380) fourteen 1-2 s grid segments sat about 6 s before the same lines,
 #: decoded on time elsewhere. Unrelated hallucinations do not agree: the only two adjacent
-#: far-off grid segments on Cars (2006) had words 17.3 s and 13.1 s away.
+#: far-off grid segments on film D had words 17.3 s and 13.1 s away.
 DRIFT_AGREEMENT_SEC = 1.0
 
 

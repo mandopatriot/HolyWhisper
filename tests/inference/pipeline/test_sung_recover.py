@@ -66,7 +66,7 @@ def test_speech_seconds_are_the_stretches_of_a_second_or_more_over_the_floor_pad
 
 
 def test_the_pad_joins_stretches_a_second_or_less_apart():
-    """A shouted line the tagger hears in two pieces goes to the decoder whole (Cloverfield 1:22)."""
+    """A shouted line the tagger hears in two pieces goes to the decoder whole (film B)."""
     steps = np.array([[0.5, 0.0], [0.1, 0.0], [0.5, 0.0], [0.1, 0.0], [0.1, 0.0], [0.1, 0.0], [0.5, 0.0]])
     assert sung_lines.speech_seconds(steps, 0.3, 1.0) == [{"start": 0.0, "end": 3.5}, {"start": 5.5, "end": 7.0}]
 

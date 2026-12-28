@@ -42,7 +42,7 @@ SUNG_LINES = mode_from(os.environ.get("SUNG_LINES"))
 
 #: Under ``auto``, drop sung runs whose voice matches none of the file's dialogue speakers, as
 #: background songs. Off by default: on held-out musicals a character's singing voice often
-#: doesn't match their speaking voice, and the rule dropped the songs (Descendants: 265 of 290
+#: doesn't match their speaking voice, and the rule dropped the songs (film AJ: 265 of 290
 #: sung lines dropped, 19 kept as scene singing), while no match bar kept those and still
 #: dropped soundtrack songs (docs/TUNING.md). Off, ``auto`` marks every sung line and drops
 #: none, and the voice model isn't needed.
@@ -73,7 +73,7 @@ SUNG_LINES_KEEP_SPEECH = config_paths.float_env("SUNG_LINES_KEEP_SPEECH", 0.15, 
 SUNG_LINES_MIN_RUN_SEC = config_paths.float_env("SUNG_LINES_MIN_RUN_SEC", 6.0, minimum=0.0, maximum=600.0)
 #: In a run of sung-marked lines with less sung time than this, a line keeps its music notes only
 #: when its Singing/Speech ratio is at least SUNG_LINES_MARK_SHORT_RATIO; otherwise it stays an
-#: ordinary line. Shouts over music were the wrong notes (Cars "Yo, Chuck!"). 0 turns it off.
+#: ordinary line. Shouts over music were the wrong notes (a shouted name in film D). 0 turns it off.
 #: Measured in docs/TUNING.md (sung lines, short runs).
 SUNG_LINES_MARK_SHORT_RUN_SEC = config_paths.float_env("SUNG_LINES_MARK_SHORT_RUN_SEC", 10.0, minimum=0.0, maximum=600.0)
 SUNG_LINES_MARK_SHORT_RATIO = config_paths.float_env("SUNG_LINES_MARK_SHORT_RATIO", 0.0, minimum=-3.0, maximum=3.0)

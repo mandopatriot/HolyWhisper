@@ -176,6 +176,16 @@ def test_rebuild_analytics_from_history(monkeypatch):
     }
 
 
+def test_a_job_without_a_length_is_counted_in_the_rebuild(monkeypatch):
+    """A NaN in the history file is read as null, and it made /status and /analytics answer 500."""
+    job = {"status": "completed", "video_duration": None, "completed_at": "2026-06-20 12:00:00", "endpoint": "/asr"}
+    monkeypatch.setattr(history_manager, "HISTORY_CACHE", [job, {**job, "video_duration": 10.0}])
+
+    history_manager.rebuild_analytics_from_history()
+
+    assert _loaded_analytics()["2026-06-20"]["asr"] == {"count": 2, "duration": 10.0}
+
+
 def test_ensure_analytics_loaded_backfill(tmp_path, monkeypatch):
     """Test that ensure_analytics_loaded detects legacy format and triggers rebuild/save."""
     analytics_file = tmp_path / "analytics_stats.json"

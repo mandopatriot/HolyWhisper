@@ -682,7 +682,7 @@ describe("main.js", () => {
           active_elapsed_sec: 30,
           queue_elapsed_sec: 2,
           request_json: {
-            local_path: "/tv/Doc - In Your Hands/Season 3/Doc (IT) - S03E01 - Awakenings WEBDL-1080p.mkv",
+            local_path: "/tv/The Show - Long Name/Season 3/The Show (IT) - S03E01 - Some Title WEBDL-1080p.mkv",
             audio_file: "",
           },
           result: { detected_language: "it", confidence: 0.99 },
@@ -693,13 +693,13 @@ describe("main.js", () => {
 
     context.renderHistory();
     const html = dom.window.document.getElementById("history-list").innerHTML;
-    expect(html).toContain("Doc (IT) - S03E01 - Awakenings WEBDL-1080p.mkv");
+    expect(html).toContain("The Show (IT) - S03E01 - Some Title WEBDL-1080p.mkv");
     expect(html).not.toContain("Unknown Media");
     expect(html).toContain("19:00:01 LD completed");
   });
 
   it("renders history filename from request_json path key when Bazarr sends path as JSON key", () => {
-    const path = "/tv/Doc - In Your Hands/Season 3/Doc (IT) - S03E01 - Awakenings WEBDL-1080p.mkv";
+    const path = "/tv/The Show - Long Name/Season 3/The Show (IT) - S03E01 - Some Title WEBDL-1080p.mkv";
     evalInContext(
       context,
       `fullTaskHistory = ${JSON.stringify([
@@ -721,7 +721,7 @@ describe("main.js", () => {
 
     context.renderHistory();
     const html = dom.window.document.getElementById("history-list").innerHTML;
-    expect(html).toContain("Doc (IT) - S03E01 - Awakenings WEBDL-1080p.mkv");
+    expect(html).toContain("The Show (IT) - S03E01 - Some Title WEBDL-1080p.mkv");
     expect(html).not.toContain("Unknown Media");
   });
 
@@ -766,7 +766,7 @@ describe("main.js", () => {
   });
 
   it("renders audit request payload with local_path for Bazarr path-as-key entries", () => {
-    const path = "/tv/Doc - In Your Hands/Season 3/Doc (IT) - S03E01 - Awakenings WEBDL-1080p.mkv";
+    const path = "/tv/The Show - Long Name/Season 3/The Show (IT) - S03E01 - Some Title WEBDL-1080p.mkv";
     const audit = context.renderAuditDetails({
       task_id: "audit-bazarr-key",
       caller_info: { ip: "127.0.0.1", user_agent: "Bazarr" },
@@ -775,8 +775,8 @@ describe("main.js", () => {
     });
 
     expect(audit).toContain("local_path");
-    expect(audit).toContain("Doc (IT) - S03E01 - Awakenings WEBDL-1080p.mkv");
-    expect(audit).not.toContain("Awakenings WEBDL-1080p.mkv&quot;: &quot;&quot;");
+    expect(audit).toContain("The Show (IT) - S03E01 - Some Title WEBDL-1080p.mkv");
+    expect(audit).not.toContain("Some Title WEBDL-1080p.mkv&quot;: &quot;&quot;");
     expect(audit).toContain("No audio source provided");
   });
 

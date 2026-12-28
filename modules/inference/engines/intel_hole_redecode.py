@@ -1,7 +1,7 @@
 """Decode a skipped stretch again: INTEL-WHISPER output with next to no words over kept speech.
 
 On an Arc A380 a full-film decode can skip about 30 s of clear dialogue that decodes in full alone
-(10 Cloverfield Lane 0:20:18, 3 Men and a Baby 1:03:52). With ``INTEL_HOLE_REDECODE`` on, a stretch
+(films B and C). With ``INTEL_HOLE_REDECODE`` on, a stretch
 of a chunk's output (a gap, or a segment, joined with its neighbours) with at least HOLE_MIN_SEC of
 audio the speech mask kept and under HOLE_MAX_WORDS_PER_SEC words a second is decoded again as its
 own clip. It goes in with at least twice the words and three, no line three times and no echo of

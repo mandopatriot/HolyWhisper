@@ -33,17 +33,17 @@ class Segment:
 
 
 STREAM = [
-    Segment(0.0, 2.0, "Scandinavian cemetery."),
-    Segment(2.0, 5.0, "only dead men keep secrets"),
-    Segment(5.0, 8.0, "you taught me that son"),
-    Segment(8.0, 11.0, "fury why have you called"),
+    Segment(0.0, 2.0, "Municipal harbour."),
+    Segment(2.0, 5.0, "every old boat needs paint"),
+    Segment(5.0, 8.0, "you lent me that cup"),
+    Segment(8.0, 11.0, "marta why have you stopped"),
     Segment(11.0, 12.0, "Why?"),
 ]
 GOOD = [
-    Segment(0.0, 2.0, "Scandinavian cemetery."),
-    Segment(2.0, 4.0, "Only dead men keep secrets."),
-    Segment(4.0, 6.0, "You taught me that, son."),
-    Segment(6.0, 9.0, "Fury, why have you called?"),
+    Segment(0.0, 2.0, "Municipal harbour."),
+    Segment(2.0, 4.0, "Every old boat needs paint."),
+    Segment(4.0, 6.0, "You lent me that, cup."),
+    Segment(6.0, 9.0, "Marta, why have you stopped?"),
 ]
 
 
@@ -66,8 +66,8 @@ def test_an_accepted_redecode_replaces_the_stream_and_keeps_the_rest():
 @pytest.mark.parametrize(
     "new",
     [
-        [Segment(0.0, 11.0, "only dead men keep secrets you taught me that son fury why have you called")],
-        [Segment(0.0, 11.0, "Only dead men keep secrets. You taught me that, son. Fury, why have you called? And then a whole lot more.")],
+        [Segment(0.0, 11.0, "every old boat needs paint you lent me that cup marta why have you stopped")],
+        [Segment(0.0, 11.0, "Every old boat needs paint. You lent me that, cup. Marta, why have you stopped? And then a whole lot more.")],
         [],
     ],
     ids=["still-lowercase", "more-than-20-percent-added", "nothing"],
@@ -243,9 +243,9 @@ def test_the_callers_prompt_is_kept_with_the_style_text(monkeypatch):
 
     monkeypatch.setattr(fw, "_decode_audio", lambda path, start, duration: np.zeros(16000, dtype=np.float32))
     info = SimpleNamespace(language="en", language_probability=0.95)
-    segments, _ = fw.wrap(Model(), "/a.wav", (iter(STREAM), info), {"language": "en", "initial_prompt": "Nick Fury."})
+    segments, _ = fw.wrap(Model(), "/a.wav", (iter(STREAM), info), {"language": "en", "initial_prompt": "Anna Marta."})
     list(segments)
-    assert seen["initial_prompt"] == "Nick Fury. " + fw.flat.STYLE_TEXT
+    assert seen["initial_prompt"] == "Anna Marta. " + fw.flat.STYLE_TEXT
 
 
 def test_the_engine_repairs_a_stream_with_the_default_configuration(monkeypatch):

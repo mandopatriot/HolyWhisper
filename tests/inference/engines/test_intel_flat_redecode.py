@@ -21,17 +21,17 @@ def _word(start, end, word):
 
 
 STREAM = [
-    _chunk(0.0, 2.0, "Scandinavian cemetery."),
-    _chunk(2.0, 5.0, "only dead men keep secrets"),
-    _chunk(5.0, 8.0, "you taught me that son"),
-    _chunk(8.0, 11.0, "fury why have you called"),
+    _chunk(0.0, 2.0, "Municipal harbour."),
+    _chunk(2.0, 5.0, "every old boat needs paint"),
+    _chunk(5.0, 8.0, "you lent me that cup"),
+    _chunk(8.0, 11.0, "marta why have you stopped"),
     _chunk(11.0, 12.0, "Why?"),
 ]
 REDECODED = [
-    _chunk(0.0, 2.0, "Scandinavian cemetery."),
-    _chunk(2.0, 4.0, "Only dead men keep secrets."),
-    _chunk(4.0, 6.0, "You taught me that, son."),
-    _chunk(6.0, 9.0, "Fury, why have you called?"),
+    _chunk(0.0, 2.0, "Municipal harbour."),
+    _chunk(2.0, 4.0, "Every old boat needs paint."),
+    _chunk(4.0, 6.0, "You lent me that, cup."),
+    _chunk(6.0, 9.0, "Marta, why have you stopped?"),
 ]
 
 
@@ -65,28 +65,28 @@ def test_three_lowercase_segments_in_a_row_are_a_stream_from_the_segment_before(
 def test_a_short_or_punctuated_line_is_not_lowercase():
     """Under three words, a capital or sentence punctuation each rule a line out."""
     assert not flat.is_flat(_chunk(0, 1, "oh no"))
-    assert not flat.is_flat(_chunk(0, 1, "only Dead men keep"))
-    assert not flat.is_flat(_chunk(0, 1, "only dead men, keep"))
+    assert not flat.is_flat(_chunk(0, 1, "every Old boat needs"))
+    assert not flat.is_flat(_chunk(0, 1, "every old boat, needs"))
 
 
 def test_a_better_redecode_replaces_the_stream_and_its_words(monkeypatch):
     """Accepted: the stream's segments and words are swapped for the re-decode's, moved onto the chunk."""
-    calls = _engine(monkeypatch, REDECODED, [_word(2.0, 2.4, " Only")])
+    calls = _engine(monkeypatch, REDECODED, [_word(2.0, 2.4, " Every")])
     gen_config = _config("caller's")
-    result = SimpleNamespace(chunks=list(STREAM), words=[_word(3.0, 3.2, " only"), _word(11.2, 11.5, " Why?")], language="en")
+    result = SimpleNamespace(chunks=list(STREAM), words=[_word(3.0, 3.2, " every"), _word(11.2, 11.5, " Why?")], language="en")
     out = flat.repair(None, np.zeros(16000 * 20, dtype=np.float32), gen_config, result)
     assert [c.text for c in out.chunks] == [c.text for c in REDECODED] + ["Why?"]
-    assert [w.word for w in out.words] == [" Only", " Why?"]
+    assert [w.word for w in out.words] == [" Every", " Why?"]
     assert calls == [(16000 * 11, "caller's " + flat.STYLE_TEXT, 0.0)] and gen_config.hotwords == "caller's"
 
 
 @pytest.mark.parametrize(
     "new",
     [
-        [_chunk(0.0, 11.0, "only dead men keep secrets you taught me that son fury why have you called")],
+        [_chunk(0.0, 11.0, "every old boat needs paint you lent me that cup marta why have you stopped")],
         [_chunk(0.0, 11.0, "Completely different words here.")],
-        [_chunk(0.0, 3.0, "Only dead men."), _chunk(3.0, 6.0, "Only dead men."), _chunk(6.0, 9.0, "Only dead men.")],
-        [_chunk(0.0, 11.0, "Only dead men keep secrets. I don't know, sir! You taught me that son fury why have you called.")],
+        [_chunk(0.0, 3.0, "Every old boat."), _chunk(3.0, 6.0, "Every old boat."), _chunk(6.0, 9.0, "Every old boat.")],
+        [_chunk(0.0, 11.0, "Every old boat needs paint. I don't know, sir! You lent me that cup marta why have you stopped.")],
     ],
     ids=["still-lowercase", "different-words", "a-loop", "echoes-the-style-text"],
 )
@@ -113,7 +113,7 @@ def test_switched_off_or_nothing_to_do_returns_the_result_as_it_was(monkeypatch)
 
 def test_an_open_end_stays_open(monkeypatch):
     """A re-decoded chunk whose end is -1 (unclosed) keeps -1 after the move onto the chunk."""
-    _engine(monkeypatch, REDECODED[:-1] + [_chunk(6.0, -1, "Fury, why have you called?")])
+    _engine(monkeypatch, REDECODED[:-1] + [_chunk(6.0, -1, "Marta, why have you stopped?")])
     result = SimpleNamespace(chunks=list(STREAM), words=None, language="en")
     out = flat.repair(None, np.zeros(16000 * 20, dtype=np.float32), _config(), result)
     assert (out.chunks[3].start_ts, out.chunks[3].end_ts) == (6.0, -1)
@@ -123,7 +123,7 @@ def test_the_style_text_goes_after_hotwords_already_set():
     """A request's own hotwords (names, say) are kept, with the style text after them."""
     assert flat.with_style(None) == flat.STYLE_TEXT
     assert flat.with_style("  ") == flat.STYLE_TEXT
-    assert flat.with_style("Mater, Sally") == "Mater, Sally " + flat.STYLE_TEXT
+    assert flat.with_style("Anna, Robert") == "Anna, Robert " + flat.STYLE_TEXT
 
 
 def test_a_stream_later_in_the_chunk_is_cut_and_moved_from_its_own_offset(monkeypatch):
@@ -132,18 +132,18 @@ def test_a_stream_later_in_the_chunk_is_cut_and_moved_from_its_own_offset(monkey
     later = lead + [_chunk(c.start_ts + 20.0, c.end_ts + 20.0, c.text) for c in STREAM]
     audio = np.zeros(16000 * 40, dtype=np.float32)
     audio[16000 * 20] = 0.5  # the first sample of the stream's clip
-    calls = _engine(monkeypatch, REDECODED, [_word(2.0, 2.4, " Only")])
-    result = SimpleNamespace(chunks=later, words=[_word(23.0, 23.2, " only"), _word(31.2, 31.5, " Why?")], language="en")
+    calls = _engine(monkeypatch, REDECODED, [_word(2.0, 2.4, " Every")])
+    result = SimpleNamespace(chunks=later, words=[_word(23.0, 23.2, " every"), _word(31.2, 31.5, " Why?")], language="en")
     out = flat.repair(None, audio, _config(), result)
     assert calls[0][0] == 16000 * 11 and calls[0][2] == 0.5
     assert [(c.start_ts, c.end_ts) for c in out.chunks[1:5]] == [(20.0, 22.0), (22.0, 24.0), (24.0, 26.0), (26.0, 29.0)]
-    assert [(w.start_ts, w.word) for w in out.words] == [(22.0, " Only"), (31.2, " Why?")]
+    assert [(w.start_ts, w.word) for w in out.words] == [(22.0, " Every"), (31.2, " Why?")]
 
 
 def test_a_stream_ending_on_an_open_segment_is_left_alone(monkeypatch):
     """A last segment with no end (-1) would make the clip stop where that segment starts: no re-decode."""
     calls = _engine(monkeypatch, REDECODED)
-    open_tail = STREAM[:3] + [_chunk(8.0, -1, "fury why have you called")]
+    open_tail = STREAM[:3] + [_chunk(8.0, -1, "marta why have you stopped")]
     result = SimpleNamespace(chunks=open_tail, words=None, language="en")
     assert flat.repair(None, np.zeros(16000 * 20, dtype=np.float32), _config(), result) is result
     assert not calls
@@ -157,28 +157,28 @@ def test_capitals_outside_ascii_count():
 
 def test_the_words_around_a_stream_stay_with_their_own_lines(monkeypatch):
     """Word times run early by the model's lead: the next line's "Why?" at 10.9 s is kept, the stream's "only" at 1.9 s goes."""
-    _engine(monkeypatch, REDECODED, [_word(2.0, 2.4, " Only")])
-    words = [_word(1.9, 2.2, " only"), _word(10.4, 10.7, " called"), _word(10.9, 11.4, " Why?")]
+    _engine(monkeypatch, REDECODED, [_word(2.0, 2.4, " Every")])
+    words = [_word(1.9, 2.2, " every"), _word(10.4, 10.7, " stopped"), _word(10.9, 11.4, " Why?")]
     result = SimpleNamespace(chunks=[_chunk(0.0, 2.0, "Hm."), *STREAM[1:]], words=words, language="en")
     monkeypatch.setattr(flat, "streams", lambda chunks: [(1, 4)])
     out = flat.repair(SimpleNamespace(word_lead=0.17), np.zeros(16000 * 12, dtype=np.float32), _config(), result)
-    assert [w.word for w in out.words] == [" Only", " Why?"]
+    assert [w.word for w in out.words] == [" Every", " Why?"]
 
 
 def test_a_line_decoded_twice_elsewhere_keeps_its_order(monkeypatch):
     """A window's abandoned words before the stream stay before the second go at them, which is how they are told apart."""
-    _engine(monkeypatch, REDECODED, [_word(2.0, 2.4, " Only")])
+    _engine(monkeypatch, REDECODED, [_word(2.0, 2.4, " Every")])
     abandoned = [_word(27.0, 27.4, " We"), _word(27.8, 28.2, " leave")]
     again = [_word(27.1, 27.5, " We"), _word(28.3, 28.6, " leave")]
     later = [_chunk(27.0, 30.0, "We leave."), *(_chunk(c.start_ts + 40.0, c.end_ts + 40.0, c.text) for c in STREAM)]
-    result = SimpleNamespace(chunks=later, words=[*abandoned, *again, _word(43.0, 43.2, " only")], language="en")
+    result = SimpleNamespace(chunks=later, words=[*abandoned, *again, _word(43.0, 43.2, " every")], language="en")
     out = flat.repair(SimpleNamespace(word_lead=0.0), np.zeros(16000 * 60, dtype=np.float32), _config(), result)
-    assert [(w.start_ts, w.word) for w in out.words] == [(w.start_ts, w.word) for w in abandoned + again] + [(42.0, " Only")]
+    assert [(w.start_ts, w.word) for w in out.words] == [(w.start_ts, w.word) for w in abandoned + again] + [(42.0, " Every")]
 
 
 def test_an_abandoned_try_that_runs_into_the_stream_does_not_pull_the_new_words_forward(monkeypatch):
     """The first go at a line ran on to 42.5 s, past the stream's start: the new words still follow the second go at it."""
-    _engine(monkeypatch, REDECODED, [_word(2.0, 2.4, " Only")])
+    _engine(monkeypatch, REDECODED, [_word(2.0, 2.4, " Every")])
     words = [_word(39.0, 39.4, " We"), _word(42.5, 42.9, " leave"), _word(39.1, 39.5, " We"), _word(39.8, 40.2, " leave")]
     later = [_chunk(39.0, 40.0, "We leave."), *(_chunk(c.start_ts + 40.0, c.end_ts + 40.0, c.text) for c in STREAM)]
     result = SimpleNamespace(chunks=later, words=words, language="en")

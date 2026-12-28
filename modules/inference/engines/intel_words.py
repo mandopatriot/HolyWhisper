@@ -302,8 +302,8 @@ def _repeats_just_before(kept: list[IntelWord], incoming: IntelWord) -> bool:
 
 #: How much of a word's letters must line up with one segment's text for the word to belong
 #: there. The same half that settles which segment a word spanning two belongs to also keeps
-#: out a word that only shares a letter or two with the text: on Cars (2006), a hallucinated
-#: "on me doll Shaboom" loop that is in no segment's text otherwise left "Shaboom" in the next
+#: out a word that only shares a letter or two with the text: on film D, a hallucinated
+#: loop of song words that is in no segment's text otherwise left one of them in the next
 #: segment on one shared letter.
 LETTER_MATCH_SHARE = 0.5
 
@@ -314,7 +314,7 @@ def attach_words(segments: list[Any], words: list[IntelWord]) -> list[list[Intel
     The words and the segments come from the same decoded tokens, so their letters line up
     in order, and aligning the two letter sequences puts every word where the decoder did.
     Timing alone could not: segment boundaries come from timestamp tokens and word times from
-    DTW, and on a real film (Cars, Arc A380) a third of segments lost a boundary word to their
+    DTW, and on a real film (film D, Arc A380) a third of segments lost a boundary word to their
     neighbour when words went to the segment they overlapped most.
 
     The alignment is per word, not all or nothing. Where the two sides differ (a segment whose
@@ -322,7 +322,7 @@ def attach_words(segments: list[Any], words: list[IntelWord]) -> list[list[Intel
     segment contains), only the words there are affected: each word goes to the segment most
     of its letters land in, and a word too little of which lines up with any text is dropped.
     Deciding for a whole generate() call at once sent a 300-second chunk to overlap over one
-    missing word, which on Cars was 184 of the 194 segments still mismatched.
+    missing word, which on film D was 184 of the 194 segments still mismatched.
     """
     if not segments:
         return []
@@ -484,7 +484,7 @@ def _keep_within_segment(segment: Any, words: list[IntelWord], durations: _Durat
 # --- segments whose words are somewhere else entirely -------------------------------------
 
 #: How far outside its segment a word may sit before it no longer says when that segment was
-#: spoken. Checked on Cars (2006) on an Arc A380 against the film's human-made subtitle: of
+#: spoken. Checked on film D on an Arc A380 against the film's human-made subtitle: of
 #: the words more than 2 s outside their segment, 95 of 112 were in segments whose text the
 #: subtitle does not contain, Whisper hallucinations such as a lone "you" every 30 s of
 #: silence, whose words DTW lays over unrelated speech nearby. Between 0.5 and 2 s most were
