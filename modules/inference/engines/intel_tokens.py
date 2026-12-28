@@ -8,8 +8,8 @@ and 224 left every English transcript identical while cutting a looping clip's t
 time and memory. On the Arc A380, 224 slowed 20 English windows by 7.4% (16 of the 18
 with speech slower), with the same text on 19. The English default follows the device and
 the model. On the CPU it's 224. On a GPU, large-v3 gets 224 (ENGLISH_CAP_GPU): at 448 on the
-A380 a long film (Cars) left its worker at 6670 MiB, past the card's 5784. large-v3-turbo gets
-448 (ENGLISH_CAP_GPU_TURBO): its 4-layer decoder left the worker at 2142 MiB after Cars, and
+A380 a long film (film D) left its worker at 6670 MiB, past the card's 5784. large-v3-turbo gets
+448 (ENGLISH_CAP_GPU_TURBO): its 4-layer decoder left the worker at 2142 MiB after film D, and
 224 only slowed it (20 windows 16% slower, every text identical; window 9). A set
 INTEL_MAX_NEW_TOKENS_EN wins on any device and model. Dense speech
 in other scripts used up to 336, so other languages get INTEL_MAX_NEW_TOKENS (448 by default).
@@ -38,11 +38,11 @@ def is_english(language: Optional[str]) -> bool:
 
 
 #: English's cap when INTEL_MAX_NEW_TOKENS_EN isn't set, by the engine's device.
-#: 448 was 8-14% faster on the A380 with the same text, but took Cars' worker to 6670 MiB
+#: 448 was 8-14% faster on the A380 with the same text, but took film D's worker to 6670 MiB
 #: (224: 5677; the card has 5784): window 8, docs/TUNING.md. A GPU value is one constant here.
 ENGLISH_CAP_GPU = 224
 ENGLISH_CAP_CPU = 224
-#: large-v3-turbo's English cap on a GPU. At 448 on the A380 (window 9, 2026-12-16) Cars and all 20
+#: large-v3-turbo's English cap on a GPU. At 448 on the A380 (window 9, 2026-12-16) film D and all 20
 #: windows decoded to the same text as at 224, the windows 16% faster, the worker at 2142 MiB.
 ENGLISH_CAP_GPU_TURBO = 448
 

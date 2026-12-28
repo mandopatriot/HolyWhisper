@@ -13,7 +13,7 @@ runs before the post-processing collapse, so a run of a stock phrase with no spe
 is removed whole rather than collapsed to one copy first; the counts below are per segment
 after the collapse:
 
-    rule                                   S01E05 removed      Cars removed
+    rule                                   show A removed      film D removed
                                            invented / real     invented / real
     no speech under it                     15 / 6              26 / 64
     no speech, and stock phrase or <=2 w   15 / 1              25 / 23
@@ -21,7 +21,7 @@ after the collapse:
     stock phrase anywhere                  13 / 1              26 / 23
 
 Silero misses shouts over a film score, which is why "no speech" alone costs real lines.
-The 9 on Cars are lone "you"s within half a second of a Parakeet word, likely invented too.
+The 9 on film D are lone "you"s within half a second of a Parakeet word, likely invented too.
 
 Outros ("Please subscribe", in any listed language: ``post_processing.is_outro``) follow the same
 rule. They also go when Silero finds no speech in the whole file, where the phrases above stay.

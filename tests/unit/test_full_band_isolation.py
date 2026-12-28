@@ -1,7 +1,7 @@
 """Vocal isolation reads the request's full-band media when it has some.
 
 HQ_3 separates far better from 44.1 kHz stereo than from the 16 kHz mono WAV the decoder
-gets (S01E05, 10 minutes: WER 0.100 against 0.164), so isolation now reads the original
+gets (show A, 10 minutes: WER 0.100 against 0.164), so isolation now reads the original
 media, with the same stream and delay correction, and raw-PCM uploads keep the old path.
 """
 

@@ -59,14 +59,14 @@ class TestSegments:
         assert [(w.start, w.end) for w in out.words] == [(10.2, 10.6), (10.6, 11.0)]
 
     def test_the_756_case_a_word_started_in_the_gap_lands_in_the_next_region(self):
-        """S01E05: "I remember" placed in the silence before a region came out 59 s early; now it opens the region."""
+        """Show A: two words placed in the silence before a region came out 59 s early; now it opens the region."""
         seg = SegmentWrapper(start=2.3, end=3.4, text=" I remember", words=[_word(2.3, 2.6), _word(2.7, 3.4)])
         out = intel_compact.map_segment(seg, TABLE)
         assert out.start == 10.0
         assert [w.start for w in out.words] == [10.0, 10.2]
 
     def test_a_segment_starting_in_a_region_tail_and_running_on_opens_the_next_region(self):
-        """S01E05 "Professor Davis": a start 0.4 s before the region's end on a span that crosses the join."""
+        """Show A, a name: a start 0.4 s before the region's end on a span that crosses the join."""
         out = intel_compact.map_segment(SegmentWrapper(start=1.6, end=3.5, text=" Professor Davis"), TABLE)
         assert (out.start, out.end) == (10.0, 11.0)
 
@@ -117,7 +117,7 @@ class TestSegments:
         assert (out.start, out.end) == (2.0, 2.8)
 
     def test_a_segment_whose_words_are_past_a_join_starts_at_its_first_word(self):
-        """10 Cloverfield Lane: the segment opened in one region and every word was spoken in the next."""
+        """Film B: the segment opened in one region and every word was spoken in the next."""
         seg = SegmentWrapper(start=1.0, end=3.5, text=" this is it", words=[_word(2.6, 2.9), _word(3.0, 3.4)])
         out = intel_compact.map_segment(seg, TABLE)
         assert (out.start, out.end) == (10.1, 10.9)

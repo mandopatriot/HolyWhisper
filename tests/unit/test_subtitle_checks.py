@@ -58,8 +58,8 @@ def test_dropouts_are_windows_the_baseline_kept_and_the_run_lost():
 
 def test_notes_on_spoken_need_a_reference_without_notes():
     """A ♪ cue over a spoken reference line is flagged; over a sung one, or nothing, it isn't."""
-    reference = [_cue(0, 2, "Yo, Chuck!"), _cue(5, 7, "♪ Life is a highway ♪")]
-    cues = [_cue(0, 2, "♪ Yo, Chuck! ♪"), _cue(5, 7, "♪ Life is a highway ♪"), _cue(9, 10, "♪ la ♪"), _cue(0, 2, "Yo")]
+    reference = [_cue(0, 2, "Hey, Anna!"), _cue(5, 7, "♪ Rain on the window ♪")]
+    cues = [_cue(0, 2, "♪ Hey, Anna! ♪"), _cue(5, 7, "♪ Rain on the window ♪"), _cue(9, 10, "♪ la ♪"), _cue(0, 2, "Hey")]
     assert checks.notes_on_spoken(cues, reference) == [cues[0]]
 
 

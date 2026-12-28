@@ -48,13 +48,13 @@ def test_six_or_more_identical_short_segments_are_a_loop():
 
 
 def test_a_long_repeated_line_is_not_a_loop():
-    long_lines = [_chunk(3.0 * k, 3.0 * k + 3.0, "McQueen's leaving in the truck!") for k in range(7)]
+    long_lines = [_chunk(3.0 * k, 3.0 * k + 3.0, "Everybody's leaving in the bus!") for k in range(7)]
     assert not loop.loop_spans(long_lines)
 
 
 @pytest.mark.parametrize(("times", "accepted"), [(7, False), (4, False), (3, True)])
 def test_a_28_segment_loop_replaced_by_a_repeated_pair(times, accepted):
-    """The S01E05 shape: 28 x "I'm sorry." became the pair x 7, which passed the old halving test and was collapsed."""
+    """The shape on show A: 28 x "I'm sorry." became the pair x 7, which passed the old halving test and was collapsed."""
     assert loop.better([SORRY, HOLD] * times, [SORRY] * 28) is accepted
 
 

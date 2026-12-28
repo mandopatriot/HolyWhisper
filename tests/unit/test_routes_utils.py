@@ -123,11 +123,8 @@ def test_get_display_name_early_prefers_video_file_over_generic_upload_name(tmp_
     prefer video_file over showing the literal generic upload name."""
     tagged_path = routes_utils.MaterializedUploadPath(str(tmp_path / "upload_deadbeef.raw"))
     tagged_path.original_filename = "audio_file"
-    video_file = "/tv/SpongeBob SquarePants/Season 4/SpongeBob SquarePants - S04E24 - Bummer Vacation SDTV.avi"
-    assert (
-        routes_utils.get_display_name_early(audio_file=tagged_path, video_file=video_file)
-        == "SpongeBob SquarePants - S04E24 - Bummer Vacation SDTV.avi"
-    )
+    video_file = "/tv/Some Show/Season 4/Some Show - S04E24 - Some Title SDTV.avi"
+    assert routes_utils.get_display_name_early(audio_file=tagged_path, video_file=video_file) == "Some Show - S04E24 - Some Title SDTV.avi"
 
 
 def test_get_display_name_early_generic_upload_name_without_video_file_falls_back(tmp_path):
@@ -140,8 +137,8 @@ def test_get_display_name_early_generic_upload_name_without_video_file_falls_bac
 
 def test_get_display_name_early_bazarr_style_path_with_parens():
     """Bazarr/Sonarr local paths with spaces and parentheses should resolve to basename."""
-    path = "/tv/Doc - In Your Hands/Season 3/Doc (IT) - S03E01 - Awakenings WEBDL-1080p.mkv"
-    assert routes_utils.get_display_name_early(local_path=path) == "Doc (IT) - S03E01 - Awakenings WEBDL-1080p.mkv"
+    path = "/tv/The Show - Long Name/Season 3/The Show (IT) - S03E01 - Some Title WEBDL-1080p.mkv"
+    assert routes_utils.get_display_name_early(local_path=path) == "The Show (IT) - S03E01 - Some Title WEBDL-1080p.mkv"
 
 
 def test_get_display_name_early_missing_filename_returns_unknown_media():

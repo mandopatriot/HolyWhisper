@@ -63,7 +63,7 @@ def test_a_gap_over_masked_audio_is_no_hole():
 
 
 def test_a_long_segment_with_one_short_line_joins_the_gaps_around_it():
-    """The made-up line over the lost dialogue (Cloverfield 0:20:16) and the gap after it are one stretch."""
+    """The made-up line over the lost dialogue (film B) and the gap after it are one stretch."""
     chunks = [TALK[0], _chunk(4.0, 34.0, "I love the girls on my head."), TALK[1]]
     assert hole.holes(chunks, _audio(40)) == [(1, 2, 3.0, 35.0)]
 

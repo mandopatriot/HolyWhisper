@@ -1,7 +1,7 @@
 """Decode a decoder loop again: INTEL-WHISPER output that repeats one short line over and over.
 
-OpenVINO GenAI sometimes loops inside a window: one short line ("I'm sorry.", "Shaboom and on me
-doll") written six or more times in a row, each segment two seconds or less. The repeat filter
+OpenVINO GenAI sometimes loops inside a window: one short line ("I'm sorry.", or a scrap
+of a song) written six or more times in a row, each segment two seconds or less. The repeat filter
 later keeps one copy, so the dialogue under the loop is lost.
 
 With ``INTEL_LOOP_REDECODE`` on (the default), such a run is decoded again as its own clip, with
@@ -56,7 +56,7 @@ def _distinct(items: List[Any]) -> int:
 def better(new: List[Any], old: List[Any]) -> bool:
     """More distinct words than the loop, and not a loop of its own: no line more than 3 times, fewer for short loops.
 
-    Halving the loop's repeats wasn't enough: on S01E05 a 28-segment loop was replaced by a pair of
+    Halving the loop's repeats wasn't enough: on show A a 28-segment loop was replaced by a pair of
     lines repeated 7 times, which the repeat filter then collapsed.
     """
     no_loop = flat.most_repeats(new) < min(len(old) // 2, LOOP_MIN_SEGMENTS // 2 + 1)

@@ -107,7 +107,7 @@ class TestCues:
         assert _cues([{"start": 10.0, "end": 14.0, "text": "so-called", "words": words}])[0]["start"] == pytest.approx(10.0)
 
     def test_a_one_cue_segment_starts_at_its_first_word_and_keeps_its_end(self):
-        """A segment that starts on noise before the speech (Cars 11:01, speech at 11:06) shows its text when it is spoken."""
+        """A segment that starts on noise before the speech (5 s before it, on film D) shows its text when it is spoken."""
         words = [{"word": " Wee,", "start": 666.14, "end": 666.5}, {"word": " finish.", "start": 667.0, "end": 667.6}]
         cues = _cues([{"start": 661.33, "end": 668.91, "text": "Wee, finish.", "words": words}])
         assert (cues[0]["start"], cues[0]["end"]) == (pytest.approx(666.14), pytest.approx(668.91))

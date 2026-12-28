@@ -123,7 +123,7 @@ def test_the_style_text_goes_after_hotwords_already_set():
     """A request's own hotwords (names, say) are kept, with the style text after them."""
     assert flat.with_style(None) == flat.STYLE_TEXT
     assert flat.with_style("  ") == flat.STYLE_TEXT
-    assert flat.with_style("Mater, Sally") == "Mater, Sally " + flat.STYLE_TEXT
+    assert flat.with_style("Anna, Robert") == "Anna, Robert " + flat.STYLE_TEXT
 
 
 def test_a_stream_later_in_the_chunk_is_cut_and_moved_from_its_own_offset(monkeypatch):
