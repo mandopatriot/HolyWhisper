@@ -29,6 +29,9 @@ class _Options:
     no_speech_threshold: float | None = 0.6
 
 
+_TOKENIZER = SimpleNamespace(timestamp_begin=BEGIN, decode=lambda tokens: " ".join(f"Word{token}" for token in tokens))
+
+
 def _answer(tokens, score=-0.5, temperature=0.0, ratio=1.0, no_speech=0.0):
     result = SimpleNamespace(sequences_ids=[tokens], scores=[score], no_speech_prob=no_speech)
     return result, score, temperature, ratio
@@ -43,14 +46,20 @@ class _Library:
 
     def __init__(self, *_args, **_kwargs):
         self.model = SimpleNamespace(device="cpu")
-        self.asked = []
+        self.asked, self.timed = [], []
 
     def encode(self, features):
         """The encoder's output, which nobody looks into."""
         return "encoded", features.shape
 
-    def add_word_timestamps(self):
-        """Not asked here. fw_last_frame wants it to be there."""
+    def add_word_timestamps(self, segments, _tokenizer, _encoder_output, num_frames, last_speech_timestamp=0.0):
+        """As the library: it writes the words into the lines. Each word's time here depends on all lines timed together."""
+        self.timed.append(last_speech_timestamp)
+        together = sum(len(line["tokens"]) for line in segments[0])
+        for line in segments[0]:
+            line["words"] = [{"start": line["start"], "end": line["end"] + together / 100}] if line["tokens"][1:-1] else []
+            line["end"] = line["end"] + num_frames / 1000
+        return "the end"
 
     def generate_with_fallback(self, encoder_output, _prompt, _tokenizer, options):
         """Today's answer, or the second one."""
@@ -74,10 +83,11 @@ def fixture_window(monkeypatch, tmp_path):
         features = np.zeros((80, 3000), dtype=np.float32)
         features[:, :frames] = -0.5
         encoded = library.encode(features) if encode else "encoded elsewhere"
-        got = library.generate_with_fallback(encoded, ["prompt"], SimpleNamespace(timestamp_begin=BEGIN), options or _Options())
+        got = library.generate_with_fallback(encoded, ["prompt"], _TOKENIZER, options or _Options())
+        decode.library, decode.answer = library, got
         return got[0].sequences_ids[0], library.asked
 
-    fw_early_stop.forget_window()
+    monkeypatch.setattr(fw_early_stop, "_WINDOW", type(vars(fw_early_stop)["_WINDOW"])())
     return decode
 
 
@@ -89,6 +99,89 @@ def test_a_longer_and_better_answer_is_taken(window, caplog):
     assert asked[0][0] == asked[1][0]
     assert asked[1][1] == dataclasses.replace(_Options(), patience=8.0, temperatures=[0.0])
     assert "closed 28.0 s early" in caplog.text
+
+
+def test_todays_line_stays_as_it_is_and_only_what_follows_is_added(window):
+    """The second answer has other words up to the stamp. They stay out, and so does the line that begins before it and the one
+    the window's end cuts off."""
+    second = [BEGIN, 5, 6, BEGIN + 60, BEGIN + 60, 7, BEGIN + 200, BEGIN + 200, 9, BEGIN + 400, BEGIN + 400, 11, 12]
+    tokens, _asked = window(second=_answer(second, -0.2))
+    assert tokens == [*SHORT, BEGIN + 200, 9, BEGIN + 400]
+    first = _Library.first
+    assert (window.answer[0].scores, window.answer[0].no_speech_prob, *window.answer[1:]) == (first[0].scores, 0.0, *first[1:])
+
+
+def test_the_joined_answer_ends_on_a_single_stamp(window):
+    """That's how the library knows that the next window begins behind this one, as it did without the added lines."""
+    tokens, _asked = window()
+    assert tokens[-2] < BEGIN <= tokens[-1]
+
+
+def test_an_added_line_never_begins_before_the_old_stamp(window):
+    """The second answer put the same stamp 0.2 s earlier."""
+    assert window(second=_answer([BEGIN, 7, BEGIN + 90, BEGIN + 90, 9, BEGIN + 450], -0.2))[0] == [*SHORT, BEGIN + 100, 9, BEGIN + 450]
+    blink = [BEGIN, 7, BEGIN + 90, BEGIN + 90, 5, BEGIN + 98, BEGIN + 98, 9, BEGIN + 450]  # a line that lies before it altogether
+    assert window(second=_answer(blink, -0.2))[0] == [*SHORT, BEGIN + 100, 9, BEGIN + 450]
+
+
+@pytest.mark.parametrize(
+    ("said", "added"),
+    [
+        ([7, 8, 6], []),  # all of today's line
+        ([8, 6, 5], [8, 6, 5]),
+        ([7, 8], [7, 8]),  # "No, no." is often said twice
+    ],
+)
+def test_a_line_that_repeats_todays_last_one_stays_out(window, said, added):
+    """The second answer can put today's words behind the stamp. What follows them is still added."""
+    today, rest = [BEGIN, 7, 8, 6, BEGIN + 100], [BEGIN + 300, 9, BEGIN + 500]
+    second = [BEGIN, 3, BEGIN + 100, BEGIN + 100, *said, BEGIN + 300, *rest]
+    line = [BEGIN + 100, *added, BEGIN + 300] if added else []
+    assert window(first=_answer(today), second=_answer(second, -0.2))[0] == [*today, *line, *rest]
+    alone = _answer([BEGIN, 3, BEGIN + 100, BEGIN + 100, *said, BEGIN + 300], -0.2)
+    assert len(window(first=_answer(today), second=alone)[0]) == len(today) + len(line)
+
+
+def test_a_single_line_still_begins_with_the_window(window):
+    """Without other lines the library begins it there, whatever its stamp says."""
+    assert window(first=_answer([BEGIN + 40, 7, BEGIN + 100]))[0][:3] == [BEGIN, 7, BEGIN + 100]
+    two = [BEGIN + 40, 7, BEGIN + 60, BEGIN + 60, 8, BEGIN + 100]
+    assert window(first=_answer(two))[0][: len(two)] == two
+
+
+def _lines(tokens):
+    """The lines the library makes of an answer that ends on a single stamp."""
+    pairs = [i for i in range(1, len(tokens)) if min(tokens[i - 1], tokens[i]) >= BEGIN]
+    cuts = [tokens[a:b] for a, b in zip([0, *pairs], [*pairs, len(tokens)])]
+    return [{"start": (cut[0] - BEGIN) / 50, "end": (cut[-1] - BEGIN) / 50, "tokens": cut} for cut in cuts]
+
+
+def _time(library, lines, last_end):
+    got = library.add_word_timestamps([lines], _TOKENIZER, "encoded", 3000, last_speech_timestamp=last_end)
+    assert got == "the end"
+    return lines
+
+
+def test_todays_words_and_the_next_window_get_todays_times(window):
+    """Today's line is timed by itself. The next window is told where the last word ended without the added lines."""
+    today = _time(_Library(), _lines(SHORT), 0.5)
+    tokens, _asked = window()
+    lines = _time(window.library, _lines(tokens), 0.5)
+    assert lines[0] == today[0] and len(lines) == 3 and all(line["words"] for line in lines)
+    window.library.generate_with_fallback("encoded", ["prompt"], _TOKENIZER, _Options())
+    _time(window.library, _lines(SHORT), lines[-1]["words"][-1]["end"])
+    assert window.library.timed == [0.5, 0.5, today[-1]["words"][-1]["end"]]
+
+
+def test_a_window_nothing_was_added_to_is_timed_once(window):
+    """As ever, also when no line has a word."""
+    tokens, _asked = window(second=_Library.first)
+    _time(window.library, _lines(tokens), 0.5)
+    window()
+    wordless = [{"start": 0.0, "end": 2.0, "tokens": [BEGIN, BEGIN + 100]}]
+    assert _time(window.library, wordless, 0.5)[0]["words"] == []
+    window.library.add_word_timestamps([_lines(SHORT)], _TOKENIZER, "encoded", 3000)
+    assert window.library.timed == [0.5, 0.5, 0.0]
 
 
 def test_the_switch_is_off_when_nobody_sets_it(monkeypatch):
@@ -178,13 +271,12 @@ def test_no_better_answer(window, second):
 def test_where_the_new_line_has_to_lie(window, starts, ends, taken):
     """It begins at the old stamp, 2 s, with 0.3 s of room, and ends 3 s behind it."""
     second = [BEGIN, 7, BEGIN + round(starts / 0.02), BEGIN + round(starts / 0.02), 9, BEGIN + round(ends / 0.02)]
-    assert (window(second=_answer(second, -0.2))[0] == second) is taken
+    assert window(second=_answer(second, -0.2))[0] == [*SHORT, *([max(second[2], BEGIN + 100), 9, second[-1]] if taken else [])]
 
 
-def test_a_last_line_without_a_stamp_reaches_the_end(window):
-    """The library then goes on from the last closed line, so nothing behind it is lost."""
-    unclosed = [*SHORT, BEGIN + 100, 9, 10]
-    assert window(second=_answer(unclosed, -0.2))[0] == unclosed
+def test_a_line_the_windows_end_cuts_off_is_not_enough(window):
+    """The next window begins behind it, so half a line would be all there is of it."""
+    assert window(second=_answer([*SHORT, BEGIN + 100, 9, 10], -0.2))[0] == SHORT
 
 
 def test_after_a_higher_temperature_the_scores_are_not_compared(window):
