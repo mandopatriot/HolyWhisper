@@ -417,7 +417,7 @@ def _get_latest_telemetry(telemetry_snap: list[dict[str, Any]]) -> dict[str, Any
 
 def _downsample_telemetry(telemetry_snap: list[dict[str, Any]]) -> list[dict[str, Any]]:
     if len(telemetry_snap) <= 300:
-        return telemetry_snap
+        return list(telemetry_snap)  # a copy: the worker adds to the history while the answer is written
     sampled = [telemetry_snap[int(i * len(telemetry_snap) / 299.0)] for i in range(299)]
     sampled.append(telemetry_snap[-1])
     return sampled
