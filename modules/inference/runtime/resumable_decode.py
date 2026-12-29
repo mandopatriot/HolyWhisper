@@ -412,12 +412,18 @@ def _consume(segments, info, consume: dict, progress_window, *, model) -> tuple:
     if not asked_at:
         return part, paused, False
     if paused:
-        _log_pause("didn't stop by itself in time and is cancelled", asked_at[0])
+        _log_cancelled(asked_at[0])
         return part, True, False
     stopped = model.stopped_early()
     if stopped:
         _log_pause("stopped by itself before its next piece", asked_at[0])
     return part, stopped, not stopped
+
+
+def _log_cancelled(asked_at: float) -> None:
+    """Only for a pause that waits: a worker whose client has left, or whose server stops, had no time to stop by itself."""
+    if not scheduler.abandoned.pending():
+        _log_pause("didn't stop by itself in time and is cancelled", asked_at)
 
 
 def _log_pause(how: str, asked_at: float) -> None:

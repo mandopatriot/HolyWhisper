@@ -132,6 +132,21 @@ class TestAPause:
         assert model.calls[1]["clip_timestamps"] == [3.0, 6.0]
         assert ONLY_SILENCE_BETWEEN not in model.calls[1], "between a language's clips another language may have been taken out"
 
+    @pytest.mark.parametrize(("call", "marks"), [({"vad_filter": True}, [None, True, True]), ({ONLY_SILENCE_BETWEEN: True}, [True] * 3)])
+    def test_a_second_pause_still_says_that_only_silence_lies_between_the_clips(self, monkeypatch, call, marks):
+        """A whole-file call, and a file in one language decoded by its clips."""
+        lines = [_segment(0.0, 2.0, "a"), _segment(2.0, 4.0, "b"), _segment(4.0, 6.0, "c")]
+        model = _Model(lines, lines[1:], lines[2:])
+        clips = [{"start": seg.start, "end": seg.end} for seg in lines]
+        monkeypatch.setattr(resumable_decode.vad, "get_speech_timestamps_from_path", mock.Mock(return_value=clips[1:]))
+        pending = iter([True, True])
+        spans = None if "vad_filter" in call else clips
+        results, _ = resumable_decode.decode(
+            model, "f.wav", {"language": "en", **call}, spans, consume=_consume(lambda: next(pending, False), mock.Mock())
+        )
+        assert [seg["text"] for seg in results] == ["a", "b", "c"]
+        assert [asked.get(ONLY_SILENCE_BETWEEN) for asked in model.calls] == marks
+
     def test_a_whole_file_decode_resumes_on_the_speech_the_vad_finds_after_the_pause(self, monkeypatch):
         """No clips to trim, so the remainder is scanned with the decode VAD's own settings."""
         model = _Model([_segment(0.0, 10.0, "a"), _segment(10.0, 12.0)], [_segment(11.0, 15.0, "b")])

@@ -330,6 +330,7 @@ def test_the_engine_repairs_a_stream_with_the_default_configuration(monkeypatch)
 def test_the_engine_keeps_the_mark_of_the_clips_to_itself(monkeypatch):
     """faster-whisper takes no unknown option, neither for the call nor for the second decode."""
     monkeypatch.setattr(config_intel, "FW_FLAT_REDECODE", True)
+    monkeypatch.setattr(config_intel, "FLAT_REDECODE_KEEP_WORDS", True)
     monkeypatch.setattr(fw, "_decode_audio", lambda path, start, duration: np.zeros(16, dtype=np.float32))
     told = []
 

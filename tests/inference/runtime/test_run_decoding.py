@@ -139,6 +139,7 @@ class TestSeveralLanguages:
         assert [(c["language"], c["multilingual"]) for c in calls] == [("en", False), ("es", False)]
         assert calls[0]["clip_timestamps"] == [0.0, 4.2, 12.8, 16.2]
         assert calls[1]["clip_timestamps"] == [4.8, 12.2]
+        assert not any(ONLY_SILENCE_BETWEEN in call for call in calls), "between two clips of one language lies another one"
         assert [seg["text"] for seg in results] == ["hello", "hola", "bye"]
         assert info.language == "en"
         assert len(clips) == 3

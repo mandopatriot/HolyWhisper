@@ -17,6 +17,8 @@ from typing import List, Tuple
 _WORD = re.compile(r"([¿¡]*)([^\W_]+(?:['’][^\W_]+)*)([.,!?;:…]*)(?=(\S?))")
 #: One word: what stands before it, the word, and the marks after it.
 _Look = Tuple[str, str, str]
+#: "I", "I'm", "I'll": its capital says nothing about where a sentence starts.
+_I = re.compile("I(['’].*)?")
 
 
 def _looks(text: str) -> List[_Look]:
@@ -53,14 +55,22 @@ def _marks_at(looks: List[_Look], place: int) -> str:
 
 
 def _is_initial(looks: List[_Look], place: int) -> bool:
-    return len(looks[place][1]) == 1 and looks[place][2] == "."
+    """Whether a single letter and its point stand there. "3." is a number, and "m..." breaks off."""
+    _, word, marks = looks[place]
+    return len(word) == 1 and word.isalpha() and marks[:1] == "." and marks[1:2] != "."
+
+
+def _ends_with_the_time(looks: List[_Look], place: int) -> bool:
+    """Whether the sentence ends with the "a.m." or "p.m." there: nothing else follows its point, and then a capital that isn't "I"'s."""
+    said, following = f"{looks[place - 1][1]}{looks[place][1]}", looks[place + 1][1]
+    return said.lower() in ("am", "pm") and looks[place][2] == "." and following[:1].isupper() and not _I.fullmatch(following)
 
 
 def _marks_before(looks: List[_Look], place: int) -> str:
-    """The marks at the word there, none at the last letter of "p.m." or "U.S.": its point ends no sentence."""
-    if place > 0 and _is_initial(looks, place - 1) and _is_initial(looks, place):
-        return ""
-    return _marks_at(looks, place)
+    """The marks at the word there, without the last point of "p.m." or "U.S.", which ends no sentence; only a time can end one."""
+    if not (place > 0 and _is_initial(looks, place - 1) and _is_initial(looks, place)):
+        return _marks_at(looks, place)
+    return "." if _ends_with_the_time(looks, place) else looks[place][2][1:]
 
 
 def _marks_after(index: int, new: List[_Look], pairs: dict) -> str:
@@ -87,14 +97,24 @@ def _look_of(index: int, word: str, new: List[_Look], pairs: dict) -> tuple:
     return lead, word if twin.islower() and not word.islower() else twin
 
 
+def _goes_on(index: int, new: List[_Look], pairs: dict) -> bool:
+    """Whether ``new`` has the next word right after this one and its point, in lowercase: "Mr. and" is one sentence."""
+    place = pairs.get(index, len(new))
+    return pairs.get(index + 1) == place + 1 and _ends(new[place][2]) and new[place + 1][1].islower()
+
+
+def _sentence_over(index: int, marks: str, new: List[_Look], pairs: dict) -> bool:
+    return _ends(marks) and not _goes_on(index, new, pairs)
+
+
 def _dressed(old: List[_Look], new: List[_Look], capitals: bool) -> List[_Look]:
-    """``old`` in the look of ``new``. With ``capitals`` a word after the end of a sentence gets one, also where ``new`` has none."""
+    """``old`` in the look of ``new``. With ``capitals`` a word after the end of a sentence gets one, also where ``new`` lost that end."""
     pairs, out, starts = _pairs(old, new), [], False
     for index, (_, word, marks) in enumerate(old):
         lead, look = _look_of(index, word, new, pairs)
         marks = marks or _marks_after(index, new, pairs)
         out.append((lead, _capital(look) if starts else look, marks))
-        starts = capitals and _ends(marks)
+        starts = capitals and _sentence_over(index, marks, new, pairs)
     return out
 
 

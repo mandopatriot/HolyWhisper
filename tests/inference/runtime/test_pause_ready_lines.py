@@ -153,6 +153,17 @@ def test_a_stop_takes_no_more_lines(engine_of, film, monkeypatch):
     assert not told
 
 
+def test_a_client_that_leaves_after_the_question_is_no_pause_that_failed(engine_of, film, monkeypatch, caplog):
+    """The worker was asked to pause, then the client left: it's cancelled for that, and the log doesn't say it was too slow."""
+    caplog.set_level("INFO")
+    tell, asked = isolated_engine.IsolatedEngine.pause_before_next_piece, []
+    monkeypatch.setattr(isolated_engine.IsolatedEngine, "pause_before_next_piece", lambda self: asked.append(self) or tell(self))
+    monkeypatch.setattr(scheduler.abandoned, "pending", lambda: bool(asked))
+    with pytest.raises(scheduler.abandoned.JobAbandoned):
+        _decoded(engine_of("12:4:0:2"), film[0], Questions())
+    assert asked and "Asked to pause" not in caplog.text
+
+
 def test_an_old_pause_does_not_stop_the_next_stream(engine_of, film):
     """The word reached the worker in the last piece, or after it: the next film runs through."""
     path, starts = film

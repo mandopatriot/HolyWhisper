@@ -42,7 +42,8 @@ logger = logging.getLogger(__name__)
 
 MAX_ADDED = 0.20
 #: The transcribe keyword of a call whose clips have nothing but the VAD's silence between them: the rest of a paused whole-file
-#: decode, or a file in one language decoded by its speech regions. It is repaired as a whole-file call with the VAD on would be.
+#: decode, or a file in one language decoded by its speech regions. With FLAT_REDECODE_KEEP_WORDS it is repaired as a whole-file
+#: call with the VAD on would be.
 ONLY_SILENCE_BETWEEN = "only_silence_between_clips"
 #: Where a long run is decoded again in pieces, and the speech that makes one of fewer than MIN_SEGMENTS segments long.
 LONG_RUN_LANGUAGES = ("en",)
@@ -371,9 +372,12 @@ def _without_pauses(params: dict) -> bool:
     return bool(params.get(ONLY_SILENCE_BETWEEN) or (params.get("vad_filter") and not params.get("clip_timestamps")))
 
 
-def _apart(params: dict) -> tuple:
-    """The clips a run may not cross. None where there is only silence between them: a whole-file decode's runs cross that too."""
-    return () if params.get(ONLY_SILENCE_BETWEEN) else clip_spans(params)
+def _apart(params: dict, keep_words: bool) -> tuple:
+    """The clips a run may not cross. None where there is only silence between them: a whole-file decode's runs cross that too.
+
+    Without ``keep_words``, as on a card, they stay apart: there a second decode replaces the lines, and one across clips can lose one.
+    """
+    return () if keep_words and params.get(ONLY_SILENCE_BETWEEN) else clip_spans(params)
 
 
 def wrap(model: Any, audio_path: Any, result: tuple, params: dict, device: str = "") -> tuple:
@@ -390,4 +394,4 @@ def wrap(model: Any, audio_path: Any, result: tuple, params: dict, device: str =
     redecode = _redecoder(model, audio_path, {**params, "language": language, "multilingual": False})
     keep_words = config_intel.flat_redecode_keeps_words(device)
     limit = _limit(params, language, info) if keep_words else None
-    return repaired(segments, redecode, _apart(params), keep_words, limit), info
+    return repaired(segments, redecode, _apart(params, keep_words), keep_words, limit), info

@@ -192,14 +192,16 @@ def test_clips_with_only_silence_between_them_are_repaired_as_a_whole_file(monke
     assert [clip[:2] for clip in clips] == PIECES and all(vad_filter for *_, vad_filter in clips)
 
 
-def test_a_short_run_over_several_such_clips_is_decoded_again_on_a_card_too(monkeypatch):
-    """Three lines of 4 s with a pause between them. With another language's clip taken out between two clips they stay."""
+@pytest.mark.parametrize(("device", "only_silence", "decoded"), [("cpu", True, True), ("cpu", False, False), ("cuda", True, False)])
+def test_a_short_run_over_several_such_clips_is_decoded_again_on_the_processor(monkeypatch, device, only_silence, decoded):
+    """Three lines of 4 s with a pause between them. With another language's clip taken out between two clips they stay.
+
+    So they do on a card, where the second decode replaces the lines and could lose one.
+    """
     source = [LONG[0], *[_talk(4.0 + 8.0 * k, seconds=4.0, shift=k) for k in range(3)], Segment(40.0, 41.0, "Why?")]
     clips = {"vad_filter": False, "clip_timestamps": [time for segment in source for time in (segment.start, segment.end)]}
-    for only_silence in (True, False):
-        out, _, again = _wrapped(monkeypatch, source, device="cuda", **clips, **{fw.ONLY_SILENCE_BETWEEN: only_silence})
-        list(out)
-        assert bool(again) is only_silence
+    out, _, again = _wrapped(monkeypatch, source, device=device, **clips, **{fw.ONLY_SILENCE_BETWEEN: only_silence})
+    assert _same(list(out), source) is not decoded and bool(again) is decoded
 
 
 @pytest.mark.parametrize(("begins", "pieces"), [(0.0, 3), (600.0, 1)])
