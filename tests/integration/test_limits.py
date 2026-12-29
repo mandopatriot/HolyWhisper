@@ -35,10 +35,10 @@ def _upload(client, size, route="/asr", **fields):
     return client.post(route, files={"audio_file": ("film.mkv", io.BytesIO(b"x" * size))}, data=fields)
 
 
-def _in_pieces(client, body, content_type):
+def _in_pieces(client, body, content_type, route="/asr"):
     """Sent without a Content-Length."""
     pieces = iter(partial(io.BytesIO(body).read, 50_000), b"")
-    return client.post("/asr", content=pieces, headers={"Content-Type": content_type})
+    return client.post(route, content=pieces, headers={"Content-Type": content_type})
 
 
 def _left(folder):
@@ -73,11 +73,12 @@ def test_an_upload_that_fits_goes_on(client, monkeypatch, most):
     assert (answer.status_code, convert.call_count) == (400, 1)
 
 
-def test_an_upload_without_its_size_is_counted(client, monkeypatch, folder):
+@pytest.mark.parametrize("route", [*ROUTES, "/v1/audio/translations", "/detectlang"])
+def test_an_upload_without_its_size_is_counted(client, monkeypatch, folder, route):
     """It's refused once it has sent too much, and what arrived is gone."""
     monkeypatch.setattr(config_limits, "MAX_UPLOAD_GB", 0.002)
     head = b'--b\r\nContent-Disposition: form-data; name="audio_file"; filename="film.mkv"\r\n\r\n'
-    answer = _in_pieces(client, head + b"x" * 3_000_000 + b"\r\n--b--\r\n", "multipart/form-data; boundary=b")
+    answer = _in_pieces(client, head + b"x" * 3_000_000 + b"\r\n--b--\r\n", "multipart/form-data; boundary=b", route)
     assert (answer.status_code, answer.json()["error"][:51]) == (413, "This upload is over the server's limit of 2 MB. Let")
     assert not _left(folder)
 
