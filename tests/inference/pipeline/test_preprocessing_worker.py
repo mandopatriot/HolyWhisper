@@ -44,6 +44,8 @@ def _fake_manager(monkeypatch):
     manager = _FakeManager()
     preprocessing_worker._MANAGERS.clear()
     monkeypatch.setitem(preprocessing_worker._MANAGERS, "test:0", manager)
+    # No tick while the thread collects its garbage, which takes over 0.2 s in a full run. Tests about ticks set their own.
+    monkeypatch.setattr(preprocessing_worker, "_HEARTBEAT_SEC", 30)
     try:
         yield manager
     finally:
@@ -77,14 +79,14 @@ def test_separate_emits_heartbeat_while_manager_is_running(fake_manager, monkeyp
     monkeypatch.setattr(preprocessing_worker, "_HEARTBEAT_SEC", 0.001)
     stream = preprocessing_worker._separate("test:0", "/tmp/long.wav")
 
-    assert next(stream) == {"event": "tick"}
+    assert next(stream)["event"] == "tick"
     assert fake_manager.started.is_set()
     fake_manager.release.set()
     # The heartbeat is 1 ms, so a busy machine can emit more ticks between release and the
     # result; what matters is that the result comes, once, and last.
     rest = list(stream)
     assert rest[-1] == {"event": "result", "path": "/tmp/long.wav.vocals.wav"}
-    assert all(event == {"event": "tick"} for event in rest[:-1])
+    assert all(event["event"] == "tick" for event in rest[:-1])
 
 
 def test_closing_separation_stream_aborts_the_manager_yield_callback(fake_manager, monkeypatch):
@@ -124,13 +126,15 @@ def test_closing_separation_stream_aborts_the_manager_yield_callback(fake_manage
     monkeypatch.setattr(preprocessing_worker, "_HEARTBEAT_SEC", 0.001)
     stream = preprocessing_worker._separate("test:0", "/tmp/cancel.wav")
 
-    assert next(stream) == {"event": "tick"}
+    assert next(stream)["event"] == "tick"
     assert fake_manager.started.is_set()
     closer = real_threading.Thread(target=stream.close, daemon=True)
     closer.start()
-    assert abort_set.wait(timeout=1)
+    # The thread collects its garbage before it ends, over a second in a full run on a busy machine. Under the 30 s that
+    # _separate waits itself, or a thread that hangs would look closed.
+    assert abort_set.wait(timeout=20)
     fake_manager.release.set()
-    closer.join(timeout=1)
+    closer.join(timeout=20)
 
     assert not closer.is_alive(), "stream closure must not strand the worker thread"
     assert fake_manager.cancelled.is_set()
@@ -160,6 +164,7 @@ def _writing_manager(monkeypatch, tmp_path):
     manager = _WritingManager(tmp_path)
     preprocessing_worker._MANAGERS.clear()
     monkeypatch.setitem(preprocessing_worker._MANAGERS, "test:0", manager)
+    monkeypatch.setattr(preprocessing_worker, "_HEARTBEAT_SEC", 30)
     try:
         yield manager
     finally:
@@ -208,7 +213,7 @@ def test_a_stem_the_parent_never_received_is_removed(writing_manager, tmp_path, 
     source = tmp_path / "audio.wav"
     source.write_bytes(b"source")
     stream = preprocessing_worker._separate("test:0", str(source))
-    assert next(stream) == {"event": "tick"}
+    assert next(stream)["event"] == "tick"
     stream.close()
     assert not (tmp_path / "tmpprep_(Vocals).wav").exists() and not (tmp_path / "tmpprep.wav").exists()
     assert source.exists()

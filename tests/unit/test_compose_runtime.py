@@ -86,7 +86,7 @@ def test_model_settings_reach_the_container_from_the_environment():
 
 
 def test_the_settings_people_change_most_reach_the_container():
-    """README names CENTER_CHANNEL and VAD_SPEECH_PAD_MS, and a value for either in .env used to do nothing."""
+    """A value for CENTER_CHANNEL or VAD_SPEECH_PAD_MS in .env used to do nothing."""
     env = _env()
     assert env["CENTER_CHANNEL"] == "${CENTER_CHANNEL:-true}"
     # Empty, so each engine keeps its own default (400 or 500 ms).

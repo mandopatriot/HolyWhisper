@@ -185,6 +185,14 @@ class FlaskCompatibleClient:
         return FlaskCompatibleResponse(resp)
 
 
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_makereport():
+    """Parallel runs send each report between processes as UTF-8. A captured line with a film name that isn't valid UTF-8 broke them off."""
+    report = yield
+    report.sections = [(name, text.encode("utf-8", "backslashreplace").decode()) for name, text in report.sections]
+    return report
+
+
 @pytest.fixture
 def client():
     """FastAPI test client with full orchestration mocks."""

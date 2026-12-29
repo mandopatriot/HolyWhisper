@@ -62,8 +62,8 @@ services:
     container_name: whisper-pro-asr
     restart: unless-stopped
     # Published on all interfaces. Set ADMIN_API_KEY (history, settings, logs, purge) in .env.
-    # Set API_KEY (status, transcription) too only if every client can send a key. Bazarr and the
-    # HolySubtitles plugin can't. To keep it local, use "127.0.0.1:9000:9000".
+    # Set API_KEY (status, transcription) too only if every client can send a key. Bazarr can't.
+    # The HolySubtitles plugin can, from 2.2.0 on. To keep it local, use "127.0.0.1:9000:9000".
     ports:
       - "9000:9000"
     healthcheck:
@@ -107,12 +107,15 @@ services:
       - ZE_AFFINITY_MASK=${ZE_AFFINITY_MASK:-}
       - OCL_ICD_VENDORS=${OCL_ICD_VENDORS:-}
 
-      # Set ADMIN_API_KEY. Leave API_KEY empty with Bazarr or the HolySubtitles plugin, which
-      # can't send a key. Passed through from .env / the shell; empty means unset.
+      # Set ADMIN_API_KEY. Leave API_KEY empty with Bazarr, which can't send a key (the
+      # HolySubtitles plugin can, from 2.2.0 on). Passed through from .env / the shell; empty means unset.
       - API_KEY=${API_KEY:-}
       # Older name for API_KEY, used when API_KEY is empty (security.get_api_key).
       - WHISPER_API_KEY=${WHISPER_API_KEY:-}
       - ADMIN_API_KEY=${ADMIN_API_KEY:-}
+      # The names you open this server's pages by, when that is a real domain name over plain http and API_KEY
+      # isn't set: whisper.example.org. IP addresses, container names and .lan or .local need nothing.
+      - TRUSTED_HOSTS=${TRUSTED_HOSTS:-}
 
       # --- [ENGINE CONFIGURATION] ---
       # Hardware Target: AUTO (Resolves CUDA -> Intel GPU -> Intel NPU -> CPU),
@@ -182,7 +185,8 @@ services:
       - INTEL_COMPACT_GAP_SEC=${INTEL_COMPACT_GAP_SEC:-0.5}
       # Greedy-decoding repetition penalty (1.0 = off, 1.0-2.0); never used under beam search.
       - INTEL_REPETITION_PENALTY=${INTEL_REPETITION_PENALTY:-1.15}
-      # Most tokens per 30 s window (1-448; 448 = no cap): English (empty = 224), then others.
+      # Most tokens per 30 s window (1-448; 448 = no cap): English (empty = 224, or 448 for
+      # large-v3-turbo on a GPU), then others.
       - INTEL_MAX_NEW_TOKENS_EN=${INTEL_MAX_NEW_TOKENS_EN:-}
       - INTEL_MAX_NEW_TOKENS=${INTEL_MAX_NEW_TOKENS:-448}
       # Decode lowercase streams again as their own clip: 3+ segments in a row, each with 3+ words,
@@ -219,8 +223,9 @@ services:
       - SUBTITLE_DEFAULT_LAYOUT=${SUBTITLE_DEFAULT_LAYOUT:-true}
       - SUBTITLE_MAX_LINE_WIDTH=${SUBTITLE_MAX_LINE_WIDTH:-42}
       - SUBTITLE_MAX_LINES=${SUBTITLE_MAX_LINES:-2}
-      # Time cues from word timings: a cue starts at its first word. auto = only with
-      # INTEL_WORD_TIMESTAMPS=true on INTEL-WHISPER (about +7% decode time); true = every engine;
+      # Time cues from word timings: a cue starts at its first word. auto = with
+      # INTEL_WORD_TIMESTAMPS=true on INTEL-WHISPER (about +7% decode time) and with
+      # FASTER-WHISPER on the CPU; true = every engine;
       # false = never (cues timed by character share).
       - SUBTITLE_LAYOUT_WORDS=${SUBTITLE_LAYOUT_WORDS:-auto}
       # --- [SUNG LINES] ---

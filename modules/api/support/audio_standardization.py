@@ -223,5 +223,8 @@ def get_clean_wav_or_error(
             utils.format_duration(time.time() - start),
         )
         return clean_wav, None
+    except utils_helpers.SourceReadError as exc:
+        logger.warning("[Prep] The search for the audio track failed: %s", exc)
+        return None, exc.ANSWER
     finally:
         utils.THREAD_CONTEXT.input_flags = None

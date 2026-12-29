@@ -39,7 +39,9 @@ def _resolve_log_level():
 
 
 def _configure_root_logger(log_level):
-    logging.basicConfig(level=log_level, format="%(asctime)s %(task_ctx)s %(message)s", force=True, stream=sys.stdout)
+    console = logging.StreamHandler(sys.stdout)
+    console.setFormatter(OneLineFormatter("%(asctime)s %(task_ctx)s %(message)s"))
+    logging.basicConfig(level=log_level, force=True, handlers=[console])
 
 
 def _reapply_filters_to_root_handlers():
@@ -67,8 +69,25 @@ def _apply_standard_filters(handler):
         handler.addFilter(ContextualFilter())
     if IgnoreSpecificWarnings not in existing_types:
         handler.addFilter(IgnoreSpecificWarnings())
-    if WerkzeugStatusFilter not in existing_types:
-        handler.addFilter(WerkzeugStatusFilter())
+
+
+#: Control characters, Unicode's line breaks and half characters, which no file takes, as Python writes them (\n, \x1b). Tabs stay.
+_CODES = (*range(32), *range(127, 160), 0x2028, 0x2029, *range(0xD800, 0xE000))
+_ESCAPED = {code: repr(chr(code))[1:-1] for code in _CODES if chr(code) != "\t"}
+
+
+class OneLineFormatter(logging.Formatter):
+    """
+    Starts a new line only for a new record, whatever a file name or path in it holds. A traceback is indented.
+    """
+
+    def formatMessage(self, record):
+        """The record's own line, its control characters written out."""
+        return super().formatMessage(record).translate(_ESCAPED)
+
+    def formatException(self, ei):
+        """The traceback, two spaces in."""
+        return "\n".join(f"  {line.translate(_ESCAPED)}" for line in super().formatException(ei).split("\n"))
 
 
 class ContextualFilter(logging.Filter):
@@ -111,10 +130,16 @@ def _build_task_context(filename: str, step_info) -> str:
 class IgnoreSpecificWarnings(logging.Filter):
     """
     Custom logging filter to suppress known noisy warnings from AI backends.
+
+    Never a line of our own: those can quote a request, and a request must not keep itself out of the log.
     """
+
+    _OURS = ("modules", "holywhisper", "__main__", "Bootstrap")
 
     def filter(self, record):
         """Return False to suppress specific warning messages, True otherwise."""
+        if str(record.name).split(".", 1)[0] in self._OURS:
+            return True
         msg = record.getMessage().lower()
 
         # Suppress common but non-critical AI backend messages
@@ -135,26 +160,6 @@ class IgnoreSpecificWarnings(logging.Filter):
 
     def __repr__(self):
         return "IgnoreSpecificWarnings()"
-
-
-class WerkzeugStatusFilter(logging.Filter):
-    """
-    Demotes repetitive /status and /health polling access logs to DEBUG level.
-    """
-
-    def filter(self, record):
-        """Change log level for /status and /health requests."""
-        msg = record.getMessage()
-        if "GET /status " in msg or "GET /health " in msg:
-            # If not in debug mode, just drop the record entirely to stop spam
-            if logging.getLogger().level > logging.DEBUG:
-                return False
-            record.levelno = logging.DEBUG
-            record.levelname = "DEBUG"
-        return True
-
-    def __repr__(self):
-        return "WerkzeugStatusFilter()"
 
 
 class LogBufferHandler(logging.Handler):
@@ -184,7 +189,7 @@ def _resolve_log_buffer_target_key(task_id, thread_id):
 
 # Apply filters to the root logger and specific third-party modules
 log_buffer = LogBufferHandler()
-log_buffer.setFormatter(logging.Formatter("%(asctime)s %(message)s", datefmt="%H:%M:%S"))
+log_buffer.setFormatter(OneLineFormatter("%(asctime)s %(message)s", datefmt="%H:%M:%S"))
 
 for hand in logging.root.handlers:
     _apply_standard_filters(hand)
@@ -206,7 +211,7 @@ def get_file_handler():
         # Retention is configurable via environment, defaults to 7 days
         retention_days = config.LOG_RETENTION_DAYS
         handler = TimedRotatingFileHandler(log_file, when="D", interval=1, backupCount=retention_days, encoding="utf-8")
-        handler.setFormatter(logging.Formatter("%(asctime)s %(task_ctx)s [%(levelname)s] %(message)s"))
+        handler.setFormatter(OneLineFormatter("%(asctime)s %(task_ctx)s [%(levelname)s] %(message)s"))
         _apply_standard_filters(handler)
         _FILE_HANDLER_HOLDER[0] = handler
         return _FILE_HANDLER_HOLDER[0]
@@ -231,13 +236,11 @@ _INIT_HANDLER = get_file_handler()
 if _INIT_HANDLER:
     logging.root.addHandler(_INIT_HANDLER)
 
-LOGGERS_TO_FILTER = ["openvino", "werkzeug", "uvicorn.access"]
+LOGGERS_TO_FILTER = ["openvino"]
 
 for logger_name in LOGGERS_TO_FILTER:
     _logger = logging.getLogger(logger_name)
     _logger.addFilter(IgnoreSpecificWarnings())
-    if logger_name in ["werkzeug", "uvicorn.access"]:
-        _logger.addFilter(WerkzeugStatusFilter())
     _logger.propagate = True
 
 logger = logging.getLogger(__name__)

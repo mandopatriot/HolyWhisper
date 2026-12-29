@@ -32,7 +32,7 @@ HOST = os.environ.get("HOST") or ".".join(["0", "0", "0", "0"])
 
 # --- [CORE SERVICE CONFIG] ---
 APP_NAME = "HolyWhisper"
-VERSION = "2.1.0"
+VERSION = "2.1.1"
 #: Which image this container was built from (cpu, intel, nvidia, amd, nvidia-intel,
 #: full), stamped per target in the Dockerfile. Two containers can run the same VERSION
 #: with very different accelerator support, so the dashboard shows both. Empty when the
@@ -576,7 +576,4 @@ HALLUCINATION_REPETITION_THRESHOLD = config_paths.int_env("HALLUCINATION_REPETIT
 # --- [SUBTITLE PROMO CARD] ---
 SUBTITLE_PROMO_ENABLED = config_paths.bool_env("SUBTITLE_PROMO_ENABLED", False)
 SUBTITLE_PROMO_TEXT = os.environ.get("SUBTITLE_PROMO_TEXT", "Made with HolyWhisper")
-try:
-    SUBTITLE_PROMO_DURATION = float(os.environ.get("SUBTITLE_PROMO_DURATION", "3.0"))
-except (ValueError, TypeError):
-    SUBTITLE_PROMO_DURATION = 3.0
+SUBTITLE_PROMO_DURATION = config_paths.float_env("SUBTITLE_PROMO_DURATION", 3.0)

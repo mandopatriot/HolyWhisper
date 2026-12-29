@@ -99,7 +99,7 @@ class TestConfigEnv:
     def test_app_constants(self):
         """Test app name and version constants."""
         assert "Whisper" in config_module.APP_NAME
-        assert config_module.VERSION == "2.1.0"
+        assert config_module.VERSION == "2.1.1"
 
     def test_device_constant_exists(self):
         """Test DEVICE constant exists."""

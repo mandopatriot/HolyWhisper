@@ -75,9 +75,9 @@ def test_no_regions_keeps_everything():
 
 def test_an_outro_needs_speech_under_it():
     """Said, it stays; over silence, or when the VAD finds no speech at all, it goes."""
-    said, invented = _seg(11.0, 12.0, "See you in the next life, brother."), _seg(20.0, 22.0, "Please subscribe to my channel!")
+    said, invented = _seg(11.0, 12.0, "See you in the next room, brother."), _seg(20.0, 22.0, "Please subscribe to my channel!")
     assert _run([said, invented])[0] == [said]
-    longer = _seg(24.0, 26.0, "Bye bye. I think he's going to be okay.")
+    longer = _seg(24.0, 26.0, "Bye bye. I think he's going to be late.")
     assert _run([longer, invented], regions=[])[0] == [longer]
 
 

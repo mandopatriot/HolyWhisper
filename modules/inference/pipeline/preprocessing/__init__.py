@@ -264,9 +264,10 @@ def create_manager(assigned_unit=None):
 
 
 class PreprocessingManager:
-    """
-    Orchestrates audio cleaning models (UVR/MDX-NET) for a specific hardware unit.
-    """
+    """Orchestrates audio cleaning models (UVR/MDX-NET) for a specific hardware unit."""
+
+    _loaded_elsewhere = False  # the model didn't load on the unit's own device, so another one has it for this job
+    _films_elsewhere = 0  # how many in a row another device had
 
     def unload_model(self):
         """Release the ONNX session and clear RAM."""
@@ -405,13 +406,14 @@ class PreprocessingManager:
 
     def _load_separator_model(self, separator):
         seen_before = onnx_session_watch.sessions_seen()
+        own_provider, self._loaded_elsewhere = getattr(separator, "onnx_execution_provider", None), False
         try:
             if openvino_resolver.is_openvino_target(self._device_type):
                 self._load_separator_model_openvino_serialized(separator)
             else:
                 self._load_separator_model_default(separator)
             mdx_batching.finish_load(getattr(separator, "model_instance", None), seen_before)
-            return
+            self._loaded_elsewhere |= getattr(separator, "onnx_execution_provider", None) != own_provider
         except Exception:
             self.separator = None
             raise
@@ -422,6 +424,7 @@ class PreprocessingManager:
         for candidate in openvino_resolver.alternate_openvino_candidates(retries, requested):
             loaded, first_error = _try_openvino_candidate_load(separator, self._device_id, candidate, first_error)
             if loaded:
+                self._loaded_elsewhere = candidate.upper().removesuffix(".0") != requested.removesuffix(".0")  # GPU is GPU.0
                 return True
             if openvino_resolver.is_openvino_runtime_loader_error(first_error):
                 logger.warning(
@@ -492,6 +495,8 @@ class PreprocessingManager:
         original_path = audio_path
         audio_path = utils.prepare_for_uvr(audio_path, yield_cb=yield_cb)
         if not audio_path:
+            _run_optional_yield_impl(yield_cb)  # a pause or a cancelled job can end the conversion too, that is no skip
+            preprocessing_stems.note_isolation_skipped(original_path, "converting the audio for separation failed")
             return original_path
         _progress_target().update_task_progress(5, stage)
         _run_optional_yield_impl(yield_cb)
@@ -503,17 +508,20 @@ class PreprocessingManager:
     def preprocess_audio(self, audio_path, force=False, yield_cb=None, stage=_DEFAULT_STAGE):
         """Perform vocal isolation on a file using the unit's separator.
 
-        ``stage`` lets a caller keep its own dashboard label. Language detection isolates
-        a short montage before the real transcription isolates the full file; stamping
-        both "Vocal Separation" made the dashboard look like it had gone backwards.
+        ``stage`` lets a caller keep its own dashboard label. Language detection isolates a montage before the whole
+        film is isolated, and one label for both looked as if the job had gone backwards.
         """
         if not config.ENABLE_VOCAL_SEPARATION and not force:
             return audio_path
 
         try:
             return self._run_preprocess_pipeline(audio_path, yield_cb=yield_cb, stage=stage)
-        except (AttributeError, ImportError, OSError, RuntimeError, TypeError, ValueError) as e:
+        except (AttributeError, ImportError, MemoryError, OSError, RuntimeError, TypeError, ValueError) as e:
             return self._handle_preprocess_error(audio_path, yield_cb, e, stage=stage)
+        finally:
+            self._films_elsewhere = (self._films_elsewhere + 1) * self._loaded_elsewhere
+            if self._films_elsewhere % 10 == 1:  # the unit's own device is tried for the film after the first, then every tenth
+                self.unload_model()
 
     def _handle_preprocess_error(self, audio_path, yield_cb, error: Exception, stage=_DEFAULT_STAGE):
         _run_optional_yield_impl(yield_cb)  # a cancelled job ends here: its folder may be gone, which is no fault of the device
@@ -525,7 +533,8 @@ class PreprocessingManager:
         return audio_path
 
     def _should_cpu_fallback(self, error: Exception) -> bool:
-        if self._device_type == "CPU":
+        # A MemoryError is the machine's memory, not the card's: a CPU try needs more of it and could end every job here.
+        if self._device_type == "CPU" or isinstance(error, MemoryError):
             return False
         if openvino_resolver.is_openvino_target(self._device_type):
             return openvino_resolver.is_openvino_session_fallback_error(error)
@@ -540,7 +549,7 @@ class PreprocessingManager:
         self._device_type = "CPU"
         try:
             return self._run_preprocess_pipeline(audio_path, yield_cb=yield_cb, stage=stage)
-        except (AttributeError, ImportError, OSError, RuntimeError, TypeError, ValueError) as cpu_error:
+        except (AttributeError, ImportError, MemoryError, OSError, RuntimeError, TypeError, ValueError) as cpu_error:
             if not (skip_if_stem_refused(cpu_error, audio_path) or skip_if_disk_is_full(cpu_error)):
                 preprocessing_stems.give_up(audio_path, cpu_error, "[UVR] CPU fallback preprocessing failed")
             return audio_path

@@ -1,5 +1,6 @@
 """selective_isolation: UVR only on the music stretches, spliced back into the mix; off by default."""
 
+import errno
 import importlib
 import os
 import shutil
@@ -13,6 +14,8 @@ import pytest
 from modules.core import utils
 from modules.inference.pipeline import selective_isolation as si
 from modules.inference.pipeline import sound_tagger, sung_lines
+from modules.inference.pipeline.preprocessing import stems
+from modules.inference.runtime import resumable_decode
 
 RATE = 16000
 
@@ -21,6 +24,7 @@ RATE = 16000
 def _clean_context(monkeypatch):
     monkeypatch.setattr(si.scheduler, "update_task_metadata", mock.Mock())
     monkeypatch.setattr(utils.THREAD_CONTEXT, "selective_isolation", None, raising=False)
+    monkeypatch.setattr(utils.THREAD_CONTEXT, "isolation_disk_full", False, raising=False)
     monkeypatch.setattr(si.config_sung, "SUNG_LINES_TAGGER_STEP_SEC", 1.0)
     si._TAGS.set(None)
 
@@ -38,7 +42,9 @@ def _steps(music_seconds, total):
     return steps
 
 
-@pytest.mark.parametrize(("value", "expected"), [(None, None), ("0.5", 0.5), ("abc", None), ("2", 1.0), ("-1", 0.0), ("nan", None)])
+@pytest.mark.parametrize(
+    ("value", "expected"), [(None, None), ("0.5", 0.5), ("abc", None), ("2", 1.0), ("-1", 0.0), ("nan", None), (10**400, None)]
+)
 def test_a_request_value_becomes_a_threshold(value, expected):
     """Unreadable values are ignored rather than turning the feature on."""
     assert si.from_request(value) == expected
@@ -175,8 +181,91 @@ def test_a_failed_cut_leaves_no_file_and_keeps_its_time(on, monkeypatch, tmp_pat
         assert si.isolate("/a.wav", "GPU.0", run) == "/iso.wav"
     run.assert_not_called()
     assert not list(tmp_path.iterdir()), "the joined file is removed"
-    records = [c.kwargs["selective_isolation"] for c in recorder.call_args_list]
+    records = [c.kwargs["selective_isolation"] for c in recorder.call_args_list if "selective_isolation" in c.kwargs]
     assert "cut_sec" in records[-1] and records[-1]["outcome"] == "fallback: RuntimeError"
+
+
+def _isolate_music(monkeypatch, tmp_path, run):
+    """One request with music at second 10 of 40: the path to decode, the outcome in its record, and the isolations of the whole file."""
+    monkeypatch.setattr(si.config, "TEMP_DIR", str(tmp_path))
+    monkeypatch.setattr(si.full_band_isolation, "isolation_input", lambda path: path)
+    monkeypatch.setattr(si.vad, "decode_audio", lambda path: np.zeros(40 * RATE, dtype=np.float32))
+    monkeypatch.setattr(si.sound_tagger, "tags", lambda *a, **k: _steps([10], 40))
+    monkeypatch.setattr(si, "_cut", lambda source, spans, out: open(out, "wb").close())
+    recorder = mock.Mock()
+    monkeypatch.setattr(si.scheduler, "update_task_metadata", recorder)
+    with mock.patch.object(si.full_band_isolation, "isolate_from_best_input", return_value="/iso.wav") as whole:
+        path = si.isolate("/a.wav", "GPU.0", run)
+    outcomes = [c.kwargs["selective_isolation"].get("outcome") for c in recorder.call_args_list if "selective_isolation" in c.kwargs]
+    return path, outcomes[-1], whole.call_count
+
+
+@pytest.mark.parametrize(
+    ("error", "expected"),
+    [
+        (OSError(errno.ENOSPC, "No space left on device", "/data/tmp/job_1"), ("/a.wav", "skipped: the disk is full", 0)),
+        (RuntimeError("no"), ("/iso.wav", "fallback: RuntimeError", 1)),
+    ],
+    ids=["full disk", "another failure"],
+)
+def test_a_disk_too_full_for_the_stretches_is_not_tried_with_the_whole_file(on, monkeypatch, tmp_path, error, expected):
+    """UVR gives its input back after any failure. The whole file needs more room than the stretches, so a full disk ends it there."""
+    # An isolation earlier in this request ended the other way, which must not count here.
+    monkeypatch.setattr(utils.THREAD_CONTEXT, "isolation_disk_full", isinstance(error, RuntimeError), raising=False)
+
+    def preprocess_audio(path, **_kwargs):
+        if not stems.skip_if_disk_is_full(error):
+            stems.give_up(path, error, "[UVR] Processing failed on GPU.0")
+        return path
+
+    def run(path, _unit_id, force):
+        manager = mock.Mock(preprocess_audio=preprocess_audio)
+        return resumable_decode.separate(manager, path, force=force, stage="Vocal Separation", preemption_check=mock.Mock())
+
+    assert _isolate_music(monkeypatch, tmp_path, run) == expected
+    assert not list(tmp_path.iterdir()), "the joined file is removed"
+
+
+@pytest.mark.parametrize(("whole_file_works", "mark"), [(True, None), (False, "skipped")])
+def test_the_whole_files_isolation_decides_the_mark_in_the_history(on, monkeypatch, tmp_path, whole_file_works, mark):
+    """The stretches' skip is no skip of the job when the whole file is isolated after it."""
+    tried, task = [], {}
+
+    def preprocess_audio(path, **_kwargs):
+        tried.append(path)
+        if len(tried) == 2 and whole_file_works:
+            return "/iso.wav"
+        stems.give_up(path, RuntimeError("no"), "[UVR] Processing failed on GPU.0")
+        return path
+
+    def run(path, _unit_id, force):
+        manager = mock.Mock(preprocess_audio=preprocess_audio)
+        return resumable_decode.separate(manager, path, force=force, stage="Vocal Separation", preemption_check=mock.Mock())
+
+    monkeypatch.setattr(si.scheduler, "update_task_metadata", task.update)
+    monkeypatch.setattr(si.config, "TEMP_DIR", str(tmp_path))
+    monkeypatch.setattr(si.vad, "decode_audio", lambda path: np.zeros(40 * RATE, dtype=np.float32))
+    monkeypatch.setattr(si.sound_tagger, "tags", lambda *a, **k: _steps([10], 40))
+    monkeypatch.setattr(si, "_cut", lambda source, spans, out: open(out, "wb").close())
+    assert si.isolate("/a.wav", "GPU.0", run) == ("/iso.wav" if whole_file_works else "/a.wav")
+    assert len(tried) == 2 and task["isolation"] == mark
+    assert (task["isolation_skip_reason"] is None) == whole_file_works
+
+
+def test_a_full_disk_earlier_in_the_request_does_not_count(on, monkeypatch, tmp_path):
+    """Language detection's own isolation met a full disk, and here the isolation itself fails: the whole file is isolated."""
+    monkeypatch.setattr(utils.THREAD_CONTEXT, "isolation_disk_full", True, raising=False)
+    run = mock.Mock(side_effect=RuntimeError("the worker died"))
+    assert _isolate_music(monkeypatch, tmp_path, run) == ("/iso.wav", "fallback: RuntimeError", 1)
+
+
+def test_a_disk_that_fills_up_at_the_splice_ends_it_too(on, monkeypatch, tmp_path):
+    """The stem fitted, the spliced audio doesn't."""
+    stem = tmp_path / "stem.wav"
+    stem.write_bytes(b"x")
+    monkeypatch.setattr(si, "_write_wav", mock.Mock(side_effect=OSError(errno.ENOSPC, "No space left on device")))
+    assert _isolate_music(monkeypatch, tmp_path, mock.Mock(return_value=str(stem))) == ("/a.wav", "skipped: the disk is full", 0)
+    assert not list(tmp_path.iterdir()), "the joined file and the stem are removed"
 
 
 def test_the_tagger_reads_music_from_the_same_pass(monkeypatch):

@@ -10,6 +10,7 @@ imports back from request_utils.py, avoiding a circular dependency.
 
 import logging
 import os
+import re
 import uuid
 from typing import Optional
 
@@ -26,6 +27,10 @@ logger = logging.getLogger(__name__)
 # Deliberately broad handlers catch through this name: pylint flags a bare `except Exception` and inline disables are banned.
 _ANY_EXCEPTION: tuple[type[Exception], ...] = (Exception,)
 
+#: FFmpeg reads a file with one of these names as a list of other files. A job is one media file, so none is taken by its
+#: path, and an upload isn't given such a name.
+_PLAYLIST_EXTENSIONS = (".m3u8", ".m3u")
+
 
 def _remove_path_if_exists(path: str):
     if os.path.exists(path):
@@ -39,6 +44,13 @@ def _ensure_non_empty_file(tmp_path: str) -> int:
     return file_size
 
 
+def _refusal(path: str, approved_roots) -> Optional[str]:
+    """Why a job may not read this real path, for the log. None when it may."""
+    if not is_path_approved(path, approved_roots):
+        return "Path not in approved roots (volume not mounted?)"
+    return "Playlists aren't read, only the media files in them" if path.lower().endswith(_PLAYLIST_EXTENSIONS) else None
+
+
 def resolve_local_path(raw_path):
     """Check if the provided path exists locally."""
     clean_path = raw_path.strip().strip('"').strip("'")
@@ -50,8 +62,8 @@ def resolve_local_path(raw_path):
         if not p:
             continue
         normalized_p = os.path.realpath(p)
-        if not is_path_approved(normalized_p, approved_roots):
-            logger.warning("[System] Path not in approved roots (volume not mounted?): %s", p)
+        if refused := _refusal(normalized_p, approved_roots):
+            logger.warning("[System] %s: %s", refused, p)
             return None
 
         if os.path.exists(normalized_p):
@@ -102,11 +114,14 @@ def _cleanup_temp_upload_on_error(tmp_path: Optional[str]):
         pass
 
 
+_EXTENSION = re.compile(r"\.[A-Za-z0-9]{1,5}")
+
+
 def _valid_candidate_ext(candidate: Optional[str]) -> Optional[str]:
     if not candidate:
         return None
     ext = os.path.splitext(candidate.strip().strip('"').strip("'"))[1]
-    return ext if ext and len(ext) <= 6 else None
+    return ext if _EXTENSION.fullmatch(ext) and ext.lower() not in _PLAYLIST_EXTENSIONS else None
 
 
 def _extract_ext(original_filename: str, local_path: Optional[str]) -> str:
@@ -212,9 +227,9 @@ def _trust_server_materialized_upload(audio_file, display_name: Optional[str], v
 def _resolve_pre_materialized_upload(audio_file, display_name: Optional[str], video_file: Optional[str] = None) -> Optional[tuple]:
     if not isinstance(audio_file, str):
         return None
-    trusted = _trust_server_materialized_upload(audio_file, display_name, video_file)
-    if trusted:
-        return trusted
+    own_upload = _trust_server_materialized_upload(audio_file, display_name, video_file)
+    if own_upload:
+        return own_upload
     resolved_p = resolve_local_path(audio_file)
     if not resolved_p:
         return None
@@ -256,6 +271,13 @@ def _resolve_local_source(local_path: Optional[str], display_name: Optional[str]
     return resolved, None, display_name
 
 
+def _unusable(local_path: str) -> ClientError:
+    """By the name as it was sent. Following a link once more could hang on a folder that's away."""
+    if _basename_from_path(local_path).lower().endswith(_PLAYLIST_EXTENSIONS):
+        return ClientError(f"This is a playlist, and playlists aren't read: {local_path} (Send the video or audio file itself)")
+    return ClientError(f"Path not accessible: {local_path} (Volumes unmapped and no audio data attached)")
+
+
 def prepare_source_path(
     local_path: Optional[str] = None,
     audio_file=None,
@@ -278,7 +300,7 @@ def prepare_source_path(
             return res
 
     if local_path:
-        raise ClientError(f"Path not accessible: {local_path} (Volumes unmapped and no audio data attached)")
+        raise _unusable(local_path)
 
     return None, None, None
 

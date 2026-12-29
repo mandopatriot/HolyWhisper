@@ -7,7 +7,9 @@ import logging
 import os
 import tempfile
 import threading
+import time
 import wave
+import weakref
 
 import psutil
 
@@ -35,7 +37,7 @@ from modules.core.subtitles import (
 )
 from modules.core.utils_helpers import build_stream_alignment_directives as get_stream_alignment_directives
 from modules.core.utils_helpers import (
-    cleanup_old_files,
+    cleanup_old_logs,
     get_pretty_model_name,
     purge_temporary_assets,
     run_ffmpeg_standardization,
@@ -49,7 +51,7 @@ _unused_api = (
     secure_remove,
     get_pretty_model_name,
     validate_audio,
-    cleanup_old_files,
+    cleanup_old_logs,
     purge_temporary_assets,
     get_nvidia_vram_usage_mb,
     get_stream_alignment_directives,
@@ -95,8 +97,23 @@ INPUT_FLAGS_VAR = contextvars.ContextVar("input_flags", default=None)
 REQUEST_TRACKED_FILES_VAR = contextvars.ContextVar("request_tracked_files", default=None)
 
 
+#: The file lists of the requests now being answered.
+_REQUEST_FILES: weakref.WeakValueDictionary = weakref.WeakValueDictionary()
+
+
 class RequestFileList(list):
     """The tracked-files list the request middleware owns; ``THREAD_CONTEXT.reset()`` keeps it rather than replacing it."""
+
+    def __init__(self):
+        super().__init__()
+        self.since = time.time()
+        _REQUEST_FILES[id(self)] = self
+
+
+def oldest_upload_sec() -> float:
+    """How long ago the oldest request that still has files came in, 0 with none. It may still wait for its job to start."""
+    lists = [ref() for ref in _REQUEST_FILES.valuerefs()]
+    return max((time.time() - files.since for files in lists if files), default=0.0)
 
 
 class ContextVarProxy:

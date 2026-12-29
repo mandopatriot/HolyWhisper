@@ -87,11 +87,12 @@ services:
 
 `ADMIN_API_KEY` guards the settings, log and purge routes, and the task history and live text
 (the dashboard's History tab and live panel need it typed into Settings when it's set). Set it.
-Without it, the history and live text need `API_KEY` when that's set, and otherwise only an
-`Origin` or `Referer` matching the server's host or `CORS_ORIGINS`, headers any client can send, so
-set `ADMIN_API_KEY` to keep them private. `API_KEY` would also guard
-transcription, but neither Bazarr's Whisper provider nor the HolySubtitles plugin can send a
-key yet. So with either of them leave `API_KEY` empty and keep port 9000 on your own network,
+Without it, all of these need `API_KEY` when that's set, and otherwise only an
+`Origin` or `Referer` of the dashboard's own address (a real domain name over plain http also has to be
+in `TRUSTED_HOSTS`) or of `CORS_ORIGINS`, headers any client can send, so
+set `ADMIN_API_KEY` to keep them private. `API_KEY` also guards
+transcription. Bazarr's Whisper provider can't send a key yet, and the HolySubtitles plugin can from its
+version 2.2.0 on. So with Bazarr leave `API_KEY` empty and keep port 9000 on your own network,
 never forwarded from the internet. OpenAI-style clients that send a key work with it set.
 
 The `intel` image already transcribes on the Intel GPU (`INTEL-WHISPER`) with word timings and
@@ -148,7 +149,7 @@ or Podman, or Kubernetes with `runAsNonRoot`, use `user:` instead.
 | NVIDIA GPU and Intel iGPU | `nvidia-intel` | either GPU | Not yet tested on HolyWhisper. Its CUDA part is built like the one in `nvidia` |
 | AMD GPU | `cpu` | CPU | AMD GPUs aren't supported for now |
 
-Each tag above follows releases, so it moves to a new release's image when one comes out. `ghcr.io/mandopatriot/holywhisper:2.1.0-intel` and the like pin one release. `:latest` is the latest release's `full` image, with every engine in one and the largest download. Builds of `main` between releases are `main-intel` and the like.
+Each tag above follows releases, so it moves to a new release's image when one comes out. `ghcr.io/mandopatriot/holywhisper:2.1.1-intel` and the like pin one release. `:latest` is the latest release's `full` image, with every engine in one and the largest download. Builds of `main` between releases are `main-intel` and the like.
 
 ## Settings to set
 
@@ -156,7 +157,7 @@ Each tag above follows releases, so it moves to a new release's image when one c
 | --- | --- | --- |
 | `PUID`, `PGID` | `PUID`: `65534` (`nobody`). `PGID`: the same number as `PUID` | Your own user, from `id -u` and `id -g`. Never 0. Without `PUID`, the service runs as `nobody`. |
 | `ADMIN_API_KEY` | (empty) | Guards the settings, the logs and the task history. Always set it. |
-| `API_KEY` | (empty) | Guards transcription. Set it only when every client can send a key. Bazarr and the HolySubtitles plugin can't. |
+| `API_KEY` | (empty) | Guards transcription. Set it only when every client can send a key. Bazarr can't. The HolySubtitles plugin can, from 2.2.0 on. |
 
 Everything else already has a good default for your image, so you can leave it alone. Every option is in
 [docs/SETTINGS.md](docs/SETTINGS.md) and [docs/REFERENCE.md](docs/REFERENCE.md#configuration-reference).

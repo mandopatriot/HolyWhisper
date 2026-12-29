@@ -1,6 +1,8 @@
 # Setup Guide
 
-> **Network exposure:** with `-p 9000:9000` / `"9000:9000"` the service is reachable from other machines. In that case always set `ADMIN_API_KEY`. It protects task history and live text, settings, purge and log download, which otherwise rely on `API_KEY` for the history and only on an Origin/Referer check for the rest. `API_KEY` protects `/status`, transcription and language detection. Set it too only when every client can send a key. Bazarr's Whisper provider and the HolySubtitles plugin can't, so with either of them leave `API_KEY` empty and keep port 9000 on your own network. Startup logs a warning for each one that is missing. Publish `127.0.0.1:9000:9000` to keep the service local. The bundled `docker-compose.yml` passes `API_KEY` and `ADMIN_API_KEY` through from `.env` or the shell. If you use your own Compose file, list them under `environment:` too: a value in `.env` alone never reaches the container.
+> **Network exposure:** with `-p 9000:9000` / `"9000:9000"` the service is reachable from other machines. In that case always set `ADMIN_API_KEY`. It protects task history and live text, settings, purge and log download. Without it `API_KEY` protects them, and with neither only an Origin/Referer check does. `API_KEY` protects `/status`, transcription and language detection. Set it too only when every client can send a key. The HolySubtitles plugin can, from its version 2.2.0 on. Bazarr's Whisper provider can't, so with Bazarr leave `API_KEY` empty and keep port 9000 on your own network. Startup logs a warning for each group that no key protects. Publish `127.0.0.1:9000:9000` to keep the service local. The bundled `docker-compose.yml` passes `API_KEY` and `ADMIN_API_KEY` through from `.env` or the shell. If you use your own Compose file, list them under `environment:` too: a value in `.env` alone never reaches the container.
+>
+> **Opening the dashboard by a real domain name:** without a key, `http://whisper.example.org:9000` shows the live view, and the history and the settings answer `403` until you set `TRUSTED_HOSTS=whisper.example.org`. An IP address, a container name, a name ending in `.lan` or `.local`, and https through a proxy that passes the name on (`proxy_set_header Host $http_host;` in nginx, Caddy does it by itself) need nothing. Neither do Bazarr and the HolyArrs plugin, whatever name they use.
 
 ## Prerequisites
 
@@ -30,7 +32,7 @@ The commands below publish port 9000 on every interface, so they pass `ADMIN_API
 export ADMIN_API_KEY="$(openssl rand -hex 32)"   # keep it, the settings page asks for it
 ```
 
-If `openssl` fails, the key stays empty and the `docker run` below stops with "ADMIN_API_KEY: set it first" instead of starting without it. If every client can send a key, add `-e API_KEY=...` with a second one. Bazarr and the HolySubtitles plugin can't. To keep the service on this machine only, publish `127.0.0.1:9000:9000`.
+If `openssl` fails, the key stays empty and the `docker run` below stops with "ADMIN_API_KEY: set it first" instead of starting without it. If every client can send a key, add `-e API_KEY=...` with a second one. Bazarr can't. The HolySubtitles plugin can, from 2.2.0 on. To keep the service on this machine only, publish `127.0.0.1:9000:9000`.
 
 CPU-only (works on any host; the service auto-detects hardware and falls back to CPU when no accelerator device is mapped):
 
@@ -260,7 +262,7 @@ With `docker run`, add these flags to the command from Method 1 for the same acc
 
 **Production persistence note**: The runtime writes history/telemetry to `/app/data` by default. Keep `./data:/app/data` mounted so tasks survive restarts and image updates. The `init-permissions` init container guarantees the directory is writable by the configured UID/GID on every deployment.
 
-**History compatibility note**: Default mapping remains `./data:/app/data`. If a prior setup wrote history into `./data`, runtime can import from legacy candidates automatically; you can also set `WHISPER_LEGACY_STATE_DIR` explicitly if needed.
+**History compatibility note**: Default mapping remains `./data:/app/data`. If a prior setup wrote history into `./data`, runtime can import from legacy candidates automatically; you can also set `WHISPER_LEGACY_STATE_DIR` (default `/app/state-legacy`) explicitly if needed.
 
 **Intel detection note**: The runtime treats OpenVINO device enumeration as authoritative for runnable Intel GPU/NPU scheduler units. Linux nodes (`/dev/accel/accel0`, `/dev/dri`) are still reported in startup diagnostics, but node visibility alone no longer registers Intel units for scheduling; OpenVINO must report `NPU`/`GPU` inside the container.
 

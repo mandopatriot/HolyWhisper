@@ -132,6 +132,16 @@ def test_bad_ids_stop_the_start(root, env, message):
     assert "SETPRIV" not in result.stdout
 
 
+def test_the_advice_for_an_id_of_0_works(root):
+    """It used to send people to `user: 0:0`, which starts the service as nobody, not as root."""
+    message = _run(root, PUID="0").stderr
+    assert "0:0" not in message
+    assert "a normal user's ID, such as 1000" in message
+    assert "SETPRIV --reuid=1000 --regid=1000" in _run(root, PUID="1000").stdout
+    assert "leave both out to run as nobody (65534)" in message
+    assert "SETPRIV --reuid=65534 --regid=65534" in _run(root).stdout
+
+
 def test_without_the_needed_capabilities_it_stops_with_the_fix(root):
     """cap_drop: [ALL] can't chown or change identity: say so and exit, rather than half-start."""
     result = _run(root, caps="0000000000000000", PUID="1000")

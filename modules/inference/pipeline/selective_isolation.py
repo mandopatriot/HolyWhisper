@@ -9,7 +9,8 @@ one UVR call, so there is no per-stretch start-up cost. The vocal stem is then l
 16 kHz mix at its stretches, with short crossfades at each edge, and that file is decoded.
 
 No music at all skips UVR; music over nearly all of the file isolates it whole, as before. Any
-failure (no tagger weights, ffmpeg, UVR) falls back to full isolation, with a warning. Each phase
+failure (no tagger weights, ffmpeg, UVR) falls back to full isolation, with a warning. Only a disk
+too full for the stretches doesn't: the whole file needs more room, so the mix is decoded. Each phase
 is timed in the log (``[SelectiveIso]``) and in the task's ``selective_isolation`` record, which
 /history returns, so its cost can be set against the UVR time it saves.
 
@@ -36,6 +37,7 @@ import numpy as np
 from modules.core import config, config_sung, config_uvr, process_exec, utils
 from modules.inference import scheduler
 from modules.inference.pipeline import full_band_isolation, sound_tagger, sung_models, vad
+from modules.inference.pipeline.preprocessing import stems
 
 logger = logging.getLogger(__name__)
 
@@ -63,7 +65,7 @@ def from_request(value: Any) -> Optional[float]:
     """A request's ``selective_isolation`` as a threshold in [0, 1], or None when absent or unreadable."""
     try:
         number = float(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     return min(max(number, 0.0), 1.0) if np.isfinite(number) else None
 
@@ -102,11 +104,21 @@ def _isolate_by_share(audio_path: str, mix: np.ndarray, spans: list, share: floa
     try:
         path = _isolate_stretches(audio_path, mix, spans, *isolation)
     except _LOAD_ERRORS as exc:
-        logger.warning("[SelectiveIso] Stretch isolation failed (%s: %s); isolating the whole file.", type(exc).__name__, exc)
-        _record(outcome=f"fallback: {type(exc).__name__}")
-        return _whole(audio_path, *isolation)
+        return _after_failure(audio_path, exc, isolation)
     _record(outcome="stretches")
     return path
+
+
+def _after_failure(audio_path: str, error: Exception, isolation: tuple) -> str:
+    """The stretches failed: the whole file isolated, or the mix as it is when the disk is full, as that needs more room."""
+    if stems.full_disk_code(error) is not None:
+        logger.warning("[SelectiveIso] The disk is too full for the music stretches; decoding the unseparated audio.")
+        _record(outcome="skipped: the disk is full")
+        return audio_path
+    logger.warning("[SelectiveIso] Stretch isolation failed (%s: %s); isolating the whole file.", type(error).__name__, error)
+    _record(outcome=f"fallback: {type(error).__name__}")
+    scheduler.update_task_metadata(isolation=None, isolation_skip_reason=None)  # the stretches' mark: the whole file's counts
+    return _whole(audio_path, *isolation)
 
 
 #: This request's record, also written to its task (``selective_isolation`` in /history).
@@ -212,7 +224,7 @@ def _isolate_stretches(audio_path: str, mix: np.ndarray, spans: list, unit_id: A
         stem_path = _timed(times, "uvr", lambda: run_isolation(joined, unit_id, force=True))
         try:
             if stem_path == joined:
-                raise RuntimeError("UVR returned its input")
+                raise stems.input_given_back()
             out = _timed(times, "splice", lambda: _splice_to_file(mix, stem_path, spans))
         finally:
             if stem_path != joined:

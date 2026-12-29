@@ -19,15 +19,17 @@ from tests.inference.scheduler.priority.test_priority_fifo_ordering import (
     _run_task_pair,
     _seed_task_state,
     _setup_units,
+    _stop_hw_patcher,
 )
 
 
 @pytest.fixture(autouse=True)
 def _reset_task_state_after_test():
-    """Ensure task-registry state is cleared after every test in this module, even on failure,
-    so an assertion failure mid-test cannot leak state into later tests."""
+    """Clear the task registry and take back the hardware units after every test in this module, even on failure,
+    so that nothing of it leaks into later tests."""
     yield
     _clear_task_state()
+    _stop_hw_patcher()
 
 
 def test_detect_language_preempts_asr_but_respects_fifo():

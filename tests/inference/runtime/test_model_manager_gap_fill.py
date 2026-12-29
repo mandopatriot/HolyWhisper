@@ -3,6 +3,10 @@
 from types import SimpleNamespace
 from unittest import mock
 
+import pytest
+
+from modules.inference import stopping
+from modules.inference.engines import worker_channel
 from modules.inference.runtime import gap_filling
 
 
@@ -132,3 +136,72 @@ class TestFillLanguageGapsWiring:
 
         assert result == (segments, languages)
         assert model.transcribe.call_count == 0
+
+
+class TestAGapThatFailsWhileItsSegmentsAreRead:
+    """The engines decode while their segments are read, so a decode fails there and not in ``transcribe``."""
+
+    GAPS = [{"start": 10.0, "end": 12.0}, {"start": 20.0, "end": 22.0}]
+    FILM = {"start": 0.0, "end": 9.0, "text": "The film's own line."}
+
+    @staticmethod
+    def _decoding(*steps):
+        """One gap's ``(segments, info)``: a stream that returns each line in ``steps`` and raises each error."""
+
+        def _read():
+            for step in steps:
+                if isinstance(step, BaseException):
+                    raise step
+                yield step
+
+        return _read(), SimpleNamespace(duration=2.0, language="en", language_probability=0.9)
+
+    def _fill_both(self, decodes, check=lambda: None):
+        """Fill the two gaps, the engine answering ``decodes`` in turn; the film's segments afterwards."""
+        model = mock.MagicMock()
+        model.detect_language.return_value = ("en", 0.9, [])
+        model.transcribe.side_effect = decodes
+        segments = [dict(self.FILM)]
+        with (
+            mock.patch.object(gap_filling, "_scan_speech", return_value=[{"start": 0, "end": 1}]),
+            mock.patch.object(gap_filling.language_detection_core, "find_uncovered_speech_gaps", return_value=self.GAPS),
+            mock.patch.object(gap_filling.vad, "extract_slice_to_file", return_value="/tmp/slice.wav"),
+            mock.patch.object(gap_filling.os, "remove"),
+        ):
+            gap_filling.fill_language_gaps(
+                model,
+                "/tmp/clip.wav",
+                segments,
+                [],
+                options={"task": "transcribe", "initial_prompt": None, "vad_filter": True, "word_timestamps": False},
+                duration_sec=60.0,
+                unit_id="cuda:0",
+                preemption_check=check,
+            )
+        return segments
+
+    @pytest.mark.parametrize(
+        "error", [RuntimeError("CUDA out of memory"), worker_channel.WorkerError("FASTER-WHISPER died during 'transcribe' (exit code 1)")]
+    )
+    def test_the_film_and_the_other_gap_stay(self, caplog, error):
+        """The failed gap adds nothing, not even the line it had, and is one line in the log."""
+        half = SimpleNamespace(start=0.0, end=0.5, text=" Half a", words=None)
+        line = SimpleNamespace(start=0.5, end=1.5, text=" Filled.", words=None)
+
+        segments = self._fill_both([self._decoding(half, error), self._decoding(line)])
+
+        assert segments == [self.FILM, {"start": 20.5, "end": 21.5, "text": "Filled.", "language": "en"}]
+        failures = [record.getMessage() for record in caplog.records if record.levelname == "WARNING"]
+        assert failures == [f"[ASR] Gap re-transcription failed for 10.0-12.0s: {error}"]
+
+    def test_a_job_that_is_stopped_there_still_ends(self):
+        """A stopping server ends the job from inside the stream, and that isn't a failed gap."""
+        with pytest.raises(stopping.JobAbandoned):
+            self._fill_both([self._decoding(stopping.JobAbandoned())])
+
+    def test_a_client_that_left_ends_the_job_after_a_failed_gap(self):
+        """The check before the next gap still stops the job when the gap before it failed."""
+        check = mock.Mock(side_effect=[None, stopping.JobAbandoned()])
+
+        with pytest.raises(stopping.JobAbandoned):
+            self._fill_both([self._decoding(RuntimeError("CUDA out of memory"))], check)

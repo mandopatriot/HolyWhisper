@@ -27,7 +27,7 @@ def test_parse_srt_reads_times_and_strips_tags():
 
 def test_lowercase_streams_need_three_lowercase_lines_in_a_row():
     """A lone continuation line isn't a stream; three unpunctuated lowercase lines are."""
-    lines = ["only dead men keep secrets", "you taught me that son", "why haven't you called"]
+    lines = ["every old boat needs paint", "you lent me that cup", "why haven't you stopped"]
     stream = [_cue(i, i + 1, text) for i, text in enumerate(lines)]
     assert checks.lowercase_streams(stream) == [stream]
     assert not checks.lowercase_streams(stream[:2] + [_cue(5, 6, "This is personal.")] + stream[2:])
@@ -35,8 +35,8 @@ def test_lowercase_streams_need_three_lowercase_lines_in_a_row():
 
 def test_a_line_with_a_capital_punctuation_or_few_words_is_not_lowercase():
     """Capitals, sentence punctuation or under three words each rule a line out."""
-    assert not checks.is_lowercase_line(_cue(0, 1, "only Dead men keep"))
-    assert not checks.is_lowercase_line(_cue(0, 1, "only dead men, keep"))
+    assert not checks.is_lowercase_line(_cue(0, 1, "every Old boat needs"))
+    assert not checks.is_lowercase_line(_cue(0, 1, "every old boat, needs"))
     assert not checks.is_lowercase_line(_cue(0, 1, "oh no"))
 
 
@@ -58,8 +58,8 @@ def test_dropouts_are_windows_the_baseline_kept_and_the_run_lost():
 
 def test_notes_on_spoken_need_a_reference_without_notes():
     """A ♪ cue over a spoken reference line is flagged; over a sung one, or nothing, it isn't."""
-    reference = [_cue(0, 2, "Yo, Chuck!"), _cue(5, 7, "♪ Life is a highway ♪")]
-    cues = [_cue(0, 2, "♪ Yo, Chuck! ♪"), _cue(5, 7, "♪ Life is a highway ♪"), _cue(9, 10, "♪ la ♪"), _cue(0, 2, "Yo")]
+    reference = [_cue(0, 2, "Hey, Anna!"), _cue(5, 7, "♪ Rain on the window ♪")]
+    cues = [_cue(0, 2, "♪ Hey, Anna! ♪"), _cue(5, 7, "♪ Rain on the window ♪"), _cue(9, 10, "♪ la ♪"), _cue(0, 2, "Hey")]
     assert checks.notes_on_spoken(cues, reference) == [cues[0]]
 
 
@@ -83,16 +83,16 @@ def test_main_prints_counts_and_examples(tmp_path, capsys):
     """The text report names each check with its count and the first flagged cues."""
     run = tmp_path / "run.srt"
     blocks = [
-        "1\n00:00:00,000 --> 00:00:01,000\nonly dead men keep",
-        "2\n00:00:01,000 --> 00:00:02,000\nyou taught me that",
-        "3\n00:00:02,000 --> 00:00:03,000\nwhy have you called",
+        "1\n00:00:00,000 --> 00:00:01,000\nevery old boat needs",
+        "2\n00:00:01,000 --> 00:00:02,000\nyou lent me that",
+        "3\n00:00:02,000 --> 00:00:03,000\nwhy have you stopped",
     ]
     run.write_text("\n\n".join(blocks) + "\n")
     ref = tmp_path / "ref.srt"
     ref.write_text(SRT)
-    assert checks.main([str(run), "--reference", str(ref), "--baseline", str(ref), "--prompt", "you taught me"]) == 0
+    assert checks.main([str(run), "--reference", str(ref), "--baseline", str(ref), "--prompt", "you lent me"]) == 0
     out = capsys.readouterr().out
-    assert "cues: 3" in out and "lowercase_streams: 1" in out and "0:00:00.0 3 cues: only dead men keep" in out
+    assert "cues: 3" in out and "lowercase_streams: 1" in out and "0:00:00.0 3 cues: every old boat needs" in out
     assert "prompt_echoes: 1" in out and "dropouts: 0" in out
 
 

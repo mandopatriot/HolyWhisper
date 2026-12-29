@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 
 from modules.core import config_gap_recheck
+from modules.inference.engines import worker_channel
 from modules.inference.runtime import gap_recheck, gap_recheck_accept, gap_recheck_pack, model_segment_processing, run_decoding
 
 RATE = gap_recheck_pack.RATE
@@ -215,6 +216,21 @@ def test_a_tagger_that_fails_to_run_leaves_silero_to_decide(on, pipeline, monkey
     model = FakeModel()
     gap_recheck.apply(model, "/a.wav", list(FIRST_PASS), None, options={}, consume=CONSUME)
     assert len(model.calls) == 1
+
+
+def test_a_card_that_hangs_is_waited_for_once(on, pipeline, tmp_path, monkeypatch):
+    """Each wait can take half an hour, and the film is already done. The 59 s gap makes two clips."""
+    monkeypatch.setattr(gap_recheck.config, "get_temp_dir", lambda: str(tmp_path))
+    calls = []
+
+    def hang(path, **_kwargs):
+        calls.append(path)
+        raise worker_channel.WorkerTimeoutError("no answer within 1800s")
+
+    first_pass = [_seg(0.0, 1.0, "Before.")]
+    out = gap_recheck.apply(SimpleNamespace(transcribe=hang), "/a.wav", list(first_pass), None, options={}, consume=CONSUME)
+    assert out == first_pass and len(calls) == 1
+    assert not list(tmp_path.iterdir())
 
 
 def test_the_dump_gets_features_and_text(on, pipeline, tmp_path, monkeypatch):

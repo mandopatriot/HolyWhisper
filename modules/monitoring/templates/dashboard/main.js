@@ -45,9 +45,12 @@ function showTab(tab) {
 
 function handleToggle(id, isOpen, detailsEl) {
     if (isOpen) {
+        // Each refresh draws the list anew, and the browser reports every section drawn open as opened. A refresh for
+        // those would never end.
+        const justOpened = !expandedElements.has(id);
         expandedElements.add(id);
-        // A task's live text and logs are fetched only while its section is open: refresh now.
-        if (id.endsWith('_live') || id.endsWith('_logs')) {
+        // A task's live text is fetched only while its section is open: refresh now.
+        if (justOpened && id.endsWith('_live')) {
             void updateStats({ force: true });
         }
         setTimeout(() => {
@@ -55,7 +58,7 @@ function handleToggle(id, isOpen, detailsEl) {
             if (!taskCard) {
                 return;
             }
-            const el = taskCard.querySelector('.log-buffer, .live-text-box');
+            const el = taskCard.querySelector('.live-text-box');
             if (el) {
                 el.scrollTop = el.scrollHeight;
             }
@@ -106,8 +109,8 @@ function handleTelemetryPurgeSuccess() {
     renderCharts();
 }
 
-function onAdminApiKeyChanged() {
-    // On a fresh page load the admin key is empty, so the settings-tab GET made
+function onKeyChanged() {
+    // On a fresh page load no key is typed in, so the settings-tab GET made
     // by showTab('settings') 401s and the sliders keep their HTML-default values
     // -- silently entering the key afterward never re-fetches, so Save could
     // overwrite real server settings with those defaults. Re-load once a key is
@@ -119,16 +122,20 @@ function onAdminApiKeyChanged() {
 
 async function loadRetentionSettings() {
     try {
-        const response = await fetch('/system/settings', { headers: getAuthHeaders(null, true) });
-        if (!response.ok) {
-            return;
-        }
-        const data = await response.json();
-        _applyRetentionSlider('retention-range', 'retention-label', data.TELEMETRY_RETENTION_HOURS, 'h');
-        _applyRetentionSlider('log-retention-range', 'log-retention-label', data.LOG_RETENTION_DAYS, 'd');
+        await _readRetentionSettings();
     } catch (e) {
         // Best-effort rehydrate; leave HTML defaults if the GET fails.
     }
+}
+
+async function _readRetentionSettings() {
+    const response = await fetch('/system/settings', { headers: getAuthHeaders(null, true) });
+    if (!response.ok) {
+        throw new Error(`The current settings can't be read (${response.status})`);
+    }
+    const data = await response.json();
+    _applyRetentionSlider('retention-range', 'retention-label', data.TELEMETRY_RETENTION_HOURS, 'h');
+    _applyRetentionSlider('log-retention-range', 'log-retention-label', data.LOG_RETENTION_DAYS, 'd');
 }
 
 function _shouldSkipRetentionHydration(range, value) {
@@ -152,24 +159,36 @@ function _applyRetentionSlider(rangeId, labelId, value, suffix) {
 
 async function saveSettings() {
     persistDashboardApiKeys();
-    // A slider nobody moved may still show the page's default, when no key was typed in as the tab opened.
-    await loadRetentionSettings();
-    const telemetryHours = document.getElementById('retention-range').value;
-    const logDays = document.getElementById('log-retention-range').value;
     try {
-        const response = await fetch('/system/settings', {
-            method: 'POST',
-            headers: getAuthHeaders('application/json', true),
-            body: JSON.stringify({
-                telemetry_retention_hours: Number.parseInt(telemetryHours, 10),
-                log_retention_days: Number.parseInt(logDays, 10)
-            })
-        });
-        if (!response.ok) {
-            throw new Error(`Failed to save settings (${response.status})`);
-        }
+        // A slider nobody moved shows the server's value after this. When the values can't be read, none is sent.
+        await _readRetentionSettings();
+        await _sendMovedRetentionSliders();
         alert('Configuration saved!');
     } catch (e) { alert('Failed to save settings: ' + e); }
+}
+
+function _movedRetentionSliders() {
+    return [['telemetry_retention_hours', 'retention-range'], ['log_retention_days', 'log-retention-range']]
+        .map(([key, rangeId]) => ({ key, range: document.getElementById(rangeId) }))
+        .filter(({ range }) => range.dataset.userEdited === '1')
+        .map(({ key, range }) => ({ key, range, value: range.value }));
+}
+
+async function _sendMovedRetentionSliders() {
+    const moved = _movedRetentionSliders();
+    if (moved.length === 0) {
+        return;
+    }
+    const response = await fetch('/system/settings', {
+        method: 'POST',
+        headers: getAuthHeaders('application/json', true),
+        body: JSON.stringify(Object.fromEntries(moved.map(({ key, value }) => [key, Number.parseInt(value, 10)])))
+    });
+    if (!response.ok) {
+        throw new Error(`Failed to save settings (${response.status})`);
+    }
+    // Saved, so the next Save doesn't send it again. One that was moved again meanwhile keeps its mark.
+    moved.filter(({ range, value }) => range.value === value).forEach(({ range }) => { delete range.dataset.userEdited; });
 }
 
 async function clearTaskHistory() {

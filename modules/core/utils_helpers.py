@@ -2,7 +2,6 @@
 Utility Helper Functions for HolyWhisper
 """
 
-import errno
 import importlib
 import json
 import logging
@@ -12,7 +11,8 @@ import time
 import unicodedata
 from typing import Optional
 
-from modules.core import center_channel, config, languages, process_exec, temp_sweep
+from modules.core import center_channel, config, languages, process_exec, source_read, temp_sweep
+from modules.core.source_read import SourceReadError, stop_on_read_error
 
 logger = logging.getLogger(__name__)
 
@@ -22,16 +22,6 @@ _ANY_EXCEPTION: tuple[type[Exception], ...] = (Exception,)
 #: Mirrors real Bazarr's own encode_audio_stream()/get_audio_delay() threshold: ignore
 #: delays smaller than 20ms (close to 1 frame at 60fps) to avoid unnecessary filtering.
 _STREAM_ALIGNMENT_SYNC_THRESHOLD_MS = 20
-
-#: The read errors of a folder or disk that fails. Damaged and cut-off films gave none of them, in any format tried.
-_FOLDER_ERRORS = "EIO ESTALE ETIMEDOUT ENOTCONN EHOSTDOWN EHOSTUNREACH ENETUNREACH ENETDOWN ECONNRESET ECONNABORTED EACCES ENODEV"
-
-
-class SourceReadError(RuntimeError):
-    """The film's folder gave a read error on the way, so the converted sound stops too early."""
-
-    #: What the client is told, and the status.
-    ANSWER = ("The film couldn't be read to its end: its folder gave a read error", 503)
 
 
 def run_ffmpeg_standardization(
@@ -175,8 +165,8 @@ def _probe_streams_and_packets(source_path: str) -> dict:
     """Single ffprobe call returning audio-stream metadata (index, language and title
     tags, and the comment, visual_impaired and default dispositions), the first ~30s of audio
     packet PTS data and the container's start time, mirroring real Bazarr's own combined
-    ffprobe invocation. Returns {} on any failure -- callers must treat that as "no alignment
-    data available" and fall back to today's unmodified behavior."""
+    ffprobe invocation. Returns {} on any failure but a folder's (source_read) -- callers must treat
+    that as "no alignment data available" and fall back to today's unmodified behavior."""
     try:
         cmd = [
             "ffprobe",
@@ -193,7 +183,9 @@ def _probe_streams_and_packets(source_path: str) -> dict:
             "json",
             source_path,
         ]
-        return json.loads(process_exec.check_output_text(cmd, timeout=10))
+        return json.loads(source_read.look(lambda: process_exec.check_output_text(cmd, timeout=10), source_path))
+    except SourceReadError:
+        raise
     except _ANY_EXCEPTION as exc:
         logger.debug("[Stream] ffprobe failed for %s: %s", source_path, exc)
         return {}
@@ -332,11 +324,10 @@ def build_stream_alignment_directives(source_path: str, target_language: str | N
 
     Returns (stream_index_to_map, delay_filter) -- either or both may be None, meaning
     "no adjustment", which produces a byte-for-byte identical ffmpeg command to today's.
-    Never raises: any probing failure degrades silently to (None, None)."""
+    A folder that fails raises SourceReadError: the job would take the wrong track. Any other
+    probing failure degrades silently to (None, None)."""
     try:
         probe_result = _probe_streams_and_packets(source_path)
-        if not probe_result:
-            return None, None
         streams = _extract_audio_streams(probe_result)
         stream_index = _select_audio_stream_index(streams, target_language)
         if _should_skip_delay_probe(stream_index, streams):
@@ -346,6 +337,8 @@ def build_stream_alignment_directives(source_path: str, target_language: str | N
             return stream_index, None
         delay_ms = int(_seconds_after_start(pts, probe_result) * 1000)
         return stream_index, _delay_filter_for_ms(delay_ms)
+    except SourceReadError:
+        raise
     except _ANY_EXCEPTION:
         return None, None
 
@@ -380,13 +373,6 @@ def _execute_ffmpeg_with_watchdog(command, duration, ffmpeg_timeout, format_dura
         logger.log(level, "[Prep] FFmpeg failed execution: %s (stderr: %s)", exc, getattr(exc, "stderr", ""), exc_info=not no_space)
         space = " (No space left)" if no_space else ""
         raise RuntimeError(f"FFmpeg failed with return code {exc.returncode}{space}") from exc
-
-
-def stop_on_read_error(line: str):
-    """End the conversion when ffmpeg can't read on: it would take that for the end of the film and exit with 0."""
-    reason = line.partition("Error during demuxing: ")[2].strip()
-    if reason and reason in [os.strerror(getattr(errno, name)) for name in _FOLDER_ERRORS.split()]:
-        raise SourceReadError(f"The film couldn't be read to its end ({reason})")
 
 
 def _update_ffmpeg_progress_state(line, duration, format_duration, state: dict, yield_cb=None):
@@ -562,17 +548,20 @@ def validate_audio(file_path):
     return True
 
 
-def cleanup_old_files(directory, days=7):
-    """Deletes files older than specified days in a directory."""
-    if not os.path.exists(directory):
+def cleanup_old_logs(directory, days=7):
+    """Delete the rotated logs in ``directory`` older than ``days`` days, and nothing else: the job history is in the same folder."""
+    if not os.path.isdir(directory):
+        return
+    try:
+        names = os.listdir(directory)
+    except OSError as e:
+        logger.warning("[System] Can't list the log folder, so old logs stay: %s", e)
         return
 
-    now = time.time()
-    cutoff = now - (days * 86400)
-
-    for root, _, files in os.walk(directory):
-        for name in files:
-            _prune_file_if_old(root, name, cutoff)
+    cutoff = time.time() - (days * 86400)
+    for name in names:
+        if name.startswith("whisper_pro.log."):
+            _prune_file_if_old(directory, name, cutoff)
 
 
 def _prune_file_if_old(root: str, name: str, cutoff: float):
@@ -588,7 +577,7 @@ def _prune_file_if_old(root: str, name: str, cutoff: float):
 def purge_temporary_assets(longest_job_sec: float = 0.0):
     """Remove the app's leftover files from both temp folders, never one a running job may hold.
 
-    ``longest_job_sec`` is how long the oldest job has been in: a file 6 h older than that is no job's.
+    ``longest_job_sec`` is how long the oldest job or upload has been in: a file 6 h older than that is no job's.
     """
     folders = temp_sweep.with_stems(config.TEMP_DIR, config.PERSISTENT_TEMP_DIR)
     temp_sweep.sweep(folders, max_age_sec=temp_sweep.MAX_AGE_SEC + longest_job_sec)

@@ -24,8 +24,8 @@ window one mel frame long), and on an Arc A380 (2026-12-16) it did so 13 minutes
 54-minute episode, every time, which returned HTTP 500 for the whole request. The isolated
 engine already retries a crash before the first segment without word timestamps; a crash
 after segments were returned is resumed here, from the last kept segment's end, with word
-timestamps off for phrases_span() and back on after it, so one bad window costs a
-film its word timings only around that window.
+timestamps off for phrases_span() and back on at the first pause after it, so one bad window
+costs a film its word timings only around that window.
 
 Clips are only for engines that decode them (engine_registry.CLIP_TIMESTAMP_ENGINES). A
 whole-file decode on any other engine resumes on a slice of the file from the same point,
@@ -52,6 +52,12 @@ logger = logging.getLogger(__name__)
 #: How far past its target an INTEL-WHISPER chunk can end: find_split_points looks for a silent gap up to
 #: 60 s either side of the target (intel_engine._resolve_next_split_point).
 CHUNK_SPLIT_SLACK_SEC = 60.0
+
+#: How far past phrases_span() the end of the words-off pass may move to reach a pause.
+PAUSE_SEARCH_SEC = 60.0
+
+#: How long before that end the speech scan begins, so it already hears a line that runs across it.
+PAUSE_SEARCH_LEAD_SEC = 2.0
 
 
 def phrases_span() -> float:
@@ -171,7 +177,7 @@ def _after_pass(segments, crash, paused: bool, carry: tuple, *, consume: dict, c
     """
     later, phrases_until = carry
     if crash is not None:
-        until = _after_crash(crash, context["results"], segments)
+        until = _after_crash(crash, segments, context)
         left = _left(context["spans"], context["results"], context["info"], context["path"], call=context["call"], tail=context["tail"])
         return left, until
     if paused:
@@ -224,11 +230,12 @@ def _crashed(exc: Exception) -> bool:
     return not isinstance(exc, (worker_channel.WorkerReportedError, worker_channel.WorkerTimeoutError))
 
 
-def _after_crash(exc: Exception, results: list, segments) -> float:
+def _after_crash(exc: Exception, segments, context: dict) -> float:
     """Log the crash and say until when word timestamps stay off."""
     _close(segments)
+    results = context["results"]
     resume_at = _last_end(results)
-    until = resume_at + phrases_span()
+    until = _at_a_pause(resume_at + phrases_span(), context)
     logger.warning(
         "[ASR] The worker died during a word-timestamp decode after %d segment(s) (%s); resuming from %.2fs "
         "with word timestamps off until %.2fs.",
@@ -238,6 +245,29 @@ def _after_crash(exc: Exception, results: list, segments) -> float:
         until,
     )
     return until
+
+
+def _at_a_pause(until: float, context: dict) -> float:
+    """``until``, or the end of the speech that runs across it: a cut inside a line gave its two halves as two lines.
+
+    Later and never earlier, so the crashed chunk stays covered. Unchanged when that speech goes on past
+    PAUSE_SEARCH_SEC, or when the scan fails.
+    """
+    duration = _duration(context["info"])
+    stop = min(until + PAUSE_SEARCH_SEC, duration or math.inf)
+    if stop <= until:
+        return until
+    end = _speech_end(until, stop, context)
+    if end < stop - resume_tail.END_TOLERANCE_SEC:
+        return end
+    return stop if stop == duration else until
+
+
+def _speech_end(at: float, stop: float, context: dict) -> float:
+    """Where the speech at ``at`` ends, heard up to ``stop``: the VAD's, or the call's extra speech. ``at`` itself in a pause."""
+    extra = _padded(context["call"].get(extra_speech.KEY) or [], stop)
+    speech = extra_speech.joined(_speech_after(context["path"], at - PAUSE_SEARCH_LEAD_SEC, stop), extra)
+    return next((region["end"] for region in speech if region["start"] <= at < region["end"]), at)
 
 
 def _next_pass(remaining: list | None, phrases_until: float | None) -> tuple:

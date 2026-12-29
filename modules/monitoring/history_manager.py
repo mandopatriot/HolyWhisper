@@ -157,9 +157,9 @@ def _read_analytics_cache_file() -> Tuple[Optional[Dict[str, Any]], Optional[str
 
 def _read_analytics_json_file(path: str) -> Optional[Dict[str, Any]]:
     try:
-        with open(path, "r", encoding="utf-8") as f:
-            loaded = json.load(f)
-    except (IOError, json.JSONDecodeError) as e:
+        with open(path, "r", encoding="utf-8", errors="replace") as f:
+            loaded = json.load(f, parse_constant=lambda _: 0.0, strict=False)  # NaN, which no browser reads, and a control byte
+    except (OSError, ValueError) as e:
         logger.warning("[Analytics] Failed to load analytics file %s: %s", path, e)
         return None
     if not isinstance(loaded, dict):
@@ -277,7 +277,7 @@ def rebuild_analytics_from_history() -> None:
 def _accumulate_task_into_daily_cache(new_cache: Dict[str, Any], task: Dict[str, Any]) -> None:
     if task.get("status") != "completed":
         return
-    duration = float(task.get("video_duration", 0.0))
+    duration = float(task.get("video_duration") or 0.0)  # null for a NaN in the file (load_json_list_file)
     date_str = _extract_task_date(task)
     category = categorize_task(task)
     day_data = _ensure_daily_bucket(new_cache, date_str)
@@ -355,7 +355,6 @@ def log_completed_task(task_data: Dict[str, Any]) -> None:
     Parameters:
         task_data: Dictionary containing task details and results.
     """
-    module = sys.modules[__name__]
     try:
         ensure_loaded()
         _ensure_completion_timestamp(task_data)
@@ -375,21 +374,26 @@ def log_completed_task(task_data: Dict[str, Any]) -> None:
         truncate_large_segments(history_entry)
 
         with HISTORY_LOCK:
-            module.HISTORY_CACHE.insert(0, history_entry)
-            module.HISTORY_CACHE = module.HISTORY_CACHE[:MAX_HISTORY_DISK]
-
-            # Invalidate stats cache so it's recalculated on next request
-            module.STATS_CACHE = None
-            module.UNSAVED_COUNT += 1
-
-            # Immediate persistence: Save to SSD after every task completion as requested
-            flush_history()
-
-        # Update analytics stats
+            _add_and_save(history_entry)
         update_analytics(task_data)
 
     except (KeyError, ValueError, TypeError) as e:
         logger.exception("[History] Failed to log task history: %s", e)
+
+
+def _add_and_save(entry: Dict[str, Any]) -> None:
+    """Puts ``entry`` first and saves at once. One that can't be written goes again, or no later job could be saved either."""
+    module = sys.modules[__name__]
+    before = module.HISTORY_CACHE
+    module.HISTORY_CACHE = [entry, *before][:MAX_HISTORY_DISK]
+    # Invalidate stats cache so it's recalculated on next request
+    module.STATS_CACHE = None
+    module.UNSAVED_COUNT += 1
+    try:
+        flush_history()
+    except (TypeError, ValueError):
+        module.HISTORY_CACHE = before
+        raise
 
 
 def _ensure_completion_timestamp(task_data: Dict[str, Any]) -> None:

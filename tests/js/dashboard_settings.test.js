@@ -27,6 +27,12 @@ function buildSettingsDom() {
 // "updates settings range labels on input" in tests/e2e/dashboard-additional-user-flows.spec.cjs
 // and by tests/e2e/dashboard-settings.spec.cjs.
 
+function moveSlider(dom, id, value) {
+  const range = dom.window.document.getElementById(id);
+  range.value = value;
+  range.dataset.userEdited = "1";
+}
+
 describe("dashboard settings", () => {
   let dom;
   let fetchMock;
@@ -93,9 +99,9 @@ describe("dashboard settings", () => {
     expect(dom.window.document.getElementById("log-retention-label").textContent).toBe("14d");
   });
 
-  it("rehydrates retention settings only when an admin-key edit is committed", async () => {
+  it("rehydrates retention settings only when a key edit is committed", async () => {
     dom.window.document.getElementById("admin-api-key-input").value = "admin_key_1";
-    await context.onAdminApiKeyChanged();
+    await context.onKeyChanged();
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
@@ -153,8 +159,8 @@ describe("dashboard settings", () => {
   });
 
   it("saveSettings sends the slider values as integers with auth headers, and alerts on success", async () => {
-    dom.window.document.getElementById("retention-range").value = "48";
-    dom.window.document.getElementById("log-retention-range").value = "14";
+    moveSlider(dom, "retention-range", "48");
+    moveSlider(dom, "log-retention-range", "14");
     dom.window.document.getElementById("admin-api-key-input").value = "admin_key_1";
 
     await context.saveSettings();
@@ -180,23 +186,77 @@ describe("dashboard settings", () => {
     expect(opts.headers["X-API-Key"]).toBe("regular_key");
   });
 
-  it("saveSettings keeps the server's value of a slider nobody moved, with only the API key typed in", async () => {
+  // A server with these two values, which other people can change too. It needs a key.
+  function serveSettings(values) {
     const saved = [];
     fetchMock.mockImplementation(async (_url, { method, headers, body }) => {
-      if (method === "POST") saved.push(JSON.parse(body));
-      return headers["X-API-Key"] ? { ok: true, json: async () => ({ TELEMETRY_RETENTION_HOURS: 72, LOG_RETENTION_DAYS: 30 }) } : { ok: false, status: 401 };
+      if (!headers["X-API-Key"]) return { ok: false, status: 401 };
+      if (method === "POST") {
+        saved.push(JSON.parse(body));
+        values.TELEMETRY_RETENTION_HOURS = saved.at(-1).telemetry_retention_hours ?? values.TELEMETRY_RETENTION_HOURS;
+        values.LOG_RETENTION_DAYS = saved.at(-1).log_retention_days ?? values.LOG_RETENTION_DAYS;
+      }
+      return { ok: true, json: async () => ({ ...values }) };
     });
+    return saved;
+  }
+
+  it("saveSettings sends only the slider somebody moved, with only the API key typed in", async () => {
+    const saved = serveSettings({ TELEMETRY_RETENTION_HOURS: 72, LOG_RETENTION_DAYS: 30 });
     await context.loadRetentionSettings(); // the tab opens before a key is typed in
     dom.window.document.getElementById("api-key-input").value = "made-up";
-    const moved = dom.window.document.getElementById("log-retention-range");
-    moved.value = "14";
-    moved.dataset.userEdited = "1";
+    moveSlider(dom, "log-retention-range", "14");
     await context.saveSettings();
-    expect(saved).toEqual([{ telemetry_retention_hours: 72, log_retention_days: 14 }]);
+    expect(saved).toEqual([{ log_retention_days: 14 }]);
+    expect(dom.window.document.getElementById("retention-range").value).toBe("72");
+  });
+
+  it("saveSettings doesn't send a saved value again after it changed on the server", async () => {
+    const values = { TELEMETRY_RETENTION_HOURS: 24, LOG_RETENTION_DAYS: 7 };
+    const saved = serveSettings(values);
+    dom.window.document.getElementById("api-key-input").value = "made-up";
+    moveSlider(dom, "retention-range", "48");
+    await context.saveSettings();
+    values.TELEMETRY_RETENTION_HOURS = 200; // from another browser
+    moveSlider(dom, "log-retention-range", "14");
+    await context.saveSettings();
+    expect(saved).toEqual([{ telemetry_retention_hours: 48 }, { log_retention_days: 14 }]);
+    expect(values.TELEMETRY_RETENTION_HOURS).toBe(200);
+  });
+
+  it("saveSettings keeps a slider that was moved again while the save was under way", async () => {
+    const saved = serveSettings({ TELEMETRY_RETENTION_HOURS: 24, LOG_RETENTION_DAYS: 7 });
+    dom.window.document.getElementById("api-key-input").value = "made-up";
+    moveSlider(dom, "retention-range", "48");
+    const answer = fetchMock.getMockImplementation();
+    fetchMock.mockImplementation(async (url, options) => {
+      if (options.method === "POST" && saved.length === 0) moveSlider(dom, "retention-range", "96");
+      return answer(url, options);
+    });
+    await context.saveSettings();
+    await context.saveSettings();
+    expect(saved).toEqual([{ telemetry_retention_hours: 48 }, { telemetry_retention_hours: 96 }]);
+  });
+
+  it("saveSettings sends nothing when no slider was moved", async () => {
+    const saved = serveSettings({ TELEMETRY_RETENTION_HOURS: 72, LOG_RETENTION_DAYS: 30 });
+    dom.window.document.getElementById("api-key-input").value = "made-up";
+    await context.saveSettings();
+    expect(saved).toEqual([]);
+    expect(alerts).toEqual(["Configuration saved!"]);
+  });
+
+  it("saveSettings sends nothing when the current values can't be read", async () => {
+    moveSlider(dom, "retention-range", "48");
+    fetchMock.mockResolvedValueOnce({ ok: false, status: 503 });
+    await context.saveSettings();
+    expect(fetchMock.mock.calls.filter(([, options]) => options.method === "POST")).toEqual([]);
+    expect(alerts).toEqual(["Failed to save settings: Error: The current settings can't be read (503)"]);
   });
 
   it("saveSettings alerts with the status code on a non-OK response", async () => {
-    fetchMock.mockResolvedValue({ ok: false, status: 403 });
+    moveSlider(dom, "retention-range", "48");
+    fetchMock.mockResolvedValueOnce({ ok: true, json: async () => ({}) }).mockResolvedValue({ ok: false, status: 403 });
     await context.saveSettings();
     expect(alerts.some((msg) => msg.includes("Failed to save settings (403)"))).toBe(true);
   });

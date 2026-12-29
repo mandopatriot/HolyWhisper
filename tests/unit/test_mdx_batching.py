@@ -2,10 +2,12 @@
 
 import logging
 import types
+from unittest import mock
 
 import numpy as np
 import pytest
 
+from modules.core import utils
 from modules.inference.pipeline import mdx_batching, onnx_session_watch
 
 
@@ -101,6 +103,15 @@ def test_every_call_gets_a_full_batch():
     library_demix(single, _mix(1001))
     assert set(sep.calls) == {4}
     assert len(sep.calls) == -(-len(single.calls) // 4)
+
+
+def test_every_call_is_a_sign_of_life(monkeypatch):
+    """This loop has no bar of the library's. A separation without a sign is stopped at the limit for a hanging card."""
+    life = mock.Mock()
+    monkeypatch.setattr(utils.THREAD_CONTEXT, "uvr_progress_sink", life, raising=False)
+    sep = FakeMdx(overlap=0.25)
+    mdx_batching.batched_demix(sep, _mix(1001), 4, to_tensor=lambda batch: batch)
+    assert life.beat.call_count == len(sep.calls) > 1
 
 
 class RecordingMdx(FakeMdx):

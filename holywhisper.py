@@ -10,6 +10,7 @@ must not execute in that path, or the main ``torch`` stack lands in the child
 
 # Spawn bootstrap re-imports this file as __mp_main__; skip app imports there.
 if __name__ != "__mp_main__":
+    import functools
     import importlib
     import logging
     import os
@@ -112,24 +113,33 @@ if __name__ != "__mp_main__":
     def _optional_request_log_suffixes(request: Request) -> tuple[str, str, str]:
         """Build the optional ' | Body:'/' | Params:'/' | Content-Type:' log
         suffixes, each empty when the corresponding header/query data is absent."""
-        content_length = request.headers.get("content-length", "0")
+        content_length = request_utils.shown(request.headers.get("content-length", "0"))
         body_log = f" | Body: {content_length} bytes" if content_length != "0" else ""
         query_str = sanitize_query_params(request.query_params)
-        params_log = f" | Params: {query_str}" if query_str else ""
-        content_type = request.headers.get("content-type", "")
+        params_log = f" | Params: {request_utils.shown(query_str)}" if query_str else ""
+        content_type = request_utils.shown(request.headers.get("content-type", ""))
         ct_log = f" | Content-Type: {content_type}" if content_type else ""
         return body_log, params_log, ct_log
+
+    def _client(request: Request) -> str:
+        """Who asked, for the log. A proxy adds the header, but any client can send one of its own, of any length."""
+        return request_utils.shown(request.headers.get("X-Forwarded-For", request.client.host if request.client else "127.0.0.1"))
 
     def _log_request_start(request: Request) -> Callable[..., None]:
         """Log the incoming request line and return the log function used
         (debug for noisy health-check paths, info otherwise) so the completion
         log below is logged at the same level."""
-        client_ip = request.headers.get("X-Forwarded-For", request.client.host if request.client else "127.0.0.1")
         body_log, params_log, ct_log = _optional_request_log_suffixes(request)
 
         log_func = logger.debug if request.url.path in ("/status", "/health", "/") else logger.info
-        log_func(">>> %s %s [Source: %s]%s%s%s", request.method, request.url.path, client_ip, body_log, params_log, ct_log)
+        path = request_utils.shown(request.url.path)
+        log_func(">>> %s %s [Source: %s]%s%s%s", request.method, path, _client(request), body_log, params_log, ct_log)
         return log_func
+
+    @functools.lru_cache(maxsize=256)
+    def _log_refused_poll(client: str, path: str, status_code: int) -> None:
+        """Once per client: a dashboard without its key asks every 2 seconds."""
+        logger.info("Refused: %s [%d] [Source: %s]. Only the first is shown, unless DEBUG is on.", path, status_code, client)
 
     def _log_request_complete(request: Request, response: Response | None, log_func: Callable[..., None]) -> None:
         """Log the completion line using the log function chosen at request start."""
@@ -138,10 +148,12 @@ if __name__ != "__mp_main__":
         log_func(
             "<<< %s %s [%d] | Latency: %s",
             request.method,
-            request.url.path,
+            request_utils.shown(request.url.path),
             status_code,
             utils.format_duration(duration),
         )
+        if log_func == logger.debug and status_code in (401, 403):
+            _log_refused_poll(_client(request), request.url.path, status_code)
 
     def _configure_cors(fastapi_app: FastAPI) -> None:
         """Add the CORS middleware only when origins are explicitly configured."""
@@ -208,7 +220,7 @@ if __name__ != "__mp_main__":
         """Enterprise FastAPI Factory."""
         logging_setup.setup_logging()
         logging_setup.log_banner()
-        utils.cleanup_old_files(config.LOG_DIR, days=config.LOG_RETENTION_DAYS)
+        utils.cleanup_old_logs(config.LOG_DIR, days=config.LOG_RETENTION_DAYS)
         logger.debug("Using bootstrap configuration: %s", bootstrap)
 
         if config.VERIFY_RUNTIME:

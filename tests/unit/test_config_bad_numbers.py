@@ -31,6 +31,7 @@ _NUMBERS = [
     (_CONFIG, "LD_MIN_CONFIDENCE", "LD_MIN_CONFIDENCE", 0.5),
     (_CONFIG, "HALLUCINATION_SILENCE_THRESHOLD", "HALLUCINATION_SILENCE_THRESHOLD", 0.85),
     (_CONFIG, "HALLUCINATION_REPETITION_THRESHOLD", "HALLUCINATION_REPETITION_THRESHOLD", 3),
+    (_CONFIG, "SUBTITLE_PROMO_DURATION", "SUBTITLE_PROMO_DURATION", 3.0),
     (_SEGMENTS, "SEGMENT_SPLIT_MIN_SILENCE_MS", "SEGMENT_SPLIT_MIN_SILENCE_MS", 250),
     (_SEGMENTS, "SEGMENT_SPLIT_PAD_MS", "SEGMENT_SPLIT_PAD_MS", 200),
     (_SEGMENTS, "SEGMENT_FIRST_MIN_REGIONS", "SEGMENT_FIRST_MIN_REGIONS", 2),
@@ -62,3 +63,16 @@ def test_a_bad_number_uses_the_default_and_a_good_one_still_counts(module, setti
     with mock.patch.dict(os.environ, {setting: "2"}):
         value = _read(module, name)
     assert (value, type(value)) == (2, type(default))
+
+
+@pytest.mark.parametrize("kind", ["CUDA", "GPU", "NPU", "AMD", "CPU"])
+def test_a_misspelled_unit_limit_is_logged(kind, caplog):
+    """A MAX_*_UNITS that is no number, ALL or AUTO gives the default of 1 with a warning, an empty one without."""
+    with caplog.at_level(logging.WARNING, logger="modules.core.config_helpers"):
+        for value, limit in (("", 1), ("all", 999), ("2", 2)):
+            with mock.patch.dict(os.environ, {f"MAX_{kind}_UNITS": value}):
+                assert _read(_CONFIG, f"MAX_{kind}") == limit
+        assert "_UNITS=" not in caplog.text
+        with mock.patch.dict(os.environ, {f"MAX_{kind}_UNITS": "two"}):
+            assert _read(_CONFIG, f"MAX_{kind}") == 1
+    assert f"MAX_{kind}_UNITS='TWO' is not a whole number, ALL or AUTO; using the default 1." in caplog.text

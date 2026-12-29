@@ -19,8 +19,8 @@ The scheduler uses queued waiting and cooperative yielding under contention. Tun
 
 | Setting | Value | Reason |
 | --------- | ------- | -------- |
-| Quantization | INT8 on the CPU, FP16 on a GPU | Best accuracy |
-| Beam Size | 5, or 1 on an Intel GPU ([why](#intel-beam-search-intel_gpu_beam_search)) | Highest accuracy (Max 4 if NPU load fails) |
+| Quantization | INT8 on the CPU, FP16 on a GPU | What `ASR_COMPUTE_TYPE=AUTO` and `INTEL-WHISPER`'s default weights give |
+| Beam Size | 5, or 1 on an Intel GPU ([why](#intel-beam-search-intel_gpu_beam_search)) | Highest accuracy. `INTEL_GPU_BEAM_SEARCH` turns it on for an Intel GPU |
 
 ## Profiles
 
@@ -34,7 +34,7 @@ The scheduler uses queued waiting and cooperative yielding under contention. Tun
 > UVR preprocessing uses a dedicated OpenVINO configuration for stability under mixed GPU/NPU detect-language bursts:
 >
 > - OpenVINO UVR sessions are pinned to `num_streams=1`.
-> - OpenVINO UVR cache is partitioned per accelerator family (`.../uvr/gpu`, `.../uvr/npu`) to avoid first-batch cross-device cache contention.
+> - OpenVINO UVR sessions get no OpenVINO cache on disk, because loading a compiled model back from it has crashed the process on an Intel GPU.
 
 ## Long Movies (4h+)
 
@@ -63,7 +63,7 @@ As of v1.0.4, you can control exactly how many hardware units the service utiliz
 
 - **`MAX_CUDA_UNITS`**: Caps NVIDIA GPUs utilized.
 - **`MAX_GPU_UNITS` / `MAX_NPU_UNITS`**: Caps Intel Silicon units.
-- **`MAX_CPU_UNITS`**: Caps concurrent multi-threaded CPU tasks (VAD, FFmpeg). Set to `AUTO` to let the system decide based on your core count.
+- **`MAX_CPU_UNITS`**: Caps concurrent multi-threaded CPU tasks (VAD, FFmpeg). Set to `AUTO` to run as many at once as fit in `CPU_CORE_LIMIT` (default 4).
 
 ## 🧠 Model Lifecycle Management
 
@@ -156,16 +156,20 @@ Lines in silence stay at 6 and orphan text falls from 20 to 13. Deletions fall b
 
 ### Initial Prompt
 
-`INITIAL_PROMPT` gives the decoder context, such as names it would otherwise misspell. It is empty by default:
+`INITIAL_PROMPT` gives the decoder context for the beginning of the audio. It is empty by default:
 
 ```yaml
 environment:
-  - INITIAL_PROMPT=Aoife, Siobhan, Niamh, Taoiseach.
+  - INITIAL_PROMPT=Notes from the cardiology ward. Tachycardia, stent, troponin.
 
 ```
 
-It applies to every request that brings no prompt of its own, on every film, so keep it to what fits all of them and write it in the
-language of your films. A request's own `initial_prompt` replaces it. Speech in a language other than the file's is decoded without it.
+**It only guides 30 seconds at a time:** with `FASTER-WHISPER` the first 30 seconds of a file, with `INTEL-WHISPER` the first 30 seconds of
+each part the audio is decoded in (`INTEL_ASR_CHUNK_DURATION`, five minutes by default). So it helps with short recordings on one subject.
+It doesn't get a film's names right, because most of the film is decoded without it.
+
+It applies to every request that brings no prompt of its own, so keep it to what fits all of them and write it in the
+language of your files. A request's own `initial_prompt` replaces it. Speech in a language other than the file's is decoded without it.
 
 ### VAD Filter
 
@@ -611,7 +615,7 @@ Only where the engine's speech VAD masks the audio (`vad_filter` on, the default
 
 #### Short sung runs (`SUNG_LINES_MARK_SHORT_RUN_SEC`, `SUNG_LINES_MARK_SHORT_RATIO`)
 
-The tagger hears a shout over music as singing often enough that spoken lines got music notes (a two-word shout in film D, 9:57). Shouts come alone or in short bursts, and scene songs come in long runs. So in a run of marked lines with under `SUNG_LINES_MARK_SHORT_RUN_SEC` (10) seconds of sung time, a line keeps its notes only when its Singing/Speech ratio (log10) is at least `SUNG_LINES_MARK_SHORT_RATIO` (0): it hears at least as much Singing as Speech. Otherwise it's an ordinary line: no notes in subtitles, and no `sung` (or `scene`) flag in JSON. Only the marking changes; what is dropped as background is unchanged. `SUNG_LINES_MARK_SHORT_RUN_SEC=0` turns it off.
+The tagger hears a shout over music as singing often enough that spoken lines got music notes (a two-word shout in film D, 9:57). Shouts come alone or in short bursts, and scene songs come in long runs. So in a run of marked lines with under `SUNG_LINES_MARK_SHORT_RUN_SEC` (default 10, 0–600) seconds of sung time, a line keeps its notes only when its Singing/Speech ratio (log10) is at least `SUNG_LINES_MARK_SHORT_RATIO` (default 0, −3 to 3): it hears at least as much Singing as Speech. Otherwise it's an ordinary line: no notes in subtitles, and no `sung` (or `scene`) flag in JSON. Only the marking changes; what is dropped as background is unchanged. `SUNG_LINES_MARK_SHORT_RUN_SEC=0` turns it off.
 
 **Measured offline** (the rule replayed over each title's human subtitle, dev01's tags):
 
@@ -629,7 +633,7 @@ The tagger hears a shout over music as singing often enough that spoken lines go
 
 ### Selective isolation (`SELECTIVE_ISOLATION_MUSIC`)
 
-Vocal isolation (UVR) is the slowest stage on the A380: about 0.08 times the audio's length, or two thirds of a job's time (2.1.0, ten titles). It earns that where music sits under the dialogue, and does little in quiet scenes. With `SELECTIVE_ISOLATION_MUSIC` set (or a request's `selective_isolation`), a request that isolates vocals is tagged first, with the same sound tagger the sung lines use, now also reading AudioSet's Music class. Seconds where Music reaches the threshold are padded 2 s each side and joined across gaps of 5 s or less. Those stretches alone are cut from the isolation input, joined end to end, and isolated in one UVR call, so there's no start-up cost per stretch. The vocal stem is laid back into the 16 kHz mix at its stretches with 50 ms crossfades, and that file is decoded. No music skips UVR. Music over 90% of the file isolates it whole. Any failure falls back to full isolation. The sung-lines pass reuses the tags. Each phase is timed in the log (`[SelectiveIso]`: tagging, cut, UVR, splice), and the same numbers go into the task's `selective_isolation` record in `/history`: threshold, stretches, isolated and total seconds, share, outcome (`stretches`, `no music`, `whole file`, or a fallback naming what failed) and the seconds of each phase that ran, including those before a failure.
+Vocal isolation (UVR) is the slowest stage on the A380: about 0.08 times the audio's length, or two thirds of a job's time (2.1.0, ten titles). It earns that where music sits under the dialogue, and does little in quiet scenes. With `SELECTIVE_ISOLATION_MUSIC` set (or a request's `selective_isolation`), a request that isolates vocals is tagged first, with the same sound tagger the sung lines use, now also reading AudioSet's Music class. Seconds where Music reaches the threshold are padded 2 s each side and joined across gaps of 5 s or less. Those stretches alone are cut from the isolation input, joined end to end, and isolated in one UVR call, so there's no start-up cost per stretch. The vocal stem is laid back into the 16 kHz mix at its stretches with 50 ms crossfades, and that file is decoded. No music skips UVR. Music over 90% of the file isolates it whole. Any failure falls back to full isolation, except a full disk: the whole file needs more room than the stretches, so the mix is decoded. The sung-lines pass reuses the tags. Each phase is timed in the log (`[SelectiveIso]`: tagging, cut, UVR, splice), and the same numbers go into the task's `selective_isolation` record in `/history`: threshold, stretches, isolated and total seconds, share, outcome (`stretches`, `no music`, `whole file`, `skipped: the disk is full`, or a fallback naming what failed) and the seconds of each phase that ran, including those before a failure.
 
 Measured on the Arc A380 on 2026-12-17 (commit 5f0e9ef, large-v3-turbo, nine titles, 5.9 hours):
 
@@ -802,9 +806,9 @@ The model hears exactly the same audio either way: VAD runs once unpadded and th
 
 ## Intel window padding (`INTEL_WINDOW_PAD_SEC`)
 
-OpenVINO GenAI crashed (SIGSEGV) in the word-timestamp pass when a chunk ended a few samples past a 30 s window boundary (openvinotoolkit/openvino.genai#5262), so every INTEL chunk that doesn't end on a 30 s multiple gets `INTEL_WINDOW_PAD_SEC` (1 s) of zeros, never past the next multiple, and whatever starts in the padding is dropped again. `30` pads to the next multiple, the earlier behaviour; `0` turns padding off.
+OpenVINO GenAI crashed (SIGSEGV) in the word-timestamp pass when a chunk ended a few samples past a 30 s window boundary (openvinotoolkit/openvino.genai#5262), so every INTEL chunk that doesn't end on a 30 s multiple gets `INTEL_WINDOW_PAD_SEC` (default 1 s, 0–30) of zeros, never past the next multiple, and whatever starts in the padding is dropped again. `30` pads to the next multiple, the earlier behaviour; `0` turns padding off.
 
-The pad doesn't cover every case. GenAI starts each window after the first where the previous one's last timestamp ended, so a window one mel frame long can still come up inside a chunk. On the Arc A380 with large-v3-turbo (2026-12-16), show D crashed in chunk 3 of 8, 13 minutes in, on both tries, and the request returned HTTP 500. The isolated engine retries a crash before the first segment without word timestamps. A crash after segments were returned is now resumed too (`resumable_decode`): the segments in hand are kept, and the rest is decoded from the last kept end with word timestamps off for the next 360 s by default (`INTEL_ASR_CHUNK_DURATION` plus the 60 s a split point can move to find a silent gap: the longest a chunk can be, so the crashed chunk is covered even when its segments all arrived at once), then on again. The cues in that stretch get phrase timings; the rest of the file keeps its words. A resume costs one worker reload (the model loads again; not timed on its own yet) on top of the remaining decode. A timeout, an error the worker reported, or a crash with words already off still fails the request. openvino.genai#5262 proposes the upstream remedy, an empty-path guard in `match_words_to_alignment_path`; no fix has shipped yet.
+The pad doesn't cover every case. GenAI starts each window after the first where the previous one's last timestamp ended, so a window one mel frame long can still come up inside a chunk. On the Arc A380 with large-v3-turbo (2026-12-16), show D crashed in chunk 3 of 8, 13 minutes in, on both tries, and the request returned HTTP 500. The isolated engine retries a crash before the first segment without word timestamps. A crash after segments were returned is now resumed too (`resumable_decode`): the segments in hand are kept, and the rest is decoded from the last kept end with word timestamps off for the next 360 s by default (`INTEL_ASR_CHUNK_DURATION` plus the 60 s a split point can move to find a silent gap: the longest a chunk can be, so the crashed chunk is covered even when its segments all arrived at once) and from there to the next pause in the speech, looked for up to 60 s further, then on again. The cues in that stretch get phrase timings; the rest of the file keeps its words. A resume costs one worker reload (the model loads again; not timed on its own yet) on top of the remaining decode. A timeout, an error the worker reported, or a crash with words already off still fails the request. openvino.genai#5262 proposes the upstream remedy, an empty-path guard in `match_words_to_alignment_path`; no fix has shipped yet.
 
 **Padding to the next boundary costs a window.** GenAI starts each window where the last segment ended, not on 30 s steps. So with the padding running to the next boundary, the window that reaches the real end usually leaves most of the padding for one more window, where Whisper writes "Thank you." over the zeros.
 

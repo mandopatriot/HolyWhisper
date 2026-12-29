@@ -26,8 +26,8 @@ def _audio(seconds, silent=()):
     return audio
 
 
-TALK = [_chunk(0.0, 3.0, "Here. You hungry?"), _chunk(35.0, 38.0, "I mean, how do we get out of here?")]
-FOUND = [_chunk(0.0, 3.0, "So, how are you doing? You okay?"), _chunk(3.5, 6.0, "What is this? It's a bunker.")]
+TALK = [_chunk(0.0, 3.0, "Well. You ready?"), _chunk(35.0, 38.0, "I mean, who has the key to this door?")]
+FOUND = [_chunk(0.0, 3.0, "So, where is the lamp? You there?"), _chunk(3.5, 6.0, "What is this? It's a saxophone.")]
 
 
 @pytest.fixture(autouse=True)
@@ -63,8 +63,8 @@ def test_a_gap_over_masked_audio_is_no_hole():
 
 
 def test_a_long_segment_with_one_short_line_joins_the_gaps_around_it():
-    """The made-up line over the lost dialogue (Cloverfield 0:20:16) and the gap after it are one stretch."""
-    chunks = [TALK[0], _chunk(4.0, 34.0, "I love the girls on my head."), TALK[1]]
+    """The made-up line over the lost dialogue (film B) and the gap after it are one stretch."""
+    chunks = [TALK[0], _chunk(4.0, 34.0, "I left the hats on my chair."), TALK[1]]
     assert hole.holes(chunks, _audio(40)) == [(1, 2, 3.0, 35.0)]
 
 
@@ -84,7 +84,7 @@ def test_an_open_last_segment_runs_to_the_chunk_end():
     [
         (FOUND, [], True),
         ([_chunk(0.0, 2.0, "Thank you.")], [], False),
-        (FOUND, [_chunk(0.0, 2.0, "I love the girls on my head.")], False),
+        (FOUND, [_chunk(0.0, 2.0, "I left the hats on my chair.")], False),
         (FOUND * 3, [], False),
         ([_chunk(0.0, 4.0, "Yes. What's that? I don't know, sir!")], [], False),
     ],

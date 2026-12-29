@@ -16,7 +16,7 @@ import types
 
 import numpy as np
 
-from modules.core import config_uvr
+from modules.core import config_uvr, utils
 from modules.inference.pipeline import onnx_session_watch
 
 logger = logging.getLogger(__name__)
@@ -30,11 +30,25 @@ def finish_load(model_instance, seen_before: int, batch_size: int | None = None)
 
 
 def _bars_only_on_a_terminal(model_instance) -> None:
-    """Drop audio-separator's progress bars where nobody watches them live: docker logs keep every step as text."""
+    """Drop audio-separator's progress bars where nobody watches them live: docker logs keep every step as text.
+
+    MDX, MDXC and VR models all go through such a bar, so each step also tells the worker that the separation gets on. They
+    only loop over it, so a plain iterator will do. Demucs would call it another way, but our images can't load a Demucs
+    model (diffq is left out).
+    """
     module = sys.modules.get(type(model_instance).__module__)
     tqdm = getattr(module, "tqdm", None)
     if isinstance(tqdm, type):  # not yet wrapped
-        setattr(module, "tqdm", functools.partial(tqdm, disable=None))  # None: only when stderr isn't a terminal
+        quiet = functools.partial(tqdm, disable=None)  # None: only when stderr isn't a terminal
+        setattr(module, "tqdm", lambda *args, **options: map(_got_on, quiet(*args, **options)))
+
+
+def _got_on(step=None):
+    """Tell the isolated worker, if this is its separation thread, that a step begins. A card that hangs begins no other."""
+    sink = getattr(utils.THREAD_CONTEXT, "uvr_progress_sink", None)
+    if sink:
+        sink.beat()
+    return step
 
 
 def _is_mdx(model_instance) -> bool:
@@ -137,6 +151,7 @@ def batched_demix(model_instance, mix: np.ndarray, batch_size: int, to_tensor=No
     starts = list(range(0, mixture.shape[-1], int((1 - overlap) * chunk)))
     with context:
         for first in range(0, len(starts), batch_size):
+            _got_on()
             group = starts[first:][:batch_size]
             outputs = model_instance.run_model(to_tensor(_window_batch(mixture, group, chunk, batch_size)))
             _accumulate(result, divider, outputs, group, chunk=chunk, overlap=overlap)

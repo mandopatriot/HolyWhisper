@@ -55,6 +55,7 @@ describe("runtime.js", () => {
       <div id="last-update"></div>
       <div id="task-list"></div>
       <div id="key-notice" style="display:none"><strong id="key-notice-name"></strong></div>
+      <div id="refusal-notice" style="display:none"></div>
     </body></html>`);
 
     // Answers by URL: /status carries no history or task details, which come from /history and
@@ -461,6 +462,30 @@ describe("runtime.js", () => {
       expect(dom.window.document.getElementById("key-notice").style.display).toBe("none");
     });
 
+    it("shows nothing for a 403 that isn't the server's own, such as a proxy's page", async () => {
+      const refused = { ok: false, status: 403, json: async () => JSON.parse("<html>") };
+      refused.clone = () => refused;
+      fetchMock.mockImplementation(async (url) => (url === "/history" ? refused : { ok: true, json: async () => buildStatusData() }));
+      await context.updateStats();
+      expect(dom.window.document.getElementById("refusal-notice").style.display).toBe("none");
+      expect(dom.window.document.getElementById("app-version").innerText).toBe("Version 1.3.0");
+    });
+
+    it("shows what the server says to a page it refuses, until it answers again", async () => {
+      const notice = async (status, error) => {
+        const history = { ok: status === 200, status, json: async () => ({ error }) };
+        history.clone = () => history;
+        fetchMock.mockImplementation(async (url) => (url === "/history" ? history : { ok: true, json: async () => buildStatusData() }));
+        await context.updateStats();
+        const shown = dom.window.document.getElementById("refusal-notice");
+        return [shown.style.display, shown.textContent];
+      };
+      expect(await notice(403, "Set TRUSTED_HOSTS=<b>name</b>.")).toEqual(["block", "Set TRUSTED_HOSTS=<b>name</b>."]);
+      expect(await notice(401, "Unauthorized")).toEqual(["none", ""]);
+      expect(await notice(403, "again")).toEqual(["block", "again"]);
+      expect(await notice(200)).toEqual(["none", ""]);
+    });
+
     it("still renders /status when /history fails at the network level", async () => {
       fetchMock.mockImplementation(async (url) => {
         if (url === "/history") throw new Error("network down");
@@ -501,12 +526,12 @@ describe("runtime.js", () => {
         if (String(url).startsWith("/system/tasks/")) throw new Error("network down");
         return { ok: true, json: async () => status };
       });
-      evalInContext(context, `expandedElements.add("task-0_logs")`);
+      evalInContext(context, `expandedElements.add("task-0_live")`);
       await context.updateStats();
       expect(context._renderActiveTaskList).toHaveBeenCalled();
     });
 
-    it("fetches live text and logs only for a task whose section is open", async () => {
+    it("fetches the live text only for a task whose section is open", async () => {
       const status = buildStatusData();
       status.tasks = [{ task_id: "open-1" }, { task_id: "closed-2" }];
       fetchMock.mockImplementation(async (url) => {
@@ -520,7 +545,7 @@ describe("runtime.js", () => {
       expect(urls).toContain("/system/tasks/open-1");
       expect(urls).not.toContain("/system/tasks/closed-2");
       const rendered = context._renderActiveTaskList.mock.calls[0][0].tasks;
-      expect(rendered[0]).toMatchObject({ task_id: "open-1", live_text: "words", logs: ["l1"] });
+      expect(rendered[0]).toEqual({ task_id: "open-1", live_text: "words" });
       expect(rendered[1].live_text).toBeUndefined();
     });
 
@@ -547,7 +572,7 @@ describe("runtime.js", () => {
       await context.updateStats();
       await context.updateStats();
       const second = context._renderActiveTaskList.mock.calls[1][0].tasks[0];
-      expect(second).toMatchObject({ live_text: "words", logs: ["l1"] });
+      expect(second).toMatchObject({ live_text: "words" });
     });
 
     it("renders /status when /history stalls, once the admin fetch times out", async () => {

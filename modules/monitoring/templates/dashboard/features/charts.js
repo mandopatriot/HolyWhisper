@@ -228,9 +228,11 @@ function _resolveHardwareDatasetStyle(unit, index) {
 
 function _hardwareLegendLabel(unit) {
     const unitType = (unit.type || 'UNKNOWN').toUpperCase();
-    const unitId = unit.id || 'unknown';
+    const unitId = String(unit.id || 'unknown');
     const unitName = unit.name ? ` - ${unit.name}` : '';
-    return `${unitType} ${unitId}${unitName}`;
+    // Most ids start with the type already: GPU, GPU.1, cuda:0.
+    const unitLabel = unitId.toUpperCase().startsWith(unitType) ? unitId : `${unitType} ${unitId}`;
+    return `${unitLabel}${unitName}`;
 }
 
 function _hardwareStatName(unit) {
@@ -667,7 +669,8 @@ function _buildLineChartOptions(spec) {
         tooltip: {
             theme: themeMode,
             x: { show: true, format: 'HH:mm:ss' },
-            y: { formatter: (val) => percent ? val.toFixed(1) + '%' : val.toFixed(2) + ' GB' }
+            // Not by `percent`, which is the fixed 0 to 100 axis: the CPU chart has none, and shows percent too.
+            y: { formatter: (val) => id === 'memChart' ? val.toFixed(2) + ' GB' : val.toFixed(1) + '%' }
         }
     };
 }

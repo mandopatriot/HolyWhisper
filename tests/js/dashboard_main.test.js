@@ -236,12 +236,14 @@ describe("main.js", () => {
 
     // saveSettings with API key kept in the live session inputs
     dom.window.document.getElementById("api-key-input").value = "test_key_123";
-    const read = { ok: false, status: 503 }; // the settings are read before they are saved
+    dom.window.document.getElementById("retention-range").dataset.userEdited = "1";
+    const read = { ok: true, json: async () => ({}) }; // the settings are read before they are saved
     fetchMock.mockResolvedValueOnce(read).mockResolvedValueOnce({ ok: true });
     await context.saveSettings();
     expect(alerts.some((msg) => msg.includes("Configuration saved!"))).toBe(true);
     expect(fetchMock.mock.calls[fetchMock.mock.calls.length - 1][1].headers["X-API-Key"]).toBe("test_key_123");
 
+    dom.window.document.getElementById("retention-range").dataset.userEdited = "1";
     fetchMock.mockResolvedValueOnce(read).mockResolvedValueOnce({ ok: false, status: 401 });
     await context.saveSettings();
     expect(alerts.some((msg) => msg.includes("Failed to save settings (401)"))).toBe(true);
@@ -664,7 +666,7 @@ describe("main.js", () => {
           active_elapsed_sec: 30,
           queue_elapsed_sec: 2,
           request_json: {
-            local_path: "/tv/Doc - In Your Hands/Season 3/Doc (IT) - S03E01 - Awakenings WEBDL-1080p.mkv",
+            local_path: "/tv/The Show - Long Name/Season 3/The Show (IT) - S03E01 - Some Title WEBDL-1080p.mkv",
             audio_file: "",
           },
           result: { detected_language: "it", confidence: 0.99 },
@@ -675,13 +677,13 @@ describe("main.js", () => {
 
     context.renderHistory();
     const html = dom.window.document.getElementById("history-list").innerHTML;
-    expect(html).toContain("Doc (IT) - S03E01 - Awakenings WEBDL-1080p.mkv");
+    expect(html).toContain("The Show (IT) - S03E01 - Some Title WEBDL-1080p.mkv");
     expect(html).not.toContain("Unknown Media");
     expect(html).toContain("19:00:01 LD completed");
   });
 
   it("renders history filename from request_json path key when Bazarr sends path as JSON key", () => {
-    const path = "/tv/Doc - In Your Hands/Season 3/Doc (IT) - S03E01 - Awakenings WEBDL-1080p.mkv";
+    const path = "/tv/The Show - Long Name/Season 3/The Show (IT) - S03E01 - Some Title WEBDL-1080p.mkv";
     evalInContext(
       context,
       `fullTaskHistory = ${JSON.stringify([
@@ -703,8 +705,22 @@ describe("main.js", () => {
 
     context.renderHistory();
     const html = dom.window.document.getElementById("history-list").innerHTML;
-    expect(html).toContain("Doc (IT) - S03E01 - Awakenings WEBDL-1080p.mkv");
+    expect(html).toContain("The Show (IT) - S03E01 - Some Title WEBDL-1080p.mkv");
     expect(html).not.toContain("Unknown Media");
+  });
+
+  it("shows no speed for a cancelled or failed job, whose film was never worked through", () => {
+    const job = { type: "Transcription", completed_at: "now", video_duration: 1987, active_elapsed_sec: 7, result: {}, logs: [] };
+    const cardOf = (status) => {
+      evalInContext(context, `fullTaskHistory = ${JSON.stringify([{ ...job, task_id: status, filename: "film.mkv", status }])}`);
+      context.renderHistory();
+      return dom.window.document.getElementById("history-list").textContent;
+    };
+    expect(cardOf("completed")).toContain("Speed: 283.9x");
+    for (const status of ["cancelled", "failed"]) {
+      expect(cardOf(status)).toContain("Took:");
+      expect(cardOf(status)).not.toContain("Speed");
+    }
   });
 
   it("renders failed history error payload and execution logs", () => {
@@ -734,7 +750,7 @@ describe("main.js", () => {
   });
 
   it("renders audit request payload with local_path for Bazarr path-as-key entries", () => {
-    const path = "/tv/Doc - In Your Hands/Season 3/Doc (IT) - S03E01 - Awakenings WEBDL-1080p.mkv";
+    const path = "/tv/The Show - Long Name/Season 3/The Show (IT) - S03E01 - Some Title WEBDL-1080p.mkv";
     const audit = context.renderAuditDetails({
       task_id: "audit-bazarr-key",
       caller_info: { ip: "127.0.0.1", user_agent: "Bazarr" },
@@ -743,8 +759,8 @@ describe("main.js", () => {
     });
 
     expect(audit).toContain("local_path");
-    expect(audit).toContain("Doc (IT) - S03E01 - Awakenings WEBDL-1080p.mkv");
-    expect(audit).not.toContain("Awakenings WEBDL-1080p.mkv&quot;: &quot;&quot;");
+    expect(audit).toContain("The Show (IT) - S03E01 - Some Title WEBDL-1080p.mkv");
+    expect(audit).not.toContain("Some Title WEBDL-1080p.mkv&quot;: &quot;&quot;");
     expect(audit).toContain("No audio source provided");
   });
 
@@ -888,20 +904,23 @@ describe("main.js", () => {
     const card = dom.window.document.createElement("div");
     card.className = "task-card";
     card.dataset.taskId = "a1";
-    const logBuffer = dom.window.document.createElement("div");
-    logBuffer.className = "log-buffer";
-    Object.defineProperty(logBuffer, "scrollHeight", { value: 99, configurable: true });
-    card.appendChild(logBuffer);
+    const liveText = dom.window.document.createElement("div");
+    liveText.className = "live-text-box";
+    Object.defineProperty(liveText, "scrollHeight", { value: 99, configurable: true });
+    card.appendChild(liveText);
     dom.window.document.getElementById("task-list").appendChild(card);
 
-    context.handleToggle("a1_logs", true);
-    expect(evalInContext(context, "expandedElements.has('a1_logs')")).toBe(true);
-    context.handleToggle("a1_logs", false);
-    expect(evalInContext(context, "expandedElements.has('a1_logs')")).toBe(false);
+    const refresh = vi.spyOn(context, "updateStats").mockResolvedValue();
+    context.handleToggle("a1_live", true);
+    context.handleToggle("a1_live", true); // drawn again by the refresh, still open
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(evalInContext(context, "expandedElements.has('a1_live')")).toBe(true);
+    context.handleToggle("a1_live", false);
+    expect(evalInContext(context, "expandedElements.has('a1_live')")).toBe(false);
 
     const details = dom.window.document.createElement("details");
     details.className = "js-toggle";
-    details.dataset.toggleId = "a1_logs";
+    details.dataset.toggleId = "a1_live";
     card.appendChild(details);
     context.bindToggleHandlers(dom.window.document.getElementById("task-list"));
     details.open = true;
@@ -911,7 +930,7 @@ describe("main.js", () => {
     try {
       details.dispatchEvent(new dom.window.Event("toggle"));
       await vi.runAllTimersAsync();
-      expect(logBuffer.scrollTop).toBe(99);
+      expect(liveText.scrollTop).toBe(99);
     } finally {
       vi.useRealTimers();
       context.setTimeout = setTimeout;
@@ -1151,9 +1170,9 @@ describe("main.js", () => {
     const card = dom.window.document.querySelector('[data-task-id="t-adv"]');
     expect(card).toBeTruthy();
 
-    context.handleToggle("t-adv_logs", true);
+    context.handleToggle("t-adv_live", true);
     vi.advanceTimersByTime(60);
-    context.handleToggle("t-adv_logs", false);
+    context.handleToggle("t-adv_live", false);
 
     fetchMock.mockResolvedValueOnce({
       ok: true,
@@ -1379,8 +1398,7 @@ describe("main.js", () => {
     await context.updateStats();
     const card = dom.window.document.querySelector('[data-task-id="no-speed-eta"]');
     expect(card).toBeTruthy();
-    const logBuffer = card.querySelector(".log-buffer");
-    expect(logBuffer.textContent).toContain("log1");
+    expect(card.querySelector(".log-buffer")).toBeNull(); // the job's log is only in the history
 
     vi.useRealTimers();
   });
@@ -2288,5 +2306,22 @@ describe("main.js", () => {
     );
     expect(estimate.calculatedSpeed).toBeCloseTo(1.0, 5);
     expect(estimate.remainingSeconds).toBeCloseTo(110, 5);
+  });
+
+  it("names the missing key in the live section instead of looking like a job without text", () => {
+    const live = (text) => {
+      const view = dom.window.document.createElement("div");
+      view.innerHTML = context._activeTaskLiveSection(true, "task-0", "id", text);
+      return view.querySelector(".live-text-box");
+    };
+    context.noteKeyAnswer("Admin API Key", { status: 401 });
+    expect(live().textContent).toContain("Type it in Settings, under Admin API Key");
+    expect(live().querySelector("button").textContent).toBe("Open Settings");
+    expect(live().textContent).not.toContain("Waiting for first");
+    // What was fetched before the key was refused stays.
+    expect(live("<b>words").textContent).toBe("<b>words");
+
+    context.noteKeyAnswer("Admin API Key", { status: 200 });
+    expect(live().textContent).toBe("Waiting for first transcription segment...");
   });
 });
