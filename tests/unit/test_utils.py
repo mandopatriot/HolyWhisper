@@ -130,6 +130,8 @@ def test_get_pretty_model_name():
         ("large-v3-turbo", "Whisper Large v3 Turbo"),
         ("/app/model_cache/whisper-turbo", "Whisper Large v3 Turbo"),
         ("/app/model_cache/whisper-openvino", "Whisper Large v3"),
+        ("/app/model_cache/whisper-openvino-medium", "Whisper Medium"),
+        ("OpenVINO/whisper-medium-fp16-ov", "Whisper Medium"),
         ("/app/model_cache/whisper", "Whisper Large v3"),
         ("/app/system_models/whisper/", "Whisper Large v3"),
         ("OpenVINO/whisper-large-v3-fp16-ov", "Whisper Large v3"),

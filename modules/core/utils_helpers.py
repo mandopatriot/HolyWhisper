@@ -523,13 +523,15 @@ def get_pretty_model_name(model_path):
 
     # Common mappings (Sorted by specificity to avoid partial matches). Turbo comes first:
     # its ids contain "large-v3", and its OpenVINO and CTranslate2 cache folders
-    # (whisper-openvino-turbo, whisper-turbo) would otherwise fall through to "whisper".
+    # (whisper-openvino-turbo, whisper-turbo) would otherwise fall through to "whisper". Medium's
+    # OpenVINO folder comes before large-v3's for the same reason.
     mappings = {
         "large-v3-turbo": "Whisper Large v3 Turbo",
         "whisper-openvino-turbo": "Whisper Large v3 Turbo",
         "whisper-turbo": "Whisper Large v3 Turbo",
         "faster-whisper-large-v3": "Whisper Large v3",
         "whisper-large-v3": "Whisper Large v3",
+        "whisper-openvino-medium": "Whisper Medium",
         "whisper-openvino": "Whisper Large v3",
         "faster-whisper-medium": "Whisper Medium",
         "faster-whisper-small": "Whisper Small",

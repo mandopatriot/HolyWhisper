@@ -91,9 +91,10 @@ def test_large_v3_that_cant_be_fetched_fails_before_turbo_unloads(deployment):
 
 
 @pytest.mark.usefixtures("deployment")
-def test_large_v3_weights_are_never_swapped(monkeypatch):
-    """A unit already on large-v3 translates as it is."""
-    monkeypatch.setattr(translation_swap.config, "model_id_for_engine", lambda engine: "/m/whisper-openvino")
+@pytest.mark.parametrize("folder", ["whisper-openvino", "whisper-openvino-medium"])
+def test_large_v3_and_medium_are_never_swapped(monkeypatch, folder):
+    """A unit already on weights that can translate does it as it is."""
+    monkeypatch.setattr(translation_swap.config, "model_id_for_engine", lambda engine: f"/m/{folder}")
     model, seen, build, _ = _run("translate")
     assert seen is model
     build.assert_not_called()

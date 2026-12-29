@@ -38,15 +38,19 @@ OV_MODEL_REVISION = "0250c28d68c7c10d6b5cb39707e876c0c66ab6f8"
 #: The earlier default, still what an explicit large-v3 ASR_MODEL gets on INTEL-WHISPER.
 OV_LARGE_V3_ID = "OpenVINO/whisper-large-v3-fp16-ov"
 OV_LARGE_V3_REVISION = "220761e60602a5ca694c409d5f424563b75d6820"
-#: (hub id, revision) of the two built-in exports.
+#: What ASR_MODEL=Systran/faster-whisper-medium gets there: 1.5 GB, and unlike turbo it can translate.
+OV_MEDIUM_ID = "OpenVINO/whisper-medium-fp16-ov"
+OV_MEDIUM_REVISION = "eddc8397f55af66a5c4e411893e1b21caf187f0b"
+#: (hub id, revision) of the three built-in exports.
 _TURBO_EXPORT = (OV_MODEL_ID, OV_MODEL_REVISION)
 _LARGE_V3_EXPORT = (OV_LARGE_V3_ID, OV_LARGE_V3_REVISION)
+_MEDIUM_EXPORT = (OV_MEDIUM_ID, OV_MEDIUM_REVISION)
 
 
 def ov_export_for(model_dir, config=None) -> tuple | None:
     """``(hub id, revision)`` of the built-in export ``model_dir`` is, or None for a directory of the operator's own.
 
-    By full path, never by name alone: only the cache's two directories, the baked one and the
+    By full path, never by name alone: only the cache's three directories, the baked one and the
     legacy mount are built-in. A purged large-v3 directory is refilled with large-v3, never turbo, and
     an operator's own directory (even one called "whisper-openvino") is never downloaded into.
     """
@@ -62,6 +66,7 @@ def _built_in_exports(config) -> dict:
     known = {
         os.path.join(cache, config_model_paths.OV_CACHE_SUBDIR): _TURBO_EXPORT,
         os.path.join(cache, config_model_paths.OV_LARGE_V3_SUBDIR): _LARGE_V3_EXPORT,
+        os.path.join(cache, config_model_paths.OV_MEDIUM_SUBDIR): _MEDIUM_EXPORT,
         str(getattr(config, "OV_MODEL_BAKED", "")): _TURBO_EXPORT,
         str(getattr(config, "OV_MODEL_LEGACY", "")): _LARGE_V3_EXPORT,
     }

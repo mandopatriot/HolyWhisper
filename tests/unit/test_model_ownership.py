@@ -31,7 +31,8 @@ def _damaged(folder, downloaded=False):
 
 
 @pytest.mark.parametrize(
-    "name", ["whisper", "whisper-turbo", "whisper-openvino", "whisper-openvino-turbo", "nemo/nemo-parakeet-tdt-0.6b-v3"]
+    "name",
+    ["whisper", "whisper-turbo", "whisper-openvino", "whisper-openvino-turbo", "whisper-openvino-medium", "nemo/nemo-parakeet-tdt-0.6b-v3"],
 )
 def test_a_damaged_download_of_the_server_is_deleted(cache, name):
     """The retry needs it gone: a hub download takes the files that are there for good ones."""
