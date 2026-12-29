@@ -91,8 +91,8 @@ Without it, all of these need `API_KEY` when that's set, and otherwise only an
 `Origin` or `Referer` of the dashboard's own address (a real domain name over plain http also has to be
 in `TRUSTED_HOSTS`) or of `CORS_ORIGINS`, headers any client can send, so
 set `ADMIN_API_KEY` to keep them private. `API_KEY` also guards
-transcription, but neither Bazarr's Whisper provider nor the HolySubtitles plugin can send a
-key yet. So with either of them leave `API_KEY` empty and keep port 9000 on your own network,
+transcription. Bazarr's Whisper provider can't send a key yet, and the HolySubtitles plugin can from its
+version 2.2.0 on. So with Bazarr leave `API_KEY` empty and keep port 9000 on your own network,
 never forwarded from the internet. OpenAI-style clients that send a key work with it set.
 
 The `intel` image already transcribes on the Intel GPU (`INTEL-WHISPER`) with word timings and
@@ -157,7 +157,7 @@ Each tag above follows releases, so it moves to a new release's image when one c
 | --- | --- | --- |
 | `PUID`, `PGID` | `PUID`: `65534` (`nobody`). `PGID`: the same number as `PUID` | Your own user, from `id -u` and `id -g`. Never 0. Without `PUID`, the service runs as `nobody`. |
 | `ADMIN_API_KEY` | (empty) | Guards the settings, the logs and the task history. Always set it. |
-| `API_KEY` | (empty) | Guards transcription. Set it only when every client can send a key. Bazarr and the HolySubtitles plugin can't. |
+| `API_KEY` | (empty) | Guards transcription. Set it only when every client can send a key. Bazarr can't. The HolySubtitles plugin can, from 2.2.0 on. |
 
 Everything else already has a good default for your image, so you can leave it alone. Every option is in
 [docs/SETTINGS.md](docs/SETTINGS.md) and [docs/REFERENCE.md](docs/REFERENCE.md#configuration-reference).

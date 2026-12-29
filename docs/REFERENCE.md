@@ -31,8 +31,8 @@ services:
     container_name: whisper-pro-asr
     ports:
       # Set ADMIN_API_KEY (history, settings, logs, purge) in .env. Set API_KEY (status,
-      # transcription) too only if every client can send a key. Bazarr and the HolySubtitles
-      # plugin can't. Use "127.0.0.1:9000:9000" to keep it local.
+      # transcription) too only if every client can send a key. Bazarr can't. The
+      # HolySubtitles plugin can, from 2.2.0 on. Use "127.0.0.1:9000:9000" to keep it local.
       - "9000:9000"
     restart: unless-stopped
 
