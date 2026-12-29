@@ -174,11 +174,11 @@ def separate(preprocessor, audio_path: str, *, force: bool, stage: str, preempti
     """
     temp_sweep.sweep([config.PREPROCESSING_CACHE_DIR], temp_sweep.MAX_AGE_SEC + scheduler.longest_job_sec())
     if getattr(preprocessor, "yield_may_block", True):
-        return _record_skip(preprocessor.preprocess_audio(audio_path, force=force, yield_cb=preemption_check, stage=stage), stage)
+        return record_skip(preprocessor.preprocess_audio(audio_path, force=force, yield_cb=preemption_check, stage=stage), stage)
     while True:
         try:
             with _way_to_pause() as yield_cb:
-                return _record_skip(preprocessor.preprocess_audio(audio_path, force=force, yield_cb=yield_cb, stage=stage), stage)
+                return record_skip(preprocessor.preprocess_audio(audio_path, force=force, yield_cb=yield_cb, stage=stage), stage)
         except _PausePending:
             scheduler.abandoned.check()
             utils.THREAD_CONTEXT.isolation_given_up = True
@@ -188,7 +188,7 @@ def separate(preprocessor, audio_path: str, *, force: bool, stage: str, preempti
             stems.clear_cpu_fallback(stage)
 
 
-def _record_skip(path: str, stage: str) -> str:
+def record_skip(path: str, stage: str) -> str:
     """Mark the task when the film's isolation was skipped, so /history shows it rather than a silent quality drop."""
     reason = stems.take_isolation_skip()
     if reason:

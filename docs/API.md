@@ -58,10 +58,10 @@ record this block.
 
 **What `/status` shows of a task**: `task_id`, `type`, `status`, `stage`, `progress`, `unit_id`,
 `unit_name`, `video_duration`, `current_position`, `start_time`, `start_active`,
-`start_inference`, `is_priority` and `filename`, the upload's base name only. A task's transcript
-and live text, logs, caller details, request body and paths aren't in `/status`; they're in
-`GET /history` and `GET /system/tasks/{task_id}`, behind the admin check. `/status` has no
-`history` list either.
+`start_inference`, `is_priority`, `isolation_skipped` (only when [vocal isolation](#post-asr) was
+skipped) and `filename`, the upload's base name only. A task's transcript and live text, logs,
+caller details, request body and paths aren't in `/status`; they're in `GET /history` and
+`GET /system/tasks/{task_id}`, behind the admin check. `/status` has no `history` list either.
 
 ### `GET /metrics`
 
@@ -208,7 +208,7 @@ When using vocal isolation (UVR), the request parameter precedence is:
 
 This precedence only controls whether the vocal isolation/prep stage runs; it does not change the `encode` raw-PCM behavior.
 
-When the isolation itself fails, the request goes on with the original sound. The answer is still a `200` and doesn't say so. `GET /history` does, with `"isolation": "skipped"` and the reason in `isolation_skip_reason`. That includes a disk that fills up during the isolation. In the other steps a full disk is a [`503`](#error-responses).
+**Skipped isolation (`isolation_skipped`)**: When a request asks for isolation and it's skipped or fails, the original sound is transcribed, and the answer is still a `200`. The JSON answer, and the task in `/status` while it's transcribed, then have `isolation_skipped` with the reason: `disk_full`, `conversion_failed` (FFmpeg couldn't prepare the sound), `no_separator` (the unit has none) or `separation_failed` (anything else, the server's log says more). The field is missing when isolation ran, wasn't asked for, or `selective_isolation` found no music. `GET /history` has `"isolation": "skipped"` and the full reason in `isolation_skip_reason`. In the other steps a full disk is a [`503`](#error-responses).
 
 When the card fails, or its memory is full, the isolation can start over on the processor. The voice is as good, but a film can take hours. `GET /history` then has `"isolation": "cpu"` and the reason in `isolation_cpu_reason`, and so has a job that still runs in `GET /system/tasks/{task_id}`. The dashboard shows both cases on the job's row.
 

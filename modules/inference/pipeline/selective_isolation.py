@@ -121,6 +121,7 @@ def _after_failure(audio_path: str, error: Exception) -> Optional[str]:
     if stems.full_disk_code(error) is not None:
         logger.warning("[SelectiveIso] The disk is too full for the music stretches; decoding the unseparated audio.")
         _record(outcome="skipped: the disk is full")
+        stems.note_disk_full_for_client()
         if not isinstance(error, stems.SeparationDiskFullError):  # that one told the job already, and named the folder
             scheduler.update_task_metadata(isolation="skipped", isolation_skip_reason=f"the disk is full: {error}")
         return audio_path
