@@ -171,7 +171,8 @@ def _redecoder(model: Any, audio_path: str, params: dict) -> Callable[..., List[
     def redecode(start: float, end: float, piece: bool = False) -> List[Any]:
         clip = _decode_audio(audio_path, start, end - start)
         call = {**params, "initial_prompt": prompt, "vad_filter": piece}
-        call.pop("clip_timestamps", None)
+        for ours in ("clip_timestamps", ONLY_SILENCE_BETWEEN):
+            call.pop(ours, None)
         segments, _ = model.transcribe(clip, **call)
         return [_shifted(segment, start) for segment in segments if not piece or start + segment.start < end]
 
@@ -386,8 +387,7 @@ def wrap(model: Any, audio_path: Any, result: tuple, params: dict, device: str =
     language = _language(params, info)
     if not language:
         return result
-    told = {key: value for key, value in params.items() if key != ONLY_SILENCE_BETWEEN}
-    redecode = _redecoder(model, audio_path, {**told, "language": language, "multilingual": False})
+    redecode = _redecoder(model, audio_path, {**params, "language": language, "multilingual": False})
     keep_words = config_intel.flat_redecode_keeps_words(device)
     limit = _limit(params, language, info) if keep_words else None
     return repaired(segments, redecode, _apart(params), keep_words, limit), info

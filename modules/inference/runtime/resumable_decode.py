@@ -411,11 +411,17 @@ def _consume(segments, info, consume: dict, progress_window, *, model) -> tuple:
     )
     if not asked_at:
         return part, paused, False
-    stopped = not paused and model.stopped_early()
-    if paused or stopped:
-        how = "stopped by itself before its next piece" if stopped else "didn't stop by itself in time and is cancelled"
-        logger.info("[ASR] Asked to pause, the worker %s (%.2f s)", how, time.monotonic() - asked_at[0])
-    return part, paused or stopped, not (paused or stopped)
+    if paused:
+        _log_pause("didn't stop by itself in time and is cancelled", asked_at[0])
+        return part, True, False
+    stopped = model.stopped_early()
+    if stopped:
+        _log_pause("stopped by itself before its next piece", asked_at[0])
+    return part, stopped, not stopped
+
+
+def _log_pause(how: str, asked_at: float) -> None:
+    logger.info("[ASR] Asked to pause, the worker %s (%.2f s)", how, time.monotonic() - asked_at)
 
 
 def _pause(segments, consume: dict, *, spans: list | None, results: list, info, call: dict, path: str, tail: bool) -> list:

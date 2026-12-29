@@ -52,10 +52,15 @@ def _marks_at(looks: List[_Look], place: int) -> str:
     return looks[place][2] if place >= 0 else ""
 
 
-def _ends_initials(looks: List[_Look], place: int) -> bool:
-    """Whether the word there is the last letter of "p.m." or "U.S.": its point belongs to the letters and ends no sentence."""
-    letters = looks[max(place - 1, 0) : place + 1]
-    return len(letters) == 2 and all(len(word) == 1 and marks == "." for _, word, marks in letters)
+def _is_initial(looks: List[_Look], place: int) -> bool:
+    return len(looks[place][1]) == 1 and looks[place][2] == "."
+
+
+def _marks_before(looks: List[_Look], place: int) -> str:
+    """The marks at the word there, none at the last letter of "p.m." or "U.S.": its point ends no sentence."""
+    if place > 0 and _is_initial(looks, place - 1) and _is_initial(looks, place):
+        return ""
+    return _marks_at(looks, place)
 
 
 def _marks_after(index: int, new: List[_Look], pairs: dict) -> str:
@@ -64,7 +69,7 @@ def _marks_after(index: int, new: List[_Look], pairs: dict) -> str:
     A comma isn't written twice where the second decode dropped a word; the end of a sentence is, or the next capital has none before it.
     """
     after, place = _marks_at(new, pairs.get(index, -1)), pairs.get(index + 1, 0) - 1
-    before = "" if _ends_initials(new, place) else _marks_at(new, place)
+    before = _marks_before(new, place)
     if _ends(before):
         return after if _ends(after) else before
     return after if after or place in pairs.values() else before
