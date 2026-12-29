@@ -260,6 +260,11 @@ All subtitle responses are returned with a structured filename of the form `<sou
 **Error Codes**:
 
 - `400`: Something in the request to fix, such as no audio, an empty upload, a path the server can't read, or a file FFmpeg can't read.
+- `413`: Too much was sent, with `"reason": "too_large"`. The message names the limit and the way out.
+  - An upload over `MAX_UPLOAD_GB` (50 GB) is refused before it's read when the request says its size, and otherwise as soon as it's over. A client that is still sending may only see the connection end. The server's log has the message too.
+  - Audio over `MAX_AUDIO_HOURS` (72 hours) is refused whole, also for a file the server reads itself.
+  - All the text of one request, a JSON body or the fields of a form without the file, may be 1 MB.
+- `507`: The server's disk surely has no room for the upload, with `"reason": "no_disk_space"` and the size that fits now.
 - `503`: The engine isn't initialised. `/asr` says so in JSON, `/detect-language` in plain text. During the first model download, requests wait in the queue instead.
   Also when the server opened the film by its path and the film's folder gave a read error on the way. The film is fine, so try again later.
   The same goes for a folder that hasn't answered for 30 seconds, when the request has no upload to use instead.
@@ -346,8 +351,10 @@ The transcription and language-detection routes (`/asr`, `/v1/audio/*`, `/detect
 | --- | --- | --- |
 | `400` | something the caller can fix, such as an empty upload, a path the server can't read, or `task=translate` on a server that can't translate; transcription and language detection only | what to fix |
 | `404` | a file the server needs is missing (`FileNotFoundError`). A path in the request that isn't there, with no upload beside it, answers `400` | `Not found (error id 1a2b3c4d)` |
+| `413` | an upload, its audio or its text over the server's limit, with `"reason": "too_large"`, see [`/asr`](#post-asr). The limits on an upload's size and on text count for every route | the limit and the way out |
 | `500` | anything else | `Service error (error id 1a2b3c4d)` |
 | `503` | the engine isn't initialised, the film's folder gave a read error or didn't answer for 30 seconds, or the server's temp folder and its disk are full (mostly with `"reason": "no_temp_space"`, see [`/asr`](#post-asr)); transcription and language detection only | what happened; in plain text from language detection when the engine isn't initialised |
+| `507` | the server's disk has no room for the upload, with `"reason": "no_disk_space"` | the upload's size and the largest that fits now |
 
 Since 2026-12-15, `404` and `500` bodies carry no exception text: it could name internal paths. The 8-character error id appears in the service log: a `500` at ERROR with the full exception and traceback; a `404`, a client-side condition, at WARNING with the exception (its traceback at DEBUG). Quote it when reporting a problem. Before that change, those bodies were `Service Error: <exception>` and the bare exception text.
 

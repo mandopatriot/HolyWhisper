@@ -11,7 +11,7 @@ import os
 import time
 from typing import Optional
 
-from modules.api.support import temp_space
+from modules.api.support import limits, temp_space
 from modules.core import utils, utils_helpers
 from modules.inference.pipeline import full_band_isolation
 from modules.inference.runtime import model_manager
@@ -40,7 +40,6 @@ def _run_convert_to_wav(
         )
         if not clean_wav:
             return None, ("FFmpeg conversion failed - invalid media format", 400)
-        return clean_wav, None
     except utils_helpers.SourceReadError as exc:
         return None, exc.ANSWER
     except (RuntimeError, ValueError, OSError) as exc:
@@ -50,6 +49,8 @@ def _run_convert_to_wav(
         logger.warning("[Prep] FFmpeg conversion failed (%s)", type(exc).__name__)
         logger.debug("[Prep] FFmpeg conversion failed for %s: %s", source_path, exc)
         return None, ("FFmpeg conversion failed - invalid media format", 400)
+    limits.check_length(_positive_audio_duration(clean_wav))
+    return clean_wav, None
 
 
 def _resolve_input_flags(input_flags: Optional[list[str]]) -> Optional[list[str]]:

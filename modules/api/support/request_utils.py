@@ -16,7 +16,7 @@ from fastapi import Request
 from fastapi.responses import JSONResponse
 from starlette.datastructures import UploadFile as StarletteUploadFile
 
-from modules.api.support import temp_space
+from modules.api.support import limits, temp_space
 from modules.api.support.audio_standardization import get_clean_wav_or_error
 from modules.api.support.client_errors import ClientError
 from modules.api.support.local_path import ask_folder, extract_path_from_mapping_keys
@@ -484,6 +484,7 @@ def initialize_task_context(local_path=None, audio_file=None, is_priority=False,
 
     model_manager.update_task_progress(0, "Analyzing Media")
     duration = utils.get_audio_duration(source_path)
+    limits.check_length(duration)
     model_manager.update_task_metadata(video_duration=duration)
 
     if is_priority:
@@ -496,7 +497,9 @@ async def parse_form_data(request: Request) -> dict:
     content_type = request.headers.get("content-type", "")
     if "application/json" in content_type:
         return await _parse_json_body(request)
-    return await _parse_multipart_form(request)
+    form_data = await _parse_multipart_form(request)
+    limits.check_text(form_data)
+    return form_data
 
 
 async def _parse_json_body(request: Request) -> dict:
@@ -504,6 +507,8 @@ async def _parse_json_body(request: Request) -> dict:
         body = await request.json()
         if isinstance(body, dict):
             return body
+    except limits.TooMuch as err:
+        raise ClientError(err.detail, err.status_code, err.reason) from err
     except _ANY_EXCEPTION:
         pass
     return {}

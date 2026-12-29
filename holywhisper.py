@@ -39,7 +39,7 @@ if __name__ != "__mp_main__":
     from modules.api.routes import asr as routes_asr
     from modules.api.routes import detect as routes_detect
     from modules.api.routes import system as routes_system
-    from modules.api.support import clean_stop, request_utils, security, temp_space
+    from modules.api.support import clean_stop, limits, request_utils, security, temp_space
 
     # CRITICAL: Bootstrap hardware path before ANY other first-party imports
     from modules.core import bootstrap, config, job_temp, logging_setup, model_provisioning, temp_sweep, utils
@@ -243,10 +243,12 @@ if __name__ != "__mp_main__":
             lifespan=lifespan,
             docs_url=None,  # Disabled native docs to override with customized Swagger
             redoc_url=None,
+            form_limits=limits.FORM_LIMITS,
         )
 
         fastapi_app.state.testing = testing
 
+        limits.add_to(fastapi_app)
         _configure_cors(fastapi_app)
         if not testing:
             security.log_unauthenticated_exposure_warning()
