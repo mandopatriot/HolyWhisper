@@ -97,7 +97,7 @@ def test_the_answer_and_the_status_say_why_the_isolation_was_skipped(ask, separa
     answer, task = ask(separation, clean_audio="true")
     assert (answer.json()["isolation_skipped"], task["isolation_skipped"]) == (word, word)
     assert "Secret Film" not in answer.text
-    assert "isolation_skip_reason" not in task and "isolation" not in task
+    assert "isolation_skip_reason" not in task and task["isolation"] == "skipped"
 
 
 def test_a_unit_without_a_separator_is_named_too(ask):

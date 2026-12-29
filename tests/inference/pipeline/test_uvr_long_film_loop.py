@@ -81,7 +81,7 @@ def _film(tmp_path, monkeypatch):
         InferenceSession=type("InferenceSession", (), {}), get_available_providers=lambda: ["CPUExecutionProvider"], __version__="1"
     )
     monkeypatch.setattr(preprocessing, "ort", ort)
-    monkeypatch.setattr(mdx_batching, "batched_demix", lambda model, _mix, _windows: model.ran.append("the server's loop"))
+    monkeypatch.setattr(mdx_batching, "batched_demix", lambda model, _mix, _windows, **_threads: model.ran.append("the server's loop"))
     real = shutil.disk_usage
     usage = types.SimpleNamespace(total=ROOM, used=0, free=ROOM)
     monkeypatch.setattr(mount_helpers.shutil, "disk_usage", lambda path: usage if Path(path) == cache else real(path))
