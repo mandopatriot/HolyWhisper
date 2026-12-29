@@ -25,9 +25,19 @@ def fixture_kept(client, monkeypatch):
 def test_a_path_no_file_can_have_starts_no_job(client, kept, route, field):
     """Linux ends a path at 4,096 characters. The answer doesn't repeat it."""
     before = kept()
-    answer = client.post(route, json={field: f"/tv/{LONG}"})
+    answer = client.post(route, json={field: f"/tv/{LONG[:900_000]}"})
     assert answer.status_code == 400
     assert answer.json() == {"error": "The path is longer than 4096 characters."}
+    assert kept() == before
+
+
+@pytest.mark.parametrize("route", _JOBS)
+def test_text_over_the_limit_leaves_nothing(client, kept, route):
+    """Over 1 MB nobody looks at the path any more: the request is refused before a route has it."""
+    before = kept()
+    answer = client.post(route, json={"local_path": f"/tv/{LONG}"})
+    assert answer.status_code == 413
+    assert answer.json()["reason"] == "too_large"
     assert kept() == before
 
 
