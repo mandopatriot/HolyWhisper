@@ -15,8 +15,8 @@ words (flat_dress). A re-decode that is one long segment, or has no word times, 
 And only then an English run that is longer than MAX_SPAN_SEC, or has only one or two segments but LONG_RUN_SEC
 of speech, is decoded again too (_LongRun), in pieces of whole segments with at most MAX_SPAN_SEC of speech
 each. A piece never replaces words, it only gives them capitals and punctuation. Not in other languages: the style
-text is English, and long runs weren't measured there. And only where the call's own VAD ran, which takes the
-pauses out of a piece as well.
+text is English, and long runs weren't measured there. And only where the VAD left the pauses out, as it does in
+a piece as well: a call with its own VAD, or one that decodes the clips a VAD found (:data:`ONLY_SILENCE_BETWEEN`).
 
 Segments stream through one at a time: one segment is held back while it could start a stream,
 so a caller that stops reading early still gets every segment it was handed. An auto-language
@@ -41,10 +41,13 @@ from modules.inference.engines.worker_runtime import before_next_piece
 logger = logging.getLogger(__name__)
 
 MAX_ADDED = 0.20
+#: The transcribe keyword of a call whose clips have nothing but the VAD's silence between them: the rest of a paused whole-file
+#: decode, or a file in one language decoded by its speech regions. It is repaired as a whole-file call with the VAD on would be.
+ONLY_SILENCE_BETWEEN = "only_silence_between_clips"
 #: Where a long run is decoded again in pieces, and the speech that makes one of fewer than MIN_SEGMENTS segments long.
 LONG_RUN_LANGUAGES = ("en",)
 LONG_RUN_SEC = 10.0
-#: The pieces of one file have at most this share of its length in speech.
+#: The pieces of one call have at most this share of its length in speech, and one full piece fits in any file: 15% of two minutes is 18 s.
 LIMIT_SHARE = 0.15
 #: A word and the pause after it count as this much speech at most.
 MAX_WORD_SEC = 1.5
@@ -236,7 +239,7 @@ def _looking_like(run: List[Any], new: List[Any]) -> List[Any]:
     """``run`` in the look of its re-decode, when that has enough of it."""
     start, end = run[0].start, run[-1].end
     if not flat.gives_look(new, run):
-        logger.info("[FW] Kept a piece of a long lowercase run at %.1f-%.1f s (the re-decode has too little of it).", start, end)
+        logger.info("[FW] Kept a piece of a long lowercase run at %.1f-%.1f s (the re-decode can't give its capitals).", start, end)
         return run
     logger.info("[FW] A piece of a long lowercase run at %.1f-%.1f s has the re-decode's capitals and punctuation now.", start, end)
     return _dressed(run, new)
@@ -355,10 +358,21 @@ def _language(params: dict, info: Any) -> Optional[str]:
 
 
 def _limit(params: dict, language: str, info: Any) -> Optional[float]:
-    """Seconds of speech the pieces of one file may have in all; None where long runs stay as they are."""
-    if language not in LONG_RUN_LANGUAGES or not params.get("vad_filter") or params.get("clip_timestamps"):
+    """Seconds of speech the pieces of one call may have in all; None where long runs stay as they are."""
+    if language not in LONG_RUN_LANGUAGES or not _without_pauses(params):
         return None
-    return LIMIT_SHARE * float(getattr(info, "duration", 0.0) or 0.0)
+    begins = next(iter(clip_spans(params)), (0.0, 0.0))[0]  # after a pause only the rest counts
+    return max(LIMIT_SHARE * (float(getattr(info, "duration", 0.0) or 0.0) - begins), flat.MAX_SPAN_SEC)
+
+
+def _without_pauses(params: dict) -> bool:
+    """Whether a VAD left the pauses out of what the call decoded."""
+    return bool(params.get(ONLY_SILENCE_BETWEEN) or (params.get("vad_filter") and not params.get("clip_timestamps")))
+
+
+def _apart(params: dict) -> tuple:
+    """The clips a run may not cross. None where there is only silence between them: a whole-file decode's runs cross that too."""
+    return () if params.get(ONLY_SILENCE_BETWEEN) else clip_spans(params)
 
 
 def wrap(model: Any, audio_path: Any, result: tuple, params: dict, device: str = "") -> tuple:
@@ -372,7 +386,8 @@ def wrap(model: Any, audio_path: Any, result: tuple, params: dict, device: str =
     language = _language(params, info)
     if not language:
         return result
-    redecode = _redecoder(model, audio_path, {**params, "language": language, "multilingual": False})
+    told = {key: value for key, value in params.items() if key != ONLY_SILENCE_BETWEEN}
+    redecode = _redecoder(model, audio_path, {**told, "language": language, "multilingual": False})
     keep_words = config_intel.flat_redecode_keeps_words(device)
     limit = _limit(params, language, info) if keep_words else None
-    return repaired(segments, redecode, clip_spans(params), keep_words, limit), info
+    return repaired(segments, redecode, _apart(params), keep_words, limit), info

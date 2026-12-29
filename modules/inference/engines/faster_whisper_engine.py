@@ -267,7 +267,7 @@ class FasterWhisperEngine(BaseASREngine):
             # keeps the old single-language behaviour.
             "multilingual": language is None,
         }
-        extra = extra_speech.take(kwargs)
+        extra, only_silence = extra_speech.take(kwargs), kwargs.pop(fw_flat_redecode.ONLY_SILENCE_BETWEEN, False)
         params.update(kwargs)
         # SUNG_LINES_RECOVER's sung seconds join faster-whisper's own VAD regions. Only where that
         # VAD runs: a call decoding clips (vad_filter off) already says exactly what to decode.
@@ -275,6 +275,7 @@ class FasterWhisperEngine(BaseASREngine):
         with extra_speech.faster_whisper_vad(extra if uses_vad else []):
             result = self.model.transcribe(audio_path, language=language, task=task, **params)
         asked, device = {**params, "language": language, "task": task}, getattr(self, "device", "")
+        asked[fw_flat_redecode.ONLY_SILENCE_BETWEEN] = only_silence
         result = fw_flat_redecode.wrap(self.model, audio_path, result, asked, device)
         return fw_word_lead.corrected(result, self.word_lead) if params["word_timestamps"] else result
 

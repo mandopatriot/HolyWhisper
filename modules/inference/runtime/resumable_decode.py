@@ -47,7 +47,7 @@ from collections.abc import Callable
 
 from modules.core import config, temp_sweep, utils
 from modules.inference import scheduler
-from modules.inference.engines import extra_speech, worker_channel
+from modules.inference.engines import extra_speech, fw_flat_redecode, worker_channel
 from modules.inference.pipeline import vad
 from modules.inference.pipeline.preprocessing import finished_pieces, stems
 from modules.inference.runtime import model_segment_processing, resume_tail, speech_clips, vad_threshold
@@ -409,10 +409,13 @@ def _consume(segments, info, consume: dict, progress_window, *, model) -> tuple:
         progress_window=progress_window,
         progress_from=consume.get("progress_from", 0),
     )
-    if not asked_at or paused:
+    if not asked_at:
         return part, paused, False
-    stopped = model.stopped_early()
-    return part, stopped, not stopped
+    stopped = not paused and model.stopped_early()
+    if paused or stopped:
+        how = "stopped by itself before its next piece" if stopped else "didn't stop by itself in time and is cancelled"
+        logger.info("[ASR] Asked to pause, the worker %s (%.2f s)", how, time.monotonic() - asked_at[0])
+    return part, paused or stopped, not (paused or stopped)
 
 
 def _pause(segments, consume: dict, *, spans: list | None, results: list, info, call: dict, path: str, tail: bool) -> list:
@@ -447,10 +450,13 @@ def _decoded_so_far(clips: list | None, remaining: list | None) -> list | None:
 
 def _options(call: dict, remaining: list | None) -> dict:
     """The call for what is left: the original one on the first pass -- it already carries its
-    clips, so merging them again would only log the decode twice -- and the remainder after."""
+    clips, so merging them again would only log the decode twice -- and the remainder after.
+    The rest of a whole-file call with the VAD on is what that VAD would have left, and says so."""
     if remaining is None:
         return call
-    return {**call, **speech_clips.decode_options(remaining)}
+    whole = bool(call.get("vad_filter")) and not call.get("clip_timestamps")
+    said = {fw_flat_redecode.ONLY_SILENCE_BETWEEN: True} if whole else {}
+    return {**call, **speech_clips.decode_options(remaining), **said}
 
 
 def _left(spans: list | None, results: list, info, processed_path: str, *, call: dict, tail: bool) -> list:

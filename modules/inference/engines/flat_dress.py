@@ -3,6 +3,8 @@
 A lowercase stream decoded again comes back with capitals and punctuation, but the second decode can mishear or drop a word that
 the first one had right ("pantry" came back as "Henry"). Here every word of the first decode stays, and so does its time. A word
 only takes the look it has in the second decode, where both have it in the same order. A word they don't share stays as it was.
+Its look includes the apostrophe, so "dont" becomes "don't", and now and then a "were" that was right becomes "we're". A capital
+the first decode has stays.
 """
 
 from __future__ import annotations
@@ -50,13 +52,19 @@ def _marks_at(looks: List[_Look], place: int) -> str:
     return looks[place][2] if place >= 0 else ""
 
 
+def _ends_initials(looks: List[_Look], place: int) -> bool:
+    """Whether the word there is the last letter of "p.m." or "U.S.": its point belongs to the letters and ends no sentence."""
+    letters = looks[max(place - 1, 0) : place + 1]
+    return len(letters) == 2 and all(len(word) == 1 and marks == "." for _, word, marks in letters)
+
+
 def _marks_after(index: int, new: List[_Look], pairs: dict) -> str:
     """The marks after an old word: those after its twin, or those before the next word's twin when that says more.
 
     A comma isn't written twice where the second decode dropped a word; the end of a sentence is, or the next capital has none before it.
     """
     after, place = _marks_at(new, pairs.get(index, -1)), pairs.get(index + 1, 0) - 1
-    before = _marks_at(new, place)
+    before = "" if _ends_initials(new, place) else _marks_at(new, place)
     if _ends(before):
         return after if _ends(after) else before
     return after if after or place in pairs.values() else before
@@ -67,8 +75,11 @@ def _capital(word: str) -> str:
 
 
 def _look_of(index: int, word: str, new: List[_Look], pairs: dict) -> tuple:
-    """What stands before the word, and the word: from ``new`` where that has it too."""
-    return new[pairs[index]][:2] if index in pairs else ("", word)
+    """What stands before the word, and the word: from ``new`` where that has it too, but a capital it has already stays."""
+    if index not in pairs:
+        return "", word
+    lead, twin, _ = new[pairs[index]]
+    return lead, word if twin.islower() and not word.islower() else twin
 
 
 def _dressed(old: List[_Look], new: List[_Look], capitals: bool) -> List[_Look]:

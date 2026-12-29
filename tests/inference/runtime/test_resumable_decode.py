@@ -14,6 +14,7 @@ from unittest import mock
 
 import pytest
 
+from modules.inference.engines.fw_flat_redecode import ONLY_SILENCE_BETWEEN
 from modules.inference.runtime import resumable_decode
 
 
@@ -129,6 +130,7 @@ class TestAPause:
         clips = [{"start": 0.0, "end": 2.0}, {"start": 2.0, "end": 6.0}]
         resumable_decode.decode(model, "f.wav", {"language": "en"}, clips, consume=_consume(lambda: next(pending, False), mock.Mock()))
         assert model.calls[1]["clip_timestamps"] == [3.0, 6.0]
+        assert ONLY_SILENCE_BETWEEN not in model.calls[1], "between a language's clips another language may have been taken out"
 
     def test_a_whole_file_decode_resumes_on_the_speech_the_vad_finds_after_the_pause(self, monkeypatch):
         """No clips to trim, so the remainder is scanned with the decode VAD's own settings."""
@@ -142,6 +144,8 @@ class TestAPause:
         assert scan.call_args.kwargs["start_offset"] == 10.0
         assert scan.call_args.args[1] == resumable_decode.config.VAD_THRESHOLD
         assert model.calls[1]["clip_timestamps"] == [11.0, 15.0, 20.0, 30.0]
+        marks = [call.get(ONLY_SILENCE_BETWEEN) for call in model.calls]
+        assert marks == [None, True], "the lowercase repair goes on as in a whole-file call"
 
     def test_a_vad_resume_keeps_the_calls_extra_speech_regions(self, monkeypatch):
         """SUNG_LINES_RECOVER's sung seconds after the pause point are decoded too, padded like speech."""
@@ -163,6 +167,7 @@ class TestAPause:
         consume = _consume(lambda: next(pending, False), mock.Mock())
         results, _ = resumable_decode.decode(model, "f.wav", {"language": "en", "vad_filter": False}, None, consume=consume)
         assert model.calls[1]["clip_timestamps"] == [10.0, 60.0]
+        assert ONLY_SILENCE_BETWEEN not in model.calls[1]
         assert [seg["text"] for seg in results] == ["a", "b"]
 
     def test_a_pause_with_nothing_left_returns_what_it_has(self):

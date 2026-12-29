@@ -86,16 +86,22 @@ def test_a_film_with_pauses_comes_out_as_one_without(engine_of, film, held, resu
     assert len(questions.waits) == len(resumed_at) + 1
 
 
-def test_the_question_does_not_wait_for_the_next_piece(engine_of, film):
-    """The worker stops before it, so the unit is free as soon as the lines are read."""
+def test_the_question_does_not_wait_for_the_next_piece(engine_of, film, caplog):
+    """The worker stops before it, so the unit is free as soon as the lines are read. The log says that it stopped by itself."""
+    caplog.set_level("INFO")
     questions = Questions(at=(1,))
     assert [text for _, _, text in _decoded(engine_of("12:4:0:15"), film[0], questions)] == FILM
     assert len(questions.waits) == 1
     assert questions.waits[0] < 1.0
+    assert caplog.text.count("Asked to pause, the worker stopped by itself") == 1 and "didn't stop" not in caplog.text
 
 
-def test_a_question_after_the_next_piece_has_begun_waits_for_it_once(engine_of, film, monkeypatch):
-    """The worker has all lines out before the word reaches it: it finishes the piece it is in, and no line comes twice."""
+def test_a_question_after_the_next_piece_has_begun_waits_for_it_once(engine_of, film, monkeypatch, caplog):
+    """The worker has all lines out before the word reaches it: it finishes the piece it is in, and no line comes twice.
+
+    The log says that it was cancelled.
+    """
+    caplog.set_level("INFO")
     monkeypatch.setattr(resumable_decode, "READY_LINES_SEC", 0.2)
     questions = Questions(at=(4,))
     model = engine_of("12:4:0:10")
@@ -104,6 +110,7 @@ def test_a_question_after_the_next_piece_has_begun_waits_for_it_once(engine_of, 
     assert [text for _, _, text in _decoded(model, film[0], questions)] == FILM
     assert film[1] == [4.0]
     assert questions.waits[0] < 2.0
+    assert "Asked to pause, the worker didn't stop by itself in time" in caplog.text
 
 
 def test_another_film_on_the_same_worker_does_not_hide_a_pause(engine_of, film, monkeypatch, tmp_path):

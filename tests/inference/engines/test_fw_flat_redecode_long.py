@@ -181,6 +181,43 @@ def test_a_file_in_lowercase_from_start_to_end_stops_at_the_limit(monkeypatch):
     assert _same(list(out)[12:], film[12:]) and clips == [(0.0, 40.0, True), (40.0, 80.0, True), (80.0, 120.0, True)]
 
 
+#: The speech of LONG as the detector passes it on: each segment a clip of its own, nothing but silence between two of them.
+SPEECH = {"vad_filter": False, "clip_timestamps": [time for segment in LONG for time in (segment.start, segment.end)]}
+
+
+def test_clips_with_only_silence_between_them_are_repaired_as_a_whole_file(monkeypatch):
+    """The rest of a paused decode, and a file in one language decoded by its speech: the same clips again, the same lines."""
+    out, _, clips = _wrapped(monkeypatch, LONG, **SPEECH, **{fw.ONLY_SILENCE_BETWEEN: True})
+    _only_the_look_changed(list(out), LONG)
+    assert [clip[:2] for clip in clips] == PIECES and all(vad_filter for *_, vad_filter in clips)
+
+
+def test_a_short_run_over_several_such_clips_is_decoded_again_on_a_card_too(monkeypatch):
+    """Three lines of 4 s with a pause between them. With another language's clip taken out between two clips they stay."""
+    source = [LONG[0], *[_talk(4.0 + 8.0 * k, seconds=4.0, shift=k) for k in range(3)], Segment(40.0, 41.0, "Why?")]
+    clips = {"vad_filter": False, "clip_timestamps": [time for segment in source for time in (segment.start, segment.end)]}
+    for only_silence in (True, False):
+        out, _, again = _wrapped(monkeypatch, source, device="cuda", **clips, **{fw.ONLY_SILENCE_BETWEEN: only_silence})
+        list(out)
+        assert bool(again) is only_silence
+
+
+@pytest.mark.parametrize(("begins", "pieces"), [(0.0, 3), (600.0, 1)])
+def test_after_a_pause_the_limit_counts_what_is_left(monkeypatch, begins, pieces):
+    """15% of 1,000 s hold three pieces of 40 s. Of the last 400 s it's 60 s, one piece."""
+    film = _run(40, start=begins, step=10.0)
+    told = {"vad_filter": False, "clip_timestamps": [begins, 1000.0], fw.ONLY_SILENCE_BETWEEN: True}
+    out, _, clips = _wrapped(monkeypatch, film, duration=1000.0, **told)
+    assert len(list(out)) == len(film) and len(clips) == pieces
+
+
+def test_one_full_piece_fits_in_a_file_of_two_minutes(monkeypatch):
+    """15% of it are 18 s, less than any piece of a long run has. With the floor of 45 s one piece is repaired, the rest stays."""
+    short = _run(11, start=0.0, step=10.0)
+    out, _, clips = _wrapped(monkeypatch, short, duration=120.0)
+    assert _same(list(out)[4:], short[4:]) and clips == [(0.0, 40.0, True)]
+
+
 def test_a_pause_between_two_pieces_waits_for_no_other_clip(monkeypatch):
     """The decode stops at the segment in hand; what the resume starts from is that segment's end."""
     segments, info, clips = _wrapped(monkeypatch, LONG)

@@ -17,8 +17,11 @@ from modules.inference.engines import flat_dress
         (["uh-oh its late"], "Uh, oh! It's late.", ["Uh-oh! It's late."]),
         (["qué pasa"], "¿Qué pasa?", ["¿Qué pasa?"]),
         (["nothing alike"], "Other words here.", ["nothing alike"]),
+        (["at 5 pm it began", "we left"], "At 5 p.m. it began. We left.", ["At 5 pm it began.", "We left."]),
+        (["it was plan", "we left"], "It was plan B. We left.", ["It was plan.", "We left."]),
+        (["then I saw Robin", "leave"], "Then i saw robin leave.", ["Then I saw Robin", "leave."]),
     ],
-    ids=["plain", "misheard", "dropped", "added", "added-after-a-stop", "goes-on", "hyphen-and-apostrophe", "spanish", "no-word-shared"],
+    ids=["plain", "misheard", "dropped", "added", "added-after-a-stop", "goes-on", "hyphen-and-apostrophe", "spanish", "no-word-shared", "p.m.", "one-letter", "capitals-stay"],
 )
 def test_words_stay_and_take_the_new_look(old, new, dressed):
     """A misheard, dropped or added word of the second decode changes no word of the first."""

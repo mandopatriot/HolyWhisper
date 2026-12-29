@@ -193,6 +193,10 @@ Whisper Pro implements a **Zero-Wait Detection** system that allows high-priorit
 >   seconds can be held back until the next one is known, and is then decoded again. When the
 >   question comes in the last chunk, nothing is left to decode, and the wait runs once the
 >   stream has ended. A stop or a lost client doesn't take the ready lines.
+> - FASTER-WHISPER doesn't hear a pause while it decodes a piece of a long lowercase run again
+>   ([TUNING.md](TUNING.md#lowercase-streams-on-faster-whisper-fw_flat_redecode)). That took up to
+>   11 s in twelve films. On a processor that needs over 30 s for it, the worker is ended and the
+>   model loads again. No line is lost.
 > - Clips are handed only to engines that decode them (`engine_registry.CLIP_TIMESTAMP_ENGINES`:
 >   FASTER-WHISPER, PARAKEET). A whole-file decode -- a call that started without
 >   clips -- on any other engine resumes on a slice of the file instead (`resume_tail`); a
