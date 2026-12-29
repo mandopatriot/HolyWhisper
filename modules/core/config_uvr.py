@@ -54,6 +54,9 @@ def _option(item: str) -> tuple | None:
 #: models without MDX's demix/run_model, ONNX models with a fixed batch axis, and the
 #: match-mix demix pass (its own chunk size).
 UVR_MDX_BATCH_SIZE = config_paths.int_env("UVR_MDX_BATCH_SIZE", 1, minimum=1, maximum=16)
+#: On a graphics card or an NPU, the processor transforms the next window and the last one back while the card works on this
+#: one (mdx_batching). Off by default until it's measured on a card. The voice is the same.
+UVR_PREPARE_AHEAD = config_paths.bool_env("UVR_PREPARE_AHEAD", False)
 #: Overlap between neighbouring segments. 0.1, against audio-separator's 0.25: on an Arc A380
 #: it cut isolation of a 10-minute clip from 47.9 s to 40.5 s, with whole-file accuracy equal or
 #: better on the three test titles. Raise it if seams are heard.
