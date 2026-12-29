@@ -397,6 +397,9 @@ services:
       # the order they came. Short is up to SHORT_REQUEST_MAX_SEC seconds of audio (1 to 600).
       - SHORT_REQUESTS_FIRST=${SHORT_REQUESTS_FIRST:-queue}
       - SHORT_REQUEST_MAX_SEC=${SHORT_REQUEST_MAX_SEC:-130}
+      # The largest upload in GB and the longest audio in hours. 0 = no limit.
+      - MAX_UPLOAD_GB=${MAX_UPLOAD_GB:-50}
+      - MAX_AUDIO_HOURS=${MAX_AUDIO_HOURS:-72}
       # true = the port opens first at a start, so a client that asks meanwhile waits and isn't refused.
       - OPEN_PORT_FIRST=${OPEN_PORT_FIRST:-false}
 

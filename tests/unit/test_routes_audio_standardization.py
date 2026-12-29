@@ -106,7 +106,7 @@ def test_get_clean_wav_or_error_warns_on_truncated_output(tmp_path):
     with (
         mock.patch("modules.api.support.audio_standardization.model_manager"),
         mock.patch("modules.core.utils.convert_to_wav", return_value=str(clean)),
-        mock.patch("modules.core.utils.get_audio_duration", side_effect=[100.0, 10.0]),
+        mock.patch("modules.core.utils.get_audio_duration", side_effect=lambda path: 100.0 if path == str(source) else 10.0),
         mock.patch("modules.api.support.audio_standardization.logger.warning") as warn,
     ):
         res, err = routes_utils.get_clean_wav_or_error(str(source))

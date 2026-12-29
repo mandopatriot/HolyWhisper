@@ -46,9 +46,11 @@ Write switches as `true` or `false`. An empty value turns most of them off, even
 | `LOG_RETENTION_DAYS` | `7` | Days of rotated log files kept. Also shown and changeable on the dashboard (`/system/settings`, 1–90). A change there lasts until the container restarts. |
 | `MAX_AMD_UNITS` | unset | Removed in 2.2, because the server doesn't use AMD cards. Setting it only logs a warning. |
 | `MAX_CPU_UNITS` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `MAX_AUDIO_HOURS` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `MAX_CUDA_UNITS` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `MAX_GPU_UNITS` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `MAX_NPU_UNITS` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `MAX_UPLOAD_GB` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `MODEL_IDLE_TIMEOUT` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `OPEN_PORT_FIRST` | `false` | Open port 9000 as the first step of a start, before the libraries load. A client that asks meanwhile waits for its answer. With `false` it is refused, and Bazarr drops a film after three tries in 12 seconds, until its next search. On a slow machine, or after an update, a start can take longer than that. With `true` Bazarr gets through a start of up to about 20 seconds, because it stops an upload that makes no progress for 5 seconds. |
 | `SHORT_REQUESTS_FIRST` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |

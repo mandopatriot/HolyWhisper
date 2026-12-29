@@ -18,7 +18,7 @@ try:
 except ImportError:
     torch = None
 
-from modules.core import config, job_temp, process_exec, utils_helpers
+from modules.core import config, config_limits, job_temp, process_exec, utils_helpers
 from modules.core.nvidia_vram_helpers import get_nvidia_vram_usage_mb
 from modules.core.pcm_helpers import (
     calculate_pcm_fallback_duration,
@@ -363,7 +363,7 @@ def convert_to_wav(source_path, input_flags=None, *, stream_index=None, delay_fi
     """
     return _convert_base(
         source_path,
-        STANDARD_AUDIO_FLAGS,
+        [*STANDARD_AUDIO_FLAGS, *config_limits.ffmpeg_end()],
         16000,
         1,
         yield_cb=yield_cb,

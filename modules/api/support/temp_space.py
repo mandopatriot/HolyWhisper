@@ -8,6 +8,7 @@ from fastapi.exception_handlers import http_exception_handler
 from fastapi.responses import JSONResponse, Response
 from starlette.exceptions import HTTPException
 
+from modules.api.support import limits
 from modules.api.support.client_errors import ClientError
 from modules.core.utils_helpers import NoTempSpaceError
 
@@ -34,6 +35,8 @@ def answer_for_uploads(app: FastAPI) -> None:
 
     @app.exception_handler(HTTPException)
     async def _answer(request: Request, error: HTTPException) -> Response:
+        if limits.is_long_field(error):
+            return limits.TooMuch(limits.TOO_MUCH_TEXT).answer()
         if not is_full(error.__cause__):
             return await http_exception_handler(request, error)
         full = refusal()
