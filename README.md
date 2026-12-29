@@ -151,6 +151,26 @@ or Podman, or Kubernetes with `runAsNonRoot`, use `user:` instead.
 
 Each tag above follows releases, so it moves to a new release's image when one comes out. `ghcr.io/mandopatriot/holywhisper:2.1.1-intel` and the like pin one release. `:latest` is the latest release's `full` image, with every engine in one and the largest download. Builds of `main` between releases are `main-intel` and the like.
 
+## Check that an image is genuine
+
+Releases from 2.2.0 on are signed. The signature shows that an image came from this repository's release workflow and hasn't been changed since. The signed SBOM lists every package in it, so you can look up whether a new vulnerability affects you.
+
+Check a tag before you run it, with nothing to install:
+
+```bash
+docker run --rm ghcr.io/sigstore/cosign/cosign:v3.1.7 verify ghcr.io/mandopatriot/holywhisper:intel \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --certificate-identity-regexp '^https://github\.com/mandopatriot/HolyWhisper/\.github/workflows/ci\.yml@refs/tags/v'
+```
+
+It prints "The cosign claims were validated" and the image's digest, or an error if the image isn't signed by that workflow. For a `main-intel` build, end the pattern with `@refs/heads/main$` instead.
+
+For the package list, use `verify-attestation --type spdxjson` in place of `verify` with the same options, and add this to the end: `| head -n 1 | jq -r .payload | base64 -d | jq .predicate > sbom.json`. The build record (commit, workflow run and base images) is part of the signed image:
+
+```bash
+docker buildx imagetools inspect ghcr.io/mandopatriot/holywhisper:intel --format '{{json .Provenance.SLSA}}'
+```
+
 ## Settings to set
 
 | Setting | Default | What it does |
