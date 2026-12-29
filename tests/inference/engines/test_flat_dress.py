@@ -29,6 +29,8 @@ from modules.inference.engines import flat_dress
         (["one two three", "go"], "1. 2. 3. Go.", ["one two three.", "Go."]),
         (["mr and mrs hill are here"], "Mr. and Mrs. Hill are here.", ["Mr. and Mrs. Hill are here."]),
         (["we left.", "and then"], "We left, and then...", ["We left.", "And then..."]),
+        (["we left", "and then he came"], "We left. and then he came", ["We left.", "And then he came"]),
+        (["at 5 p m it began"], "At 5 p.m. it began.", ["At 5 p. m. it began."]),
     ],
     ids=[
         "plain",
@@ -52,6 +54,8 @@ from modules.inference.engines import flat_dress
         "numbers-are-no-initials",
         "goes-on-after-its-own-stop",
         "a-stop-that-was-there",
+        "a-sentence-that-begins-small",
+        "p-m-as-two-words",
     ],
 )
 def test_words_stay_and_take_the_new_look(old, new, dressed):

@@ -59,16 +59,16 @@ def _good(text):
     return text if text.endswith((".", "?")) else f"{text.capitalize()}."
 
 
-def _wrapped(monkeypatch, source, *, refused=(), device="cpu", **params):
+def _wrapped(monkeypatch, source, *, refused=(), missing=(), device="cpu", **params):
     """The engine's segments over ``source``, its info, and the ``(start, end, vad_filter)`` of each clip as they are decoded.
 
     A clip that starts at a time in ``refused`` comes back with other words. The others mishear one word in each line, and have one
-    more line that starts after the clip's end, which Whisper can do.
+    more line that starts after the clip's end, which Whisper can do. A line that starts at a time in ``missing`` isn't in them.
     """
     monkeypatch.setattr(config_intel, "FW_FLAT_REDECODE", True)
     info = SimpleNamespace(language=params.get("language", "en"), language_probability=0.99, duration=params.pop("duration", 2000.0))
     params = {"language": "en", "vad_filter": True, **params}
-    spans, clips = [], []
+    spans, clips, heard = [], [], [segment for segment in source if segment.start not in missing]
 
     def read(_path, start_offset, duration):
         spans.append((start_offset, start_offset + duration))
@@ -79,7 +79,7 @@ def _wrapped(monkeypatch, source, *, refused=(), device="cpu", **params):
         clips.append((start, end, vad_filter))
         if start in refused:
             return [Segment(0.0, 5.0, "Something else was said here.")], None
-        spoken = [(s.start - start, s.end - start, _good(s.text).replace("eggs", "legs")) for s in source if start <= s.start < end]
+        spoken = [(s.start - start, s.end - start, _good(s.text).replace("eggs", "legs")) for s in heard if start <= s.start < end]
         spoken.append((end - start + 6.0, end - start + 8.0, "Thank you."))
         return (Segment(a, b, text, [Word(a, b, f" {text}")]) for a, b, text in spoken), None
 
@@ -192,16 +192,35 @@ def test_clips_with_only_silence_between_them_are_repaired_as_a_whole_file(monke
     assert [clip[:2] for clip in clips] == PIECES and all(vad_filter for *_, vad_filter in clips)
 
 
-@pytest.mark.parametrize(("device", "only_silence", "decoded"), [("cpu", True, True), ("cpu", False, False), ("cuda", True, False)])
-def test_a_short_run_over_several_such_clips_is_decoded_again_on_the_processor(monkeypatch, device, only_silence, decoded):
-    """Three lines of 4 s with a pause between them. With another language's clip taken out between two clips they stay.
+def _by_clips(rate=2.0):
+    """Three lowercase lines of 4 s between two others, and the call that decodes each as a clip of its own."""
+    lines = [_talk(4.0 + 8.0 * k, seconds=4.0, rate=rate, shift=k) for k in range(3)]
+    source = [LONG[0], *lines, Segment(40.0, 41.0, "Why?")]
+    clips = [time for segment in source for time in (segment.start, segment.end)]
+    return source, {"vad_filter": False, "clip_timestamps": clips, fw.ONLY_SILENCE_BETWEEN: True}
 
-    So they do on a card, where the second decode replaces the lines and could lose one.
-    """
-    source = [LONG[0], *[_talk(4.0 + 8.0 * k, seconds=4.0, shift=k) for k in range(3)], Segment(40.0, 41.0, "Why?")]
-    clips = {"vad_filter": False, "clip_timestamps": [time for segment in source for time in (segment.start, segment.end)]}
-    out, _, again = _wrapped(monkeypatch, source, device=device, **clips, **{fw.ONLY_SILENCE_BETWEEN: only_silence})
-    assert _same(list(out), source) is not decoded and bool(again) is decoded
+
+def test_a_short_run_over_several_such_clips_only_takes_the_look(monkeypatch):
+    """The second decode leaves the middle line out and has one more. Neither changes a line, and the VAD takes its pauses out."""
+    source, call = _by_clips()
+    out, _, clips = _wrapped(monkeypatch, source, missing=(12.0,), **call)
+    out = list(out)
+    assert [(s.start, s.end) for s in out] == [(s.start, s.end) for s in source]
+    assert [s.text.lower().replace(".", "") for s in out[1:4]] == [s.text for s in source[1:4]]
+    assert out[1].text.startswith("Apples") and out[3].text.startswith("Cars")
+    assert clips == [(4.0, 24.0, True)]
+
+
+@pytest.mark.parametrize(
+    ("rate", "params"),
+    [(2.0, {fw.ONLY_SILENCE_BETWEEN: False}), (2.0, {"device": "cuda"}), (2.0, {"language": "de"}), (1.5, {})],
+    ids=["another-language-between", "card", "german", "slow"],
+)
+def test_other_short_runs_over_several_clips_stay_as_they_are(monkeypatch, rate, params):
+    """Another language may have been taken out between two clips. On a card only a run inside one clip is decoded again."""
+    source, call = _by_clips(rate)
+    out, _, clips = _wrapped(monkeypatch, source, **{**call, **params})
+    assert _same(list(out), source) and not clips
 
 
 @pytest.mark.parametrize(("begins", "pieces"), [(0.0, 3), (600.0, 1)])

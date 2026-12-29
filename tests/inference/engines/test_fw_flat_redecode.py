@@ -330,7 +330,6 @@ def test_the_engine_repairs_a_stream_with_the_default_configuration(monkeypatch)
 def test_the_engine_keeps_the_mark_of_the_clips_to_itself(monkeypatch):
     """faster-whisper takes no unknown option, neither for the call nor for the second decode."""
     monkeypatch.setattr(config_intel, "FW_FLAT_REDECODE", True)
-    monkeypatch.setattr(config_intel, "FLAT_REDECODE_KEEP_WORDS", True)
     monkeypatch.setattr(fw, "_decode_audio", lambda path, start, duration: np.zeros(16, dtype=np.float32))
     told = []
 
@@ -344,8 +343,7 @@ def test_the_engine_keeps_the_mark_of_the_clips_to_itself(monkeypatch):
 
     engine = FasterWhisperEngine.__new__(FasterWhisperEngine)
     engine.model = Model()
-    clips = [time for segment in STREAM for time in (segment.start, segment.end)]
-    call = {"language": "en", "vad_filter": False, "clip_timestamps": clips}
+    call = {"language": "en", "vad_filter": False, "clip_timestamps": [0.0, 12.0]}
     segments, _ = engine.transcribe("/a.wav", **call, **{fw.ONLY_SILENCE_BETWEEN: True})
     assert [s.text for s in segments] == [s.text for s in GOOD] + ["Why?"]
     assert len(told) == 2 and not any(fw.ONLY_SILENCE_BETWEEN in params for params in told)

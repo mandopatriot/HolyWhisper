@@ -12,11 +12,12 @@ With ``FLAT_REDECODE_KEEP_WORDS`` (by itself on the processor), a run whose re-d
 words and times, and takes the capitals and punctuation of the re-decode where both have the same
 words (flat_dress). A re-decode that is one long segment, or has no word times, doesn't pass then.
 
-And only then an English run that is longer than MAX_SPAN_SEC, or has only one or two segments but LONG_RUN_SEC
-of speech, is decoded again too (_LongRun), in pieces of whole segments with at most MAX_SPAN_SEC of speech
-each. A piece never replaces words, it only gives them capitals and punctuation. Not in other languages: the style
-text is English, and long runs weren't measured there. And only where the VAD left the pauses out, as it does in
-a piece as well: a call with its own VAD, or one that decodes the clips a VAD found (:data:`ONLY_SILENCE_BETWEEN`).
+And only then an English run that is longer than MAX_SPAN_SEC, has only one or two segments but LONG_RUN_SEC of
+speech, or crosses clips, is decoded again too (_LongRun), in pieces of whole segments with at most MAX_SPAN_SEC
+of speech each. A piece never replaces words, it only gives them capitals and punctuation. Not in other languages:
+the style text is English, and long runs weren't measured there. And only where the VAD left the pauses out, as it
+does in a piece as well: a call with its own VAD, or one that decodes the clips a VAD found
+(:data:`ONLY_SILENCE_BETWEEN`).
 
 Segments stream through one at a time: one segment is held back while it could start a stream,
 so a caller that stops reading early still gets every segment it was handed. An auto-language
@@ -42,8 +43,8 @@ logger = logging.getLogger(__name__)
 
 MAX_ADDED = 0.20
 #: The transcribe keyword of a call whose clips have nothing but the VAD's silence between them: the rest of a paused whole-file
-#: decode, or a file in one language decoded by its speech regions. With FLAT_REDECODE_KEEP_WORDS it is repaired as a whole-file
-#: call with the VAD on would be.
+#: decode, or a file in one language decoded by its speech regions. Its long runs are repaired as those of a whole-file call with
+#: the VAD on, and so is a run across clips.
 ONLY_SILENCE_BETWEEN = "only_silence_between_clips"
 #: Where a long run is decoded again in pieces, and the speech that makes one of fewer than MIN_SEGMENTS segments long.
 LONG_RUN_LANGUAGES = ("en",)
@@ -297,7 +298,7 @@ class _Run:
 
 
 class _LongRun(_Run):
-    """Also decodes again what _Run leaves alone, for its look: a run past MAX_SPAN_SEC, and one or two long segments."""
+    """Also decodes again what _Run leaves alone, for its look: a run past MAX_SPAN_SEC or across clips, and one or two long segments."""
 
     def __init__(self, redecode: Callable[..., List[Any]], clips: tuple, limit: float) -> None:
         super().__init__(redecode, clips, keep_words=True)
@@ -372,14 +373,6 @@ def _without_pauses(params: dict) -> bool:
     return bool(params.get(ONLY_SILENCE_BETWEEN) or (params.get("vad_filter") and not params.get("clip_timestamps")))
 
 
-def _apart(params: dict, keep_words: bool) -> tuple:
-    """The clips a run may not cross. None where there is only silence between them: a whole-file decode's runs cross that too.
-
-    Without ``keep_words``, as on a card, they stay apart: there a second decode replaces the lines, and one across clips can lose one.
-    """
-    return () if keep_words and params.get(ONLY_SILENCE_BETWEEN) else clip_spans(params)
-
-
 def wrap(model: Any, audio_path: Any, result: tuple, params: dict, device: str = "") -> tuple:
     """The engine's ``(segments, info)``, with the segments repaired when FW_FLAT_REDECODE is on and a language is known.
 
@@ -394,4 +387,4 @@ def wrap(model: Any, audio_path: Any, result: tuple, params: dict, device: str =
     redecode = _redecoder(model, audio_path, {**params, "language": language, "multilingual": False})
     keep_words = config_intel.flat_redecode_keeps_words(device)
     limit = _limit(params, language, info) if keep_words else None
-    return repaired(segments, redecode, _apart(params, keep_words), keep_words, limit), info
+    return repaired(segments, redecode, clip_spans(params), keep_words, limit), info

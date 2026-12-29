@@ -19,6 +19,8 @@ _WORD = re.compile(r"([¿¡]*)([^\W_]+(?:['’][^\W_]+)*)([.,!?;:…]*)(?=(\S?))
 _Look = Tuple[str, str, str]
 #: "I", "I'm", "I'll": its capital says nothing about where a sentence starts.
 _I = re.compile("I(['’].*)?")
+#: A short form or an initial, whose point ends no sentence where the next word is small. Not "I".
+_SHORT = re.compile("[a-hj-z]|mr|mrs|ms|dr|st|jr|sr|prof|vs|etc", re.IGNORECASE)
 
 
 def _looks(text: str) -> List[_Look]:
@@ -98,9 +100,15 @@ def _look_of(index: int, word: str, new: List[_Look], pairs: dict) -> tuple:
 
 
 def _goes_on(index: int, new: List[_Look], pairs: dict) -> bool:
-    """Whether ``new`` has the next word right after this one and its point, in lowercase: "Mr. and" is one sentence."""
+    """Whether ``new`` has the next word right after a short form and its point, in lowercase: "Mr. and" is one sentence.
+
+    After any other word it's two: Whisper often begins a segment small, also after a full stop.
+    """
     place = pairs.get(index, len(new))
-    return pairs.get(index + 1) == place + 1 and _ends(new[place][2]) and new[place + 1][1].islower()
+    if pairs.get(index + 1) != place + 1:
+        return False
+    _, word, marks = new[place]
+    return marks == "." and bool(_SHORT.fullmatch(word)) and new[place + 1][1].islower()
 
 
 def _sentence_over(index: int, marks: str, new: List[_Look], pairs: dict) -> bool:
