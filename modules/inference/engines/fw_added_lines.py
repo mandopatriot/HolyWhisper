@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import dataclasses
 import re
-from typing import Any, Callable, Dict, Iterable, Iterator, List, NamedTuple
+from typing import Any, Callable, Dict, Generator, Iterable, Iterator, List, NamedTuple
 
 from modules.core import config_intel
 
@@ -31,11 +31,6 @@ class ShownTokens(AddedTokens):
 def is_added(segment: Any) -> bool:
     """Whether the longer search brought this line."""
     return isinstance(getattr(segment, "tokens", None), AddedTokens)
-
-
-def without(segments: Iterable[Any]) -> Iterator[Any]:
-    """The lines there are without the longer search."""
-    return (segment for segment in segments if not is_added(segment))
 
 
 class _Aside(NamedTuple):
@@ -67,15 +62,27 @@ def _set_aside(segments: Iterable[Any], aside: _Aside) -> Iterator[Any]:
 
 def _put_back(lines: Iterable[Any], aside: _Aside) -> Iterator[Any]:
     """An added line has been read before the line behind it comes, so nothing arrives too late for its place. So has the
-    line that shows one of today's, which comes before it."""
-    said, waiting = "", aside.added
+    line that shows one of today's, which comes before it. Lines wait until one begins behind every added line read so far:
+    only then it's known what the repair wrote in their places."""
+    said, held = "", []
     for line in lines:
-        line = _as_shown(line, aside.shown.pop(id(line.tokens), None))
-        waiting[:] = [added for added in waiting if not _covers(line, added)]
+        held.append(_as_shown(line, aside.shown.pop(id(line.tokens), None)))
+        if all(added.end <= held[-1].start for added in aside.added):
+            said = yield from _merged(held, aside.added, said)
+            held = []
+    yield from _merged(held, aside.added, said)
+
+
+def _merged(lines: List[Any], waiting: List[Any], said: str) -> Generator[Any, None, str]:
+    """These lines and the added ones, which are used up. Takes and gives back what the line before says."""
+    waiting[:] = [added for added in waiting if not _covered(added, lines)]
+    for line in lines:
         yield from _new(_due(waiting, line), said, _said(line))
         yield _ending_before(line, waiting)
         said = _said(line)
     yield from _new(waiting, said, "")
+    waiting.clear()
+    return said
 
 
 def _as_shown(line: Any, shown: Any) -> Any:
@@ -105,9 +112,11 @@ def _due(waiting: List[Any], line: Any) -> List[Any]:
     return due
 
 
-def _covers(line: Any, added: Any) -> bool:
-    """The repair decoded this place again and wrote a line there itself."""
-    return line.start <= (added.start + added.end) / 2 <= line.end
+def _covered(added: Any, lines: List[Any]) -> bool:
+    """The repair decoded this place again and wrote there itself: one line over its middle, or several over half of it."""
+    middle = (added.start + added.end) / 2
+    shared = sum(max(0.0, min(line.end, added.end) - max(line.start, added.start)) for line in lines)
+    return shared >= (added.end - added.start) / 2 or any(line.start <= middle <= line.end for line in lines)
 
 
 def _new(added: List[Any], before: str, behind: str) -> List[Any]:

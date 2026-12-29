@@ -110,7 +110,7 @@ def _fields(lines):
 def test_todays_lines_stay_to_the_letter(lines):
     """Text, tokens, times, words and scores, in the windows lines were added to and in the ones behind them."""
     (today, asked), (with_added, asked_more) = lines(False), lines(True)
-    assert _fields(fw_added_lines.without(with_added)) == _fields(today)
+    assert _fields(line for line in with_added if not fw_added_lines.is_added(line)) == _fields(today)
     more = [line.text for line in with_added if fw_added_lines.is_added(line)]
     assert more == [" w160 w200", " w300 w350", " w95 w190", " w202 w300", " w160 w200"]
     assert [call for call in asked_more if call[1] == 1.0] == asked

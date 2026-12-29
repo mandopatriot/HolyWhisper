@@ -70,6 +70,25 @@ def test_a_place_the_repair_wrote_itself_has_no_line_twice():
     assert _around(lines, repair) == ["One, two, three.", "Only here.", "Four."]
 
 
+@pytest.mark.parametrize(
+    ("repaired", "left"),
+    [
+        ([_Line(3, 5, "Where are you"), _Line(5.6, 8, "going?")], ["Where are you", "going?"]),  # its middle lies between them
+        ([_Line(3.5, 5, "Where are you"), _Line(5.2, 8, "going?")], ["Where are you", "going?"]),  # and here it begins before both
+        ([_Line(4, 5, "Where?")], ["where are you going", "Where?"]),  # a short one doesn't stand for all of it
+    ],
+)
+def test_a_place_the_repair_wrote_in_two_lines_has_no_words_twice(repaired, left):
+    """Together they lie over half of the added line or more."""
+
+    def repair(result):
+        list(result[0])
+        return iter([_Line(0, 2, "One."), *repaired, _Line(30, 31, "Four.")]), result[1]
+
+    lines = [_Line(0, 2, "one"), _added(3, 8, "where are you going"), _Line(30, 31, "four")]
+    assert _around(lines, repair) == ["One.", *left, "Four."]
+
+
 def _made_room():
     """Today's line of two words from 0 to 9 s, before it the way it's shown with a line added at 4 s, and what follows."""
     tokens = [1, 2]

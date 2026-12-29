@@ -420,15 +420,34 @@ def test_what_is_new_is_told_by_the_words(window, second, added):
     assert window(second=_answer(second, -0.2))[0] == [*SHORT, *added]
 
 
-def test_an_answer_without_a_letter_is_told_by_the_stamp(window):
-    """A line of notes or dots has no words to look for."""
-    dots = [BEGIN, 1, BEGIN + 100]
-    window(first=_answer(dots))
-    window.tokenizer.decode = lambda tokens: " ".join("..." if token == 1 else f"Word{token}" for token in tokens)
+def _said(window, today, longer):
+    """What was added to today's line, for answers in words: line by line, 2 s each, the longer one's with 2 s in between."""
+    texts = [today, *longer]
+    first = [BEGIN, 0, BEGIN + 100]
+    second = [token for place in range(1, len(texts)) for token in (BEGIN + 200 * (place - 1), place, BEGIN + 200 * place - 100)]
+    window()
+    window.tokenizer.decode = lambda tokens: " ".join(texts[token] for token in tokens if token < BEGIN)
     window.library.asked.clear()
-    window.library.first, window.library.second = _answer(dots), _answer([*dots, *LONG[4:]], -0.2)
-    got = window.library.generate_with_fallback("encoded", ["prompt"], window.tokenizer, _Options())
-    assert got[0].sequences_ids[0] == [*dots, *LONG[4:]]
+    window.library.first, window.library.second = _answer(first), _answer(second, -0.2)
+    got = window.library.generate_with_fallback("encoded", ["prompt"], window.tokenizer, _Options())[0].sequences_ids[0]
+    assert got[:3] == first
+    return [texts[token] for token in got[3:] if token < BEGIN]
+
+
+@pytest.mark.parametrize(
+    ("today", "longer", "added"),
+    [
+        ("...", ["...", "Go on.", "Run!"], ["Go on.", "Run!"]),  # no letters to look for, so the stamp tells
+        ("Hey.", ["Eh.", "Hey, you!", "Run!"], ["Hey, you!", "Run!"]),  # a short word is only looked for in its place
+        ("No, no, no.", ["No, no.", "No.", "No, I said no."], ["No, I said no."]),  # the last "no" is another one
+        ("La la la la la la la la.", ["La la la la la la.", "La la.", "Stop."], ["Stop."]),  # and the first place isn't it either
+        ("Yeah.", ["Yeah.", "Yeah."], []),  # said once more: nothing is added, so today's line needn't make room
+        ("Yeah.", ["Yeah.", "Yeah.", "Run!"], ["Run!"]),
+    ],
+)
+def test_where_todays_words_end_in_the_longer_answer(window, today, longer, added):
+    """At the place nearest to where they end today."""
+    assert _said(window, today, longer) == added
 
 
 def test_nothing_is_searched_again_for_the_lowercase_repair(window):
@@ -440,21 +459,36 @@ def test_nothing_is_searched_again_for_the_lowercase_repair(window):
     assert window()[0] == LONG
 
 
-def test_todays_last_line_never_begins_before_the_one_before_it_ends(window, monkeypatch, caplog):
-    """With the times it has together with the added lines it could: here at 0.5 s, and the line before it ends at 1.2 s."""
-    two = [BEGIN, 7, BEGIN + 50, BEGIN + 50, 8, BEGIN + 100]
+TWO = [BEGIN, 7, BEGIN + 50, BEGIN + 50, 8, BEGIN + 100]
+
+
+@pytest.mark.parametrize(
+    ("today", "alone", "together", "shown", "told"),
+    [
+        # timed together, today's last line would begin before the one before it ends, at 1.2 s, or its last word, at 1.3 s
+        (TWO, [(0.0, 1.2), (6.0, 7.0)], [(0.0, 0.4), (0.5, 1.8), (2.0, 8.0)], [(0.0, 1.2), (1.3, 1.8), (6.0, 7.0), (2.0, 8.0)], "taken"),
+        # the library drops a line without a length: it would leave today's own late one, on top of the added line
+        (TWO, [(0.0, 1.2), (6.0, 7.0)], [(0.0, 0.4), (0.5, 1.0), (2.0, 8.0)], [(0.0, 1.2), (6.0, 7.0)], "no room behind the last line"),
+        # and it drops such an added line, so today's has nothing to make room for
+        (SHORT, [(0.0, 2.6)], [(0.0, 1.9), (2.0, 2.0), (3.0, 3.0)], [(0.0, 2.6)], "its lines have no length"),
+        (SHORT, [(0.0, 2.6)], [(0.0, 1.9), (2.0, 2.0), (3.0, 8.0)], [(0.0, 2.6), (3.0, 8.0)], "taken"),
+    ],
+)
+def test_lines_never_lie_on_top_of_each_other(window, monkeypatch, caplog, today, alone, together, shown, told):
+    """The two timings don't know of each other. Each word here ends 0.1 s behind its line when it's timed alone."""
 
     def timed(_self, segments, *_args, **_kwargs):
-        times = [(0.0, 1.2), (6.0, 7.0)] if len(segments[0]) == 2 else [(0.0, 0.4), (0.5, late), (2.0, 8.0)]
-        for line, (start, end) in zip(segments[0], times):
-            line.update(start=start, end=end, words=[_word(start, end)])
+        first_time = len(segments[0]) == len(alone)
+        for line, (start, end) in zip(segments[0], alone if first_time else together):
+            line.update(start=start, end=end, words=[_word(start, end + 0.1 * first_time)])
 
     caplog.set_level(logging.INFO)
     monkeypatch.setattr(_Library, "add_word_timestamps", timed)
-    for late in (1.8, 1.0):
-        tokens, _asked = window(first=_answer(two), second=_answer([*two, BEGIN + 100, 9, BEGIN + 400], -0.2))
-        lines = _time(window.library, window.tokenizer, _lines(tokens))
-        assert [(line["start"], line["end"]) for line in lines] == [(0.0, 1.2), (1.2, max(late, 1.2)), (6.0, 7.0), (2.0, 8.0)]
+    behind = [BEGIN + 100, 9, BEGIN + 400] if today is TWO else [BEGIN + 100, 9, BEGIN + 150, BEGIN + 150, 10, BEGIN + 400]
+    tokens, _asked = window(first=_answer(today), second=_answer([*today, *behind], -0.2))
+    lines = _time(window.library, window.tokenizer, _lines(tokens))
+    assert [(line["start"], line["end"]) for line in lines] == shown
+    assert caplog.messages[-1].endswith(told)
 
 
 def test_after_a_higher_temperature_the_scores_are_not_compared(window):

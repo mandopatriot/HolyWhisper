@@ -10,9 +10,10 @@ eight times the patience, whatever the first search had. When the second answer 
 Unless the model was unsure of them: with a mean word certainty under 0.70 none is, as laughter once became a sentence.
 
 Nothing else changes. The first answer's lines keep their words and their times, only its last line ends earlier when it
-would reach into the first added one. The joined answer ends on a single stamp as well, so the next window begins where it
-would have begun, and it is handed the same end of the last word as before. The second search draws nothing by lot, so
-answers of a higher temperature further on stay the same too.
+would reach into the first added one, or takes the times it has together with them when its last word was found too late.
+The joined answer ends on a single stamp as well, so the next window begins where it would have begun, and it is handed the
+same end of the last word as before. The second search draws nothing by lot, so answers of a higher temperature further on
+stay the same too.
 The added lines are marked, and fw_added_lines leads them around the lowercase repair. What that decodes isn't searched again.
 """
 
@@ -153,13 +154,13 @@ def _letters(tokens: List[int], tokenizer: Any) -> str:
 def _said_until(today: List[int], tokens: List[int], tokenizer: Any) -> Optional[int]:
     """How many of the second answer's letters today's words take up, or None when it words their end otherwise.
 
-    Today's last letters have to come up at about the same place again, a tenth and three letters more or less: a "yes" further
-    on is another one."""
+    Today's last letters have to come up at about the same place again, a tenth and up to three letters more or less, fewer
+    after a very short answer: a "yes" further on is another one."""
     had, said = _letters(today, tokenizer), _letters(tokens, tokenizer)
     last = had[-_LAST_LETTERS:]
     ends = [found.end(1) for found in re.finditer(f"(?=({last}))", said)] if last else []
     end = min(ends, key=lambda place: abs(place - len(had)), default=None)
-    return end if end is not None and abs(end - len(had)) <= 3 + len(had) / 10 else None
+    return end if end is not None and abs(end - len(had)) <= min(3, len(had) // 3) + len(had) / 10 else None
 
 
 def _is_new(line: _Line, today: List[int], tokens: List[int], tokenizer: Any, room: float) -> bool:
@@ -168,6 +169,14 @@ def _is_new(line: _Line, today: List[int], tokens: List[int], tokenizer: Any, ro
     if until is None:
         return line.tokens[0] >= today[-1] - room
     return len(_letters(tokens[: line.place], tokenizer)) >= until
+
+
+def _without_repeats(lines: List[_Line], before: List[_Line], tokenizer: Any) -> List[_Line]:
+    """Not the first line when it only repeats today's last one, nor any before the first that says something else than that:
+    fw_added_lines leaves those out, and today's line would have made room for nothing."""
+    rest = lines[1:] if _repeats(lines, before, tokenizer) else lines
+    said = _letters(before[-1].tokens, tokenizer) if before else ""
+    return list(itertools.dropwhile(lambda line: said and _letters(line.tokens, tokenizer) == said, rest))
 
 
 def _lines_behind(today: List[int], tokens: List[int], tokenizer: Any, step: float) -> List[_Line]:
@@ -181,8 +190,7 @@ def _lines_behind(today: List[int], tokens: List[int], tokenizer: Any, step: flo
     def _wanted(line: _Line) -> bool:
         return today[-1] < line.tokens[-1] <= sound_ends and _is_new(line, today, tokens, tokenizer, room)
 
-    lines = list(filter(_wanted, _closed_lines(tokens, begin)))
-    return lines[1:] if _repeats(lines, _closed_lines(today, begin), tokenizer) else lines
+    return _without_repeats(list(filter(_wanted, _closed_lines(tokens, begin))), _closed_lines(today, begin), tokenizer)
 
 
 def _new_lines(first: tuple, second: tuple, tokenizer: Any, step: float) -> List[int]:
@@ -265,13 +273,24 @@ def _start_after(line: dict, end: float) -> dict:
     return {**line, "words": words, "start": max(line["start"], end), "end": max(line["end"], end)}
 
 
+def _has_length(line: dict) -> bool:
+    """The library drops a line that ends where it begins."""
+    return line["start"] < line["end"]
+
+
+def _behind_the_others(today: List[dict], together: dict) -> dict:
+    """Today's last line with the times it has together with the added ones, behind the line before it and its last word."""
+    before = today[-2:-1]
+    return _start_after(together, max(before[0]["end"], _last_word_end(before))) if before else together
+
+
 def _with_room(today: List[dict], together: dict, start: float) -> Optional[dict]:
     """Today's last line as it's shown before an added one that begins at ``start``, or None when there's no room for it.
 
     The two timings don't know of each other. When today's last word even begins behind the first added line, that word was
-    found too late, and its line takes the times it has with the others, behind the line before it."""
-    late = _start_after(together, today[-2]["end"]) if len(today) > 1 else together
-    last = next((line for line in (today[-1], late) if _last_start(line) < start), None)
+    found too late, and its line takes the times it has with the others, unless that leaves it no length."""
+    choices = [today[-1], *filter(_has_length, [_behind_the_others(today, together)])]
+    last = next((line for line in choices if _last_start(line) < start), None)
     return last and _end_before(last, start)
 
 
@@ -281,22 +300,31 @@ def _certainty(lines: List[dict]) -> float:
     return sum(sure) / len(sure) if sure else 0.0
 
 
-def _side_by_side(today: List[dict], timed_together: List[dict], state: _Added) -> List[dict]:
-    """Today's lines as they were timed alone, then the added ones, or today's by themselves.
-
-    When today's last line has to make room, it's there twice: as it is without the added lines, and before it the way it's
-    shown with them. fw_added_lines keeps one of the two."""
-    size = len(today)
-    added = timed_together[size:]
+def _why_left_out(added: List[dict], shown: Optional[dict]) -> str:
+    """What speaks against the added lines once they have their times, nothing when they're taken."""
+    if not added:
+        return "left out, its lines have no length"
     if (sure := _certainty(added)) < MIN_CERTAINTY:
-        _tell(state.left, f"left out, its words are too unsure ({sure:.2f})")
+        return f"left out, its words are too unsure ({sure:.2f})"
+    return "" if shown else "left out, no room behind the last line"
+
+
+def _todays_last(line: dict, shown: dict) -> List[dict]:
+    """The line as it is without the added ones. When it has to make room, it's there before that too, the way it's shown
+    with them: fw_added_lines keeps one of the two."""
+    return [line] if shown == line else [{**shown, "tokens": ShownTokens(shown["tokens"])}, line]
+
+
+def _side_by_side(today: List[dict], timed_together: List[dict], state: _Added) -> List[dict]:
+    """Today's lines as they were timed alone, then the added ones, or today's by themselves."""
+    size = len(today)
+    added = list(filter(_has_length, timed_together[size:]))
+    shown = _with_room(today, timed_together[size - 1], added[0]["start"]) if added else None
+    against = _why_left_out(added, shown)
+    _tell(state.left, against or "taken")
+    if against:
         return today
-    if not (shown := _with_room(today, timed_together[size - 1], added[0]["start"])):
-        _tell(state.left, "left out, no room behind the last line")
-        return today
-    _tell(state.left, "taken")
-    twice = [] if shown == today[-1] else [{**shown, "tokens": ShownTokens(shown["tokens"])}]
-    return [*today[:-1], *twice, today[-1], *({**line, "tokens": AddedTokens(line["tokens"])} for line in added)]
+    return [*today[:-1], *_todays_last(today[-1], shown), *({**line, "tokens": AddedTokens(line["tokens"])} for line in added)]
 
 
 def _time_words(timed: Callable, window: List[dict], last_end: float, state: _Added) -> None:
