@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typing import Any, Optional
 
 from modules.core import config, config_fw_vad, config_sung, download_lock, engine_registry, model_integrity, model_provisioning
-from modules.inference.engines import extra_speech, fw_flat_redecode, fw_last_frame, fw_word_lead
+from modules.inference.engines import extra_speech, fw_added_lines, fw_early_stop, fw_flat_redecode, fw_last_frame, fw_word_lead
 from modules.inference.engines.base import BaseASREngine
 
 logger = logging.getLogger(__name__)
@@ -87,6 +87,7 @@ def _ensure_ct2_weights(model_id: str) -> str:
 def _init_whisper_model(model_id: str, options: LoadOptions):
     faster_whisper = importlib.import_module("faster_whisper")
     fw_last_frame.skip(faster_whisper.WhisperModel)
+    fw_early_stop.listen_on(faster_whisper.WhisperModel)
     return faster_whisper.WhisperModel(
         _ensure_ct2_weights(model_id),
         device=options.device,
@@ -276,7 +277,7 @@ class FasterWhisperEngine(BaseASREngine):
             result = self.model.transcribe(audio_path, language=language, task=task, **params)
         asked, device = {**params, "language": language, "task": task}, getattr(self, "device", "")
         asked[fw_flat_redecode.ONLY_SILENCE_BETWEEN] = only_silence
-        result = fw_flat_redecode.wrap(self.model, audio_path, result, asked, device)
+        result = fw_added_lines.around(lambda lines: fw_flat_redecode.wrap(self.model, audio_path, lines, asked, device), result)
         return fw_word_lead.corrected(result, self.word_lead) if params["word_timestamps"] else result
 
     def detect_language(self, audio: Any):

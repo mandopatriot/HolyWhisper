@@ -1,5 +1,6 @@
 """fw_flat_redecode: FASTER-WHISPER's lowercase streams decoded again, segments streamed one at a time."""
 
+import contextlib
 import importlib
 import re
 from dataclasses import dataclass, field
@@ -298,6 +299,27 @@ def test_the_callers_prompt_is_kept_with_the_style_text(monkeypatch):
     segments, _ = fw.wrap(Model(), "/a.wav", (iter(STREAM), info), {"language": "en", "initial_prompt": "Anna Marta."})
     list(segments)
     assert seen["initial_prompt"] == "Anna Marta. " + fw.flat.STYLE_TEXT
+
+
+def test_a_stream_is_decoded_again_without_the_longer_search(monkeypatch):
+    """FW_EARLY_STOP_SEARCH adds lines to today's. Here they would replace some, so it rests until the last line is read."""
+    monkeypatch.setattr(config_intel, "FW_FLAT_REDECODE", True)
+    steps = []
+
+    @contextlib.contextmanager
+    def rests():
+        steps.append("rests")
+        yield
+        steps.append("goes on")
+
+    def lines(_clip, **_params):
+        return (steps.append(line.text) or line for line in GOOD), None
+
+    monkeypatch.setattr(fw.fw_early_stop, "nothing_searched_again", rests)
+    monkeypatch.setattr(fw, "_decode_audio", lambda _path, _start, duration: np.zeros(int(16000 * duration), dtype=np.float32))
+    info = SimpleNamespace(language="en", language_probability=0.95)
+    list(fw.wrap(SimpleNamespace(transcribe=lines), "/a.wav", (iter(STREAM), info), {"language": "en"})[0])
+    assert steps == ["rests", *(line.text for line in GOOD), "goes on"]
 
 
 def test_the_engine_repairs_a_stream_with_the_default_configuration(monkeypatch):
