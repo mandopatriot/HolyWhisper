@@ -262,8 +262,9 @@ All subtitle responses are returned with a structured filename of the form `<sou
 - `400`: Something in the request to fix, such as no audio, an empty upload, a path the server can't read, or a file FFmpeg can't read.
 - `413`: Too much was sent, with `"reason": "too_large"`. The message names the limit and the way out.
   - An upload over `MAX_UPLOAD_GB` (50 GB) is refused before it's read when the request says its size, and otherwise as soon as it's over. A client that is still sending may only see the connection end. The server's log has the message too.
-  - Audio over `MAX_AUDIO_HOURS` (72 hours) is refused whole, also for a file the server reads itself.
+  - Audio over `MAX_AUDIO_HOURS` (72 hours) is refused whole, also for a file the server reads itself. The server measures the converted sound, because the length a file says it has can be wrong. So the answer comes after the conversion. `/detect-language` only listens to samples and has no such limit.
   - All the text of one request, a JSON body or the fields of a form without the file, may be 1 MB.
+  - A form may have 10 files and 100 fields. With more of them the answer is a `400`.
 - `507`: The server's disk surely has no room for the upload, with `"reason": "no_disk_space"` and the size that fits now.
 - `503`: The engine isn't initialised. `/asr` says so in JSON, `/detect-language` in plain text. During the first model download, requests wait in the queue instead.
   Also when the server opened the film by its path and the film's folder gave a read error on the way. The film is fine, so try again later.

@@ -5,9 +5,10 @@ client that is still sending may only see a broken connection.
 """
 
 import logging
-import os
+import math
 import shutil
 import tempfile
+from collections.abc import Callable, Iterable
 from typing import Any, Optional
 
 from fastapi import FastAPI, Request
@@ -17,16 +18,20 @@ from starlette.exceptions import HTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from modules.api.support.client_errors import ClientError
-from modules.core import config, config_limits
+from modules.core import config_limits
 
 logger = logging.getLogger(__name__)
 
 GB = 1_000_000_000
 #: All the text of one request, a JSON body or the fields of a form. The longest prompt a model reads is about 1 KB.
 MAX_TEXT_BYTES = 1_000_000
+#: A file up to this size stays in memory as it arrives (Starlette's spool_max_size).
+_IN_MEMORY = 1024 * 1024
 #: FastAPI's own limits for one form, so its text can't fill the memory before it's added up.
 FORM_LIMITS: dict[str, Any] = {"max_files": 10, "max_fields": 100, "max_part_size": MAX_TEXT_BYTES}
-TOO_MUCH_TEXT = "The text of this request is over the server's limit of 1 MB. Only a file may be larger, sent as a form's audio_file."
+TOO_MUCH_TEXT = (
+    "The text of this request is over the server's limit of 1 MB. Only a file may be larger, sent as a form's audio_file with a file name."
+)
 _WAY_OUT = "Let the server read the file itself with local_path, or raise MAX_UPLOAD_GB."
 
 
@@ -36,37 +41,29 @@ class TooMuch(HTTPException):
     def __init__(self, message: str, status_code: int = 413, reason: str = "too_large"):
         super().__init__(status_code, message)
         self.reason = reason
-        logger.warning("[Limits] Refused with %d: %s", status_code, message)
 
     def answer(self) -> JSONResponse:
         """As the routes answer their own errors. The rest of the body isn't read, so the connection ends."""
+        logger.warning("[Limits] Refused with %d: %s", self.status_code, self.detail)
         return JSONResponse({"error": self.detail, "reason": self.reason}, self.status_code, headers={"Connection": "close"})
 
 
-def _number(value: float) -> str:
-    """At most one decimal, and none that is 0."""
-    return f"{value:.1f}".removesuffix(".0")
-
-
-def _gb(size: float) -> str:
-    return f"{_number(size / GB)} GB" if size >= GB / 10 else f"{_number(size / 1_000_000)} MB"
-
-
-def _free(folder: str) -> tuple[int, int]:
-    """(the disk, its free bytes)."""
-    return os.stat(folder).st_dev, shutil.disk_usage(folder).free
+def _gb(size: float, rounded: Callable[[float], int]) -> str:
+    """At most one decimal, and none that is 0. Rounded so that a size over another one never looks the same."""
+    unit, name = (GB, "GB") if size >= GB / 10 else (1_000_000, "MB")
+    return f"{rounded(size / unit * 10) / 10:g} {name}"
 
 
 def _room() -> Optional[int]:
-    """The largest upload that can be saved, or None when it can't be told.
+    """The largest upload that can be saved as it arrives, or None when the disk doesn't tell.
 
-    It's written twice: by the web framework as it arrives, then into the first of our folders that has room.
+    A copy into our own folders comes later, and only when the sound isn't read by its path. It has its own answer.
     """
     try:
-        first, *ours = [_free(folder) for folder in (tempfile.gettempdir(), config.TEMP_DIR, config.PERSISTENT_TEMP_DIR)]
+        disk = shutil.disk_usage(tempfile.gettempdir())
     except OSError:
         return None
-    return min(first[1], max(free // 2 if disk == first[0] else free for disk, free in ours))
+    return disk.free if disk.total else None
 
 
 def _check_announced(size: int, is_upload: bool) -> None:
@@ -78,13 +75,16 @@ def _check_announced(size: int, is_upload: bool) -> None:
 
 
 def _check_upload(size: int) -> None:
-    most = config_limits.MAX_UPLOAD_GB * GB
-    if 0 < most < size:
-        raise TooMuch(f"This upload is {_gb(size)} and the server takes up to {_gb(most)}. {_WAY_OUT}")
-    room = _room()
+    if 0 < config_limits.MAX_UPLOAD_GB * GB < size:
+        raise TooMuch(_too_large())
+    room = _room() if size > _IN_MEMORY else None
     if room is not None and size > room:
-        text = f"The server's disk has no room for this upload of {_gb(size)}. The largest that fits now is {_gb(room)}."
-        raise TooMuch(text, 507, "no_disk_space")
+        text = f"The server's disk has no room for this upload of {_gb(size, math.ceil)}."
+        raise TooMuch(f"{text} The largest that fits now is {_gb(room, math.floor)}.", 507, "no_disk_space")
+
+
+def _too_large() -> str:
+    return f"This upload is over the server's limit of {config_limits.MAX_UPLOAD_GB:g} GB. {_WAY_OUT}"
 
 
 def _limited(app: ASGIApp) -> ASGIApp:
@@ -116,7 +116,7 @@ def _counted(receive: Receive, is_upload: bool) -> Receive:
         message = await receive()
         seen += len(message.get("body", b""))
         if 0 < most < seen:
-            raise TooMuch(f"This upload is over the server's limit of {_gb(most)}. {_WAY_OUT}" if is_upload else TOO_MUCH_TEXT)
+            raise TooMuch(_too_large() if is_upload else TOO_MUCH_TEXT)
         return message
 
     return _receive
@@ -136,20 +136,15 @@ def is_long_field(error: HTTPException) -> bool:
     return error.status_code == 400 and str(error.detail).startswith("Part exceeded maximum size")
 
 
-def _refused(message: str) -> ClientError:
-    logger.warning("[Limits] Refused with 413: %s", message)
-    return ClientError(message, 413, "too_large")
-
-
-def check_text(fields: dict) -> None:
-    """All the text fields of a form together. Its files don't count."""
-    if sum(len(value) for value in fields.values() if isinstance(value, str)) > MAX_TEXT_BYTES:
-        raise _refused(TOO_MUCH_TEXT)
+def check_text(fields: Iterable[tuple[str, Any]]) -> None:
+    """All the text fields of a form together, also those of the same name. Its files don't count."""
+    if sum(len(value.encode(errors="surrogatepass")) for _, value in fields if isinstance(value, str)) > MAX_TEXT_BYTES:
+        raise ClientError(TOO_MUCH_TEXT, 413, "too_large")
 
 
 def check_length(seconds: Optional[float]) -> None:
-    """The length of the audio, uploaded or read by the server itself."""
-    hours, most = (seconds or 0) / 3600, config_limits.MAX_AUDIO_HOURS
-    if 0 < most < hours:
-        text = f"This audio is {_number(hours)} hours long and the server takes up to {_number(most)} hours."
-        raise _refused(f"{text} Split the file, or raise MAX_AUDIO_HOURS.")
+    """The length of the converted sound. The length a file says it has can be far off, so it decides nothing."""
+    most = config_limits.MAX_AUDIO_HOURS
+    if 0 < most * 3600 < (seconds or 0):
+        text = f"This audio is longer than the server's limit of {most:g} hour{'' if most == 1 else 's'}."
+        raise ClientError(f"{text} Split the file, or raise MAX_AUDIO_HOURS.", 413, "too_large")

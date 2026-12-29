@@ -484,7 +484,6 @@ def initialize_task_context(local_path=None, audio_file=None, is_priority=False,
 
     model_manager.update_task_progress(0, "Analyzing Media")
     duration = utils.get_audio_duration(source_path)
-    limits.check_length(duration)
     model_manager.update_task_metadata(video_duration=duration)
 
     if is_priority:
@@ -497,9 +496,7 @@ async def parse_form_data(request: Request) -> dict:
     content_type = request.headers.get("content-type", "")
     if "application/json" in content_type:
         return await _parse_json_body(request)
-    form_data = await _parse_multipart_form(request)
-    limits.check_text(form_data)
-    return form_data
+    return await _parse_multipart_form(request)
 
 
 async def _parse_json_body(request: Request) -> dict:
@@ -515,14 +512,12 @@ async def _parse_json_body(request: Request) -> dict:
 
 
 async def _parse_multipart_form(request: Request) -> dict:
-    form_data = {}
     try:
         form = await request.form()
-        for k, v in form.items():
-            form_data[k] = v
     except _ANY_EXCEPTION:
-        pass
-    return form_data
+        return {}
+    limits.check_text(form.multi_items())
+    return dict(form)
 
 
 def extract_local_path(local_path: str | None, form_data: dict, request: Request) -> str | None:

@@ -7,6 +7,7 @@ from unittest import mock
 
 import pytest
 from fastapi import UploadFile
+from starlette.datastructures import FormData
 
 from modules.api.routes.asr import _apply_prompt_and_format_flags
 from modules.api.support import request_utils as routes_utils
@@ -327,7 +328,7 @@ async def test_parse_form_data_json_and_form_exceptions():
     assert await routes_utils.parse_form_data(req) == {}
 
     req.headers = {"content-type": "multipart/form-data"}
-    req.form = mock.AsyncMock(return_value={"file_path": "/y"})
+    req.form = mock.AsyncMock(return_value=FormData([("file_path", "/x"), ("file_path", "/y")]))
     assert await routes_utils.parse_form_data(req) == {"file_path": "/y"}
 
     req.form = mock.AsyncMock(side_effect=RuntimeError("bad form"))

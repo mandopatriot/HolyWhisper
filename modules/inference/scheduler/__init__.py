@@ -335,7 +335,7 @@ def early_task_registration(task_type="ASR/LD", stage="Initializing", filename=N
             raise
         except Exception as exc:
             if not scheduler_task_helpers.task_has_failure_metadata(STATE, task_id):
-                record_task_failure(str(exc), 500, context=task_type)
+                record_task_failure(str(exc), getattr(exc, "status_code", 500), context=task_type)
             raise
     finally:
         # Always release priority if this task entered priority flow.
