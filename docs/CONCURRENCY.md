@@ -15,9 +15,9 @@ Concurrency correctness is Priority 1 for this project.
 
 To avoid cyclic waits, use this order whenever more than one primitive is involved:
 
-1. `STATE.task_order_lock`
-2. `STATE.task_registry_lock`
-3. `STATE.priority_lock`
+1. `STATE.priority_lock`
+2. `STATE.task_registry_lock` (also behind `STATE.cond`)
+3. `STATE.task_order_lock`
 4. `STATE.model_lock`
 5. preprocessor and model-internal locks
 
