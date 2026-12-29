@@ -80,7 +80,7 @@ def _create_faster_whisper_engine(model_id: str, unit: dict) -> FasterWhisperEng
     return FasterWhisperEngine(
         model_id,
         device=target_device,
-        device_index=worker_runtime.card_number(unit),
+        device_index=worker_runtime.cuda_index(unit),
         compute_type=compute_type,
         cpu_threads=config.ASR_THREADS,
         download_root=config.OV_CACHE_DIR,

@@ -110,13 +110,13 @@ def verify_api_request(request: Request) -> Optional[tuple[str, int]]:
     return None
 
 
-MISSING_API_KEY_WARNING = (
+OPEN_ROUTES_WARNING = (
     "[Security] API_KEY is not set: /status, /analytics (and their /system aliases), /metrics (when on), the "
     "transcription routes (/asr, /v1/audio/*) and language detection (/detect-language, /detectlang) "
     "are reachable without authentication, so keep the port on your own network. Setting API_KEY closes them "
     "to every client that sends no key, and Bazarr can't send one."
 )
-MISSING_ADMIN_KEY_WARNING = (
+OPEN_ADMIN_ROUTES_WARNING = (
     "[Security] Neither ADMIN_API_KEY nor API_KEY is set: settings, purge and log-download routes, task "
     "history and detail are guarded only by an Origin/Referer check, which is not authentication. Set "
     "ADMIN_API_KEY before publishing the service beyond localhost. Bazarr works on without a key then."
@@ -128,11 +128,11 @@ def log_unauthenticated_exposure_warning() -> None:
     web_pages.log_unusable_hosts()
     if get_api_key():
         return
-    logger.warning(MISSING_API_KEY_WARNING)
+    logger.warning(OPEN_ROUTES_WARNING)
     if get_admin_api_key():
         web_pages.log_names("API_KEY", "web pages such as /docs can start jobs")
         return
-    logger.warning(MISSING_ADMIN_KEY_WARNING)
+    logger.warning(OPEN_ADMIN_ROUTES_WARNING)
     web_pages.log_names("ADMIN_API_KEY", "the dashboard's history and settings work")
 
 
