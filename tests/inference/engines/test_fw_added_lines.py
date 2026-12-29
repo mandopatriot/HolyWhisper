@@ -89,6 +89,17 @@ def test_a_place_the_repair_wrote_in_two_lines_has_no_words_twice(repaired, left
     assert _around(lines, repair) == ["One.", *left, "Four."]
 
 
+def test_a_short_line_over_the_middle_doesnt_cost_the_added_one():
+    """It says 0.6 s of 5 s."""
+
+    def repair(result):
+        list(result[0])
+        return iter([_Line(0, 2, "One."), _Line(5.2, 5.8, "Where?"), _Line(30, 31, "Four.")]), result[1]
+
+    lines = [_Line(0, 2, "one"), _added(3, 8, "where are you going"), _Line(30, 31, "four")]
+    assert _around(lines, repair) == ["One.", "where are you going", "Where?", "Four."]
+
+
 def _made_room():
     """Today's line of two words from 0 to 9 s, before it the way it's shown with a line added at 4 s, and what follows."""
     tokens = [1, 2]
@@ -160,6 +171,35 @@ def test_lines_come_as_they_are_read():
     source = (read.append(line) or line for line in [_Line(0, 1, "One."), _added(2, 3, "two"), _Line(30, 31, "Three.")])
     found, _info = fw_added_lines.around(lambda result: result, (source, None))
     assert next(found).text == "One." and len(read) == 1
+
+
+def test_lines_dont_wait_for_the_added_ones_further_on():
+    """The repair keeps one line back, so the next window's added lines are read before that window's line comes."""
+    read = []
+
+    def film():
+        for window in range(6):
+            for line in (
+                _Line(window * 30, window * 30 + 2, f"Line {window}."),
+                _added(window * 30 + 5, window * 30 + 12, f"added {window}"),
+            ):
+                read.append(window)
+                yield line
+
+    def one_back(result):
+        def go():
+            kept = None
+            for line in result[0]:
+                if kept:
+                    yield kept
+                kept = line
+            yield kept
+
+        return go(), result[1]
+
+    found, _info = fw_added_lines.around(one_back, (film(), None))
+    assert next(found).text == "Line 0." and read[-1] <= 2
+    assert [line.text for line in found][-2:] == ["Line 5.", "added 5"]
 
 
 def test_with_the_switch_off_the_repair_gets_the_answer_itself(monkeypatch):

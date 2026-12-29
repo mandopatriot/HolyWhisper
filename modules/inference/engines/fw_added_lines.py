@@ -62,26 +62,29 @@ def _set_aside(segments: Iterable[Any], aside: _Aside) -> Iterator[Any]:
 
 def _put_back(lines: Iterable[Any], aside: _Aside) -> Iterator[Any]:
     """An added line has been read before the line behind it comes, so nothing arrives too late for its place. So has the
-    line that shows one of today's, which comes before it. Lines wait until one begins behind every added line read so far:
-    only then it's known what the repair wrote in their places."""
+    line that shows one of today's, which comes before it. Lines wait until one begins where no added line lies: only then
+    it's known what the repair wrote in the places before it."""
     said, held = "", []
     for line in lines:
-        held.append(_as_shown(line, aside.shown.pop(id(line.tokens), None)))
-        if all(added.end <= held[-1].start for added in aside.added):
-            said = yield from _merged(held, aside.added, said)
+        line = _as_shown(line, aside.shown.pop(id(line.tokens), None))
+        if not any(added.start < line.start < added.end for added in aside.added):
+            said = yield from _merged(held, _due(aside.added, line), said, _said(line))
             held = []
-    yield from _merged(held, aside.added, said)
+        held.append(line)
+        if not aside.added:
+            said = yield from _merged(held, [], said, "")
+            held = []
+    yield from _merged(held, aside.added, said, "")
 
 
-def _merged(lines: List[Any], waiting: List[Any], said: str) -> Generator[Any, None, str]:
+def _merged(lines: List[Any], waiting: List[Any], said: str, behind: str) -> Generator[Any, None, str]:
     """These lines and the added ones, which are used up. Takes and gives back what the line before says."""
     waiting[:] = [added for added in waiting if not _covered(added, lines)]
     for line in lines:
         yield from _new(_due(waiting, line), said, _said(line))
         yield _ending_before(line, waiting)
         said = _said(line)
-    yield from _new(waiting, said, "")
-    waiting.clear()
+    yield from _new(waiting, said, behind)
     return said
 
 
@@ -113,10 +116,9 @@ def _due(waiting: List[Any], line: Any) -> List[Any]:
 
 
 def _covered(added: Any, lines: List[Any]) -> bool:
-    """The repair decoded this place again and wrote there itself: one line over its middle, or several over half of it."""
-    middle = (added.start + added.end) / 2
+    """The repair decoded this place again and wrote there itself: its lines lie over half of it or more."""
     shared = sum(max(0.0, min(line.end, added.end) - max(line.start, added.start)) for line in lines)
-    return shared >= (added.end - added.start) / 2 or any(line.start <= middle <= line.end for line in lines)
+    return shared >= (added.end - added.start) / 2
 
 
 def _new(added: List[Any], before: str, behind: str) -> List[Any]:
