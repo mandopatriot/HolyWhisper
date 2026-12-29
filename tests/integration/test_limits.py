@@ -113,6 +113,17 @@ def test_the_text_of_a_form(client, folder, route, fields):
     assert not _left(folder)
 
 
+@pytest.mark.parametrize("route", ["/asr", "/detect-language"])
+@pytest.mark.parametrize("fields, files, code", [(100, 9, 200), (101, 1, 400), (1, 11, 400)])
+def test_the_parts_of_a_form(client, route, fields, files, code):
+    """Too many are refused by the web framework, before the route would go on without them."""
+    sent = [("audio_file", ("film.mkv", io.BytesIO(b"x"))) for _ in range(files)]
+    with mock.patch(f"modules.api.routes.{'asr' if route == '/asr' else 'detect'}.routes_utils.parse_form_data", return_value={}) as parsed:
+        answer = client.post(route, files=sent, data={f"field{number}": "x" for number in range(fields)})
+    assert parsed.call_count == (1 if code == 200 else 0)
+    assert ("Too many" in str(answer.json())) is (code == 400)
+
+
 @pytest.mark.parametrize(
     "size, usage, fits",
     [
