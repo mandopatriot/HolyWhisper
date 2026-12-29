@@ -83,6 +83,26 @@ def test_symlink_from_media_into_a_service_directory_is_refused(layout):
     assert source_resolution.resolve_local_path(str(link)) is None
 
 
+@pytest.mark.parametrize("name", ["list.m3u8", "LIST.M3U", "Totally A Movie.mkv"])
+def test_a_playlist_in_a_media_folder_is_refused(layout, name):
+    """FFmpeg would read the files it names, and those can lie anywhere. The last one is a link to a playlist."""
+    root, _ = layout
+    playlist = root / "movies" / name
+    if name.endswith(".mkv"):
+        playlist.symlink_to(_file(root / "movies" / "real.m3u8"))
+    else:
+        _file(playlist)
+    assert source_resolution.resolve_local_path(str(playlist)) is None
+
+
+def test_the_answer_for_a_playlist_says_so(layout):
+    """Not that the volume isn't mounted, which would send the user looking in the wrong place."""
+    root, _ = layout
+    playlist = _file(root / "movies" / "list.m3u8")
+    with pytest.raises(ValueError, match="playlists aren't read.*Send the video or audio file itself"):
+        source_resolution.prepare_source_path(local_path=f'"{playlist}"')
+
+
 def test_approved_roots_are_only_the_operators(monkeypatch, tmp_path):
     """The approved roots are the operator's, with none of the service's directories added."""
     monkeypatch.setattr(config, "APPROVED_ROOTS", [str(tmp_path / "movies")])

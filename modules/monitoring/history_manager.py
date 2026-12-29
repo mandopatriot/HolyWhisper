@@ -277,7 +277,7 @@ def rebuild_analytics_from_history() -> None:
 def _accumulate_task_into_daily_cache(new_cache: Dict[str, Any], task: Dict[str, Any]) -> None:
     if task.get("status") != "completed":
         return
-    duration = float(task.get("video_duration", 0.0))
+    duration = float(task.get("video_duration") or 0.0)  # null for a NaN in the file (load_json_list_file)
     date_str = _extract_task_date(task)
     category = categorize_task(task)
     day_data = _ensure_daily_bucket(new_cache, date_str)

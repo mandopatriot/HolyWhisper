@@ -86,6 +86,13 @@ def test_a_long_header_leaves_a_short_line(ask, monkeypatch, path, header):
     assert lines and max(map(len, lines)) < 1000
 
 
+def test_a_long_number_leaves_a_short_line(ask):
+    """Zeros in front of a length are allowed, any number of them."""
+    ask("GET", "/help", {"Content-Length": "0" * 60_000})
+    lines = ask.log().splitlines()
+    assert any("Body: 000" in line for line in lines) and max(map(len, lines)) < 1000
+
+
 @pytest.mark.parametrize("address", [f"/{'B' * 50_000}", f"/help?language={'B' * 50_000}"], ids=["path", "language"])
 def test_a_long_address_leaves_a_short_line(ask, address):
     """The server takes one of up to 64 KB."""
