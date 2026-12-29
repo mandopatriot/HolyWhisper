@@ -152,4 +152,18 @@ def test_clearing_the_history_clears_these_jobs_too(history, monkeypatch):
     history_manager.log_completed_task(_job("cut off"))
     _restart(monkeypatch)
     history_manager.clear_history()
-    assert not list(history.parent.iterdir())
+    assert [(file.name, file.read_text()) for file in history.parent.iterdir()] == [("task_history.json", "[]")]
+
+
+@pytest.mark.parametrize("line", [b"null", b"17", b'"text"', b"[1, 2]", b"[]"])
+def test_a_line_that_is_no_job_costs_only_itself(history, monkeypatch, line):
+    """Valid JSON all the same. It's skipped, and the jobs before and after it are there."""
+    stopping.REQUESTED.set()
+    history_manager.log_completed_task(_job("first"))
+    with open(f"{history}.stopped", "ab") as file:
+        file.write(line + b"\n")
+    history_manager.log_completed_task(_job("second"))
+    _restart(monkeypatch)
+    assert _shown() == ["second", "first", "old-0", "old-1", "old-2"]
+    history_manager.log_completed_task(_job("next"))
+    assert _saved(history) == ["next", "second", "first", "old-0", "old-1", "old-2"]

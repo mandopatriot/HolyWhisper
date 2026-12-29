@@ -153,6 +153,9 @@ NEMO_GPU_MEM_LIMIT_MB=3072
 
 Read `/status` after a change like this. A correct transcript doesn't show where the work ran.
 
+On the CPU, Parakeet and vocal isolation together need more than 6 GB of memory. In a container with a limit of 6 GB, a piece of
+15 seconds was enough to run out.
+
 The model alone, on 20-second German chunks:
 
 | Device | Precision | Chunks at once | Times real time | Peak GPU memory |

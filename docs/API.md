@@ -464,7 +464,9 @@ One active task's `live_text`, which the dashboard's live section shows, and its
 
 ### `POST /system/history/clear`
 
-Purges all task records from the history manager.
+Purges all task records from the history manager. The analytics stay. If the history file can't be written, the answer is a `500` and
+nothing is cleared. A history that an older release left in another folder isn't imported again afterwards. It stays there, and the log
+names its path.
 
 ```bash
 curl -X POST -H "X-API-Key: <ADMIN_KEY>" http://localhost:9000/system/history/clear

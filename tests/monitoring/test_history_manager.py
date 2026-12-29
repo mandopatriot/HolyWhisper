@@ -2,7 +2,6 @@
 
 import datetime
 import json
-import os
 import time
 from unittest import mock
 
@@ -148,23 +147,16 @@ def test_load_history_cache_from_disk_returns_empty_without_legacy_candidates() 
     assert imported_from_legacy is False
 
 
-def test_history_manager_clear_logic(tmp_path):
-    """Cover clear_history and disk removal failure."""
-    history_file = tmp_path / "test_history.json"
-    history_file.write_text("[]")
-
-    with mock.patch("modules.monitoring.history_manager.HISTORY_FILE", str(history_file)):
-        history_manager.clear_history()
-        assert not os.path.exists(str(history_file))
-
-    # Test removal failure (OSError)
-    with (
-        mock.patch("os.path.exists", return_value=True),
-        mock.patch("os.remove", side_effect=OSError("Permission denied")),
-    ):
-        history_manager.clear_history()
-        assert history_manager.HISTORY_CACHE == []
-        assert history_manager.UNSAVED_COUNT == 0
+def test_a_clearing_that_fails_clears_nothing(tmp_path, monkeypatch):
+    """Neither the memory nor the file, and whoever asked hears of it."""
+    monkeypatch.setattr(history_manager, "HISTORY_FILE", str(tmp_path / "history.json"))
+    history_manager.log_completed_task({"task_id": "kept", "status": "completed"})
+    with mock.patch("modules.monitoring.history_helpers.open", create=True, side_effect=PermissionError("read-only")):
+        with pytest.raises(PermissionError):
+            history_manager.clear_history()
+    assert [task["task_id"] for task in history_manager.get_history()] == ["kept"]
+    history_manager.clear_history()
+    assert (history_manager.get_history(), (tmp_path / "history.json").read_text()) == ([], "[]")
 
 
 def test_history_stats_persistent_on_clear():
