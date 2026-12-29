@@ -40,6 +40,7 @@ def _run_convert_to_wav(
         )
         if not clean_wav:
             return None, ("FFmpeg conversion failed - invalid media format", 400)
+        return clean_wav, None
     except utils_helpers.SourceReadError as exc:
         return None, exc.ANSWER
     except (RuntimeError, ValueError, OSError) as exc:
@@ -49,8 +50,6 @@ def _run_convert_to_wav(
         logger.warning("[Prep] FFmpeg conversion failed (%s)", type(exc).__name__)
         logger.debug("[Prep] FFmpeg conversion failed for %s: %s", source_path, exc)
         return None, ("FFmpeg conversion failed - invalid media format", 400)
-    limits.check_length(_positive_audio_duration(clean_wav))
-    return clean_wav, None
 
 
 def _resolve_input_flags(input_flags: Optional[list[str]]) -> Optional[list[str]]:
@@ -69,10 +68,9 @@ def _positive_audio_duration(path: str) -> float | None:
     return duration
 
 
-def _warn_on_truncated_standardization(source_path: str, clean_wav: str) -> None:
+def _warn_on_truncated_standardization(source_path: str, wav_duration: float | None) -> None:
     """Warn if standardized WAV duration looks suspiciously smaller."""
     source_duration = _positive_audio_duration(source_path)
-    wav_duration = _positive_audio_duration(clean_wav)
     if source_duration is None or wav_duration is None:
         return
     diff = source_duration - wav_duration
@@ -220,8 +218,10 @@ def get_clean_wav_or_error(
         if err:
             return None, err
 
+        wav_duration = _positive_audio_duration(clean_wav)
+        limits.check_length(wav_duration)
         full_band_isolation.remember_source(source_path, flags, stream_index, delay_filter)
-        _warn_on_truncated_standardization(source_path, clean_wav)
+        _warn_on_truncated_standardization(source_path, wav_duration)
         logger.info(
             "[Prep] Standardization completed in %s",
             utils.format_duration(time.time() - start),

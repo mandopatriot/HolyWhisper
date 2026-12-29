@@ -151,14 +151,24 @@ def test_audio_that_is_too_long(client, folder, route, by_path):
 def test_a_file_that_says_it_is_shorter(client, folder):
     """The conversion ends just behind the limit, and the film is refused whole, not cut short."""
     (folder / "film.mkv").write_bytes(b"film")
-    lengths = iter([60.0, 60.0])
+    asked = []
+
+    def length(path, *_):
+        asked.append(path)
+        return 60.0 if path.endswith("film.mkv") else 72 * 3600 + 1.0
+
+    def convert(_source, wav, *_args, **_kwargs):
+        with open(wav, "wb") as file:
+            file.write(b"sound")
+
     with (
-        mock.patch("modules.core.utils.get_audio_duration", side_effect=lambda *_: next(lengths, 72 * 3600 + 1.0)),
-        mock.patch("modules.core.utils._run_ffmpeg_standardization") as ffmpeg,
+        mock.patch("modules.core.utils.get_audio_duration", side_effect=length),
+        mock.patch("modules.core.utils._run_ffmpeg_standardization", side_effect=convert) as ffmpeg,
     ):
         answer = client.post("/asr", params={"local_path": str(folder / "film.mkv")})
     assert (answer.status_code, answer.json()["reason"]) == (413, "too_large")
     assert ffmpeg.call_args.kwargs["flags"] == [*utils.STANDARD_AUDIO_FLAGS, "-t", "259201"]
+    assert asked.count(ffmpeg.call_args.args[1]) == 1
     assert not _left(folder)
 
 
