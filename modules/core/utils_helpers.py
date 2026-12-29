@@ -1,6 +1,4 @@
-"""
-Utility Helper Functions for HolyWhisper
-"""
+"""Utility helper functions for HolyWhisper."""
 
 import importlib
 import json
