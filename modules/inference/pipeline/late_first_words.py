@@ -1,7 +1,7 @@
 """Corrects the starts of late lines for the subtitle layout: here FASTER-WHISPER's, in ``intel_first_words`` INTEL-WHISPER's.
 
 faster-whisper shortens a long first and second word after a pause (transcribe.py, ``add_word_timestamps``). It takes
-the silence to lie before both words and puts the first right before the second. In "Uh, ... here's the thing" the
+the silence to lie before both words and puts the first right before the second. In "Uh, ... that's the train" the
 pause comes after the first word, so that word and its subtitle line start late by the whole pause.
 
 The rule leaves a mark, two first words of the same length. INTEL-WHISPER and PARAKEET give their words in fixed steps,

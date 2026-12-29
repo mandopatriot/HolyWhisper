@@ -295,9 +295,9 @@ def test_the_callers_prompt_is_kept_with_the_style_text(monkeypatch):
 
     monkeypatch.setattr(fw, "_decode_audio", lambda path, start, duration: np.zeros(16000, dtype=np.float32))
     info = SimpleNamespace(language="en", language_probability=0.95)
-    segments, _ = fw.wrap(Model(), "/a.wav", (iter(STREAM), info), {"language": "en", "initial_prompt": "Marta Lind."})
+    segments, _ = fw.wrap(Model(), "/a.wav", (iter(STREAM), info), {"language": "en", "initial_prompt": "Anna Marta."})
     list(segments)
-    assert seen["initial_prompt"] == "Marta Lind. " + fw.flat.STYLE_TEXT
+    assert seen["initial_prompt"] == "Anna Marta. " + fw.flat.STYLE_TEXT
 
 
 def test_the_engine_repairs_a_stream_with_the_default_configuration(monkeypatch):

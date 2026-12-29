@@ -52,11 +52,11 @@ class TestWordChecks:
         """A word record carries the mismatched segments themselves, not only a count."""
         segments = [
             *GOOD,
-            {"start": 2.0, "end": 3.0, "text": " South.", "words": [_w(2.1, 2.4, " Sometimes")]},
+            {"start": 2.0, "end": 3.0, "text": " river.", "words": [_w(2.1, 2.4, " Somebody")]},
         ]
         record = wbm.request_record(wbm.WORDS, 0, _payload(segments), 1.0)
         assert record["mismatch_examples"] == [
-            {"start": 2.0, "end": 3.0, "text": " South.", "words": [{"word": " Sometimes", "start": 2.1, "end": 2.4}]}
+            {"start": 2.0, "end": 3.0, "text": " river.", "words": [{"word": " Somebody", "start": 2.1, "end": 2.4}]}
         ]
 
     def test_has_words(self):

@@ -106,7 +106,7 @@ def _without_stacked_repeats(cues: list[dict]) -> list[dict]:
 
     A decoder loop that got past post-processing is one long segment of a repeated phrase;
     split by character share, it becomes a stack of identical cues within a few
-    milliseconds of each other (on the A380, 14 cues of "you love her, you love her" at
+    milliseconds of each other (on the A380, 14 cues of the same three words said twice, at
     58:44.119). Only the first is kept.
     """
     kept: list[dict] = []

@@ -135,7 +135,8 @@ def _execute_batch_scan(audio_path, offsets, model_manager, scans, start_time=No
         # Build it first so a paused ASR task cannot extend the priority task's unit claim.
         montage_path = _step_create_montage(audio_path, offsets, scans, perf)
 
-        with model_manager.model_lock_ctx() as (model, unit_id):
+        # Without a clear answer the unit is taken again for the whole file, so a film that paused for this one waits for both.
+        with scheduler.takes_unit_again(), model_manager.model_lock_ctx() as (model, unit_id):
             perf["dur_queue"] = time.time() - perf["start_queue"]
 
             # Phase 2: Isolation

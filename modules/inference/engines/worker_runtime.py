@@ -68,7 +68,7 @@ ISOLATION_ENV: dict[str, dict[str, str]] = {
 }
 
 
-def card_number(unit: dict) -> int:
+def cuda_index(unit: dict) -> int:
     """Which NVIDIA card ``unit`` is, from its id (``cuda:1``). 0 for any other unit: CTranslate2 takes no other number on the CPU."""
     kind, _, number = str(unit.get("id", "")).lower().partition(":")
     return int(number) if kind == "cuda" and number.isdigit() else 0
@@ -76,7 +76,7 @@ def card_number(unit: dict) -> int:
 
 def worker_name(shared: str, unit: dict) -> str:
     """The worker ``unit`` runs in: the ``shared`` one, or for a second NVIDIA card one of its own, so both cards work at the same time."""
-    card = card_number(unit)
+    card = cuda_index(unit)
     return f"{shared}-{card}" if card else shared
 
 
@@ -85,7 +85,7 @@ def on_own_card(unit: dict, env: dict[str, str]) -> dict[str, Any]:
 
     audio-separator always takes the first card, whatever the unit says.
     """
-    card = card_number(unit)
+    card = cuda_index(unit)
     if not card:
         return {"unit": unit, "env": env}
     visible = os.environ.get("CUDA_VISIBLE_DEVICES", "").split(",")

@@ -2,7 +2,7 @@
 
 OpenVINO GenAI decodes every 30 s window from a fresh decoder state. A window that starts in the
 middle of a sentence often comes out as one lowercase stream with no punctuation, the lines of
-several speakers run together ("only dead men keep secrets you taught me that son fury").
+several speakers run together ("every old boat needs paint you lent me that cup marta").
 
 After each chunk's ``generate()``, three or more such segments in a row (``INTEL_FLAT_REDECODE``,
 on by default) are decoded again as their own clip, starting one segment earlier so the clip begins

@@ -27,7 +27,7 @@ INTEL_WORD_TIMESTAMPS = config_paths.bool_env("INTEL_WORD_TIMESTAMPS", False)
 
 #: Seconds added to every INTEL word time, start and end. OpenVINO GenAI's DTW follows
 #: OpenAI's reference Whisper exactly and, like it, puts words early by a steady amount. For large-v3:
-#: 0.17 s at the start and 0.19 s at the end against Parakeet on Cars (2006), Arc A380, inside
+#: 0.17 s at the start and 0.19 s at the end against Parakeet on film D, Arc A380, inside
 #: phrases as well as after pauses, while Parakeet sat within 0.03 s of the film's human
 #: subtitle. 0.17 s cut the mean absolute start error from 0.20 s to 0.12 s (held out on a
 #: 37-minute episode: 0.19 s to 0.13 s). large-v3-turbo leads by less (INTEL_WORD_LEAD_TURBO_SEC).
@@ -36,7 +36,7 @@ INTEL_WORD_TIMESTAMPS = config_paths.bool_env("INTEL_WORD_TIMESTAMPS", False)
 INTEL_WORD_LEAD_SEC = config_paths.float_env("INTEL_WORD_LEAD_SEC", 0.17, minimum=0.0, maximum=0.5)
 INTEL_WORD_LEAD_SET = bool(os.environ.get("INTEL_WORD_LEAD_SEC", "").strip())
 
-#: large-v3-turbo's word lead. On 20 plugin-style windows (Chernobyl, The Office, Reacher; Arc
+#: large-v3-turbo's word lead. On 20 plugin-style windows (shows C, B and D; Arc
 #: A380, 2026-12-17), with 0.17 s already added, turbo's word starts sat 0.090 s after Parakeet's
 #: (median of 6786 words; ends 0.066 s) where large-v3's sat 0.018 s after (6734 words; ends
 #: 0.002 s), on every title alike (0.054-0.095 s against -0.022-0.030 s). So turbo's DTW leads
@@ -103,11 +103,11 @@ def _token_cap(name: str, default: int) -> int:
 #: Dense speech needs more: Russian at twice normal speed used up to 336 text tokens per
 #: window, and at 256 lost about 40% of its words, so other languages keep 448.
 #: On the Arc A380 (2026-12-15), though, 224 made 20 English windows 7.4% slower than 448
-#: (16 of the 18 with speech slower), with the same text on 19; but at 448 a long film (Cars)
+#: (16 of the 18 with speech slower), with the same text on 19; but at 448 a long film (film D)
 #: left the worker at 6670 MiB, past the card's 5784 (window 8). So unset, English gets the
 #: default for the device and model from intel_tokens.english_cap: 224 on the CPU and for
 #: large-v3 on a GPU, 448 for large-v3-turbo on a GPU (window 9: the same text, 16% faster,
-#: 2142 MiB after Cars). A value set here wins on any device and model; values outside
+#: 2142 MiB after film D). A value set here wins on any device and model; values outside
 #: 1-448, or not whole, are ignored with a warning.
 INTEL_MAX_NEW_TOKENS_EN = _english_token_cap()
 INTEL_MAX_NEW_TOKENS = _token_cap("INTEL_MAX_NEW_TOKENS", 448)
@@ -126,7 +126,7 @@ INTEL_WINDOW_PAD_SEC = config_paths.float_env("INTEL_WINDOW_PAD_SEC", 1.0, minim
 #: Opt-in. On the Arc A380 with openvino-genai 2026.3.1 every GPU beam request failed
 #: ("iremote_tensor.hpp:32: Not Implemented" with word timestamps, "Logits batch size doesn't
 #: match the number of beams" without); with 2026.5.1 it works. It stays off by default:
-#: there it lowered WER on dialogue (Secret Invasion S01E05 0.162 -> 0.123 against the human
+#: there it lowered WER on dialogue (an episode of show A 0.162 -> 0.123 against the human
 #: subtitle) but lost lines on a children's show, roughly doubled the p90 line-start error and
 #: took 1.5-1.8x as long (docs/TUNING.md). If beam search fails on a GPU with one of those
 #: errors, intel_beam decodes the chunk again greedily and keeps the engine greedy; the
@@ -266,7 +266,7 @@ INTEL_TOKEN_GUARD = os.environ.get("INTEL_TOKEN_GUARD", "").strip().lower() or _
 if INTEL_TOKEN_GUARD not in _GUARD_MODES:
     logger.warning("[Config] INTEL_TOKEN_GUARD=%s is not off, speed or bounded; the guard is off.", INTEL_TOKEN_GUARD)
     INTEL_TOKEN_GUARD = _GUARD_MODES[0]
-#: GPU memory (MiB) a looping window at 448 tokens adds: about 1.5 GB on an Arc A380 (window 8, Cars).
+#: GPU memory (MiB) a looping window at 448 tokens adds: about 1.5 GB on an Arc A380 (window 8, film D).
 INTEL_TOKEN_GUARD_LOOP_MB = int(config_paths.float_env("INTEL_TOKEN_GUARD_LOOP_MB", 1600, minimum=0, maximum=65536))
 #: The cap ``bounded`` falls back to when the card lacks room for a looping window at 448.
 INTEL_TOKEN_GUARD_SAFE_CAP = _token_cap("INTEL_TOKEN_GUARD_SAFE_CAP", 224)

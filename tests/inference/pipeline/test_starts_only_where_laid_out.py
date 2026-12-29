@@ -10,7 +10,7 @@ SECONDS = 60.0
 #: INTEL-WHISPER: "Oh," was said at 10.0 s and timed after the pause, and "So" was said before its segment starts.
 LINES = [
     (10.0, [("Oh,", 11.4, 11.6), ("look", 11.6, 11.8), ("at", 11.8, 11.9), ("that.", 11.9, 12.2)]),
-    (21.0, [("So", 20.2, 20.4), ("you're", 20.4, 20.7), ("never", 20.7, 21.0), ("going.", 21.0, 21.4)]),
+    (21.0, [("So", 20.2, 20.4), ("you're", 20.4, 20.7), ("never", 20.7, 21.0), ("tired.", 21.0, 21.4)]),
 ]
 STARTS, VOICED = [10.4, 11.7, 20.4], [(10.2, 10.6), (11.5, 12.2), (20.2, 21.4)]
 

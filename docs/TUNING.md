@@ -20,7 +20,7 @@ The scheduler uses queued waiting and cooperative yielding under contention. Tun
 | Setting | Value | Reason |
 | --------- | ------- | -------- |
 | Quantization | INT8 on the CPU, FP16 on a GPU | What `ASR_COMPUTE_TYPE=AUTO` and `INTEL-WHISPER`'s default weights give |
-| Beam Size | 5 | Highest accuracy. An Intel GPU uses 1 unless `INTEL_GPU_BEAM_SEARCH` is on |
+| Beam Size | 5, or 1 on an Intel GPU ([why](#intel-beam-search-intel_gpu_beam_search)) | Highest accuracy. `INTEL_GPU_BEAM_SEARCH` turns it on for an Intel GPU |
 
 ## Profiles
 
@@ -119,33 +119,33 @@ Invalid explicit `ASR_ENGINE` values fail startup with a validation error listin
 
 With `ASR_MODEL` unset, a host whose ASR runs with `FASTER-WHISPER` on the CPU uses `large-v3-turbo` (CTranslate2 int8) instead of `large-v3`. That covers a CPU-only host, and the Intel image on a host without an Intel GPU. Its weights go into their own cache directory (`whisper-turbo`), downloaded at startup like the default. CUDA hosts, INTEL-WHISPER and any explicit `ASR_MODEL` are unchanged.
 
-**Measured on dev01's CPU** (4 cores, SRT requests at the defaults, human subtitles as the reference; `all-fixes-12c78a6`, Derry Girls on `all-fixes-b8dc3b8`):
+**Measured on dev01's CPU** (4 cores, SRT requests at the defaults, human subtitles as the reference; `all-fixes-12c78a6`, show R on `all-fixes-b8dc3b8`):
 
 | title | WER, large-v3 → turbo | spoken lines kept | time (quiet machine) |
 | --- | --- | --- | --- |
-| Derry Girls | 0.177 → 0.173 | 413 → 410 of 455 (−0.7%) | 553 s → 166 s |
-| Secret Invasion S01E05 | 0.112 → 0.113 | 312 → 307 of 371 (−1.3%) | about 3x faster |
-| The Office | 0.164 → 0.155 | 456 → 451 of 518 (−1.0%) | about 3x faster |
-| Kim's Convenience | 0.151 → 0.158 | 455 → 448 of 474 (−1.5%) | about 3x faster |
-| Ted Lasso | 0.135 → 0.142 | 517 → 509 of 582 (−1.4%) | about 3x faster |
+| Show R | 0.177 → 0.173 | 413 → 410 of 455 (−0.7%) | 553 s → 166 s |
+| Show A | 0.112 → 0.113 | 312 → 307 of 371 (−1.3%) | about 3x faster |
+| Show B | 0.164 → 0.155 | 456 → 451 of 518 (−1.0%) | about 3x faster |
+| Show K | 0.151 → 0.158 | 455 → 448 of 474 (−1.5%) | about 3x faster |
+| Show S | 0.135 → 0.142 | 517 → 509 of 582 (−1.4%) | about 3x faster |
 
 - **Speed:** large-v3 spends most of its CPU time in the decoder (about 80%, estimated from the two runs). turbo's decoder has 4 layers instead of 32, and its encoder is the same.
 - **WER** stays within +0.007 on every title.
 - **The cost:**
   - turbo keeps 1.0–1.5% fewer spoken lines on four of the five titles;
-  - it wrote one more lowercase stream on S01E05 and two on Kim's Convenience;
-  - it wrote one more line where the human subtitle has nothing, on Kim's Convenience.
+  - it wrote one more lowercase stream on show A and two on show K;
+  - it wrote one more line where the human subtitle has nothing, on show K.
 - **Why it's the default anyway:** the user chose it for the speed, with work on the CPU VAD (most of the lines all-fixes deletes against subgen) to follow.
 
 **With a 0.3 speech threshold (the default with turbo since 2026-12-15).** Where turbo is the default and `VAD_THRESHOLD` isn't set, FASTER-WHISPER's Silero threshold is 0.3 instead of 0.5 (`runtime.vad_threshold`). The CPU VAD study (turbo, the same five titles, one image, `all-fixes-12c78a6`; turbo runs repeat byte for byte there) tried 0.35, 0.3, 0.3 with 1000 ms silence, and no VAD; 0.3 was the best with the VAD on. Against today's large-v3 at 0.5:
 
 | title | WER, large-v3 + 0.5 → turbo + 0.3 | spoken lines kept |
 | --- | --- | --- |
-| Secret Invasion S01E05 | 0.112 → 0.106 | 312 → 325 of 371 |
-| The Office | 0.164 → 0.160 | 456 → 460 of 518 |
-| Derry Girls | 0.177 → 0.148 | 413 → 426 of 455 |
-| Kim's Convenience | 0.151 → 0.153 | 455 → 452 of 474 |
-| Ted Lasso | 0.135 → 0.143 | 517 → 526 of 582 |
+| Show A | 0.112 → 0.106 | 312 → 325 of 371 |
+| Show B | 0.164 → 0.160 | 456 → 460 of 518 |
+| Show R | 0.177 → 0.148 | 413 → 426 of 455 |
+| Show K | 0.151 → 0.153 | 455 → 452 of 474 |
+| Show S | 0.135 → 0.143 | 517 → 526 of 582 |
 | total / mean | 0.148 → 0.142 | 2153 → 2189 of 2400 |
 
 Lines in silence stay at 6 and orphan text falls from 20 to 13. Deletions fall by 12% against turbo at 0.5, short of the third the study looked for; the rest of the gap to subgen is the subject of the gap re-check work.
@@ -192,7 +192,7 @@ Known limit: an outro such as "Thanks for watching." that lasts 10 seconds or mo
 
 ### large-v3-turbo on an Intel GPU
 
-`INTEL-WHISPER`'s default weights are large-v3-turbo's fp16 OpenVINO export (`OpenVINO/whisper-large-v3-turbo-fp16-ov` @ `0250c28d`), and it decodes English with a 448-token window cap on a GPU. Measured on the Arc A380 (window 9, 2026-12-16, image all-fixes-8949fbe, Bazarr-shaped SRT requests, word timestamps through the layout), nine titles against large-v3 from windows 7 (cap 224) and 8 (448). Reacher is left out, because it crashed turbo's worker (below):
+`INTEL-WHISPER`'s default weights are large-v3-turbo's fp16 OpenVINO export (`OpenVINO/whisper-large-v3-turbo-fp16-ov` @ `0250c28d`), and it decodes English with a 448-token window cap on a GPU. Measured on the Arc A380 (window 9, 2026-12-16, image all-fixes-8949fbe, Bazarr-shaped SRT requests, word timestamps through the layout), nine titles against large-v3 from windows 7 (cap 224) and 8 (448). Show D is left out, because it crashed turbo's worker (below):
 
 | | large-v3, 224 | large-v3, 448 | turbo, 224 |
 | --- | --- | --- | --- |
@@ -203,10 +203,10 @@ Known limit: an outro such as "Thanks for watching." that lasts 10 seconds or mo
 | lines in silence / loop cues | 14 / 54 | 14 / 53 | 15 / 49 |
 | time, nine titles | 2414 s | 2166 s | 676 s |
 
-- **Text:** WER is slightly worse on seven of nine titles; the largest gaps are Cars +0.021, Chernobyl +0.019 and S01E05 +0.011. Timing and loops are no worse.
-- **Speed and memory:** about 3.2–3.6× faster. The worker stayed at 1877–1987 MiB after every title at 224, and 2142 MiB after Cars at 448, where large-v3 at 448 reached 6670 MiB on a 5784 MiB card.
-- **The cap:** at 448 and at 224 turbo returned the same text on Cars (byte-identical SRT) and on all 20 plugin windows. The windows took 90.9 s at 448 against 105.6 s at 224, and Cars 224.7 s against 226.0 s. So turbo's English default is 448 on a GPU (`ENGLISH_CAP_GPU_TURBO`), large-v3's stays 224, and the CPU stays 224. Which model it is comes from the IR's `config.json` (4 decoder layers).
-- **Reacher:** the worker died with SIGSEGV in chunk 3 of 8, at the same point on a second try, in GenAI's word-timestamp pass ([Intel window padding](#intel-window-padding-intel_window_pad_sec)). The decode now resumes from the last kept segment instead of failing.
+- **Text:** WER is slightly worse on seven of nine titles; the largest gaps are film D +0.021, show C +0.019 and show A +0.011. Timing and loops are no worse.
+- **Speed and memory:** about 3.2–3.6× faster. The worker stayed at 1877–1987 MiB after every title at 224, and 2142 MiB after film D at 448, where large-v3 at 448 reached 6670 MiB on a 5784 MiB card.
+- **The cap:** at 448 and at 224 turbo returned the same text on film D (byte-identical SRT) and on all 20 plugin windows. The windows took 90.9 s at 448 against 105.6 s at 224, and film D 224.7 s against 226.0 s. So turbo's English default is 448 on a GPU (`ENGLISH_CAP_GPU_TURBO`), large-v3's stays 224, and the CPU stays 224. Which model it is comes from the IR's `config.json` (4 decoder layers).
+- **Show D:** the worker died with SIGSEGV in chunk 3 of 8, at the same point on a second try, in GenAI's word-timestamp pass ([Intel window padding](#intel-window-padding-intel_window_pad_sec)). The decode now resumes from the last kept segment instead of failing.
 
 Turbo is fetched into `whisper-openvino-turbo` on first start (about 1.6 GB). `ASR_MODEL=Systran/faster-whisper-large-v3` keeps INTEL-WHISPER on the earlier default, large-v3 (`OpenVINO/whisper-large-v3-fp16-ov` @ `220761e6`, in `whisper-openvino`).
 
@@ -227,7 +227,7 @@ These numbers come from audio with the centre channel extracted ahead of time, n
 
 Lines over silence went up a little (4 to 10 on the CPU, 1 to 3 on the A380), against 12 and 11 more spoken lines kept. It's on by default for those lines.
 
-The titles are Ted Lasso S01E01 (E-AC-3 5.1(side)), Secret Invasion S01E05 (AAC 5.1) and Kim's Convenience S01E01 (AAC 5.1).
+The titles are show S (E-AC-3 5.1(side)), show A (AAC 5.1) and show K (AAC 5.1).
 
 The shipped path was measured on 2026-12-17 on the Arc A380 (commit 5f0e9ef, vocal isolation on), with each file's 5.1 track uploaded and then a mono mix of it:
 
@@ -257,31 +257,31 @@ Since 2026-12-14 INTEL-WHISPER uses `compact` together with `INTEL_VAD_THRESHOLD
 | sung lines kept, of 254 | 43 | 53 | 55 | **63** | 172 |
 | lines in silence (no human cue, no Parakeet word) | 5 | **1** | 42 | 15 | 169 |
 | × real time | 0.101–0.112 | 0.092 | 0.102 | 0.093–0.094 | 0.282 |
-| line starts within 0.2 s of the human cue (mean per title, Whose Line left out) | **54.6%** | – | – | 50.8% | 45.3% (turbo 40.9%) |
+| line starts within 0.2 s of the human cue (mean per title, show T left out) | **54.6%** | – | – | 50.8% | 45.3% (turbo 40.9%) |
 | line starts more than 1 s off (same) | **5.9%** | – | – | 7.0% | 10.6% (turbo 10.8%) |
 
-- **What it gains.** The looser detector lets quiet, narrated and music-backed speech reach the decoder, and compact's joining keeps most of the background noise it also lets in out of the transcript: 0.3 alone added 37 lines in silence (27 of them in Cars), with compact 10. Compact also ends the decoder loops mask mode fell into over real dialogue (Secret Invasion S01E05: three "I'm sorry." loops of 20–60 s, each hiding the lines under it).
-- **What it costs: line starts.** Starts within 0.2 s fall from 54.6% to 50.8%, and starts more than 1 s off rise from 5.9% to 7.0% (mean per title; weighted by cues, 53.1% → 50.9% and 6.1% → 6.9%). It hurts most on dialogue-heavy TV: S01E05 62% → 52% within 0.2 s, Bubble Guppies 52% → 39%, The Office 56% → 48%, Reacher 50% → 46%. It is even or better on Cars (47% → 50%), Derry Girls, Ted Lasso, Chernobyl and Kim's Convenience. Both stay ahead of subgen's starts (45% and 41% within 0.2 s).
+- **What it gains.** The looser detector lets quiet, narrated and music-backed speech reach the decoder, and compact's joining keeps most of the background noise it also lets in out of the transcript: 0.3 alone added 37 lines in silence (27 of them in film D), with compact 10. Compact also ends the decoder loops mask mode fell into over real dialogue (show A: three "I'm sorry." loops of 20–60 s, each hiding the lines under it).
+- **What it costs: line starts.** Starts within 0.2 s fall from 54.6% to 50.8%, and starts more than 1 s off rise from 5.9% to 7.0% (mean per title; weighted by cues, 53.1% → 50.9% and 6.1% → 6.9%). It hurts most on dialogue-heavy TV: show A 62% → 52% within 0.2 s, show U 52% → 39%, show B 56% → 48%, show D 50% → 46%. It is even or better on film D (47% → 50%), show R, show S, show C and show K. Both stay ahead of subgen's starts (45% and 41% within 0.2 s).
 
 **Confirmed in window 7** (2026-12-15, the A380, ten titles, SRT): compact + 0.3 with the lowercase-stream and loop re-decodes against the defaults before them (mask, 0.5):
 
 | title | WER | spoken lines kept |
 | --- | --- | --- |
-| S01E05 | 0.162 → 0.095 | 323 → 344 of 371 |
-| The Office | 0.145 → 0.135 | 458 → 477 of 518 |
-| Derry Girls | 0.170 → 0.146 | 422 → 434 of 455 |
-| Kim's Convenience | 0.132 → 0.129 | 454 → 460 of 474 |
-| Whose Line | 0.190 → 0.174 | 293 → 297 of 332 |
-| Bubble Guppies | 0.375 → 0.301 | 357 → 409 of 504 |
-| Ted Lasso | 0.160 → 0.158 | 525 → 538 of 582 |
-| Reacher | 0.149 → 0.146 | 825 → 829 of 870 |
-| Chernobyl | 0.237 → 0.196 | 391 → 421 of 521 |
-| Cars | 0.316 → 0.271 | 1113 → 1207 of 1509 |
+| Show A | 0.162 → 0.095 | 323 → 344 of 371 |
+| Show B | 0.145 → 0.135 | 458 → 477 of 518 |
+| Show R | 0.170 → 0.146 | 422 → 434 of 455 |
+| Show K | 0.132 → 0.129 | 454 → 460 of 474 |
+| Show T | 0.190 → 0.174 | 293 → 297 of 332 |
+| Show U | 0.375 → 0.301 | 357 → 409 of 504 |
+| Show S | 0.160 → 0.158 | 525 → 538 of 582 |
+| Show D | 0.149 → 0.146 | 825 → 829 of 870 |
+| Show C | 0.237 → 0.196 | 391 → 421 of 521 |
+| Film D | 0.316 → 0.271 | 1113 → 1207 of 1509 |
 
 - **Also better:** lowercase streams 7 → 0 and run-on cues 80 → 42 over the ten titles.
 - **Two misses, measured and accepted:**
-  - **Cars 47:00:** one 30 s window is a dropout against the defaults. It's a known speech-detector miss over music, which compact + 0.3 moves rather than causes; the run without re-decodes had two there.
-  - **Reacher 14:10:** one line matches three words of the style text ("that I don't"). It's in the run without any re-decode too, so it's ordinary speech, not an echo.
+  - **Film D, 47:00:** one 30 s window is a dropout against the defaults. It's a known speech-detector miss over music, which compact + 0.3 moves rather than causes; the run without re-decodes had two there.
+  - **Show D, 14:10:** one line matches three words of the style text ("that I don't"). It's in the run without any re-decode too, so it's ordinary speech, not an echo.
 
 - **To keep the old behaviour:** `INTEL_VAD_MODE=mask`, `INTEL_VAD_THRESHOLD=0.5` and `INTEL_LOOP_REDECODE=false`.
 
@@ -291,13 +291,13 @@ Measured on an Arc A380 (large-v3 fp16, greedy; image all-fixes-4c261f0, compact
 
 | file | reference | WER, mask → compact | sung lines kept, mask → compact | starts, mask → compact |
 | --- | --- | --- | --- | --- |
-| Secret Invasion S01E05 (tuning episode) | Parakeet | 0.141 → 0.097 | – | >5 s off: 2 → 1; median 0.121 → 0.121 s |
-| Cars (2006) | Parakeet | 0.175 → 0.151 | – | >5 s off: **6 → 14**; median 0.123 → 0.120 s |
-| Whose Line Is It Anyway! S01E01 | broadcast captions | 0.214 → 0.186 | 16 → 24 of 54 | within 0.2 s of the caption: 9% → 10% (the captions run ahead of the audio, 0.3 s at the start and 2.3 s at the end) |
-| Derry Girls S01E01 | SDH | 0.170 → 0.169 | 0 → 2 of 12 | within 0.2 s: **60% → 51%** |
-| Bubble Guppies S01E01 | roll-up captions | 0.375 → 0.368 | 17 → 22 of 107 | within 0.2 s: **52% → 38%** |
+| Show A (tuning episode) | Parakeet | 0.141 → 0.097 | – | >5 s off: 2 → 1; median 0.121 → 0.121 s |
+| Film D | Parakeet | 0.175 → 0.151 | – | >5 s off: **6 → 14**; median 0.123 → 0.120 s |
+| Show T | broadcast captions | 0.214 → 0.186 | 16 → 24 of 54 | within 0.2 s of the caption: 9% → 10% (captions trail the audio) |
+| Show R | SDH | 0.170 → 0.169 | 0 → 2 of 12 | within 0.2 s: **60% → 51%** |
+| Show U | roll-up captions | 0.375 → 0.368 | 17 → 22 of 107 | within 0.2 s: **52% → 38%** |
 
-In these samples compact transcribed as well or better and kept more sung lines than mask (both modes still miss most sung lines), and its gap and tail rules hold Secret Invasion's starts. On other material its line starts are less exact: Cars has more lines starting far too early, where a line opens inside a noise-only region joined in front of the speech, and Derry Girls and Bubble Guppies have fewer starts within 0.2 s. That is why `mask` stayed the default until the measurement above, which ran compact with the 0.5 s gap and the looser detector.
+In these samples compact transcribed as well or better and kept more sung lines than mask (both modes still miss most sung lines), and its gap and tail rules hold show A's starts. On other material its line starts are less exact: film D has more lines starting far too early, where a line opens inside a noise-only region joined in front of the speech, and show R and show U have fewer starts within 0.2 s. That is why `mask` stayed the default until the measurement above, which ran compact with the 0.5 s gap and the looser detector.
 
 ### Intel beam search (`INTEL_GPU_BEAM_SEARCH`)
 
@@ -305,17 +305,17 @@ With openvino-genai 2026.5.1, `INTEL-WHISPER` runs beam search (`ASR_BEAM_SIZE`,
 
 | file | reference | WER, greedy → beam | line starts after a pause, p90 / more than 5 s off | time |
 | --- | --- | --- | --- | --- |
-| Secret Invasion S01E05 | human subtitle / Parakeet | 0.162 → 0.123 / 0.141 → 0.110 | 0.43 → 1.04 s / 2 → 4 | 178 → 267 s |
-| Cars (2006) | human subtitle / Parakeet | 0.323 → 0.304 / 0.175 → 0.163 | 0.60 → 1.13 s / 6 → 11 | 654 → 1076 s |
-| Bubble Guppies S01E01 | roll-up captions | 0.375 → 0.396 (spoken lines kept 357 → 325 of 504) | – | 115 → 204 s |
+| Show A | human subtitle / Parakeet | 0.162 → 0.123 / 0.141 → 0.110 | 0.43 → 1.04 s / 2 → 4 | 178 → 267 s |
+| Film D | human subtitle / Parakeet | 0.323 → 0.304 / 0.175 → 0.163 | 0.60 → 1.13 s / 6 → 11 | 654 → 1076 s |
+| Show U | roll-up captions | 0.375 → 0.396 (spoken lines kept 357 → 325 of 504) | – | 115 → 204 s |
 
 With large-v3, beam search helps dialogue, but on the children's show it lost lines, its line starts were less exact on both films, and it took 1.5–1.8× as long. For subtitles, where timing and turnaround count, greedy stays the default; turn beam search on for dialogue-heavy material where the words matter most.
 
 **With the default model, large-v3-turbo, it doesn't pay.** On nine titles (6 hours, the same A380, a build of 16 December, without vocal isolation) the WER against human subtitles was 0.183 with and without it. Beam search kept 39 fewer of 5,264 spoken lines, wrote 118 lines in lowercase without punctuation where the normal decode wrote none, and took 44% longer.
 
-**Loop guards.** Beam search cannot use an active `INTEL_REPETITION_PENALTY` (OpenVINO GenAI rejects any value but 1.0 with it, including the default 1.15), and without a guard it wrote segments repeating one phrase hundreds of times (Cars: 21 repeated cues; Bubble Guppies: "a," 220 times). `HALLUCINATION_COMPRESSION_RATIO` (default 4.0) drops those segments; the loops compressed 26–44 times, no real line went above 2.83, and repeated phrases said twice within 30 s kept both copies as often as greedy did (97% / 93% / 69%).
+**Loop guards.** Beam search cannot use an active `INTEL_REPETITION_PENALTY` (OpenVINO GenAI rejects any value but 1.0 with it, including the default 1.15), and without a guard it wrote segments repeating one phrase hundreds of times (film D: 21 repeated cues; show U: "a," 220 times). `HALLUCINATION_COMPRESSION_RATIO` (default 4.0) drops those segments; the loops compressed 26–44 times, no real line went above 2.83, and repeated phrases said twice within 30 s kept both copies as often as greedy did (97% / 93% / 69%).
 
-`INTEL_BEAM_NO_REPEAT_NGRAM_SIZE` is not recommended. At 3 and 5 it blocked real repeats ("kill me", "have you"; both copies kept fell to 71–91% on S01E05), respelled repeated names ("Skrulls" → "Skruls"), and where beam search would have looped over silence it wrote a different invented line every two seconds instead ("I don't know anything.", "I don't know why you're here."), which no repeat filter catches: text in silence on S01E05 rose from 4 to 18–19. Leave it at 0.
+`INTEL_BEAM_NO_REPEAT_NGRAM_SIZE` is not recommended. At 3 and 5 it blocked real repeats (two-word phrases said twice; both copies kept fell to 71–91% on show A), respelled a repeated name (one letter short), and where beam search would have looped over silence it wrote a different invented line every two seconds instead ("I don't know anything.", "I don't know why you're here."), which no repeat filter catches: text in silence on show A rose from 4 to 18–19. Leave it at 0.
 
 ### Intel window token cap (`INTEL_MAX_NEW_TOKENS_EN`)
 
@@ -343,7 +343,7 @@ These are CPU figures with one looping clip.
 | all-fixes-5bd2aab | 448 | 417.6 s |
 | all-fixes-5bd2aab | 224 | 453.1 s |
 
-Between 448 and 224 alone (the same image, no crashes), all 20 windows compare: 702.4 s against 754.5 s over both passes (+7.4%). 16 of the 18 windows with speech were 4–25% slower at 224; the other two (Reacher 1400 −22%, Chernobyl 1100 −0.3%) are windows the old build crashed on. The text was identical on 19 of the 20; the 20th is Chernobyl 1100. Why a cap the windows never reach costs time isn't known. So the English default went to 448 on a GPU on 2026-12-15, under the rule below, and the rule tripped in its first run (window 8). For large-v3 it's back at 224 on every device; large-v3-turbo, the INTEL default since window 9, gets 448 on a GPU. A value set in `INTEL_MAX_NEW_TOKENS_EN` wins on any device and model.
+Between 448 and 224 alone (the same image, no crashes), all 20 windows compare: 702.4 s against 754.5 s over both passes (+7.4%). 16 of the 18 windows with speech were 4–25% slower at 224; the other two (show D 1400 −22%, show C 1100 −0.3%) are windows the old build crashed on. The text was identical on 19 of the 20; the 20th is show C 1100. Why a cap the windows never reach costs time isn't known. So the English default went to 448 on a GPU on 2026-12-15, under the rule below, and the rule tripped in its first run (window 8). For large-v3 it's back at 224 on every device; large-v3-turbo, the INTEL default since window 9, gets 448 on a GPU. A value set in `INTEL_MAX_NEW_TOKENS_EN` wins on any device and model.
 
 **What covers the loop memory now:**
 
@@ -352,7 +352,7 @@ Between 448 and 224 alone (the same image, no crashes), all 20 windows compare: 
 - **The text:** the loop re-decode (`INTEL_LOOP_REDECODE`) and the repeat filter handle what a loop writes.
 - **Not covered:** none of these limits the memory a loop takes while its own request is still running. That's what 224 did.
 
-**The rule for the first GPU run at 448:** the ten-title SRT run of window 7 is repeated in the same order after a restart, and the worker's GPU memory and recycles are compared title by title on S01E05, Chernobyl and Cars. At 224, the worker's reading after each request was 4784, 5151 and 5677 MiB, with one recycle after Cars, identical in both window 7 runs. The English default goes back to 224 if any of these happens on those titles:
+**The rule for the first GPU run at 448:** the ten-title SRT run of window 7 is repeated in the same order after a restart, and the worker's GPU memory and recycles are compared title by title on show A, show C and film D. At 224, the worker's reading after each request was 4784, 5151 and 5677 MiB, with one recycle after film D, identical in both window 7 runs. The English default goes back to 224 if any of these happens on those titles:
 
 - a reading more than 300 MiB above the same title's at 224;
 - a worker death or a GPU out-of-memory error;
@@ -364,18 +364,18 @@ The readings are taken after each request; the service doesn't record a peak dur
 
 | | at 224 (window 7) | at 448 (window 8) |
 | --- | --- | --- |
-| worker GPU memory after S01E05 / Chernobyl / Cars | 4784 / 5151 / 5677 MiB | 4784 / 5151 / **6670** MiB |
-| recycles | 1 (after Cars) | 1 (after Cars) |
+| worker GPU memory after show A / show C / film D | 4784 / 5151 / 5677 MiB | 4784 / 5151 / **6670** MiB |
+| recycles | 1 (after film D) | 1 (after film D) |
 | spoken lines kept, WER | the same on all ten titles, WER within ±0.001 | (as at 224) |
-| active time, S01E05 / Cars | 189.4 / 770.8 s | 168.6 / 709.9 s (8–14% less per title) |
+| active time, show A / film D | 189.4 / 770.8 s | 168.6 / 709.9 s (8–14% less per title) |
 
-Cars left the worker at 6670 MiB, 993 MiB above its reading at 224 and past the card's 5784 MiB, so the rule (more than 300 MiB above) took the GPU default back to 224. The per-device default stays in the code (`intel_tokens.ENGLISH_CAP_GPU`), so a later GPU value is one constant. **Worth revisiting** once something limits a loop's memory while its own request runs, an in-request memory guard: 448 would then buy back the 8–14% with the same text.
+Film D left the worker at 6670 MiB, 993 MiB above its reading at 224 and past the card's 5784 MiB, so the rule (more than 300 MiB above) took the GPU default back to 224. The per-device default stays in the code (`intel_tokens.ENGLISH_CAP_GPU`), so a later GPU value is one constant. **Worth revisiting** once something limits a loop's memory while its own request runs, an in-request memory guard: 448 would then buy back the 8–14% with the same text.
 
 Both settings are read at startup, so other values can be tried with a restart.
 
 ### In-request memory guard (`INTEL_TOKEN_GUARD`)
 
-At 448 tokens per window a looping window can take the worker past the card during its own request: in window 8 on the A380, Cars left the worker at 6670 MiB, against 5151 before it and the card's 5784. The recycle between requests can't stop that, because it acts after the request. With word timestamps, OpenVINO GenAI keeps the memory of the longest token run any one window has decoded, so the footprint is set by the worst window rather than by what came before it. A looping window at 448 probably doesn't fit a 6 GB A380 even on a freshly loaded worker; window 10 checks that. The guard's job is to keep such a spill to one chunk, and on larger cards to keep the cap at 448 only while there is room.
+At 448 tokens per window a looping window can take the worker past the card during its own request: in window 8 on the A380, film D left the worker at 6670 MiB, against 5151 before it and the card's 5784. The recycle between requests can't stop that, because it acts after the request. With word timestamps, OpenVINO GenAI keeps the memory of the longest token run any one window has decoded, so the footprint is set by the worst window rather than by what came before it. A looping window at 448 probably doesn't fit a 6 GB A380 even on a freshly loaded worker; window 10 checks that. The guard's job is to keep such a spill to one chunk, and on larger cards to keep the cap at 448 only while there is room.
 
 `INTEL_TOKEN_GUARD` (default `off`) acts only on English requests on a GPU that decode word timestamps (asked for, with `INTEL_WORD_TIMESTAMPS=true`), whose cap comes from the default. A valid `INTEL_MAX_NEW_TOKENS_EN` (an invalid one is ignored with a warning, and the guard stays on) turns it off. It decides at the start of a request, so a request whose language is auto-detected (known only after its first chunk) isn't guarded; Bazarr and the plugins name the language.
 
@@ -393,7 +393,7 @@ Not measured yet. Window 10 compares `speed`, `bounded` and 224 on the ten title
 
 ### Lowercase streams (`INTEL_FLAT_REDECODE`)
 
-OpenVINO GenAI decodes every 30 s window from a fresh decoder state. A window that starts in the middle of a sentence often comes out as one lowercase stream with no punctuation, the lines of several speakers run together: "only dead men keep secrets you taught me that son fury why haven't you called".
+OpenVINO GenAI decodes every 30 s window from a fresh decoder state. A window that starts in the middle of a sentence often comes out as one lowercase stream with no punctuation, the lines of several speakers run together, like "every old boat needs paint you lent me that cup marta why have you stopped".
 
 With `INTEL_FLAT_REDECODE` on (the default), three or more such segments in a row are decoded again as their own clip:
 
@@ -411,19 +411,19 @@ Otherwise the original stays. With `FLAT_REDECODE_KEEP_WORDS` on, for both engin
 
 The original also stays when the re-decode fails, when the stream's last segment has no end time (the clip would stop short), and on a request whose language is still being detected (its first chunk), since a short clip could detect another language. Words are matched with Unicode case and counted per occurrence.
 
-**Measured on the A380** (window 6, the defaults with and without the switch, S01E05, Chernobyl and Cars):
+**Measured on the A380** (window 6, the defaults with and without the switch, show A, show C and film D):
 
 | title | lowercase streams (cues) | WER | spoken lines kept | prompt echoes |
 | --- | --- | --- | --- | --- |
-| S01E05 | 0 → 0 | 0.161 → 0.155 | 325 → 327 of 371 | 0 → 0 |
-| Chernobyl | 2 (6) → 0 | 0.237 → 0.242 | 392 → 393 of 521 | 1 → 1 |
-| Cars | 1 (4) → 0 | 0.316 → 0.314 | 1117 → 1121 of 1509 | 1 → 1 |
+| Show A | 0 → 0 | 0.161 → 0.155 | 325 → 327 of 371 | 0 → 0 |
+| Show C | 2 (6) → 0 | 0.237 → 0.242 | 392 → 393 of 521 | 1 → 1 |
+| Film D | 1 (4) → 0 | 0.316 → 0.314 | 1117 → 1121 of 1509 | 1 → 1 |
 
-- **Under `INTEL_VAD_MODE=compact` with `VAD_THRESHOLD=0.3`** (more streams): S01E05 lost 2 streams of 16 cues, Cars 1 of 5, at the same WER.
-- **Cost:** on dev01's CPU, with nothing else running, wall time rose by 0.9% on S01E05 and 1.7% on Cars.
+- **Under `INTEL_VAD_MODE=compact` with `VAD_THRESHOLD=0.3`** (more streams): show A lost 2 streams of 16 cues, film D 1 of 5, at the same WER.
+- **Cost:** on dev01's CPU, with nothing else running, wall time rose by 0.9% on show A and 1.7% on film D.
 - **Caveat:** the A380 "on" runs also had two other re-decodes on (loops and skipped windows). Streams are only touched by this one, but the WER and lines-kept changes are the three together.
 - **The other two at the time:**
-  - The loop re-decode then left a 20-segment loop on Cars at the defaults, and its S01E05 run collapsed a new 13-segment one. Its guard against a re-decode that loops itself came after; it's on by default since window 7 (see "Decoder loops" below).
+  - The loop re-decode then left a 20-segment loop on film D at the defaults, and its show A run collapsed a new 13-segment one. Its guard against a re-decode that loops itself came after; it's on by default since window 7 (see "Decoder loops" below).
   - The skipped-window re-decode also wrote songs the decoder had skipped, and one repeated line, and still lacks a check that skips sung spans. It isn't on by default.
 
 ### Lowercase streams on FASTER-WHISPER (`FW_FLAT_REDECODE`)
@@ -450,27 +450,27 @@ Five titles on dev01's CPU (large-v3-turbo, SRT), off against on:
 
 | title | WER | spoken lines kept | lowercase streams | run-ons |
 | --- | --- | --- | --- | --- |
-| S01E05 | 0.113 → 0.113 | 307 → 307 | 4 → 4 | 9 → 9 |
-| The Office | 0.155 → 0.153 | 451 → 451 | 1 → 0 | 26 → 26 |
-| Derry Girls | 0.173 → 0.171 | 410 → 413 | 2 → 0 | 7 → 5 |
-| Kim's Convenience | 0.158 → 0.159 | 448 → 448 | 2 → 1 | 12 → 12 |
-| Ted Lasso | 0.142 → 0.142 | 509 → 509 | 1 → 0 | 21 → 19 |
+| Show A | 0.113 → 0.113 | 307 → 307 | 4 → 4 | 9 → 9 |
+| Show B | 0.155 → 0.153 | 451 → 451 | 1 → 0 | 26 → 26 |
+| Show R | 0.173 → 0.171 | 410 → 413 | 2 → 0 | 7 → 5 |
+| Show K | 0.158 → 0.159 | 448 → 448 | 2 → 1 | 12 → 12 |
+| Show S | 0.142 → 0.142 | 509 → 509 | 1 → 0 | 21 → 19 |
 | total | | 2125 → 2128 | 10 → 5 | 75 → 71 |
 
 - **Re-decodes:** 6, all accepted. Nothing was dropped or added in silence, and there were no prompt echoes.
-- **Not reached:** S01E05's four streams don't meet the trigger, and its output is byte-identical.
+- **Not reached:** show A's four streams don't meet the trigger, and its output is byte-identical.
 - **Time** (dev01, cores 4–7, nothing else running, the CPU defaults; off and on twice each, alternating):
 
   | title | off | on | re-decodes | cost |
   | --- | --- | --- | --- | --- |
-  | Secret Invasion S01E05 (36.8 min) | 132.2 / 129.9 s | 137.8 / 137.1 s | 1 (a 44 s stream) | +4.9% |
-  | Derry Girls (23.1 min) | 170.9 / 165.1 s | 177.6 / 178.1 s | 3 | +5.9% |
+  | Show A (36.8 min) | 132.2 / 129.9 s | 137.8 / 137.1 s | 1 (a 44 s stream) | +4.9% |
+  | Show R (23.1 min) | 170.9 / 165.1 s | 177.6 / 178.1 s | 3 | +5.9% |
 
   The cost is the re-decodes doing their job, about 3 s per stream, and they were the same in both rounds. The check's own overhead with nothing to re-decode is +1.5% (an earlier run with a trigger that never fires), under the 3% bar for a default.
 
 ### Decoder loops (`INTEL_LOOP_REDECODE`)
 
-OpenVINO GenAI sometimes loops inside a window: one short line written six or more times in a row ("I'm sorry." on S01E05, "Shaboom and on me doll" over Cars' Sh-Boom). The repeat filter keeps one copy, so whatever was said under the loop is lost.
+OpenVINO GenAI sometimes loops inside a window: one short line written six or more times in a row ("I'm sorry." on show A, a misheard lyric over a song in film D). The repeat filter keeps one copy, so whatever was said under the loop is lost.
 
 With `INTEL_LOOP_REDECODE` on (the default), six or more identical segments in a row, each closed (not the window's open-ended last segment) and 2 s or less, are decoded again as their own clip, with the lowercase-stream re-decode's style text in `hotwords`. The re-decode replaces the loop only when all of these hold:
 
@@ -480,39 +480,39 @@ With `INTEL_LOOP_REDECODE` on (the default), six or more identical segments in a
 
 Otherwise the loop stays, and the repeat filter collapses it as before.
 
-**The guard on repeats.** Halving the loop's repeat count wasn't enough. On dev01's CPU, at the defaults, a 28-segment "I'm sorry." loop on S01E05 was replaced by "I'm sorry. I was just trying to get a hold of you." repeated 7 times, which then collapsed anyway. With the guard, that re-decode is refused. The same run found every loop the detector should: Cars' 20-segment run is a song (Sh-Boom), and a 5-segment run is below the 6-segment minimum.
+**The guard on repeats.** Halving the loop's repeat count wasn't enough. On dev01's CPU, at the defaults, a 28-segment "I'm sorry." loop on show A was replaced by a longer apology repeated 7 times, which then collapsed anyway. With the guard, that re-decode is refused. The same run found every loop the detector should: film D's 20-segment run is a song, and a 5-segment run is below the 6-segment minimum.
 
 **Measured** on the Arc A380 (window 7, 2026-12-15) under compact + 0.3, ten titles: both re-decodes (loops and lowercase streams) against neither. They differ on two titles only, the two that had a lowercase stream or a loop left:
 
 | title | spoken lines kept, neither → both | WER |
 | --- | --- | --- |
-| S01E05 | 341 → 344 of 371 | 0.095 → 0.095 |
-| Cars | 1201 → 1207 of 1509 | 0.274 → 0.271 |
+| Show A | 341 → 344 of 371 | 0.095 → 0.095 |
+| Film D | 1201 → 1207 of 1509 | 0.274 → 0.271 |
 
 Under compact + 0.3 there are few loops left to repair; it costs nothing where there are none.
 
 ### Sung lines (`SUNG_LINES`)
 
-A character singing in the scene belongs in the subtitle; a song on the soundtrack doesn't. With vocal isolation on, the decoder hears both, and background lyrics turn up as lines (48 extra cues in silence on Cars). `SUNG_LINES=auto` (the default) finds the sung segments on requests that isolate vocals and flags them (`sung`, written `♪ … ♪`). With `SUNG_LINES_DROP_BACKGROUND=true` it also matches each sung run's voice to the people who speak in the file, keeps the runs that match and drops the ones that don't. It does nothing, and costs nothing, on a request that doesn't isolate.
+A character singing in the scene belongs in the subtitle; a song on the soundtrack doesn't. With vocal isolation on, the decoder hears both, and background lyrics turn up as lines (48 extra cues in silence on film D). `SUNG_LINES=auto` (the default) finds the sung segments on requests that isolate vocals and flags them (`sung`, written `♪ … ♪`). With `SUNG_LINES_DROP_BACKGROUND=true` it also matches each sung run's voice to the people who speak in the file, keeps the runs that match and drops the ones that don't. It does nothing, and costs nothing, on a request that doesn't isolate.
 
 **The drop is off by default** (`SUNG_LINES_DROP_BACKGROUND=false`). The voice match assumes a character's singing voice matches their speaking voice. On the eight tuning titles below it did, but on held-out musicals it didn't, and the rule dropped their songs. Measured on the Arc A380 (isolated requests, the drop on):
 
 | title | sung segments | kept as scene singing | dropped as background |
 | --- | --- | --- | --- |
-| Descendants (musical) | 311 | 5 | 289 |
-| Hercules (musical) | 281 | 63 | 188 |
-| Charlie's Angels (soundtrack songs) | 158 | 57 | 58 |
+| Film AJ (musical) | 311 | 5 | 289 |
+| Film AK (musical) | 281 | 63 | 188 |
+| Film AL (soundtrack songs) | 158 | 57 | 58 |
 
 No `SUNG_LINES_MATCH` value fixes it. Replaying the rule on the server path's own inputs (dev01, the same thresholds otherwise), at each match bar (kept / dropped):
 
 | title | 0.35 (default) | 0.25 | 0.15 |
 | --- | --- | --- | --- |
-| Descendants: songs that should be kept | 19 / 265 | 94 / 198 | 304 / 27 |
-| Reacher: soundtrack that should be dropped | 0 / 32 | 23 / 14 | 38 / 4 |
-| Cars: mostly soundtrack | 157 / 44 | 214 / 3 | 218 / 0 |
-| Charlie's Angels: soundtrack | 98 / 44 | 118 / 37 | 162 / 0 |
+| Film AJ: songs that should be kept | 19 / 265 | 94 / 198 | 304 / 27 |
+| Show D: soundtrack that should be dropped | 0 / 32 | 23 / 14 | 38 / 4 |
+| Film D: mostly soundtrack | 157 / 44 | 214 / 3 | 218 / 0 |
+| Film AL: soundtrack | 98 / 44 | 118 / 37 | 162 / 0 |
 
-At 0.25 Reacher already keeps most of its soundtrack while Descendants keeps a third of its songs, and at 0.15 almost nothing is dropped anywhere. Dropping a musical's songs is worse than keeping a soundtrack's lyrics with music notes, so `auto` marks and keeps them all until a better test than the voice match exists. With the drop off, the voice model isn't downloaded or run. The rest of this section describes the rule with the drop on.
+At 0.25 show D already keeps most of its soundtrack while film AJ keeps a third of its songs, and at 0.15 almost nothing is dropped anywhere. Dropping a musical's songs is worse than keeping a soundtrack's lyrics with music notes, so `auto` marks and keeps them all until a better test than the voice match exists. With the drop off, the voice model isn't downloaded or run. The rest of this section describes the rule with the drop on.
 
 **How it decides.**
 
@@ -522,21 +522,21 @@ At 0.25 Reacher already keeps most of its soundtrack while Descendants keeps a t
 4. In a background run, a segment with Speech of at least `SUNG_LINES_KEEP_SPEECH` (0.15) is somebody talking over the song, and is kept as an ordinary line. Setting it to 1 removes this guard, so the whole run is dropped.
 5. A run that matches no speaker but whose segments last less than `SUNG_LINES_MIN_RUN_SEC` (6 s) in total is too little to judge, and is kept as ordinary lines, unmarked. Setting it to 0 removes this guard.
 
-**Measured** on dev01 with the server's own modules, human subtitles as the reference and their cues standing in for segments: Bubble Guppies S01E01, Whose Line S01E01 and Encanto for scene singing; Derry Girls S01E01, Reacher S01E01, Cars and Encanto's two soundtrack songs for background; Kim's Convenience and Ted Lasso S01E01 as episodes with no captioned songs. The vocal stems came from the server's own isolation path.
+**Measured** on dev01 with the server's own modules, human subtitles as the reference and their cues standing in for segments: show U, show T and film AI for scene singing; show R, show D, film D and film AI's two soundtrack songs for background; show K and show S as episodes with no captioned songs. The vocal stems came from the server's own isolation path.
 
 | title | sung lines found | scene singing kept | background lines dropped | spoken lines dropped | ♪ on lines a human also marks |
 | --- | --- | --- | --- | --- | --- |
-| Bubble Guppies | 93 of 107 | 100 of 107 | – | 3 of 504 | 85 of 114 |
-| Whose Line | 35 of 54 | 54 of 54 | – | 0 of 332 | 35 of 40 |
-| Encanto | 556 of 619 | 421 of 421 | 161 of 198 | 6 of 957 | 367 of 390 |
-| Derry Girls | 12 of 12 | – | 4 of 12 | 0 of 455 | 2 of 5 |
-| Reacher | 65 of 80 | – | 46 of 80 | 1 of 870 | – |
-| Cars | 58 of 63 | – | 8 of 63 | 0 of 1509 | 47 of 84 |
-| Kim's Convenience | – | – | – | 0 of 474 | – |
-| Ted Lasso | – | – | – | 0 of 582 | 0 of 2 |
+| Show U | 93 of 107 | 100 of 107 | – | 3 of 504 | 85 of 114 |
+| Show T | 35 of 54 | 54 of 54 | – | 0 of 332 | 35 of 40 |
+| Film AI | 556 of 619 | 421 of 421 | 161 of 198 | 6 of 957 | 367 of 390 |
+| Show R | 12 of 12 | – | 4 of 12 | 0 of 455 | 2 of 5 |
+| Show D | 65 of 80 | – | 46 of 80 | 1 of 870 | – |
+| Film D | 58 of 63 | – | 8 of 63 | 0 of 1509 | 47 of 84 |
+| Show K | – | – | – | 0 of 474 | – |
+| Show S | – | – | – | 0 of 582 | 0 of 2 |
 | **all eight** | 819 of 935 (88%) | 575 of 582 (99%) | 219 of 353 (62%) | 10 of 5683 (0.2%) | 536 of 635 (84%) |
 
-- **Scene singing is mostly safe:** 7 of 582 lines lost, all one run in Bubble Guppies.
+- **Scene singing is mostly safe:** 7 of 582 lines lost, all one run in show U.
 - **A short run that matches no speaker is kept, not dropped** (`SUNG_LINES_MIN_RUN_SEC`, 6 s); one that does match is scene singing as before. The voice match needs audio to judge by, and the wrong drops were short runs: a spoken "Aww." or "Mm-hmm." over music that the tagger heard as singing, in a voice the match then could not place. A soundtrack song is a long run. Measured on the same eight titles with subtitle cues as segments, and again with the cues of 13 real transcripts of the same audio (two from the A380 with isolation, subgen large-v3, and this server at defaults), each labelled by the human cue it overlaps:
 
   | guard | spoken lines dropped, cues | background lines dropped, cues | spoken lines dropped, transcripts | background lines dropped, transcripts |
@@ -548,17 +548,17 @@ At 0.25 Reacher already keeps most of its soundtrack while Descendants keeps a t
   | **never drop a run under 6 s (the default)** | 10 | 219 (62%) | 7 | 82 (51%) |
   | never drop a run under 8 s | 10 | 219 (62%) | 4 | 81 (50%) |
 
-  A guard on the segment saves the same spoken lines but keeps a quarter of the background lines the rule drops, because lyrics come in short pieces too; and it still dropped two of the four spoken lines the A380 run below lost ("Wabba da bees!" and "Oh, that's nice." have three words). The run guard kept all four. The lines it saves are left unmarked: 29 of them were spoken against 16 sung, so a music note on them would be wrong more often than right.
-- **The known miss is a soundtrack song with characters talking over it.** Cars' opening race and "Life is a Highway" run under commentary and dialogue; the talkers' voices are in the run, so it reads as scene singing and is kept, which is what happens without the rule. Songs nobody talks over separate cleanly: given the sung lines, a run's voice scored 0.08–0.33 against the nearest speaker for those, and 0.44–0.81 for character songs.
+  A guard on the segment saves the same spoken lines but keeps a quarter of the background lines the rule drops, because lyrics come in short pieces too; and it still dropped two of the four spoken lines the A380 run below lost (both have three words). The run guard kept all four. The lines it saves are left unmarked: 29 of them were spoken against 16 sung, so a music note on them would be wrong more often than right.
+- **The known miss is a soundtrack song with characters talking over it.** Two of film D's songs run under commentary and dialogue; the talkers' voices are in the run, so it reads as scene singing and is kept, which is what happens without the rule. Songs nobody talks over separate cleanly: given the sung lines, a run's voice scored 0.08–0.33 against the nearest speaker for those, and 0.44–0.81 for character songs.
 - **The spoken lines still lost** are short shouts over a loud song. Without the speech guard (and before the short-run guard) about twice as many were lost, 0.8% against 0.4%, and about 9 points more background lines were dropped.
-- **Singers need clear speech elsewhere in the file.** Whose Line's performers mostly speak right around their songs; with that speech hidden, its songs no longer matched.
-- **The voices must come from the vocal stem.** From the plain mix, the match on Encanto (music under most dialogue) fell from 96% to 70%. That is why `auto` acts only on isolated requests.
+- **Singers need clear speech elsewhere in the file.** Show T's performers mostly speak right around their songs; with that speech hidden, its songs no longer matched.
+- **The voices must come from the vocal stem.** From the plain mix, the match on film AI (music under most dialogue) fell from 96% to 70%. That is why `auto` acts only on isolated requests.
 - **Why a tagger:** Silero on the stem found 7–67% of sung cues, and the level of music under a voice flagged 9–30% of spoken lines. The tagger separates sung from spoken cues with AUC 0.96–1.00 per title; a 327 MB model from the same family (CNN14) did no better than the 21 MB one used.
 - **Short audio is left alone** (`SUNG_LINES_MIN_AUDIO_SEC`, 600 s): a clip, or one piece of a file sent in pieces, has too little dialogue to know the speakers by. It costs one duration probe, and nothing is decoded again or loaded; only where the probe cannot read a duration is the audio decoded to measure it.
 - These are cue-level figures on six titles with songs; the server judges its own transcribed segments.
-- **First A380 pass** (2026-12-13, three episodes with `clean_audio=true`, before the short-run guard). Secret Invasion S01E05, with no songs: nothing marked, nothing dropped. Derry Girls: one soundtrack lyric dropped, rightly. Bubble Guppies: 6 of 376 segments dropped, among them four short spoken lines and one line the characters sing; those five are the wrong drops the short-run guard is for. Music notes: 40 of the 54 cues marked were on a line the human subtitle also marks as sung (74%), 42 counting two lyrics it does not caption there; 51 of the 54 were in Bubble Guppies.
+- **First A380 pass** (2026-12-13, three episodes with `clean_audio=true`, before the short-run guard). Show A, with no songs: nothing marked, nothing dropped. Show R: one soundtrack lyric dropped, rightly. Show U: 6 of 376 segments dropped, among them four short spoken lines and one line the characters sing; those five are the wrong drops the short-run guard is for. Music notes: 40 of the 54 cues marked were on a line the human subtitle also marks as sung (74%), 42 counting two lyrics it does not caption there; 51 of the 54 were in show U.
 
-**Cost.** These are the first version's numbers; the tagger is faster since 2.1 (below). Both models run on the CPU after decoding, so this adds to every request `auto` acts on (and, for the tagger, every request under `always`). Measured with the server's modules on two cores of dev01 while its other six were busy, on a 54-minute episode (Reacher, 671–752 transcribed segments):
+**Cost.** These are the first version's numbers; the tagger is faster since 2.1 (below). Both models run on the CPU after decoding, so this adds to every request `auto` acts on (and, for the tagger, every request under `always`). Measured with the server's modules on two cores of dev01 while its other six were busy, on a 54-minute episode (show D, 671–752 transcribed segments):
 
 | step | time | per hour of audio |
 | --- | --- | --- |
@@ -574,7 +574,7 @@ At 0.25 Reacher already keeps most of its soundtrack while Descendants keeps a t
   | `1.0` (default) | about 2 min per hour of audio (122 s) | 819 of 935 | 573 of 582 (98%) | 228 of 353 | 24 of 5683 |
   | `0.5` | about 4 min per hour of audio (215 s) | 814 of 935 | 579 of 582 (99.5%) | 231 of 353 | 25 of 5683 |
 
-  Both rows were measured without the short-run guard (`SUNG_LINES_MIN_RUN_SEC=0`). The two tell sung from spoken cues equally well (AUC within 0.004 on every title); the difference is single runs whose verdict flips, the largest a seven-line run in Bubble Guppies.
+  Both rows were measured without the short-run guard (`SUNG_LINES_MIN_RUN_SEC=0`). The two tell sung from spoken cues equally well (AUC within 0.004 on every title); the difference is single runs whose verdict flips, the largest a seven-line run in show U.
 - Both steps yield to priority requests: the tagger calls the request's preemption check after every batch of 64 windows (64 s of audio at the default step, 32 s at `0.5`), and the voice model every 50 segments.
 - **Faster since 2.1.** The tagger reads 4 windows per pass, so its arrays stay in the CPU's cache, lays width and channels out as one axis for the 3x3 convolutions, and holds numpy's BLAS to one thread. On dev01, with other work on the same four cores, a 23-minute episode went from 81 s to 12 s at the server's four threads (31 s for the old code on one thread), and a 117-minute film from 127 s to 59 s against the old code on one thread. Peak memory on the episode fell by about 320 MB. On five titles (17,392 windows) no probability moved by more than 0.0000013, and every sung or tagged-speech stretch, every window's side of the sung thresholds and of a 0.5 Music level stayed the same.
 - A long isolated file with nothing sung costs the tagger only: the stem is not decoded and the voice model is not loaded.
@@ -589,7 +589,7 @@ At 0.25 Reacher already keeps most of its soundtrack while Descendants keeps a t
 
 #### Recovering sung lines the speech mask hides (`SUNG_LINES_RECOVER`)
 
-On an isolated request the decoder hears only what Silero calls speech (with `vad_filter` on, the default): everything else is zeroed (INTEL-WHISPER) or cut out (FASTER-WHISPER). Silero reads much singing on a vocal stem as non-speech. On the eight titles' stems the decode mask (Silero's speech, padded, and joined with the speech around it) left out 85 of 582 scene-sung cues (15%), 34 of 107 in Bubble Guppies. That is a different measure from the 7–67% above, which is how many sung cues Silero itself detects as speech. With `SUNG_LINES_RECOVER` (0.1) the sound tagger runs before the decode on the requests `auto` acts on, and every second where Singing is at least 0.1 and stands at `SUNG_LINES_RATIO` or more against Speech is decoded too. The tags are then reused by the rule, so the tagger still runs once.
+On an isolated request the decoder hears only what Silero calls speech (with `vad_filter` on, the default): everything else is zeroed (INTEL-WHISPER) or cut out (FASTER-WHISPER). Silero reads much singing on a vocal stem as non-speech. On the eight titles' stems the decode mask (Silero's speech, padded, and joined with the speech around it) left out 85 of 582 scene-sung cues (15%), 34 of 107 in show U. That is a different measure from the 7–67% above, which is how many sung cues Silero itself detects as speech. With `SUNG_LINES_RECOVER` (0.1) the sound tagger runs before the decode on the requests `auto` acts on, and every second where Singing is at least 0.1 and stands at `SUNG_LINES_RATIO` or more against Speech is decoded too. The tags are then reused by the rule, so the tagger still runs once.
 
 Only where the engine's speech VAD masks the audio (`vad_filter` on, the default): FASTER-WHISPER requests decoded by speech region (no language given, or translations) decode the clips the VAD found and ignore it, and INTEL-WHISPER decodes those requests without the mask, so nothing is hidden there. Other engines never receive the regions.
 
@@ -597,30 +597,30 @@ Only where the engine's speech VAD masks the audio (`vad_filter` on, the default
 
 | title | setting | sung cues in the transcript | spoken cues in the transcript | cues where the human subtitle has nothing |
 | --- | --- | --- | --- | --- |
-| Bubble Guppies | off | 46 of 107 | 401 of 504 | 3 |
+| Show U | off | 46 of 107 | 401 of 504 | 3 |
 | | 0.1 (default) | 79 | 405 | 5 |
 | | 0.05 | 84 | 411 | 5 |
-| Whose Line | off | 39 of 54 | 294 of 332 | 7 |
+| Show T | off | 39 of 54 | 294 of 332 | 7 |
 | | 0.1 (default) | 40 | 297 | 5 |
 | | 0.05 | 32 | 289 | 7 |
-| Derry Girls (soundtrack songs) | off | 4 of 12 lyric cues | 423 of 455 | 1 |
+| Show R (soundtrack songs) | off | 4 of 12 lyric cues | 423 of 455 | 1 |
 | | 0.1 (default) | 4 | 423 | 1 |
 | | 0.05 | 10 | 415 | 1 |
 
-- **The gain is one title.** At 0.1 Bubble Guppies gets 33 more sung cues (whole songs that were silent appear, and the rule keeps and marks them) and 4 more spoken ones. Whose Line's +1 is within the run-to-run variation below, and Derry Girls is unchanged. Nothing got worse at 0.1.
-- **0.05 is too low:** Whose Line loses 7 sung cues (39 to 32), and Derry Girls gets 6 more soundtrack lyric cues, of which the rule drops only some, and loses 8 spoken lines.
-- **Unmasking moves the decode around it:** 20–34 nearby cues per title came out reworded, as the 30-second windows change. With one run each, that variation is as large as the effect on Whose Line.
+- **The gain is one title.** At 0.1 show U gets 33 more sung cues (whole songs that were silent appear, and the rule keeps and marks them) and 4 more spoken ones. Show T's +1 is within the run-to-run variation below, and show R is unchanged. Nothing got worse at 0.1.
+- **0.05 is too low:** show T loses 7 sung cues (39 to 32), and show R gets 6 more soundtrack lyric cues, of which the rule drops only some, and loses 8 spoken lines.
+- **Unmasking moves the decode around it:** 20–34 nearby cues per title came out reworded, as the 30-second windows change. With one run each, that variation is as large as the effect on show T.
 - **Cost:** decodes took 1–6% longer, from the audio no longer masked.
 - **FASTER-WHISPER** (int8 on the CPU of the same host, 2026-12-14), measured end to end: the request sends the original audio with `clean_audio=true`, and the server isolates, tags, decodes and applies the rule. The numbers are after the rule:
 
   | title | setting | sung cues | spoken cues | cues where the human subtitle has nothing |
   | --- | --- | --- | --- | --- |
-  | Bubble Guppies | off | 59 of 107 | 370 of 504 | 2 |
+  | Show U | off | 59 of 107 | 370 of 504 | 2 |
   | | 0.1 (default) | 75 | 392 | 5 |
-  | Derry Girls (soundtrack songs) | off | 1 of 12 lyric cues | 419 of 455 | 0 |
+  | Show R (soundtrack songs) | off | 1 of 12 lyric cues | 419 of 455 | 0 |
   | | 0.1 (default) | 0 | 417 | 0 |
 
-  The same picture as on INTEL-WHISPER: 16 more sung and 22 more spoken cues on Bubble Guppies, and Derry Girls within the run-to-run variation.
+  The same picture as on INTEL-WHISPER: 16 more sung and 22 more spoken cues on show U, and show R within the run-to-run variation.
 - **On the Arc A380** (2026-12-14), INTEL-WHISPER on the GPU at defaults with `clean_audio=true`, the eight sung titles: the same server build with the setting at 0.1, against the isolation runs of the build before it. Seven titles have that baseline (4.9 h of audio):
 
   | | before (b8dc3b8) | 0.1 (default) |
@@ -631,33 +631,33 @@ Only where the engine's speech VAD masks the audio (`vad_filter` on, the default
   | cues where the human subtitle has nothing | 98 | 100 |
   | wall time | 67.8 min (0.232× real time) | 60.6 min (0.207×) |
 
-  - Bubble Guppies went from 50 to 80 scene-sung cues (the CPU run above predicted 46 to 79), and Whose Line from 35 to 41.
-  - Spoken cues were lost on no title except Whose Line (291 to 289).
-  - More background-song cues are kept (Reacher 1 to 7, Cars 41 to 46), since unmasked songs reach the decoder and the rule drops only some of them.
+  - Show U went from 50 to 80 scene-sung cues (the CPU run above predicted 46 to 79), and show T from 35 to 41.
+  - Spoken cues were lost on no title except show T (291 to 289).
+  - More background-song cues are kept (show D 1 to 7, film D 41 to 46), since unmasked songs reach the decoder and the rule drops only some of them.
   - The tagger now runs before the decode, 20–100 s per title (356 s over the eight titles, about 7% of their 79 min), and its tags are reused by the rule, so it moves work the rule did anyway. The total time didn't rise in these runs: they were faster than the baseline's on every title (60.6 against 67.8 min for the seven titles). One run each, in different windows, so that comparison doesn't measure the setting's own cost.
-  - Encanto (102 min), measured afterwards on b8dc3b8 as its baseline: 311 → 383 of 421 scene-sung cues, 725 → 772 of 957 spoken ones, background-song cues 20 → 13 of 198, and 6 → 3 cues where the human subtitle has nothing. The requests took 1135 s and 1129 s, but the baseline started cold, with an 8 s engine load inside it. One run each, so the times don't measure the setting's cost. Over all eight titles: 396 → 504 of 582 scene-sung and 4889 → 4952 of 5683 spoken cues.
+  - Film AI (102 min), measured afterwards on b8dc3b8 as its baseline: 311 → 383 of 421 scene-sung cues, 725 → 772 of 957 spoken ones, background-song cues 20 → 13 of 198, and 6 → 3 cues where the human subtitle has nothing. The requests took 1135 s and 1129 s, but the baseline started cold, with an 8 s engine load inside it. One run each, so the times don't measure the setting's cost. Over all eight titles: 396 → 504 of 582 scene-sung and 4889 → 4952 of 5683 spoken cues.
 
 #### Short sung runs (`SUNG_LINES_MARK_SHORT_RUN_SEC`, `SUNG_LINES_MARK_SHORT_RATIO`)
 
-The tagger hears a shout over music as singing often enough that spoken lines got music notes ("♪ Yo, Chuck! ♪", Cars 9:57). Shouts come alone or in short bursts, and scene songs come in long runs. So in a run of marked lines with under `SUNG_LINES_MARK_SHORT_RUN_SEC` (default 10, 0–600) seconds of sung time, a line keeps its notes only when its Singing/Speech ratio (log10) is at least `SUNG_LINES_MARK_SHORT_RATIO` (default 0, −3 to 3): it hears at least as much Singing as Speech. Otherwise it's an ordinary line: no notes in subtitles, and no `sung` (or `scene`) flag in JSON. Only the marking changes; what is dropped as background is unchanged. `SUNG_LINES_MARK_SHORT_RUN_SEC=0` turns it off.
+The tagger hears a shout over music as singing often enough that spoken lines got music notes (a two-word shout in film D, 9:57). Shouts come alone or in short bursts, and scene songs come in long runs. So in a run of marked lines with under `SUNG_LINES_MARK_SHORT_RUN_SEC` (default 10, 0–600) seconds of sung time, a line keeps its notes only when its Singing/Speech ratio (log10) is at least `SUNG_LINES_MARK_SHORT_RATIO` (default 0, −3 to 3): it hears at least as much Singing as Speech. Otherwise it's an ordinary line: no notes in subtitles, and no `sung` (or `scene`) flag in JSON. Only the marking changes; what is dropped as background is unchanged. `SUNG_LINES_MARK_SHORT_RUN_SEC=0` turns it off.
 
 **Measured offline** (the rule replayed over each title's human subtitle, dev01's tags):
 
 | titles | notes on spoken lines | notes right | sung lines with notes |
 | --- | --- | --- | --- |
 | the 8 tuning titles | 99 → 45 | 84% → 92% | 538 → 525 of 712 |
-| 3 held out (Descendants, Hercules, Charlie's Angels) | 124 → 35 | 81% → 93% | 515 → 493 of 646 |
+| 3 held out (films AJ, AK and AL) | 124 → 35 | 81% → 93% | 515 → 493 of 646 |
 
 **Measured on the A380** (isolated requests, the setting at 10 s, both sides from the same run):
 
 | titles | notes on spoken lines | human ♪ lines with a note |
 | --- | --- | --- |
-| Bubble, WL, Derry, Reacher, Encanto, Cars | 114 → 37 | 537 → 525 |
-| Descendants, Hercules, Charlie's Angels | 85 → 19 | 117 → 107 |
+| shows U, T, R and D, films AI and D | 114 → 37 | 537 → 525 |
+| films AJ, AK and AL | 85 → 19 | 117 → 107 |
 
 ### Selective isolation (`SELECTIVE_ISOLATION_MUSIC`)
 
-Vocal isolation (UVR) is the slowest stage on the A380: about 0.09 times the audio's length, 70% of a request's time. It earns that where music sits under the dialogue, and does little in quiet scenes. With `SELECTIVE_ISOLATION_MUSIC` set (or a request's `selective_isolation`), a request that isolates vocals is tagged first, with the same sound tagger the sung lines use, now also reading AudioSet's Music class. Seconds where Music reaches the threshold are padded 2 s each side and joined across gaps of 5 s or less. Those stretches alone are cut from the isolation input, joined end to end, and isolated in one UVR call, so there's no start-up cost per stretch. The vocal stem is laid back into the 16 kHz mix at its stretches with 50 ms crossfades, and that file is decoded. No music skips UVR. Music over 90% of the file isolates it whole. Any failure falls back to full isolation, except a full disk: the whole file needs more room than the stretches, so the mix is decoded. The sung-lines pass reuses the tags. Each phase is timed in the log (`[SelectiveIso]`: tagging, cut, UVR, splice), and the same numbers go into the task's `selective_isolation` record in `/history`: threshold, stretches, isolated and total seconds, share, outcome (`stretches`, `no music`, `whole file`, `skipped: the disk is full`, or a fallback naming what failed) and the seconds of each phase that ran, including those before a failure.
+Vocal isolation (UVR) is the slowest stage on the A380: about 0.08 times the audio's length, or two thirds of a job's time (2.1.0, ten titles). It earns that where music sits under the dialogue, and does little in quiet scenes. With `SELECTIVE_ISOLATION_MUSIC` set (or a request's `selective_isolation`), a request that isolates vocals is tagged first, with the same sound tagger the sung lines use, now also reading AudioSet's Music class. Seconds where Music reaches the threshold are padded 2 s each side and joined across gaps of 5 s or less. Those stretches alone are cut from the isolation input, joined end to end, and isolated in one UVR call, so there's no start-up cost per stretch. The vocal stem is laid back into the 16 kHz mix at its stretches with 50 ms crossfades, and that file is decoded. No music skips UVR. Music over 90% of the file isolates it whole. Any failure falls back to full isolation, except a full disk: the whole file needs more room than the stretches, so the mix is decoded. The sung-lines pass reuses the tags. Each phase is timed in the log (`[SelectiveIso]`: tagging, cut, UVR, splice), and the same numbers go into the task's `selective_isolation` record in `/history`: threshold, stretches, isolated and total seconds, share, outcome (`stretches`, `no music`, `whole file`, `skipped: the disk is full`, or a fallback naming what failed) and the seconds of each phase that ran, including those before a failure.
 
 Measured on the A380 with ten titles (8.2 hours, large-v3-turbo), the same requests with full isolation and with `0.5`:
 
@@ -708,7 +708,7 @@ It recovers 8–11 lines but adds more wrong text than it finds. The kept text i
 
 ### Speech in a language Whisper doesn't know (known limit)
 
-A transcription request that names its language (Bazarr sends `language=en`) decodes every passage as that language, unless `ASR_FORCE_TRANSCRIPTION` (or the request's `force_transcription`) is on. Translation requests, and transcriptions with forced transcription on, follow the language of each passage instead (see `ASR_FORCE_TRANSCRIPTION` in [REFERENCE.md](REFERENCE.md#configuration-reference)), and this paragraph doesn't apply to them. For a language Whisper knows, that mostly works out: Spanish dialogue comes out as an English translation, close to what forced subtitles give, and some lines stay in their own language. For a language it barely knows or an invented one (Arapaho, Scottish Gaelic, a film's alien language), it writes invented words or plausible English that was never said, such as "He na know a man." or "DINGRAR!". There is no setting for this. A check was measured on 2026-12-13 and not built: Whisper's language identification can't tell an unknown language from accented or noisy English on short lines (at any model size, it tagged about half of such passages while also tagging up to 1.5% of ordinary English lines), and the one combination that looked safe needs the decoder's word confidence, which OpenVINO GenAI does not report. In ten ordinary English titles (6.85 hours) there was one such passage.
+A transcription request that names its language (Bazarr sends `language=en`) decodes every passage as that language, unless `ASR_FORCE_TRANSCRIPTION` (or the request's `force_transcription`) is on. Translation requests, and transcriptions with forced transcription on, follow the language of each passage instead (see `ASR_FORCE_TRANSCRIPTION` in [REFERENCE.md](REFERENCE.md#configuration-reference)), and this paragraph doesn't apply to them. For a language Whisper knows, that mostly works out: Spanish dialogue comes out as an English translation, close to what forced subtitles give, and some lines stay in their own language. For a language it barely knows or an invented one (Arapaho, Scottish Gaelic, a film's alien language), it writes invented words or plausible English that was never said. There is no setting for this. A check was measured on 2026-12-13 and not built: Whisper's language identification can't tell an unknown language from accented or noisy English on short lines (at any model size, it tagged about half of such passages while also tagging up to 1.5% of ordinary English lines), and the one combination that looked safe needs the decoder's word confidence, which OpenVINO GenAI does not report. In ten ordinary English titles (6.85 hours) there was one such passage.
 
 ### Cue timing from word times (`SUBTITLE_LAYOUT_WORDS`)
 
@@ -716,11 +716,11 @@ When the server lays out an SRT or VTT request (Bazarr's requests) and has word 
 
 The decoder often starts a segment at the end of the sound before the speech: crowd noise, music, a door. Segment timing (`INTEL_SEGMENT_TIMING`) can't move such a start, because the noise is inside a speech region. The cue then shows its text seconds early and is gone when the line is spoken.
 
-- Example: Cars, Tex's "That was one close finish", decoder segment 11:01.33–11:08.91, first word at 11:06.14. Without words the cue ran 11:01.33–11:06.33; with words it starts at 11:06.14 (the human cue: 11:06.23).
+- Example: a five-word line in film D, decoder segment 11:01.33–11:08.91, first word at 11:06.14. Without words the cue ran 11:01.33–11:06.33; with words it starts at 11:06.14 (the human cue: 11:06.23).
 
 `SUBTITLE_LAYOUT_WORDS=auto` (the default) asks for words on INTEL-WHISPER with `INTEL_WORD_TIMESTAMPS=true`, and on FASTER-WHISPER (outside hybrid mode).
 
-**Measured** on an Arc A380 (image all-fixes-d2a48c6) by laying out the same decodes with and without words. Four titles (Secret Invasion S01E05, Ted Lasso, Chernobyl, Cars); starts against the human cue, mean per title:
+**Measured** on an Arc A380 (image all-fixes-d2a48c6) by laying out the same decodes with and without words. Four titles (show A, show S, show C, film D); starts against the human cue, mean per title:
 
 | | WER vs human | starts within 0.2 s | starts more than 1 s off | p90 start error | starts 2 s or more before the words |
 | --- | --- | --- | --- | --- | --- |
@@ -742,7 +742,7 @@ The decoder often starts a segment at the end of the sound before the speech: cr
 - With compact + 0.3 the cues are shorter either way (28% under 1.2 s with words, 22% without): compact itself ends a segment at its last word when it has words.
 - **Cost:** the word pass, about 7% more decode time (the same four titles: 1405 s with words, 1315 s without).
 - Before this change the layout kept the segment's own start even when it had words, and INTEL word times ran about 0.2 s early (before `INTEL_WORD_LEAD_SEC`). That is why it was off until now.
-- **faster-whisper on the CPU (measured 2026-12-16, all-fixes-8949fbe, turbo, VAD 0.3, the five CPU titles, SRT):** with words, the layout splits long segments at word times, and more cues line up with the human ones. An earlier check (the cue times of S01E05 and Ted Lasso) found the renderings identical; on the current build they aren't (S01E05: 351 cues → 367).
+- **faster-whisper on the CPU (measured 2026-12-16, all-fixes-8949fbe, turbo, VAD 0.3, the five CPU titles, SRT):** with words, the layout splits long segments at word times, and more cues line up with the human ones. An earlier check (the cue times of show A and show S) found the renderings identical; on the current build they aren't (show A: 351 cues → 367).
 
   | | WER (mean per title) | spoken lines kept (of 2400) | starts within 0.2 s | median start error | loop cues | lines in silence |
   | --- | --- | --- | --- | --- | --- | --- |
@@ -762,9 +762,9 @@ Measured on the CPU against Parakeet's word times, the same words matched by tex
 
 | model | audio | words | start | end |
 | --- | --- | --- | --- | --- |
-| large-v3 | S01E05 and Ted Lasso, every word | 5577 | -0.144 s | -0.162 s |
+| large-v3 | show A and show S, every word | 5577 | -0.144 s | -0.162 s |
 | large-v3 | the same, first word of each cue | 774 | -0.161 s | |
-| large-v3 | five minutes each of The Office, Derry Girls and Kim's Convenience, every word | 1786 | -0.152 s | -0.172 s |
+| large-v3 | five minutes each of show B, show R and show K, every word | 1786 | -0.152 s | -0.172 s |
 | large-v3 | a 5-minute clip on an RTX 5080, every word | 364 | -0.152 s | |
 | large-v3-turbo | the first 100 segments of five titles, every word | 3144 | -0.068 s | -0.090 s |
 | large-v3-turbo | five titles, first word of each cue | 1845 | -0.079 s | |
@@ -773,7 +773,7 @@ Adding it moved cue starts onto the human ones, laid out from words with the sam
 
 | | cues starting within 0.2 s of the human cue | median start error |
 | --- | --- | --- |
-| large-v3, S01E05 and Ted Lasso, no lead | 36.3% | 0.265 s |
+| large-v3, show A and show S, no lead | 36.3% | 0.265 s |
 | with 0.15 s added | 58.3% | 0.166 s |
 | turbo, five titles, no lead | 52.5% | 0.188 s |
 | with 0.08 s added | 58.1% | 0.165 s |
@@ -815,7 +815,7 @@ remounts tmpfs, so permissions from the image layer are not retained.
 
 ### Sizing Guidance
 
-Measured on 2026-12-19 on HolyWhisper 9397019, with *The Lord of the Rings: The Return of the King*, Extended (4 h 23 m, the longest film in a 2,325-film library). It was sent Bazarr-style (its audio plus the mapped video path) with vocal isolation on. Each size is the measured peak plus a 25% margin: the logged peak is sampled at most every 5 s and can miss a brief spike.
+Measured on 2026-12-19 on HolyWhisper 9397019, with film AD (4 h 23 m, the longest film in a 2,325-film library). It was sent Bazarr-style (its audio plus the mapped video path) with vocal isolation on. Each size is the measured peak plus a 25% margin: the logged peak is sampled at most every 5 s and can miss a brief spike.
 
 - **RAM-disk (tmpfs): about 150 MB per audio hour for each job that runs at the same time.** The film's peak was 505.5 MB, its 16 kHz standardized audio, which stays there for the whole job. When the upload isn't served from a mapped path (Bazarr without path mapping, for example), it keeps its own copy there too, which doubles the figure to about 300 MB per audio hour. The shipped `size=2G` is a comfortable default: it holds several long films' audio at once.
 - **Docker disk: about 3.2 GB per audio hour for each isolated job that runs at the same time.** It's all in the persistent temp folders: about half is UVR's chunks and their stems, in the job's own folder (`/app/data/tmp/job_<id>`, removed when the job ends), and the rest is the 44.1 kHz input and the merged vocals (there or in `/app/model_cache/temp`). The film peaked at 11.1 GB while UVR merged its stems: the 44.1 kHz stereo input, its chunks, their stems and the merged vocals, each about 635 MB per audio hour. Once transcription starts, about 0.65 GB per audio hour stays, the vocals stem. Without isolation, the disk is used only when the RAM-disk is short.
@@ -824,7 +824,7 @@ Measured on 2026-12-19 on HolyWhisper 9397019, with *The Lord of the Rings: The 
 
 ## Intel segment timing
 
-`INTEL-WHISPER` silences the audio outside VAD speech before decoding (padded by `VAD_SPEECH_PAD_MS`, default 500 ms), and Whisper puts many segment starts inside that silence. On a full film (Cars, 2006, scored against a Parakeet run and the human subtitle), 187 of 426 starts after a pause were more than 0.3 s early, some by many seconds. `INTEL_SEGMENT_TIMING=true` (the default) corrects the times after decoding:
+`INTEL-WHISPER` silences the audio outside VAD speech before decoding (padded by `VAD_SPEECH_PAD_MS`, default 500 ms), and Whisper puts many segment starts inside that silence. On a full film (film D, scored against a Parakeet run and the human subtitle), 187 of 426 starts after a pause were more than 0.3 s early, some by many seconds. `INTEL_SEGMENT_TIMING=true` (the default) corrects the times after decoding:
 
 - **Starts in silence.** A segment start where the detector heard no speech (the silenced audio, or the pad either side of speech) moves to the detector's own unpadded speech start less 300 ms. Silero reports a start about 0.25 to 0.3 s after speech audibly begins. Measured live on an Arc A380, the median start error after a pause on that film went from -0.26 s to -0.04 s, and the share within 0.2 s from 43% to 70%. The 300 ms lead was chosen by replaying leads of 0 to 400 ms offline; that replay used a separate VAD pass whose speech edges differ slightly from the server's, and gave 58% for the same lead. A move that would leave a segment shorter than 0.1 s is not made, so a hallucinated line lying wholly in silence keeps its times. On a word request a start goes no further than 0.05 s before its first word ends, and a first word that began earlier is cut to the new start. Stopping where the word begins was replayed on the same film: 62 more starts came more than 0.3 s early, and only two fewer were that late.
 - **Whole-second grid segments (word requests).** Decoding greedily, Whisper large-v3 often falls into a rhythm of whole-second timestamps: runs of segments a whole number of seconds long (at least 1 s, within 5 ms) that drift up to 2 s from the speech while the words stay right. This is the decoder's own timestamp tokens, not an OpenVINO GenAI cut, and it happens with VAD on or off and with any repetition penalty. When the segments carry word timings, such a segment takes its start from its first word (never before the previous segment ends) and its end from its last word (never shorter, never past the next segment's start). A request without word timings has nothing inside such a run to correct from, so only its starts in silence are corrected. On `INTEL-WHISPER` segments carry word timings when the server has `INTEL_WORD_TIMESTAMPS=true` and the request asks for `word_timestamps=true`.
@@ -836,11 +836,11 @@ The model hears exactly the same audio either way: VAD runs once unpadded and th
 
 OpenVINO GenAI crashed (SIGSEGV) in the word-timestamp pass when a chunk ended a few samples past a 30 s window boundary (openvinotoolkit/openvino.genai#5262), so every INTEL chunk that doesn't end on a 30 s multiple gets `INTEL_WINDOW_PAD_SEC` (default 1 s, 0–30) of zeros, never past the next multiple, and whatever starts in the padding is dropped again. `30` pads to the next multiple, the earlier behaviour; `0` turns padding off.
 
-The pad doesn't cover every case. GenAI starts each window after the first where the previous one's last timestamp ended, so a window one mel frame long can still come up inside a chunk. On the Arc A380 with large-v3-turbo (2026-12-16), Jack Reacher crashed in chunk 3 of 8, 13 minutes in, on both tries, and the request returned HTTP 500. The isolated engine retries a crash before the first segment without word timestamps. A crash after segments were returned is now resumed too (`resumable_decode`): the segments in hand are kept, and the rest is decoded from the last kept end with word timestamps off for the next 360 s by default (`INTEL_ASR_CHUNK_DURATION` plus the 60 s a split point can move to find a silent gap: the longest a chunk can be, so the crashed chunk is covered even when its segments all arrived at once) and from there to the next pause in the speech, looked for up to 60 s further, then on again. The cues in that stretch get phrase timings; the rest of the file keeps its words. A resume costs one worker reload (the model loads again; not timed on its own yet) on top of the remaining decode. A timeout, an error the worker reported, or a crash with words already off still fails the request. openvino.genai#5262 proposes the upstream remedy, an empty-path guard in `match_words_to_alignment_path`; no fix has shipped yet.
+The pad doesn't cover every case. GenAI starts each window after the first where the previous one's last timestamp ended, so a window one mel frame long can still come up inside a chunk. On the Arc A380 with large-v3-turbo (2026-12-16), show D crashed in chunk 3 of 8, 13 minutes in, on both tries, and the request returned HTTP 500. The isolated engine retries a crash before the first segment without word timestamps. A crash after segments were returned is now resumed too (`resumable_decode`): the segments in hand are kept, and the rest is decoded from the last kept end with word timestamps off for the next 360 s by default (`INTEL_ASR_CHUNK_DURATION` plus the 60 s a split point can move to find a silent gap: the longest a chunk can be, so the crashed chunk is covered even when its segments all arrived at once) and from there to the next pause in the speech, looked for up to 60 s further, then on again. The cues in that stretch get phrase timings; the rest of the file keeps its words. A resume costs one worker reload (the model loads again; not timed on its own yet) on top of the remaining decode. A timeout, an error the worker reported, or a crash with words already off still fails the request. openvino.genai#5262 proposes the upstream remedy, an empty-path guard in `match_words_to_alignment_path`; no fix has shipped yet.
 
 **Padding to the next boundary costs a window.** GenAI starts each window where the last segment ended, not on 30 s steps. So with the padding running to the next boundary, the window that reaches the real end usually leaves most of the padding for one more window, where Whisper writes "Thank you." over the zeros.
 
-Measured on dev01's CPU (all-fixes code, `vad_filter` and word timestamps on, greedy), on six plugin-style windows (90 s or 120 s plus 171 samples, from Chernobyl, The Office and Reacher):
+Measured on dev01's CPU (all-fixes code, `vad_filter` and word timestamps on, greedy), on six plugin-style windows (90 s or 120 s plus 171 samples, from show C, show B and show D):
 
 | padding | windows decoded past the real end | generated tokens, per clip |
 | --- | --- | --- |
@@ -848,7 +848,7 @@ Measured on dev01's CPU (all-fixes code, `vad_filter` and word timestamps on, gr
 | 1 s (`1.0`, the default here) | 0 of 6 | within ±10 of no padding |
 | none (`0`) | 0 of 6 | — |
 
-- Timing isn't quoted from the CPU run: the machine wasn't quiet. None of these clips crashed on the CPU. On 2026-12-23 one other clip did (The Office, 0:19:50 to 0:22:40, large-v3-turbo with word timestamps), each time it was tried.
+- Timing isn't quoted from the CPU run: the machine wasn't quiet. None of these clips crashed on the CPU. On 2026-12-23 one other clip did (show B, 0:19:50 to 0:22:40, large-v3-turbo with word timestamps), each time it was tried.
 
 **Measured on the Arc A380** (one image, `INTEL_WINDOW_PAD_SEC` 0, 1 and 30; word timestamps on; nothing else on the card):
 

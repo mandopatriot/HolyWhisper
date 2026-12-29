@@ -526,6 +526,7 @@ def task_progress():
 
 stage_only = scheduler_task_helpers.stage_only
 takes_unit_again = scheduler_task_helpers.takes_unit_again
+status_without_unit = scheduler_task_helpers.status_without_unit
 
 
 def increment_active_session():

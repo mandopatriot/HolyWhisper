@@ -12,10 +12,10 @@ def test_extract_local_path_from_bazarr_json_path_key():
     mock_req = mock.MagicMock()
     mock_req.query_params = {}
     form_data = {
-        "/tv/Doc - In Your Hands/Season 3/Doc (IT) - S03E01 - Awakenings WEBDL-1080p.mkv": "",
+        "/tv/The Show - Long Name/Season 3/The Show (IT) - S03E01 - Some Title WEBDL-1080p.mkv": "",
     }
     path = routes_utils.extract_local_path(None, form_data, mock_req)
-    assert path == "/tv/Doc - In Your Hands/Season 3/Doc (IT) - S03E01 - Awakenings WEBDL-1080p.mkv"
+    assert path == "/tv/The Show - Long Name/Season 3/The Show (IT) - S03E01 - Some Title WEBDL-1080p.mkv"
 
 
 def test_extract_path_from_mapping_keys_ignores_non_media_keys():
@@ -26,7 +26,7 @@ def test_extract_path_from_mapping_keys_ignores_non_media_keys():
 
 def test_normalize_bazarr_request_params_promotes_path_key_to_local_path():
     """Audit/history payloads should store local_path instead of path-as-key objects."""
-    path = "/tv/Doc - In Your Hands/Season 3/Doc (IT) - S03E01 - Awakenings WEBDL-1080p.mkv"
+    path = "/tv/The Show - Long Name/Season 3/The Show (IT) - S03E01 - Some Title WEBDL-1080p.mkv"
     normalized = normalize_bazarr_request_params({path: ""})
     assert normalized == {"local_path": path}
 

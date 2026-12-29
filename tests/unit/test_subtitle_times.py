@@ -90,13 +90,13 @@ def test_a_joined_cue_counts_from_the_second_ones_last_word():
     ("segments", "speech", "held", "stopped"),
     [
         (
-            [_segment(85.843, 86.5, "Good one.", 86.5), _segment(87.304, 89.159, "I love what you've done to the place.")],
+            [_segment(85.843, 86.5, "Good one.", 86.5), _segment(87.304, 89.159, "I love what you've made of the salad.")],
             86.88,
             87.22,
             86.843,
         ),
         (
-            [_segment(2620.353, 2621.429, "Don't need any help."), _segment(2621.914, 2622.9, "I work solo mio.")],
+            [_segment(2620.353, 2621.429, "Don't want any soup."), _segment(2621.914, 2622.9, "I cook each day.")],
             2621.568,
             2621.83,
             2621.484,
@@ -106,7 +106,7 @@ def test_a_joined_cue_counts_from_the_second_ones_last_word():
         ([_segment(0.0, 2.0, LINE, 2.0), _segment(9.0, 10.0, LINE)], 1.4, 2.3, 2.3),
         ([_segment(0.0, 2.0, LINE, 2.0), _segment(9.0, 10.0, LINE)], 3.0, 2.3, 2.3),
     ],
-    ids=["Ted Lasso", "Cars", "hold", "closer than the gap", "inside the line", "after the tail"],
+    ids=["from an episode", "from a film", "hold", "closer than the gap", "inside the line", "after the tail"],
 )
 def test_what_the_rules_add_stops_before_new_speech(segments, speech, held, stopped):
     """The tail, the hold and the closed pause end 84 ms before somebody speaks, and the line's own time stays."""

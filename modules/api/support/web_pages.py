@@ -154,13 +154,13 @@ def refusal(request: Request, cors_origins: list[str], page_required: bool = Fal
     return text
 
 
-def log_names(key: str, what: str) -> None:
-    """Say at startup under which names ``what`` works without ``key``."""
+def log_names(setting: str, what: str) -> None:
+    """Say at startup under which names ``what`` works without ``setting``."""
     names = ", ".join(filter(_is_whole_name, _host_entries())) or "none"
     logger.info(
         "[Security] Without %s, %s when opened by https, by an IP address, by a name without a dot or by a name ending in %s. "
         "Any other name has to be in TRUSTED_HOSTS, which now has: %s.",
-        key,
+        setting,
         what,
         ", ".join(HOME_ENDINGS),
         names,

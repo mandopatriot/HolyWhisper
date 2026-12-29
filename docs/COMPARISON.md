@@ -85,7 +85,7 @@ The two programs fail in different ways over silence. subgen often shows one wor
 | Starts within 0.2 s | 57.9% | 46.9% | 43.4% | 46.1% |
 | Lowercase lines | 81 | 11 | 70 | 97 |
 
-HolyWhisper ran twice, and its second run took 13.5 minutes. subgen ran each model once. Its turbo did Kim's Convenience a second time, in 338 seconds against 346.
+HolyWhisper ran twice, and its second run took 13.5 minutes. subgen ran each model once. Its turbo did show K a second time, in 338 seconds against 346.
 
 What the numbers are made of
 
@@ -99,7 +99,7 @@ What the numbers are made of
 | Made-up lines on screen for | 1 s | 6 s | 119 s | 84 s |
 | Starts within 0.5 s | 89.3% | 76.7% | 76.8% | 78.8% |
 
-HolyWhisper misses 1.5 to 1.7 times as many words as subgen here, and that explains most of subgen's lead in words right. Its 81 lowercase lines are in two episodes, 50 in Ted Lasso and 31 in Secret Invasion.
+HolyWhisper misses 1.5 to 1.7 times as many words as subgen here, and that explains most of subgen's lead in words right. Its 81 lowercase lines are in two episodes, 50 in show S and 31 in show A.
 
 ## NVIDIA
 
@@ -129,38 +129,38 @@ The song stretches come from HolyWhisper's sound tagger, the ♪ marks in the hu
 
 HolyWhisper's speech detector can drop real dialogue. Two films show it, measured with 2.1.0 on the Arc A380 on 2026-12-22.
 
-- **Long quiet stretches.** On a Spanish film (Apocalypse Z) HolyWhisper kept 514 of the 856 spoken lines (60%). Most of the rest were quiet stretches where the detector heard silence.
-- **Loud scenes.** In 10 Cloverfield Lane, HolyWhisper kept 5 of the 30 lines of a shouted argument, and 743 of 821 in the whole film. In a test build of 2.0.1, `SUNG_LINES_RECOVER_SPEECH=0.3` brought that to 21 by decoding the stretches the sound tagger hears as speech. It's off by default, because on an Intel GPU it also puts more made-up text over silence and starts some lines over 5 s early. A narrower version was tried on three new films and didn't hold up on one of them ([#136](https://github.com/mandopatriot/HolyWhisper/issues/136)).
+- **Long quiet stretches.** On film A, a Spanish film, HolyWhisper kept 514 of the 856 spoken lines (60%). Most of the rest were quiet stretches where the detector heard silence.
+- **Loud scenes.** In film B, HolyWhisper kept 5 of the 30 lines of a shouted argument, and 743 of 821 in the whole film. In a test build of 2.0.1, `SUNG_LINES_RECOVER_SPEECH=0.3` brought that to 21 by decoding the stretches the sound tagger hears as speech. It's off by default, because on an Intel GPU it also puts more made-up text over silence and starts some lines over 5 s early. A narrower version was tried on three new films and didn't hold up on one of them ([#136](https://github.com/mandopatriot/HolyWhisper/issues/136)).
 
 ## Is it fair?
 
 The scoring was checked for rules that favour one side, and the lines behind the numbers were read for both programs.
 
-- **One rule was unfair to subgen and is fixed.** Real lines shown at the wrong time used to count as made up. They were about half of subgen's count. For example, "assemble", "the" and "operatives" appeared one by one, 8 to 15 seconds before the line was spoken. They now count as early lines.
+- **One rule was unfair to subgen and is fixed.** Real lines shown at the wrong time used to count as made up. They were about half of subgen's count. For example, three words of one line appeared one by one, 8 to 15 seconds before it was spoken. They now count as early lines.
 - **Some of the made-up lines may be real background talk** that nobody captioned. Going by the sound tagger, 9 of HolyWhisper's 26 are over sounds as speech-like as normal dialogue, against 3 of subgen turbo's 88 and 4 of large-v3's 64. They still count as made up.
 - **The second speech model ran inside HolyWhisper**, behind its speech detector. Quiet speech the detector misses could be missing there too, which would count against subgen. The check above found little sign of that.
 - **HolyWhisper writes shorter lines** (5894, against 4862 and 4827). One made-up sentence can count as several lines for HolyWhisper, and one made-up phrase shown word by word can count as several for subgen. The "places" row evens that out.
 - **0.2 seconds is strict.** At 0.5 seconds the order is the same.
-- **On the A380 each title ran once.** On the processor HolyWhisper's two runs gave the same subtitles, and so did subgen's repeat of Kim's Convenience.
+- **On the A380 each title ran once.** On the processor HolyWhisper's two runs gave the same subtitles, and so did subgen's repeat of show K.
 
 ## The titles
 
-Ten TV episodes and films, 6.85 hours of audio, chosen to be hard in different ways. The processor's comparison uses five of them, 2.27 hours (Secret Invasion, Derry Girls, Kim's Convenience, Ted Lasso and The Office).
+Ten TV episodes and films, 6.85 hours of audio, chosen to be hard in different ways. They go by letters, the same ones in all the documents. The processor's comparison uses five of them, 2.27 hours (show A, show R, show K, show S and show B).
 
 | title | what makes it hard | length | human subtitle |
 | --- | --- | --- | --- |
-| Secret Invasion S01E05 | score under the dialogue | 36.8 min | English subtitle file |
-| Cars (2006) | animated, songs, crowd and race noise | 116.6 min | English subtitle file |
-| Derry Girls S01E01 | fast accented dialogue, needle drops | 23.1 min | embedded SDH |
-| Whose Line Is It Anyway? (US) S01E01 | improv, laughter, overlap, singing games | 22.0 min | broadcast captions |
-| Bubble Guppies S01E01 | children's animation, many songs | 23.2 min | broadcast captions (roll-up) |
-| Kim's Convenience S01E01 | accented sitcom dialogue | 21.9 min | embedded English subtitle |
-| Ted Lasso S01E01 | background pop songs, UK and US accents | 30.9 min | embedded English subtitle |
-| Reacher S01E01 | gunfire, fights, songs | 54.1 min | embedded English subtitle (web release) |
-| Chernobyl S01E01 | whispers, alarms, drones | 58.9 min | English subtitle file (Blu-ray) |
-| The Office (US) S01E01 | fast mockumentary, crosstalk | 23.4 min | embedded SDH |
+| Show A | score under the dialogue | 36.8 min | English subtitle file |
+| Film D | animated, songs, crowd and engine noise | 116.6 min | English subtitle file |
+| Show R | fast accented dialogue, needle drops | 23.1 min | embedded SDH |
+| Show T | improv, laughter, overlap, singing games | 22.0 min | broadcast captions |
+| Show U | children's animation, many songs | 23.2 min | broadcast captions (roll-up) |
+| Show K | accented sitcom dialogue | 21.9 min | embedded English subtitle |
+| Show S | background pop songs, UK and US accents | 30.9 min | embedded English subtitle |
+| Show D | gunfire, fights, songs | 54.1 min | embedded English subtitle |
+| Show C | whispers, alarms, drones | 58.9 min | English subtitle file |
+| Show B | fast comedy, crosstalk | 23.4 min | embedded SDH |
 
-Whose Line's captions trail the speech, and Bubble Guppies' captions roll up line by line. Their timing numbers mean less than the others'.
+Show T's captions trail the speech, and show U's captions roll up line by line. Their timing numbers mean less than the others'.
 
 ## Per title
 
@@ -168,61 +168,61 @@ Whose Line's captions trail the speech, and Bubble Guppies' captions roll up lin
 
 | title | | words right | spoken lines kept | made-up lines | early lines | within 0.2 s | lowercase lines | × real time |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Secret Invasion S01E05 | HolyWhisper 2.1.0 | 91.2% | 351/371 | 0 | 0 | 63% | 0 | 0.128 |
-| Secret Invasion S01E05 | subgen turbo | 91.2% | 344/371 | 20 | 19 | 40% | 32 | 0.169 |
-| Secret Invasion S01E05 | subgen large-v3 | 91.4% | 344/371 | 9 | 7 | 47% | 25 | 0.238 |
-| Cars (2006) | HolyWhisper 2.1.0 | 78.7% | 1294/1509 | 3 | 2 | 56% | 0 | 0.115 |
-| Cars (2006) | subgen turbo | 80.6% | 1318/1509 | 18 | 26 | 50% | 80 | 0.202 |
-| Cars (2006) | subgen large-v3 | 81.0% | 1326/1509 | 17 | 14 | 53% | 58 | 0.278 |
-| Derry Girls S01E01 | HolyWhisper 2.1.0 | 86.4% | 441/455 | 2 | 0 | 63% | 0 | 0.132 |
-| Derry Girls S01E01 | subgen turbo | 89.3% | 447/455 | 0 | 1 | 47% | 7 | 0.206 |
-| Derry Girls S01E01 | subgen large-v3 | 89.3% | 444/455 | 2 | 2 | 54% | 15 | 0.322 |
-| Whose Line Is It Anyway? (US) S01E01 | HolyWhisper 2.1.0 | 85.2% | 297/332 | 1 | 1 | 4% | 0 | 0.105 |
-| Whose Line Is It Anyway? (US) S01E01 | subgen turbo | 84.0% | 295/332 | 3 | 5 | 13% | 35 | 0.200 |
-| Whose Line Is It Anyway? (US) S01E01 | subgen large-v3 | 85.0% | 303/332 | 5 | 2 | 13% | 0 | 0.292 |
-| Bubble Guppies S01E01 | HolyWhisper 2.1.0 | 83.7% | 440/504 | 0 | 0 | 43% | 0 | 0.110 |
-| Bubble Guppies S01E01 | subgen turbo | 87.1% | 452/504 | 0 | 1 | 32% | 0 | 0.191 |
-| Bubble Guppies S01E01 | subgen large-v3 | 84.1% | 452/504 | 0 | 0 | 41% | 0 | 0.303 |
-| Kim's Convenience S01E01 | HolyWhisper 2.1.0 | 86.6% | 463/474 | 0 | 0 | 34% | 0 | 0.134 |
-| Kim's Convenience S01E01 | subgen turbo | 84.4% | 455/474 | 4 | 5 | 29% | 18 | 0.206 |
-| Kim's Convenience S01E01 | subgen large-v3 | 87.0% | 461/474 | 3 | 1 | 36% | 9 | 0.318 |
-| Ted Lasso S01E01 | HolyWhisper 2.1.0 | 86.5% | 539/583 | 0 | 1 | 69% | 0 | 0.127 |
-| Ted Lasso S01E01 | subgen turbo | 87.5% | 540/583 | 2 | 1 | 52% | 33 | 0.201 |
-| Ted Lasso S01E01 | subgen large-v3 | 86.2% | 527/583 | 1 | 3 | 54% | 8 | 0.312 |
-| Reacher S01E01 | HolyWhisper 2.1.0 | 91.1% | 848/870 | 9 | 0 | 50% | 0 | 0.112 |
-| Reacher S01E01 | subgen turbo | 91.9% | 838/870 | 0 | 8 | 40% | 28 | 0.199 |
-| Reacher S01E01 | subgen large-v3 | 92.1% | 843/870 | 0 | 2 | 39% | 57 | 0.277 |
-| Chernobyl S01E01 | HolyWhisper 2.1.0 | 82.1% | 443/521 | 10 | 0 | 68% | 0 | 0.086 |
-| Chernobyl S01E01 | subgen turbo | 83.9% | 453/521 | 36 | 16 | 42% | 24 | 0.173 |
-| Chernobyl S01E01 | subgen large-v3 | 82.6% | 449/521 | 24 | 14 | 51% | 13 | 0.236 |
-| The Office (US) S01E01 | HolyWhisper 2.1.0 | 87.2% | 486/515 | 1 | 0 | 67% | 0 | 0.135 |
-| The Office (US) S01E01 | subgen turbo | 87.9% | 486/515 | 5 | 2 | 38% | 11 | 0.202 |
-| The Office (US) S01E01 | subgen large-v3 | 88.6% | 483/515 | 3 | 3 | 34% | 29 | 0.356 |
+| Show A | HolyWhisper 2.1.0 | 91.2% | 351/371 | 0 | 0 | 63% | 0 | 0.128 |
+| Show A | subgen turbo | 91.2% | 344/371 | 20 | 19 | 40% | 32 | 0.169 |
+| Show A | subgen large-v3 | 91.4% | 344/371 | 9 | 7 | 47% | 25 | 0.238 |
+| Film D | HolyWhisper 2.1.0 | 78.7% | 1294/1509 | 3 | 2 | 56% | 0 | 0.115 |
+| Film D | subgen turbo | 80.6% | 1318/1509 | 18 | 26 | 50% | 80 | 0.202 |
+| Film D | subgen large-v3 | 81.0% | 1326/1509 | 17 | 14 | 53% | 58 | 0.278 |
+| Show R | HolyWhisper 2.1.0 | 86.4% | 441/455 | 2 | 0 | 63% | 0 | 0.132 |
+| Show R | subgen turbo | 89.3% | 447/455 | 0 | 1 | 47% | 7 | 0.206 |
+| Show R | subgen large-v3 | 89.3% | 444/455 | 2 | 2 | 54% | 15 | 0.322 |
+| Show T | HolyWhisper 2.1.0 | 85.2% | 297/332 | 1 | 1 | 4% | 0 | 0.105 |
+| Show T | subgen turbo | 84.0% | 295/332 | 3 | 5 | 13% | 35 | 0.200 |
+| Show T | subgen large-v3 | 85.0% | 303/332 | 5 | 2 | 13% | 0 | 0.292 |
+| Show U | HolyWhisper 2.1.0 | 83.7% | 440/504 | 0 | 0 | 43% | 0 | 0.110 |
+| Show U | subgen turbo | 87.1% | 452/504 | 0 | 1 | 32% | 0 | 0.191 |
+| Show U | subgen large-v3 | 84.1% | 452/504 | 0 | 0 | 41% | 0 | 0.303 |
+| Show K | HolyWhisper 2.1.0 | 86.6% | 463/474 | 0 | 0 | 34% | 0 | 0.134 |
+| Show K | subgen turbo | 84.4% | 455/474 | 4 | 5 | 29% | 18 | 0.206 |
+| Show K | subgen large-v3 | 87.0% | 461/474 | 3 | 1 | 36% | 9 | 0.318 |
+| Show S | HolyWhisper 2.1.0 | 86.5% | 539/583 | 0 | 1 | 69% | 0 | 0.127 |
+| Show S | subgen turbo | 87.5% | 540/583 | 2 | 1 | 52% | 33 | 0.201 |
+| Show S | subgen large-v3 | 86.2% | 527/583 | 1 | 3 | 54% | 8 | 0.312 |
+| Show D | HolyWhisper 2.1.0 | 91.1% | 848/870 | 9 | 0 | 50% | 0 | 0.112 |
+| Show D | subgen turbo | 91.9% | 838/870 | 0 | 8 | 40% | 28 | 0.199 |
+| Show D | subgen large-v3 | 92.1% | 843/870 | 0 | 2 | 39% | 57 | 0.277 |
+| Show C | HolyWhisper 2.1.0 | 82.1% | 443/521 | 10 | 0 | 68% | 0 | 0.086 |
+| Show C | subgen turbo | 83.9% | 453/521 | 36 | 16 | 42% | 24 | 0.173 |
+| Show C | subgen large-v3 | 82.6% | 449/521 | 24 | 14 | 51% | 13 | 0.236 |
+| Show B | HolyWhisper 2.1.0 | 87.2% | 486/515 | 1 | 0 | 67% | 0 | 0.135 |
+| Show B | subgen turbo | 87.9% | 486/515 | 5 | 2 | 38% | 11 | 0.202 |
+| Show B | subgen large-v3 | 88.6% | 483/515 | 3 | 3 | 34% | 29 | 0.356 |
 
 ### Processor
 
 | title | | words right | spoken lines kept | made-up lines | early lines | within 0.2 s | lowercase lines | × real time |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Secret Invasion S01E05 | HolyWhisper 2.1.0 | 89.1% | 345/371 | 0 | 2 | 58% | 31 | 0.059 |
-| Secret Invasion S01E05 | subgen medium | 91.0% | 352/371 | 2 | 5 | 42% | 11 | 0.197 |
-| Secret Invasion S01E05 | subgen turbo | 91.2% | 342/371 | 17 | 12 | 38% | 5 | 0.235 |
-| Secret Invasion S01E05 | subgen large-v3 | 92.3% | 349/371 | 12 | 10 | 41% | 24 | 0.370 |
-| Derry Girls S01E01 | HolyWhisper 2.1.0 | 86.2% | 432/455 | 0 | 0 | 66% | 0 | 0.121 |
-| Derry Girls S01E01 | subgen medium | 85.7% | 436/455 | 0 | 1 | 54% | 0 | 0.300 |
-| Derry Girls S01E01 | subgen turbo | 88.8% | 442/455 | 1 | 1 | 50% | 17 | 0.267 |
-| Derry Girls S01E01 | subgen large-v3 | 88.5% | 442/455 | 1 | 2 | 56% | 22 | 0.563 |
-| Kim's Convenience S01E01 | HolyWhisper 2.1.0 | 85.3% | 464/474 | 0 | 1 | 43% | 0 | 0.113 |
-| Kim's Convenience S01E01 | subgen medium | 85.5% | 458/474 | 0 | 6 | 39% | 0 | 0.294 |
-| Kim's Convenience S01E01 | subgen turbo | 85.9% | 459/474 | 3 | 3 | 31% | 14 | 0.263 |
-| Kim's Convenience S01E01 | subgen large-v3 | 85.9% | 457/474 | 3 | 1 | 39% | 9 | 0.526 |
-| Ted Lasso S01E01 | HolyWhisper 2.1.0 | 86.0% | 532/583 | 0 | 1 | 62% | 50 | 0.106 |
-| Ted Lasso S01E01 | subgen medium | 87.6% | 542/583 | 1 | 0 | 52% | 0 | 0.304 |
-| Ted Lasso S01E01 | subgen turbo | 89.1% | 542/583 | 2 | 2 | 50% | 23 | 0.263 |
-| Ted Lasso S01E01 | subgen large-v3 | 88.6% | 536/583 | 2 | 5 | 49% | 11 | 0.543 |
-| The Office (US) S01E01 | HolyWhisper 2.1.0 | 86.9% | 476/515 | 1 | 0 | 60% | 0 | 0.113 |
-| The Office (US) S01E01 | subgen medium | 90.2% | 496/515 | 0 | 0 | 45% | 0 | 0.301 |
-| The Office (US) S01E01 | subgen turbo | 90.5% | 491/515 | 5 | 1 | 46% | 11 | 0.261 |
-| The Office (US) S01E01 | subgen large-v3 | 88.5% | 489/515 | 4 | 4 | 43% | 31 | 0.552 |
+| Show A | HolyWhisper 2.1.0 | 89.1% | 345/371 | 0 | 2 | 58% | 31 | 0.059 |
+| Show A | subgen medium | 91.0% | 352/371 | 2 | 5 | 42% | 11 | 0.197 |
+| Show A | subgen turbo | 91.2% | 342/371 | 17 | 12 | 38% | 5 | 0.235 |
+| Show A | subgen large-v3 | 92.3% | 349/371 | 12 | 10 | 41% | 24 | 0.370 |
+| Show R | HolyWhisper 2.1.0 | 86.2% | 432/455 | 0 | 0 | 66% | 0 | 0.121 |
+| Show R | subgen medium | 85.7% | 436/455 | 0 | 1 | 54% | 0 | 0.300 |
+| Show R | subgen turbo | 88.8% | 442/455 | 1 | 1 | 50% | 17 | 0.267 |
+| Show R | subgen large-v3 | 88.5% | 442/455 | 1 | 2 | 56% | 22 | 0.563 |
+| Show K | HolyWhisper 2.1.0 | 85.3% | 464/474 | 0 | 1 | 43% | 0 | 0.113 |
+| Show K | subgen medium | 85.5% | 458/474 | 0 | 6 | 39% | 0 | 0.294 |
+| Show K | subgen turbo | 85.9% | 459/474 | 3 | 3 | 31% | 14 | 0.263 |
+| Show K | subgen large-v3 | 85.9% | 457/474 | 3 | 1 | 39% | 9 | 0.526 |
+| Show S | HolyWhisper 2.1.0 | 86.0% | 532/583 | 0 | 1 | 62% | 50 | 0.106 |
+| Show S | subgen medium | 87.6% | 542/583 | 1 | 0 | 52% | 0 | 0.304 |
+| Show S | subgen turbo | 89.1% | 542/583 | 2 | 2 | 50% | 23 | 0.263 |
+| Show S | subgen large-v3 | 88.6% | 536/583 | 2 | 5 | 49% | 11 | 0.543 |
+| Show B | HolyWhisper 2.1.0 | 86.9% | 476/515 | 1 | 0 | 60% | 0 | 0.113 |
+| Show B | subgen medium | 90.2% | 496/515 | 0 | 0 | 45% | 0 | 0.301 |
+| Show B | subgen turbo | 90.5% | 491/515 | 5 | 1 | 46% | 11 | 0.261 |
+| Show B | subgen large-v3 | 88.5% | 489/515 | 4 | 4 | 43% | 31 | 0.552 |
 
 ## The HolySubtitles plugin's sync test
 

@@ -139,7 +139,7 @@ def test_an_accepted_second_decode_still_replaces_the_stream(monkeypatch):
 def test_a_short_or_punctuated_line_is_not_lowercase():
     """Under three words, a capital or sentence punctuation each rule a line out."""
     assert not flat.is_flat(_chunk(0, 1, "oh no"))
-    assert not flat.is_flat(_chunk(0, 1, "only Dead men keep"))
+    assert not flat.is_flat(_chunk(0, 1, "every Old boat needs"))
     assert not flat.is_flat(_chunk(0, 1, "every old boat, needs"))
 
 
@@ -197,7 +197,7 @@ def test_the_style_text_goes_after_hotwords_already_set():
     """A request's own hotwords (names, say) are kept, with the style text after them."""
     assert flat.with_style(None) == flat.STYLE_TEXT
     assert flat.with_style("  ") == flat.STYLE_TEXT
-    assert flat.with_style("Mater, Sally") == "Mater, Sally " + flat.STYLE_TEXT
+    assert flat.with_style("Anna, Robert") == "Anna, Robert " + flat.STYLE_TEXT
 
 
 def test_a_stream_later_in_the_chunk_is_cut_and_moved_from_its_own_offset(monkeypatch):
