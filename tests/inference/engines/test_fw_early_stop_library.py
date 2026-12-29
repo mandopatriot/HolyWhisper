@@ -23,11 +23,12 @@ def _stamp(number):
 
 
 SHORT, LONG = [_stamp(0), 20, 40, _stamp(100)], [_stamp(150), 160, 200, _stamp(250), _stamp(250), 300, 350, _stamp(1400)]
-TWO = [_stamp(0), 50, _stamp(90), _stamp(90), 95, 140, _stamp(200)]
-#: By window: what it answers, and with more patience. The third is unsure and asks again at a higher temperature.
+TWO = [_stamp(0), 50, _stamp(90), _stamp(90), 95, 190, _stamp(200)]
+#: By window: what it answers, and with more patience. The second one's new line is heard before today's last word is over. The
+#: third is unsure and asks again at a higher temperature.
 ANSWERS = [
     {"today": SHORT, "patient": [*SHORT[:-1], _stamp(90), *LONG]},
-    {"today": TWO, "patient": [_stamp(0), 51, _stamp(190), _stamp(210), 220, 300, _stamp(420)]},
+    {"today": TWO, "patient": [_stamp(0), 51, _stamp(190), _stamp(210), 202, 300, _stamp(420)]},
     {"today": [_stamp(0), 70, 1440, _stamp(1470), _stamp(1470)], "unsure": True},
     {"today": SHORT, "patient": [*SHORT, *LONG]},
 ]
@@ -110,12 +111,17 @@ def test_todays_lines_stay_to_the_letter(lines):
     """Text, tokens, times, words and scores, in the windows lines were added to and in the ones behind them."""
     (today, asked), (with_added, asked_more) = lines(False), lines(True)
     assert _fields(fw_added_lines.without(with_added)) == _fields(today)
-    assert [line.text for line in with_added if fw_added_lines.is_added(line)] == [" w160 w200", " w300 w350", " w220 w300", " w160 w200"]
+    more = [line.text for line in with_added if fw_added_lines.is_added(line)]
+    assert more == [" w160 w200", " w300 w350", " w95 w190", " w202 w300", " w160 w200"]
     assert [call for call in asked_more if call[1] == 1.0] == asked
     assert [call[0] for call in asked_more if call[1] > 1] == [0, 1, 3]
 
 
 def test_the_lines_stay_in_order(lines):
-    """No line reaches into the next one, none lies behind the sound."""
-    found, _asked = lines(True)
+    """No line reaches into the next one, none lies behind the sound. Today's last one of the second window is shown once, and
+    ends earlier."""
+    found, _info = fw_added_lines.around(lambda result: result, (iter(lines(True)[0]), None))
+    found, today = list(found), lines(False)[0]
+    told = [(line, after) for line in found for after in today if line.text == after.text == " w95 w190"]
+    assert [(line.start, line.end < after.end) for line, after in told] == [(told[0][1].start, True)]
     assert all(line.end <= after.start for line, after in zip(found, found[1:])) and found[-1].end <= FOUR_WINDOWS / 100

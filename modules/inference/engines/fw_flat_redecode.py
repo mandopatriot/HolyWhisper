@@ -34,7 +34,7 @@ import re
 from typing import Any, Callable, Iterable, Iterator, List, Optional
 
 from modules.core import config_intel
-from modules.inference.engines import flat_dress, fw_added_lines
+from modules.inference.engines import flat_dress, fw_early_stop
 from modules.inference.engines import intel_flat_redecode as flat
 from modules.inference.engines.worker_runtime import before_next_piece
 
@@ -169,8 +169,9 @@ def _redecoder(model: Any, audio_path: str, params: dict) -> Callable[..., List[
         clip = _decode_audio(audio_path, start, end - start)
         call = {**params, "initial_prompt": prompt, "vad_filter": piece}
         call.pop("clip_timestamps", None)
-        segments, _ = model.transcribe(clip, **call)
-        return [_shifted(segment, start) for segment in fw_added_lines.without(segments) if not piece or start + segment.start < end]
+        with fw_early_stop.nothing_searched_again():
+            segments, _ = model.transcribe(clip, **call)
+            return [_shifted(segment, start) for segment in segments if not piece or start + segment.start < end]
 
     return redecode
 

@@ -12,7 +12,7 @@ import pytest
 
 from modules.core import config_intel
 from modules.inference.engines import faster_whisper_engine, fw_early_stop
-from modules.inference.engines.fw_added_lines import AddedTokens
+from modules.inference.engines.fw_added_lines import AddedTokens, ShownTokens
 
 BEGIN = 1000
 SHORT = [BEGIN, 7, 8, BEGIN + 100]  # one line, closed at 2 s
@@ -48,6 +48,7 @@ class _Library:
     """faster-whisper's part of this: it pads a window to 30 s with zeros, and more patience can find another answer."""
 
     time_precision = 0.02
+    sure = 0.9
     first = _answer(SHORT)
     second = _answer(LONG, -0.2)
 
@@ -64,7 +65,8 @@ class _Library:
         self.timed.append(last_speech_timestamp)
         together = sum(len(line["tokens"]) for line in segments[0])
         for line in segments[0]:
-            line["words"] = [{"start": line["start"], "end": line["end"] + together / 100}] if line["tokens"][1:-1] else []
+            word = {"start": line["start"], "end": line["end"] + together / 100, "probability": self.sure}
+            line["words"] = [word] if line["tokens"][1:-1] else []
             line["end"] = line["end"] + num_frames / 1000
         return "the end"
 
@@ -103,10 +105,12 @@ def test_a_longer_and_better_answer_is_taken(window, caplog):
     """The scene behind the first line comes back, from the same encoder output, at temperature 0 and with more patience."""
     caplog.set_level(logging.INFO)
     tokens, asked = window()
+    assert "searched again" not in caplog.text  # that's told once the words have their times
+    _time(window.library, window.tokenizer, _lines(tokens))
     assert tokens == LONG and len(asked) == 2
     assert asked[0][0] == asked[1][0]
     assert asked[1][1] == dataclasses.replace(_Options(), patience=8.0, temperatures=[0.0])
-    assert "closed 28.0 s early" in caplog.text
+    assert "closed 28.0 s early was searched again: taken" in caplog.text
 
 
 def test_todays_line_stays_as_it_is_and_only_what_follows_is_added(window):
@@ -181,9 +185,11 @@ def test_todays_words_and_the_next_window_get_todays_times(window):
     today = _time(_Library(), _tokenizer(), _lines(SHORT))
     tokens, _asked = window()
     lines = _time(window.library, window.tokenizer, _lines(tokens))
-    assert len(lines) == 3 and all(line["words"] for line in lines)
-    assert [isinstance(line["tokens"], AddedTokens) for line in lines] == [False, True, True]
-    assert lines[0] == {**today[0], "end": 2.0, "words": [{"start": 0.0, "end": 2.0}]}  # the stand-in lets it reach into the next one
+    assert len(lines) == 4 and all(line["words"] for line in lines)
+    assert [type(line["tokens"]) for line in lines] == [ShownTokens, list, AddedTokens, AddedTokens]
+    assert lines[1] == today[0] and lines[0]["tokens"].today is lines[1]["tokens"]
+    shown = {**today[0], "end": 2.0, "words": [{"start": 0.0, "end": 2.0, "probability": 0.9}]}
+    assert lines[0] == shown  # the stand-in lets it reach into the next one
     window.library.generate_with_fallback("encoded", ["prompt"], window.tokenizer, _Options())
     _time(window.library, window.tokenizer, _lines(SHORT), lines[-1]["words"][-1]["end"])
     assert window.library.timed == [0.5, 0.5, today[-1]["words"][-1]["end"]]
@@ -213,8 +219,8 @@ def test_a_window_nothing_was_added_to_is_timed_once(window):
     assert window.library.timed == [0.5, 0.5, 0.0]
 
 
-def _word(start, end):
-    return {"start": start, "end": end}
+def _word(start, end, sure=0.9):
+    return {"start": start, "end": end, "probability": sure}
 
 
 @pytest.mark.parametrize(
@@ -240,8 +246,10 @@ def test_todays_last_line_ends_where_the_first_added_one_begins(window, monkeypa
     monkeypatch.setattr(_Library, "add_word_timestamps", timed)
     window()
     lines = _time(window.library, window.tokenizer, _lines(tokens))
-    assert len(lines) == (3 if kept else 1)
+    twice = kept not in (None, alone)
+    assert len(lines) == (3 + twice if kept else 1)
     assert lines[0]["words"] == (kept or alone) and lines[0]["end"] == (kept or alone)[-1]["end"]
+    assert lines[int(twice)]["words"] == alone and isinstance(lines[0]["tokens"], ShownTokens) is twice
     assert window.tokenizer.early_stop.ends == (lines[-1]["words"][-1]["end"], alone[-1]["end"])
 
 
@@ -321,8 +329,8 @@ def test_a_window_the_library_drops_as_silence_is_left_alone(window):
 @pytest.mark.parametrize(
     "options",
     [
-        _Options(beam_size=1),  # one candidate has no patience
         _Options(patience=8.0),  # as much as the second search has
+        _Options(beam_size=10, patience=4.0),  # so has this: it waits for 40 answers too
         _Options(word_timestamps=False),  # a line over a pause the VAD took out would stand for all of it
         _Options(condition_on_previous_text=True),  # the added lines would be the next window's prompt
         _Options(hallucination_silence_threshold=2.0),  # they would count for where it begins
@@ -369,6 +377,84 @@ def test_where_the_new_line_has_to_lie(window, starts, ends, taken):
 def test_a_line_the_windows_end_cuts_off_is_not_enough(window):
     """The next window begins behind it, so half a line would be all there is of it."""
     assert window(second=_answer([*SHORT, BEGIN + 100, 9, 10], -0.2))[0] == SHORT
+
+
+@pytest.mark.parametrize("options", [_Options(beam_size=1), _Options(beam_size=3, patience=2.0)])
+def test_the_second_search_always_asks_the_same(window, options):
+    """With one candidate the first search takes the first answer that ends, so it needs the second one most."""
+    tokens, asked = window(options=options)
+    assert tokens == LONG and (asked[1][1].beam_size, asked[1][1].patience) == (5, 8.0)
+
+
+@pytest.mark.parametrize(("sure", "taken"), [(0.70, True), (0.69, False), (0.0, False)])
+def test_lines_the_model_was_unsure_of_stay_out(window, monkeypatch, caplog, sure, taken):
+    """One number for the whole place. Today's own words don't count for it, and today's lines are as if nothing was found."""
+
+    def timed(_self, segments, *_args, **_kwargs):
+        for line, certainty in zip(segments[0], [1.0, sure - 0.1, sure + 0.1]):
+            line["words"] = [_word(line["start"], line["end"], certainty)]
+
+    caplog.set_level(logging.INFO)
+    monkeypatch.setattr(_Library, "add_word_timestamps", timed)
+    tokens, _asked = window()
+    lines = _time(window.library, window.tokenizer, _lines(tokens))
+    assert len(lines) == (3 if taken else 1) and lines[0]["words"] == [_word(0.0, 2.0, 1.0)]
+    assert ("again: taken" if taken else f"again: left out, its words are too unsure ({sure:.2f})") in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("second", "added"),
+    [
+        # today's last line in two: its second half ends behind the stamp, but its words are in today's answer already
+        ([BEGIN, 7, BEGIN + 95, BEGIN + 95, 8, BEGIN + 110, BEGIN + 110, 9, BEGIN + 400], [BEGIN + 110, 9, BEGIN + 400]),
+        # today's last line closed 0.8 s earlier: the next one has none of its words, so it's new wherever it begins
+        ([BEGIN, 7, 8, BEGIN + 60, BEGIN + 60, 9, BEGIN + 400], [BEGIN + 100, 9, BEGIN + 400]),
+        # and one that lies before the stamp altogether stays out
+        ([BEGIN, 7, 8, BEGIN + 50, BEGIN + 50, 5, BEGIN + 90, BEGIN + 90, 9, BEGIN + 400], [BEGIN + 100, 9, BEGIN + 400]),
+        # the same words much later are other ones
+        ([BEGIN, 5, 6, BEGIN + 100, BEGIN + 100, 9, 5, 7, 8, BEGIN + 400], [BEGIN + 100, 9, 5, 7, 8, BEGIN + 400]),
+    ],
+)
+def test_what_is_new_is_told_by_the_words(window, second, added):
+    """The second answer can put its stamps elsewhere around today's last line."""
+    assert window(second=_answer(second, -0.2))[0] == [*SHORT, *added]
+
+
+def test_an_answer_without_a_letter_is_told_by_the_stamp(window):
+    """A line of notes or dots has no words to look for."""
+    dots = [BEGIN, 1, BEGIN + 100]
+    window(first=_answer(dots))
+    window.tokenizer.decode = lambda tokens: " ".join("..." if token == 1 else f"Word{token}" for token in tokens)
+    window.library.asked.clear()
+    window.library.first, window.library.second = _answer(dots), _answer([*dots, *LONG[4:]], -0.2)
+    got = window.library.generate_with_fallback("encoded", ["prompt"], window.tokenizer, _Options())
+    assert got[0].sequences_ids[0] == [*dots, *LONG[4:]]
+
+
+def test_nothing_is_searched_again_for_the_lowercase_repair(window):
+    """Also with one such decode inside another, and only until it's over."""
+    with fw_early_stop.nothing_searched_again():
+        with fw_early_stop.nothing_searched_again():
+            assert window()[0] == SHORT
+        assert window()[0] == SHORT
+    assert window()[0] == LONG
+
+
+def test_todays_last_line_never_begins_before_the_one_before_it_ends(window, monkeypatch, caplog):
+    """With the times it has together with the added lines it could: here at 0.5 s, and the line before it ends at 1.2 s."""
+    two = [BEGIN, 7, BEGIN + 50, BEGIN + 50, 8, BEGIN + 100]
+
+    def timed(_self, segments, *_args, **_kwargs):
+        times = [(0.0, 1.2), (6.0, 7.0)] if len(segments[0]) == 2 else [(0.0, 0.4), (0.5, late), (2.0, 8.0)]
+        for line, (start, end) in zip(segments[0], times):
+            line.update(start=start, end=end, words=[_word(start, end)])
+
+    caplog.set_level(logging.INFO)
+    monkeypatch.setattr(_Library, "add_word_timestamps", timed)
+    for late in (1.8, 1.0):
+        tokens, _asked = window(first=_answer(two), second=_answer([*two, BEGIN + 100, 9, BEGIN + 400], -0.2))
+        lines = _time(window.library, window.tokenizer, _lines(tokens))
+        assert [(line["start"], line["end"]) for line in lines] == [(0.0, 1.2), (1.2, max(late, 1.2)), (6.0, 7.0), (2.0, 8.0)]
 
 
 def test_after_a_higher_temperature_the_scores_are_not_compared(window):

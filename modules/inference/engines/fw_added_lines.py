@@ -2,12 +2,14 @@
 
 The lowercase repair looks at neighbours: an added line could make or break a run of lowercase lines, and today's lines would
 be decoded again, or no longer. So it gets the lines as they are without the added ones, and those come back in their places.
+Where today's last line had to end earlier for the first added one, or to take other times, the repair still gets it as it is.
 """
 
 from __future__ import annotations
 
+import dataclasses
 import re
-from typing import Any, Callable, Iterable, Iterator, List
+from typing import Any, Callable, Dict, Iterable, Iterator, List, NamedTuple
 
 from modules.core import config_intel
 
@@ -16,6 +18,14 @@ _WORD_CHARS = re.compile(r"[^\w\s]")
 
 class AddedTokens(list):
     """An added line's tokens. The library passes a line's list on as it is, so the line can be told by it."""
+
+
+class ShownTokens(AddedTokens):
+    """The tokens of today's last line as it's shown before an added one. The line as it is without them comes right behind it."""
+
+    def __init__(self, tokens: List[int]) -> None:
+        super().__init__(tokens)
+        self.today = tokens  # the very list the other one has
 
 
 def is_added(segment: Any) -> bool:
@@ -28,33 +38,64 @@ def without(segments: Iterable[Any]) -> Iterator[Any]:
     return (segment for segment in segments if not is_added(segment))
 
 
+class _Aside(NamedTuple):
+    """What the repair doesn't get: the added lines, and by the tokens of today's lines the ones that show them."""
+
+    added: List[Any]
+    shown: Dict[int, Any]
+
+
 def around(repair: Callable[[tuple], tuple], result: tuple) -> tuple:
     """``repair`` of the engine's ``(segments, info)``, with the added lines put back afterwards."""
     if not config_intel.FW_EARLY_STOP_SEARCH:
         return repair(result)
-    waiting: List[Any] = []
+    aside = _Aside([], {})
     segments, info = result
-    repaired, info = repair((_set_aside(segments, waiting), info))
-    return _put_back(repaired, waiting), info
+    repaired, info = repair((_set_aside(segments, aside), info))
+    return _put_back(repaired, aside), info
 
 
-def _set_aside(segments: Iterable[Any], waiting: List[Any]) -> Iterator[Any]:
+def _set_aside(segments: Iterable[Any], aside: _Aside) -> Iterator[Any]:
     for segment in segments:
-        if is_added(segment):
-            waiting.append(segment)
-        else:
+        if not is_added(segment):
             yield segment
+        elif isinstance(segment.tokens, ShownTokens):
+            aside.shown[id(segment.tokens.today)] = segment
+        else:
+            aside.added.append(segment)
 
 
-def _put_back(lines: Iterable[Any], waiting: List[Any]) -> Iterator[Any]:
-    """An added line has been read before the line behind it comes, so nothing arrives too late for its place."""
-    said = ""
+def _put_back(lines: Iterable[Any], aside: _Aside) -> Iterator[Any]:
+    """An added line has been read before the line behind it comes, so nothing arrives too late for its place. So has the
+    line that shows one of today's, which comes before it."""
+    said, waiting = "", aside.added
     for line in lines:
+        line = _as_shown(line, aside.shown.pop(id(line.tokens), None))
         waiting[:] = [added for added in waiting if not _covers(line, added)]
         yield from _new(_due(waiting, line), said, _said(line))
-        yield line
+        yield _ending_before(line, waiting)
         said = _said(line)
     yield from _new(waiting, said, "")
+
+
+def _as_shown(line: Any, shown: Any) -> Any:
+    """The line with the times it's shown with, when the repair left it its words. It may have given them another look."""
+    if shown is None:
+        return line
+    words = [dataclasses.replace(word, start=at.start, end=at.end) for word, at in zip(line.words, shown.words)]
+    return dataclasses.replace(line, start=shown.start, end=shown.end, words=words)
+
+
+def _ending_before(line: Any, waiting: List[Any]) -> Any:
+    """The line, ending where the next added one begins at the latest. Only one the repair wrote anew can still reach into it."""
+    start = min((added.start for added in waiting), default=line.end)
+    if not line.start < start < line.end:
+        return line
+    return dataclasses.replace(line, end=start, words=line.words and [_word_before(word, start) for word in line.words])
+
+
+def _word_before(word: Any, end: float) -> Any:
+    return dataclasses.replace(word, start=min(word.start, end), end=min(word.end, end))
 
 
 def _due(waiting: List[Any], line: Any) -> List[Any]:
