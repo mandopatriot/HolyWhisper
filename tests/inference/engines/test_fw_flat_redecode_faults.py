@@ -10,6 +10,7 @@ import pytest
 
 from modules.inference.engines import fw_flat_redecode as fw
 from modules.inference.engines import intel_flat_redecode as flat
+from modules.inference.engines import worker_runtime
 
 
 @dataclass
@@ -68,6 +69,7 @@ STREAM = [
 ]
 WHOLE = [BEFORE, *STREAM, AFTER]
 ONE_LINE = "Municipal harbour. Every old boat needs paint. You lent me that cup. Marta, why have you stopped?"
+LONG_LINE = "needs more paint than the last one had before it came to us"
 #: How the stream is decoded again: in one go (_Run), or with pieces for long runs allowed (_LongRun).
 WAYS = pytest.mark.parametrize("limit", [None, 100.0], ids=["short-runs", "long-runs"])
 
@@ -119,8 +121,7 @@ def test_a_fault_in_the_checks_leaves_every_line_once(monkeypatch, caplog, limit
 
 def test_a_fault_in_one_piece_of_a_long_run_leaves_the_other_pieces(monkeypatch, caplog):
     """The second piece's check has a fault: its lines stay as they are, the first and the last piece still get their look."""
-    said = "every old boat number {} needs more paint than the last one had before it came to us"
-    lines = [_segment(10.0 * k, 10.0 * k + 10.0, said.format(k)) for k in range(12)]
+    lines = [_segment(10.0 * k, 10.0 * k + 10.0, f"every old boat number {k} {LONG_LINE}") for k in range(12)]
     checked, look = [], flat.gives_look
 
     def gives_look(new, old):
@@ -165,5 +166,41 @@ def test_a_stop_between_two_pieces_still_goes_through(monkeypatch):
         _repaired(WHOLE, [], 100.0)
 
 
-def _raise(error, *_args):
+class Pipe:
+    """The parent's side of a worker's stream: it notes how long each look waits, and has asked for a cancel by the look ``cancel_at``."""
+
+    def __init__(self, cancel_at=None):
+        self.waits, self.cancel_at = [], cancel_at
+
+    def poll(self, wait):
+        """The stream's own look after each one waits 0 as well."""
+        self.waits.append(wait)
+        return len(self.waits) == self.cancel_at
+
+    def recv(self):
+        """What the parent sends."""
+        return {"control": "cancel"}
+
+
+def test_a_held_line_waits_for_nobody(monkeypatch):
+    """1,000 lowercase lines would wait 20 s. Only before a piece is decoded a pause gets its moment to arrive."""
+    pipe = Pipe()
+    monkeypatch.setitem(worker_runtime._STREAM, "conn", pipe)
+    lines = [_segment(10.0 * k, 10.0 * k + 10.0, f"every old boat number {k} {LONG_LINE}") for k in range(12)]
+    _, calls = _repaired(lines, [], 1000.0)
+    assert len(calls) == 3
+    assert [wait for wait in pipe.waits if wait] == [worker_runtime._PAUSE_WAIT_SEC] * len(calls)
+    assert len(pipe.waits) > 2 * (len(lines) - len(calls))  # every held line still looks
+
+
+def test_a_cancel_is_still_seen_while_lines_are_held(monkeypatch):
+    """The parent ends a worker that doesn't answer for 30 s."""
+    pipe = Pipe(cancel_at=4)
+    monkeypatch.setitem(worker_runtime._STREAM, "conn", pipe)
+    with pytest.raises(worker_runtime.CancelledByParent):
+        _repaired(WHOLE, [], 100.0)
+    assert not any(pipe.waits)
+
+
+def _raise(error, *_args, **_options):
     raise error

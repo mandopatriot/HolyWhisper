@@ -310,7 +310,7 @@ class _LongRun(_Run):
         """The segments ready to go out after ``segment`` arrives: at most one piece is decoded for them."""
         out = self._ready(segment)
         if not out:  # a worker looks for a cancel between the segments it sends, and its parent ends it after 30 s without an answer
-            before_next_piece(1)
+            before_next_piece(1, wait=0)
         return out
 
     def _ready(self, segment: Any) -> List[Any]:

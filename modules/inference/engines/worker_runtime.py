@@ -45,12 +45,15 @@ _STREAM: dict[str, Any] = {"conn": None, "pause": False}
 _PAUSE_WAIT_SEC = 0.02
 
 
-def before_next_piece(number: int) -> None:
-    """For an engine that hands over a whole piece's lines at once: stop here, with all of them sent, if a pause is wanted."""
+def before_next_piece(number: int, wait: float = _PAUSE_WAIT_SEC) -> None:
+    """For an engine that hands over a whole piece's lines at once: stop here, with all of them sent, if a pause is wanted.
+
+    ``wait`` 0 only looks, where the next look comes in a moment.
+    """
     conn = _STREAM["conn"]
     if not number or conn is None:
         return
-    conn.poll(_PAUSE_WAIT_SEC)
+    conn.poll(wait)
     if _cancel_requested(conn) or _STREAM["pause"]:
         raise CancelledByParent
 
