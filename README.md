@@ -6,19 +6,27 @@ NVIDIA GPU.
 
 It's built for [Bazarr](https://www.bazarr.media/)'s Whisper provider and for
 [HolyArrs](https://github.com/HolyArrs/HolyArrs). HolyArrs uses HolyWhisper through the
-[Whisper Subtitles](https://github.com/mandopatriot/whisper-subtitles) plugin, so you need both.
-The name is a nod to HolyArrs, which HolyWhisper was built to pair with. It also speaks the
-OpenAI `/v1/audio/transcriptions` API.
+[HolySubtitles](https://github.com/mandopatriot/HolySubtitles) plugin (formerly Whisper Subtitles).
+HolyWhisper's name is a nod to HolyArrs, which it was built to pair with. It also speaks the OpenAI
+`/v1/audio/transcriptions` API.
 
 HolyWhisper builds on [Whisper Pro ASR](https://github.com/ventura8/Whisper-Pro-ASR) by
 Sergiu Alexandrescu, and the full history of both is kept here.
+
+<p>
+<a href="docs/assets/dashboard-active.png"><img src="docs/assets/dashboard-active.png" width="32%" alt="The dashboard with a film being transcribed: its progress, its speed, the time left and the graphics card it runs on"></a>
+<a href="docs/assets/dashboard-history.png"><img src="docs/assets/dashboard-history.png" width="32%" alt="The history: finished jobs with their length, the time they took and their subtitles to download"></a>
+<a href="docs/assets/dashboard-charts.png"><img src="docs/assets/dashboard-charts.png" width="32%" alt="The charts: the processor's load over the last ten minutes"></a>
+</p>
+
+A running job, the history and the charts. Click one to see it full size.
 
 ## Highlights
 
 - **Subtitles timed from the words.** Each cue starts on its first spoken word, and long lines
   are split where the speech pauses.
 - **Fast on a small GPU.** large-v3-turbo on an Intel Arc A380 (6 GB) transcribes a two-hour
-  film in about four minutes, with the worker at about 2 GB; with vocal isolation on, about 17 minutes.
+  film in under four minutes, with the worker at about 2 GB. With vocal isolation on, it takes about 14 minutes.
 - **Hears dialogue under music.** With vocal isolation on, the music and effects are
   separated out before decoding, so lines under a score aren't lost. Song lyrics come out
   marked with ♪.
@@ -83,7 +91,7 @@ Without it, all of these need `API_KEY` when that's set, and otherwise only an
 `Origin` or `Referer` of the dashboard's own address (a real domain name over plain http also has to be
 in `TRUSTED_HOSTS`) or of `CORS_ORIGINS`, headers any client can send, so
 set `ADMIN_API_KEY` to keep them private. `API_KEY` also guards
-transcription, but neither Bazarr's Whisper provider nor the Whisper Subtitles plugin can send a
+transcription, but neither Bazarr's Whisper provider nor the HolySubtitles plugin can send a
 key yet. So with either of them leave `API_KEY` empty and keep port 9000 on your own network,
 never forwarded from the internet. OpenAI-style clients that send a key work with it set.
 
@@ -91,12 +99,11 @@ The `intel` image already transcribes on the Intel GPU (`INTEL-WHISPER`) with wo
 vocal isolation on. No GPU? Use the `:cpu` tag and remove the GPU device lines (usually `/dev/dri:/dev/dri`),
 which are `--device /dev/dri:/dev/dri` in `docker run` and the `devices:` block with
 `- /dev/dri:/dev/dri` in Compose. Vocal
-isolation is off there, and `ENABLE_VOCAL_SEPARATION=true` turns it on. In Bazarr, add the Whisper provider with the address `http://<host>:9000`. The status page is at
-`http://<host>:9000`.
+isolation is off there, and `ENABLE_VOCAL_SEPARATION=true` turns it on. The dashboard is at `http://<server's IP>:9000`.
 
-On an NVIDIA GPU, install the NVIDIA Container Toolkit on the host and use the `nvidia` tag. In
-`docker run`, put `--gpus all` in place of `--device /dev/dri:/dev/dri`. In Compose, put this in
-place of the `devices:` block:
+On an NVIDIA GPU, install the NVIDIA Container Toolkit and driver 580 or newer on the host, and use the
+`nvidia` tag. In `docker run`, put `--gpus all` in place of `--device /dev/dri:/dev/dri`. In Compose,
+put this in place of the `devices:` block:
 
 ```yaml
     deploy:
@@ -115,6 +122,20 @@ for the GPU. The
 entrypoint needs Docker's default `CHOWN`, `SETUID` and `SETGID` capabilities; under rootless Docker
 or Podman, or Kubernetes with `runAsNonRoot`, use `user:` instead.
 
+### Connect Bazarr
+
+1. Under **Settings > Providers**, add **Whisper** with the endpoint `http://<server's IP>:9000`.
+   `127.0.0.1` usually doesn't work when Bazarr runs in a container.
+2. Set **Transcription/translation timeout in seconds** to `54000`, because the time in the queue counts
+   too. **Test Connection** then shows HolyWhisper's version.
+3. A Whisper subtitle's score is below Bazarr's default minimum, so Bazarr never fetches one by itself.
+   Under **Settings > Subtitles**, on the **Processing** tab, open **Whisper As Fallback** and turn on
+   **Use Whisper as Fallback for Automated Searches** (Bazarr 1.6 and newer). Single series and new imports
+   have switches of their own there. Or
+   [lower the minimum scores](https://wiki.bazarr.media/Additional-Configuration/Whisper-Provider/).
+4. To try it, search manually for an episode's subtitles and pick the Whisper one. The job shows on
+   the dashboard, `http://<server's IP>:9000`, and waits there while the models download.
+
 ## Hardware
 
 | Hardware | Tag | Transcription | Tested on HolyWhisper |
@@ -124,11 +145,11 @@ or Podman, or Kubernetes with `runAsNonRoot`, use `user:` instead.
 | Older Intel iGPU, such as the UHD 630 | `cpu` | CPU | The `intel` image's driver doesn't support it |
 | Intel NPU | `intel` | CPU; the NPU runs vocal isolation | Not yet tested on HolyWhisper |
 | No GPU | `cpu` | CPU, large-v3-turbo | **Yes** |
-| NVIDIA GPU | `nvidia` | GPU (CUDA) | Not yet tested on HolyWhisper |
-| NVIDIA GPU and Intel iGPU | `nvidia-intel` | either GPU | Not yet tested on HolyWhisper |
+| NVIDIA GPU | `nvidia` | GPU (CUDA), large-v3 | **Yes**, RTX 5080 |
+| NVIDIA GPU and Intel iGPU | `nvidia-intel` | either GPU | Not yet tested on HolyWhisper. Its CUDA part is built like the one in `nvidia` |
 | AMD GPU | `cpu` | CPU | AMD GPUs aren't supported for now |
 
-Each tag above follows releases, so it moves to a new release's image when one comes out. `ghcr.io/mandopatriot/holywhisper:2.1.0-intel` and the like pin one release. `:latest` is the latest release's `full` image, with every engine in one and the largest download. Builds of `main` between releases are `main-intel` and the like.
+Each tag above follows releases, so it moves to a new release's image when one comes out. `ghcr.io/mandopatriot/holywhisper:2.1.1-intel` and the like pin one release. `:latest` is the latest release's `full` image, with every engine in one and the largest download. Builds of `main` between releases are `main-intel` and the like.
 
 ## Settings to set
 
@@ -136,90 +157,96 @@ Each tag above follows releases, so it moves to a new release's image when one c
 | --- | --- | --- |
 | `PUID`, `PGID` | `PUID`: `65534` (`nobody`). `PGID`: the same number as `PUID` | Your own user, from `id -u` and `id -g`. Never 0. Without `PUID`, the service runs as `nobody`. |
 | `ADMIN_API_KEY` | (empty) | Guards the settings, the logs and the task history. Always set it. |
-| `API_KEY` | (empty) | Guards transcription. Set it only when every client can send a key. Bazarr and the Whisper Subtitles plugin can't. |
+| `API_KEY` | (empty) | Guards transcription. Set it only when every client can send a key. Bazarr and the HolySubtitles plugin can't. |
 
 Everything else already has a good default for your image, so you can leave it alone. Every option is in
 [docs/SETTINGS.md](docs/SETTINGS.md) and [docs/REFERENCE.md](docs/REFERENCE.md#configuration-reference).
 
 ## How it compares
 
-Against [subgen](https://github.com/McCloudS/subgen) 2026.12.7, the other self-hosted Whisper
-server for Bazarr, on the same hardware with the same audio. Each run is scored against the
-human subtitles of ten TV episodes and films, about 6.8 hours of audio. HolyWhisper runs its
-defaults, with vocal isolation and word timing on for the A380 (on by default in the GPU
-images from 2.0.0). subgen runs its own defaults with each of its two models. The method and every
-per-title number are in [docs/COMPARISON.md](docs/COMPARISON.md).
+[subgen](https://github.com/McCloudS/subgen) is another self-hosted Whisper server that works with
+Bazarr. Both programs got the same audio on the same hardware, and their subtitles were compared with
+the ones people made for the same ten TV episodes and films (6.85 hours). People shorten speech when
+they write subtitles, so no program gets near 100%. Songs aren't counted here. HolyWhisper ran as it comes.
+For subgen we set the models, because its own default is medium. On the processor medium ran too.
 
-On an Intel Arc A380 (subgen's `vulkan` image, whisper.cpp)
+On an Intel Arc A380 (HolyWhisper 2.1.0 and subgen 2026.12.7 with `large-v3-turbo-q5_0` and `large-v3`)
 
 | | HolyWhisper | subgen, turbo | subgen, large-v3 |
 | --- | --- | --- | --- |
-| Time for all ten (lower is better) | **55 min** | 80 min | 116 min |
-| Words right (higher is better) | 82.1% | 82.8% | **83.3%** |
-| Spoken lines kept (higher is better) | 91.0% | **91.9%** | **91.9%** |
-| Sung lines kept (higher is better) | **173 of 254** | 148 | 172 |
-| Made-up spoken lines over silence (lower is better) | **33** | 144 | 92 |
-| Made-up sung lines over silence (lower is better) | **62** | 103 | 91 |
+| Time for all ten (lower is better) | **47 min** | 80 min | 116 min |
+| Words right (higher is better) | 84.8% | 85.9% | **86.0%** |
+| Spoken lines kept (higher is better) | 91.3% | **91.8%** | **91.8%** |
+| Made-up lines where nobody speaks (lower is better) | **26** | 88 | 64 |
+| Lines shown over 5 s too early (lower is better) | **4** | 84 | 48 |
 | Lines starting within 0.2 s of the human line (higher is better) | **54%** | 41% | 45% |
-| Lines in all lowercase, run together (lower is better) | **4** | 273 | 219 |
+| Lines in all lowercase, run together (lower is better) | **0** | 268 | 214 |
 
-On the CPU (four cores, five of the episodes, subgen's `cpu` image)
+On a processor (four cores, five of the episodes, HolyWhisper 2.1.0 and subgen 2026.12.19 with
+`medium-q8_0`, `large-v3-turbo-q8_0` and `large-v3`)
 
-| | HolyWhisper | subgen, turbo | subgen, large-v3 |
-| --- | --- | --- | --- |
-| Time for all five (lower is better) | **14 min** | 33 min | 56 min |
-| Words right (higher is better) | 85.7% | **87.5%** | 87.2% |
-| Spoken lines kept (higher is better) | 93.6% | 94.5% | **94.8%** |
-| Made-up spoken lines over silence (lower is better) | **0** | 48 | 30 |
-| Lines starting within 0.2 s of the human line (higher is better) | **53%** | 43% | 46% |
+| | HolyWhisper | subgen, medium (its default) | subgen, turbo | subgen, large-v3 |
+| --- | --- | --- | --- | --- |
+| Time for all five (lower is better) | **13 min** | 37 min | 35 min | 68 min |
+| Words right (higher is better) | 86.6% | 87.9% | **89.1%** | 88.7% |
+| Spoken lines kept (higher is better) | 93.8% | **95.2%** | 94.9% | 94.8% |
+| Made-up lines where nobody speaks (lower is better) | **1** | 3 | 28 | 22 |
+| Lines shown over 5 s too early (lower is better) | **4** | 12 | 19 | 22 |
+| Lines starting within 0.2 s of the human line (higher is better) | **58%** | 47% | 43% | 46% |
+| Lines in all lowercase, run together (lower is better) | 81 | **11** | 70 | 97 |
 
-In short, HolyWhisper is much faster on both and puts far less text where nobody speaks.
-Its timing is tighter and its lines read like subtitles. subgen gets slightly more words
-right and keeps slightly more lines, most clearly on the CPU. There HolyWhisper drops more
-quiet speech, and a setting that trades time for those lines is described in
-[docs/TUNING.md](docs/TUNING.md#vad-filter).
+HolyWhisper is faster on both, its lines start closer to the speech, and fewer of them come early or where
+nobody speaks. subgen gets slightly more words right and keeps slightly more of the spoken lines. If you
+change nothing on a processor, HolyWhisper takes about a third of subgen's time, and subgen's medium
+writes far fewer lines in lowercase.
 
-One known limit is the speech detector dropping real dialogue. On a Spanish film (Apocalypse Z)
-HolyWhisper kept 59% of the spoken lines, and most of the rest were long quiet stretches where the
-speech detector heard silence. Loud scenes can go too. In 10 Cloverfield Lane a shouted argument
-of about 35 lines came out as 7. `SUNG_LINES_RECOVER_SPEECH=0.3` brings most of them back by decoding
-the stretches the sound tagger hears as speech. It's off by default because on an Intel GPU it also
-puts more made-up text over silence and starts some lines over 5 s early. A narrower version is planned ([#136](https://github.com/mandopatriot/HolyWhisper/issues/136)).
+HolyWhisper was also tuned on these titles and subgen wasn't, so read its numbers as a good case. The two
+haven't been compared on an NVIDIA card yet. The method, the songs and every title are in
+[docs/COMPARISON.md](docs/COMPARISON.md).
 
-## With the Whisper Subtitles plugin
+A known limit of HolyWhisper is its speech detector, which can take very quiet dialogue or a shouted
+scene for noise and leave it out. [What was measured](docs/COMPARISON.md#a-known-limit) is in the
+comparison, and a better way is planned
+([#136](https://github.com/mandopatriot/HolyWhisper/issues/136)).
 
-[Whisper Subtitles](https://github.com/mandopatriot/whisper-subtitles) is the plugin
-[HolyArrs](https://github.com/HolyArrs/HolyArrs) uses to talk to HolyWhisper, so you need both.
-It can write subtitles from scratch, and it can sync subtitles you already have to the audio.
-The numbers below are for syncing.
+## With the HolySubtitles plugin
 
-The plugin was given the real subtitles of 42 films and episodes, once as released and once
-with damage added on purpose. The damage was a move 2.5 s later or 1.2 s earlier, a move 0.6 s
-later, a wrong frame rate, and two jumps partway through. A damaged subtitle counts as
-fixed when its lines are back within 0.3 s of the speech. "Left alone" means the plugin rightly
-made no change to a subtitle that was already right, and "made worse" means it moved a subtitle
-and left its lines further from the speech than before.
+[HolySubtitles](https://github.com/mandopatriot/HolySubtitles) is an optional plugin for
+[HolyArrs](https://github.com/HolyArrs/HolyArrs), a media manager. You don't need either of them to use
+HolyWhisper, and Bazarr works without them.
 
-HolyWhisper sends a time for every word, and that's what lets the plugin fix small shifts and
-jumps.
+The plugin has HolyWhisper write subtitles for your films and episodes. It can also repair the timing of
+subtitles you already have, by comparing them with what is said. HolyWhisper sends a time for every
+word, and that's what lets the plugin fix small shifts and jumps.
 
-Whisper Subtitles 2.0.0, against HolyWhisper's defaults on an Intel Arc A380
+To test the repair, the real subtitles of 40 films and episodes were damaged on purpose, and the plugin
+(2.1.4) had to put them right, once with HolyWhisper and once with subgen. Fixed means that the lines are
+back within 0.3 s of where they were. In brackets: within 0.5 s.
 
-| | fixed or left alone |
-| --- | --- |
-| Moved 2.5 s later or 1.2 s earlier, fixed (higher is better) | 74 of 84 |
-| Moved 0.6 s later, fixed (higher is better) | 31 of 42 |
-| Wrong frame rate, fixed (higher is better) | 38 of 42 |
-| Two jumps, fixed (higher is better) | 24 of 42 |
-| Correct subtitle left alone (higher is better) | 41 of 42 |
-| Made worse (lower is better) | 0 |
+| | HolyWhisper | subgen |
+| --- | --- | --- |
+| Moved 2.5 s later or 1.2 s earlier, fixed (higher is better) | 58 (66) of 80 | 52 (61) of 80 |
+| Moved 0.6 s later, fixed (higher is better) | 29 (29) of 40 | 23 (26) of 40 |
+| Wrong frame rate, fixed (higher is better) | 30 (33) of 40 | 26 (31) of 40 |
+| Two jumps, fixed (higher is better) | 17 (21) of 38 | 0 of 38 |
+| Correct subtitle left alone (higher is better) | 40 of 40 | 39 of 40 |
+| Made worse (lower is better) | 0 | 1 |
 
-A subtitle that isn't fixed isn't made worse either. When the pieces of a film don't agree clearly
-enough, the plugin leaves the subtitle as it is. The one released subtitle it moved, the Saving
-Private Ryan subtitle file, turned out to be about 0.9 s off, so moving it was right.
+- **Two jumps:** the plugin repairs jumps only with the time of every word. subgen's answers have times for
+  whole phrases, so the plugin leaves such a subtitle alone.
+- **Moved 0.6 s:** with HolyWhisper 6 and with subgen 8 of these were left alone because they still fit well
+  enough for the plugin's own limits.
+- **Made worse:** with subgen, one correct subtitle of an episode was moved by 0.65 s.
+- When the pieces of a film don't agree clearly enough, the plugin leaves the subtitle as it is.
+- One more subtitle isn't counted: its own times are about 0.9 s off, so there is nothing to measure from.
+- Two subtitles are missing from the row of two jumps, for both. With HolyWhisper the plugin wanted to
+  listen in one more place and found none left there. It left both alone. With subgen it left them alone too.
 
-Whisper's answers vary a little from run to run, so these numbers do too. More about this test is in
-[docs/COMPARISON.md](docs/COMPARISON.md#the-whisper-subtitles-plugins-sync-test).
+Both used the turbo model in the same size: HolyWhisper (2.1.0, some answers from the 2.0.1 candidate) on an
+Intel Arc A380, subgen 2026.12.19 on a processor, where its own default is medium. So this compares the
+timing, not the speed. The plugin was tuned with HolyWhisper on many of these titles and not with subgen, so
+read HolyWhisper's column as a good case. More about this test is in
+[docs/COMPARISON.md](docs/COMPARISON.md#the-holysubtitles-plugins-sync-test).
 
 ## More
 
