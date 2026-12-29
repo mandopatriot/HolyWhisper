@@ -39,7 +39,7 @@ def _laid(*segments, starts=(), voiced=(), engine=INTEL, seconds=SECONDS):
 #: "Oh," is said, a pause, and the word was put after it.
 ALONE = _segment(10.0, ("Oh,", 11.4, 11.6), ("look", 11.6, 11.8), ("at", 11.8, 11.9), ("that.", 11.9, 12.2))
 #: The segment starts on a whole second, its first word was said before.
-EARLY_WORD = _segment(11.0, ("So", 10.2, 10.4), ("you're", 10.4, 10.7), ("never", 10.7, 11.0), ("going", 11.0, 11.4))
+EARLY_WORD = _segment(11.0, ("So", 10.2, 10.4), ("you're", 10.4, 10.7), ("never", 10.7, 11.0), ("tired", 11.0, 11.4))
 
 
 def test_the_setting_switches_both_off(monkeypatch):
@@ -75,7 +75,7 @@ def test_a_first_word_stays_otherwise(segment, starts):
 
 def test_a_first_word_never_goes_into_the_segment_before_it():
     """A segment can begin while another voice still speaks, and that line has to stay up until its last word."""
-    before = _segment(8.0, ("Give", 8.0, 8.4), ("me", 8.4, 8.5), ("the", 8.5, 8.6), ("baby", 8.6, 10.2), ("first.", 10.2, 10.9))
+    before = _segment(8.0, ("Give", 8.0, 8.4), ("me", 8.4, 8.5), ("the", 8.5, 8.6), ("soup", 8.6, 10.2), ("first.", 10.2, 10.9))
     assert _laid(before, ALONE, starts=[10.4])[1] == (10.0, 11.4)
 
 
@@ -132,7 +132,7 @@ def test_a_segment_goes_back_by_at_most_a_second_and_a_half(word, goes_back):
 
 
 #: A line heard to start at 20.0 that was timed to 21.0, and lines ahead of it that a floor of their last word alone lets it pass.
-LATE_LINE = _segment(21.0, ("So", 20.2, 20.4), ("you're", 20.4, 20.7), ("never", 20.7, 21.0), ("going", 21.0, 21.4))
+LATE_LINE = _segment(21.0, ("So", 20.2, 20.4), ("you're", 20.4, 20.7), ("never", 20.7, 21.0), ("tired", 21.0, 21.4))
 AHEAD = [
     pytest.param({"start": 19.0, "end": 20.9, "text": " Hm.", "words": []}, id="no words"),
     pytest.param(_segment(20.8, ("Hm.", 19.0, 19.4)), id="its words lie before its own start"),

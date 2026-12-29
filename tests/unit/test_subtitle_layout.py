@@ -310,9 +310,9 @@ class TestMerge:
     @pytest.mark.parametrize(
         ("start", "text", "expected"),
         [
-            (0.2, "You guys gotta update your resumes, just like I'm doing.", 1),
-            (0.2, "You guys gotta update your resumes, just like I'm doing this week and the next.", 2),
-            (0.6, "You guys gotta update your resumes, just like I'm doing.", 2),
+            (0.2, "You kids gotta repair your kitchen, just like I'm doing.", 1),
+            (0.2, "You kids gotta repair your kitchen, just like I'm doing this week and the next.", 2),
+            (0.6, "You kids gotta repair your kitchen, just like I'm doing.", 2),
             (0.2, "x" * 43, 2),
         ],
         ids=["gone before it can be read", "too long together", "readable", "a word longer than a line"],

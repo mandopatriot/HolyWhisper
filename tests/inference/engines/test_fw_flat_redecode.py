@@ -82,7 +82,7 @@ def test_a_worse_redecode_keeps_the_original(new):
     ("new", "reason"),
     [
         ([s.text.lower().rstrip(".") for s in GOOD[:3]], "no capitals or no punctuation, only 70.6% of the words kept"),
-        (["Scandinavian cemetery. Only dead men keep secrets."], "only 41.2% of the words kept"),
+        (["Municipal harbour. Every old boat needs paint."], "only 41.2% of the words kept"),
         ([*(s.text for s in GOOD), "Why?", "Why?", "Why?"], "a line more than 2 times"),
         ([*(s.text for s in GOOD), "What's that?", "I don't."], "the style text repeated, 23.5% more words"),
         ([*(s.text for s in GOOD), "And then a whole lot more."], "35.3% more words"),

@@ -45,7 +45,7 @@ def _texts(*segments, lines=2):
 @pytest.mark.parametrize(
     ("text", "expected"),
     [
-        ("I'm [32] sorry, are you all right?", ["I'm", "sorry, are you all right?"]),
+        ("I'm [32] sorry, are you out there?", ["I'm", "sorry, are you out there?"]),
         ("We only wanted to say that we are [28] sorry.", ["We only wanted to say that we are", "sorry."]),
         ("We have to [14] get out of here [17] before it gets dark.", ["We have to", "get out of here", "before it gets dark."]),
         ("I read it once [20] and then [0.8] never again after that", ["I read it once", "and then", "never again after that"]),
@@ -115,8 +115,8 @@ def test_the_joins_run_from_left_to_right():
 
 def test_two_sentences_cut_apart_stay_apart():
     """A break at a sentence end is a good one."""
-    text = "Do as I say. [11] Morning, Miss Daisy. Good morning to you all."
-    assert _texts(_segment(text, lasting={"Miss": 0.9})) == ["Do as I say.", "Morning, Miss Daisy.", "Good morning to you all."]
+    text = "Do as I say. [11] Morning, Miss Baker. Good morning to you all."
+    assert _texts(_segment(text, lasting={"Miss": 0.9})) == ["Do as I say.", "Morning, Miss Baker.", "Good morning to you all."]
 
 
 @pytest.mark.parametrize("early", [0.0, 2.0])
@@ -160,7 +160,7 @@ def test_a_piece_is_never_joined_with_another_segments_line(sung):
 @pytest.mark.parametrize("lines", [1, 2])
 def test_no_line_starts_later_than_it_would_cut_up(lines):
     """Joining takes cues away and moves none."""
-    segments = [_segment("I'm [32] sorry, are you all right?"), _segment("No. [9] I said [7] we should go home now", start=60.0)]
+    segments = [_segment("I'm [32] sorry, are you out there?"), _segment("No. [9] I said [7] we should go home now", start=60.0)]
     with mock.patch.object(subtitle_layout, "_as_one", return_value=None):
         cut_up = _cues(*segments, lines=lines)
     joined = _cues(*segments, lines=lines)

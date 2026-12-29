@@ -29,7 +29,7 @@ def _segment(start, end, text, heard=None):
 
 def test_only_the_start_moves():
     """An end from the reading time counts from the start the words gave: a start 1 s earlier doesn't take the line off earlier."""
-    text = "And heck you could fill two internets with what I don't know about football"
+    text = "And gosh you could line two corridors with what I can't tell about swimming"
     assert _cues(_segment(20.0, 22.0, text)) == [(20.0, 23.75)]
     assert _cues(_segment(20.0, 22.0, text, heard=19.0)) == [(19.0, 23.75)]
 
@@ -65,7 +65,7 @@ def test_a_line_of_the_maximum_duration_stays():
 )
 def test_the_line_before_makes_room_once_it_is_said(before, heard, expected):
     """Not for the time it was only held up for: the text of the late line is already spoken."""
-    assert _cues(_segment(*before), _segment(13.0, 15.0, "Uh, here's the thing.", heard=heard)) == expected
+    assert _cues(_segment(*before), _segment(13.0, 15.0, "Uh, that's the train.", heard=heard)) == expected
 
 
 def test_a_line_that_cannot_start_as_early_as_it_was_heard_takes_no_time_from_the_one_before():
@@ -76,18 +76,18 @@ def test_a_line_that_cannot_start_as_early_as_it_was_heard_takes_no_time_from_th
 
 def test_a_start_after_the_first_word_moves_nothing():
     """The start only ever goes earlier."""
-    assert _cues(_segment(20.0, 22.0, "Uh, here's the thing.", heard=20.4)) == [(20.0, 22.3)]
+    assert _cues(_segment(20.0, 22.0, "Uh, that's the train.", heard=20.4)) == [(20.0, 22.3)]
 
 
 def test_nothing_starts_before_the_film():
     """The detector's start less its lag can be under zero."""
-    assert _cues(_segment(0.9, 2.0, "Uh, here's the thing.", heard=-0.1)) == [(0.0, 2.3)]
+    assert _cues(_segment(0.9, 2.0, "Uh, that's the train.", heard=-0.1)) == [(0.0, 2.3)]
 
 
 def test_only_the_first_cue_of_a_long_segment_moves():
     """The key is about the segment's first word. The words after a long pause in the segment keep their start."""
     times = [(20.0, 20.4), (20.4, 20.8), (20.8, 21.0), (21.0, 21.4), (26.0, 26.4), (26.4, 26.8), (26.8, 27.4)]
-    segment = _segment(20.0, 27.4, "Uh, here's the thing. My dad left.")
+    segment = _segment(20.0, 27.4, "Uh, that's the train. My bus left.")
     segment["words"] = [{"word": f" {word}", "start": a, "end": b} for word, (a, b) in zip(segment["text"].split(), times)]
     before, moved = _cues(segment), _cues(segment | {HEARD_START: 19.5})
     assert [start for start, _ in before] == [20.0, 26.0]
@@ -108,7 +108,7 @@ def test_a_line_with_room_from_its_heard_start_keeps_a_cue_of_its_own():
 def test_a_short_line_of_a_real_answer_is_not_joined_either():
     """From an RTX 5080. The heard start gives it 1.04 s, and the next line is no longer 1.1 s early."""
     line = _segment(791.75, 792.55, "Excuse me.", heard=791.444)
-    assert _cues(line, _segment(792.57, 793.49, "We is here first.")) == [(791.444, 792.486), (792.57, 793.79)]
+    assert _cues(line, _segment(792.57, 793.49, "It is cold today.")) == [(791.444, 792.486), (792.57, 793.79)]
 
 
 def test_a_line_without_that_room_is_joined_as_before():

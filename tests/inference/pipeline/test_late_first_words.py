@@ -11,7 +11,7 @@ from modules.inference.pipeline import late_first_words, speech_starts
 SECONDS = 120.0
 STARTS = [96.288, 98.112, 99.136, 100.032, 101.184]
 BEFORE = ("What's up?", [(97.89, 98.29), (98.29, 98.43)])
-LATE = ("Uh, here's the thing.", [(99.81, 100.21), (100.21, 100.61), (100.61, 100.67), (100.67, 100.91)])
+LATE = ("Uh, that's the train.", [(99.81, 100.21), (100.21, 100.61), (100.61, 100.67), (100.67, 100.91)])
 
 _ALL = frozenset({"pauses", "hold", "fragments"})
 
@@ -59,7 +59,7 @@ def _times(answer):
 
 def test_the_line_starts_where_somebody_was_heard_to_start():
     """0.3 s before the detector's start, since it hears speech that much late. The end stays where the reading time had put it."""
-    text = "And heck you could fill two internets with what I don't know about football"
+    text = "And gosh you could line two corridors with what I can't tell about swimming"
     line = (text, [(50.47, 50.87), (50.87, 51.27), *((51.27 + i * 0.215, 51.485 + i * 0.215) for i in range(12))])
     _decoded_by("", [47.264, 48.352, 49.824, 50.688, 55.296])
     assert _times(_answer(line)) == ["00:00:50,469 --> 00:00:54,219"]
@@ -125,8 +125,8 @@ def test_without_a_scan_of_the_whole_film_nothing_moves(starts, seconds):
 @pytest.mark.parametrize(
     ("line", "starts"),
     [
-        (("Uh, here's the thing.", [(99.81, 100.21), (100.21, 100.58), (100.61, 100.67), (100.67, 100.91)]), STARTS),
-        (("Uh, here's the thing.", [(99.81, 100.09), (100.09, 100.37), (100.61, 100.67), (100.67, 100.91)]), STARTS),
+        (("Uh, that's the train.", [(99.81, 100.21), (100.21, 100.58), (100.61, 100.67), (100.67, 100.91)]), STARTS),
+        (("Uh, that's the train.", [(99.81, 100.09), (100.09, 100.37), (100.61, 100.67), (100.67, 100.91)]), STARTS),
         (("Uh?", [(99.81, 100.21)]), STARTS),
         (LATE, [96.288, 98.112, 100.032]),
     ],
@@ -149,5 +149,5 @@ def test_a_start_heard_inside_the_line_before_is_that_lines():
 def test_segments_without_words_stay():
     """A segment that came back without word times has no mark."""
     _decoded_by(engine_registry.ENGINE_FASTER_WHISPER, STARTS)
-    answer = {"segments": [{"start": 99.81, "end": 100.91, "text": "Uh, here's the thing."}], "video_duration_sec": SECONDS}
+    answer = {"segments": [{"start": 99.81, "end": 100.91, "text": "Uh, that's the train."}], "video_duration_sec": SECONDS}
     assert _times(answer)[0].startswith("00:01:39,810")
