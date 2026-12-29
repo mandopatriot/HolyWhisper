@@ -30,10 +30,13 @@ def kept_seconds(audio: Any, start: float, end: float) -> float:
 
 
 def _stretches(chunks: List[Any], total: float) -> List[tuple]:
-    """``(first, stop, start, end)`` for every segment and the gaps around them (``first == stop``); an open end runs to ``total``."""
+    """``(first, stop, start, end)`` for every segment and the gaps around them (``first == stop``).
+
+    An open end runs to the next segment's start, the last one's to ``total``. A decode put in place earlier can leave one in the middle.
+    """
     out, last = [], 0.0
-    for index, item in enumerate(chunks):
-        end = float(item.end_ts) if float(item.end_ts) >= 0 else total
+    for index, (item, following) in enumerate(zip(chunks, [*map(flat.start_of, chunks[1:]), total])):
+        end = float(item.end_ts) if float(item.end_ts) >= 0 else following
         out += [(index, index, last, flat.start_of(item)), (index, index + 1, flat.start_of(item), end)]
         last = end
     return out + [(len(chunks), len(chunks), last, total)]

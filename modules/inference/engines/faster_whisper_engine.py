@@ -6,7 +6,7 @@ import os
 from dataclasses import dataclass
 from typing import Any, Optional
 
-from modules.core import config, config_fw_vad, config_sung, engine_registry, model_integrity, model_provisioning
+from modules.core import config, config_fw_vad, config_sung, download_lock, engine_registry, model_integrity, model_provisioning
 from modules.inference.engines import extra_speech, fw_flat_redecode, fw_last_frame, fw_word_lead
 from modules.inference.engines.base import BaseASREngine
 
@@ -146,10 +146,19 @@ class FasterWhisperEngine(BaseASREngine):
 
     def _maybe_retry_after_purge(self, model_id: str, first_err: Exception, options: LoadOptions) -> bool:
         if os.path.isdir(model_id):
-            self._purge_corrupted_local_dir(model_id, first_err)
-            return False
+            return self._purge_or_wait(model_id, first_err) and self._reload_whisper_model_safe(model_id, options)
 
         return self._try_retry_cached_model(model_id, first_err, options)
+
+    def _purge_or_wait(self, model_id: str, first_err: Exception) -> bool:
+        """Delete a damaged model. True when it was only unfinished, and another container's download has completed it meanwhile."""
+        if model_integrity.verify_ct2_model_dir(model_id):
+            return False
+        with download_lock.held(model_id):
+            whole = model_integrity.verify_ct2_model_dir(model_id)
+            if not whole:
+                self._purge_corrupted_local_dir(model_id, first_err)
+            return whole
 
     @staticmethod
     def _is_foreign_model_dir(path: str) -> bool:
@@ -278,7 +287,11 @@ class FasterWhisperEngine(BaseASREngine):
         reads ``waveform.dtype``. So a path reached it as a str and raised
         "'str' object has no attribute 'dtype'" -- an HTTP 500 from every gap-fill, but only
         with ASR_ISOLATE_ENGINES=0, which is why the isolated default never showed it.
+
+        An English-only model, such as small.en, can't be asked: CTranslate2 raises an error each time.
         """
+        if not self.model.model.is_multilingual:
+            return "en", 1.0, [("en", 1.0)]
         if isinstance(audio, str):
             # Resolved here rather than at module scope: vad reaches for faster-whisper's
             # audio helpers and raises when they are absent, which would make an optional

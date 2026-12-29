@@ -11,13 +11,14 @@ from fastapi import Request
 from fastapi.responses import JSONResponse
 
 from modules.api.support import request_utils, web_pages
+from modules.core import config_paths
 
 logger = logging.getLogger(__name__)
 
 
 def _is_wildcard_cors_enabled() -> bool:
     """CORS_ALLOW_ALL, or a ``*`` anywhere in CORS_ORIGINS: Starlette opens CORS to everyone for one among other entries too."""
-    allow_all = os.environ.get("CORS_ALLOW_ALL", "false").strip().lower() in ("true", "1", "yes")
+    allow_all = config_paths.bool_env("CORS_ALLOW_ALL", False)
     return allow_all or "*" in _listed_cors_origins()
 
 
@@ -109,13 +110,13 @@ def verify_api_request(request: Request) -> Optional[tuple[str, int]]:
     return None
 
 
-MISSING_API_KEY_WARNING = (
-    "[Security] API_KEY is not set: /status, /analytics (and their /system aliases), the "
+OPEN_ROUTES_WARNING = (
+    "[Security] API_KEY is not set: /status, /analytics (and their /system aliases), /metrics (when on), the "
     "transcription routes (/asr, /v1/audio/*) and language detection (/detect-language, /detectlang) "
     "are reachable without authentication, so keep the port on your own network. Setting API_KEY closes them "
     "to every client that sends no key, and Bazarr can't send one."
 )
-MISSING_ADMIN_KEY_WARNING = (
+OPEN_ADMIN_ROUTES_WARNING = (
     "[Security] Neither ADMIN_API_KEY nor API_KEY is set: settings, purge and log-download routes, task "
     "history and detail are guarded only by an Origin/Referer check, which is not authentication. Set "
     "ADMIN_API_KEY before publishing the service beyond localhost. Bazarr works on without a key then."
@@ -127,11 +128,11 @@ def log_unauthenticated_exposure_warning() -> None:
     web_pages.log_unusable_hosts()
     if get_api_key():
         return
-    logger.warning(MISSING_API_KEY_WARNING)
+    logger.warning(OPEN_ROUTES_WARNING)
     if get_admin_api_key():
         web_pages.log_names("API_KEY", "web pages such as /docs can start jobs")
         return
-    logger.warning(MISSING_ADMIN_KEY_WARNING)
+    logger.warning(OPEN_ADMIN_ROUTES_WARNING)
     web_pages.log_names("ADMIN_API_KEY", "the dashboard's history and settings work")
 
 
@@ -139,6 +140,7 @@ API_KEY_PROTECTED_PATHS = frozenset(
     {
         "/status",
         "/system/stats",
+        "/metrics",
         # /history and /system/history are behind the admin guard instead (they carry transcripts).
         "/analytics",
         "/system/analytics",

@@ -276,7 +276,7 @@ def test_acquire_unit_for_task_waits_without_timeout_when_no_progress_possible()
     """Acquisition loop for standard tasks should keep waiting until progress is possible."""
     with (
         mock.patch("modules.inference.runtime.concurrency._try_acquire_unit_now", return_value=None),
-        mock.patch("modules.inference.runtime.concurrency.time.sleep", side_effect=RuntimeError("stop-loop")),
+        mock.patch.object(scheduler.STATE.cond, "wait", side_effect=RuntimeError("stop-loop")),
     ):
         with pytest.raises(RuntimeError, match="stop-loop"):
             concurrency._acquire_unit_for_task(is_priority=False)

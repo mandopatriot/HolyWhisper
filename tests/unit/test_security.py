@@ -43,6 +43,13 @@ def test_cors_origins_allow_all():
         assert origins == ["*"]
 
 
+@pytest.mark.parametrize(("raw", "origins"), [("1", ["*"]), ("yes", ["*"]), (" On ", ["*"]), ("off", []), ("", []), ("2", [])])
+def test_cors_allow_all_takes_every_word_for_on(raw, origins):
+    """An empty or unreadable value leaves other sites blocked."""
+    with mock.patch.dict("os.environ", {"CORS_ALLOW_ALL": raw}, clear=True):
+        assert security.get_cors_origins() == origins
+
+
 def test_cors_origins_explicit_list():
     """Verify parsing of comma-separated CORS origins."""
     with mock.patch.dict(
@@ -288,8 +295,8 @@ def test_log_unauthenticated_exposure_warning_when_keys_unset():
         with mock.patch.object(security.logger, "warning") as mock_warn:
             security.log_unauthenticated_exposure_warning()
     assert mock_warn.call_args_list == [
-        mock.call(security.MISSING_API_KEY_WARNING),
-        mock.call(security.MISSING_ADMIN_KEY_WARNING),
+        mock.call(security.OPEN_ROUTES_WARNING),
+        mock.call(security.OPEN_ADMIN_ROUTES_WARNING),
     ]
 
 
@@ -306,7 +313,7 @@ def test_log_unauthenticated_exposure_warning_only_api_when_admin_key_set():
     with mock.patch.dict("os.environ", {"ADMIN_API_KEY": "admin-secret"}, clear=True):
         with mock.patch.object(security.logger, "warning") as mock_warn:
             security.log_unauthenticated_exposure_warning()
-    mock_warn.assert_called_once_with(security.MISSING_API_KEY_WARNING)
+    mock_warn.assert_called_once_with(security.OPEN_ROUTES_WARNING)
 
 
 def test_log_unauthenticated_exposure_warning_silent_when_both_keys_set():
@@ -328,7 +335,7 @@ def test_an_empty_api_key_falls_back_to_whisper_api_key():
 
 def test_the_missing_api_key_warning_names_every_route_group_it_protects():
     """Each protected path appears in the warning, directly or through its group (/system aliases, /v1/audio/*)."""
-    text = security.MISSING_API_KEY_WARNING
+    text = security.OPEN_ROUTES_WARNING
     aliases = {"/system/stats": "/status", "/system/history": "/history", "/system/analytics": "/analytics"}
     for path in security.API_KEY_PROTECTED_PATHS:
         shown = "/v1/audio/*" if path.startswith("/v1/audio/") else aliases.get(path, path)
@@ -337,6 +344,6 @@ def test_the_missing_api_key_warning_names_every_route_group_it_protects():
 
 def test_the_warnings_recommend_the_key_that_leaves_bazarr_working():
     """Bazarr sends no key, so API_KEY locks it out and ADMIN_API_KEY doesn't."""
-    assert "Set ADMIN_API_KEY" in security.MISSING_ADMIN_KEY_WARNING
-    assert "Set API_KEY" not in security.MISSING_API_KEY_WARNING
-    assert "Bazarr can't send one" in security.MISSING_API_KEY_WARNING
+    assert "Set ADMIN_API_KEY" in security.OPEN_ADMIN_ROUTES_WARNING
+    assert "Set API_KEY" not in security.OPEN_ROUTES_WARNING
+    assert "Bazarr can't send one" in security.OPEN_ROUTES_WARNING

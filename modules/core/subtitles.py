@@ -2,38 +2,27 @@
 Subtitle generation and text wrapping helper utilities.
 """
 
-from modules.core import config, config_subtitles, config_sung, subtitle_layout
+from modules.core import config, config_subtitles, config_sung, subtitle_layout, unspaced_text
 
 SUNG_MARK = subtitle_layout.SUNG_MARK
 
 
 def wrap_text(text, max_line_width, max_line_count=None):
-    """Wraps text to max_line_width characters per line, up to max_line_count lines."""
+    """Wraps text to max_line_width characters per line, up to max_line_count lines.
+
+    A text with characters of a language written without spaces keeps all its lines: the lines past the count would be lost.
+    """
     if not text or not max_line_width:
         return text
 
-    lines = []
-    current_line = []
-    current_len = 0
-    for word in text.split():
-        current_line, current_len = _append_wrapped_word(word, current_line, current_len, lines, max_line_width)
-    _finalize_wrapped_line(current_line, lines)
-    return "\n".join(_truncate_wrapped_lines(lines, max_line_count))
+    lines = subtitle_layout.wrap_lines(_wrap_tokens(text, max_line_width), max_line_width, len)
+    return "\n".join(_truncate_wrapped_lines(lines, None if unspaced_text.applies(text) else max_line_count))
 
 
-def _append_wrapped_word(word, current_line, current_len, lines, max_line_width):
-    word_len = len(word)
-    needed_space = word_len + (1 if current_line else 0)
-    if current_len + needed_space <= max_line_width:
-        current_line.append(word)
-        return current_line, current_len + needed_space
-    _finalize_wrapped_line(current_line, lines)
-    return [word], word_len
-
-
-def _finalize_wrapped_line(current_line, lines):
-    if current_line:
-        lines.append(" ".join(current_line))
+def _wrap_tokens(text: str, max_line_width: int) -> list[str]:
+    if unspaced_text.applies(text) and "<" not in text:  # highlight tags would be counted as text
+        return unspaced_text.split(text, max_line_width, len)[0]
+    return text.split()
 
 
 def _truncate_wrapped_lines(lines, max_line_count):
@@ -95,8 +84,8 @@ def _render_highlighted_word(word_text: str, is_active: bool) -> str:
 def _get_normalized_segments(result, layout=None):
     """Normalize the result segments and prepend the promo segment if enabled.
 
-    ``layout`` is ``(max_line_width, max_lines)`` when the server lays the cues out (see
-    :func:`_resolve_layout`), else ``None``. Laid-out cues also keep the promo card clear of
+    ``layout`` is ``(max_line_width, max_lines, speech_starts)`` when the server lays the cues out
+    (see :func:`_resolve_layout`), else ``None``. Laid-out cues also keep the promo card clear of
     the first line: it ends where the first cue starts and is left out when that leaves it
     less than the minimum cue duration, where it used to sit on top of the first line.
     """
@@ -117,7 +106,7 @@ def _with_fixed_promo(segments: list, used_fallback: bool) -> list:
 
 
 def _laid_out_with_promo(segments: list, layout: tuple) -> list:
-    cues = subtitle_layout.lay_out(segments, max_line_width=layout[0], max_lines=layout[1])
+    cues = subtitle_layout.lay_out(segments, max_line_width=layout[0], max_lines=layout[1], speech_starts=layout[2])
     if not _promo_is_enabled():
         return cues
     promo_end = config.SUBTITLE_PROMO_DURATION
@@ -128,7 +117,7 @@ def _laid_out_with_promo(segments: list, layout: tuple) -> list:
     return [{"start": 0.0, "end": promo_end, "text": config.SUBTITLE_PROMO_TEXT}] + cues
 
 
-def _resolve_layout(default_layout, max_line_width, max_line_count, highlight_words):
+def _resolve_layout(default_layout, max_line_width, max_line_count, highlight_words, speech_starts):
     """``(max_line_width, max_line_count, layout)`` for a writer call.
 
     The server lays the cues out only for a caller that opted in with ``default_layout`` and
@@ -141,7 +130,7 @@ def _resolve_layout(default_layout, max_line_width, max_line_count, highlight_wo
     lines = max_line_count or config_subtitles.SUBTITLE_MAX_LINES
     # The layout breaks the lines itself (balanced, at phrase boundaries); the writer must not
     # re-wrap them greedily, so it gets no width.
-    return None, None, (width, lines)
+    return None, None, (width, lines, speech_starts)
 
 
 def server_lays_out(params: dict, output_format: str) -> bool:
@@ -214,15 +203,15 @@ def _server_lays_out(default_layout, max_line_width, highlight_words) -> bool:
     return bool(default_layout and config_subtitles.SUBTITLE_DEFAULT_LAYOUT) and max_line_width is None and not highlight_words
 
 
-def generate_srt(result, max_line_width=None, max_line_count=None, highlight_words=False, *, default_layout=False):
+def generate_srt(result, max_line_width=None, max_line_count=None, highlight_words=False, *, default_layout=False, speech_starts=()):
     """
     Compose industrial-standard SubRip (SRT) content from segment metadata.
 
     Handles time formatting, sequence indexing, and empty signal fallbacks. With
     ``default_layout`` and no ``max_line_width``, the cues are laid out by the server
-    (``subtitle_layout``).
+    (``subtitle_layout``), which doesn't hold a cue into new speech where ``speech_starts`` has it.
     """
-    max_line_width, max_line_count, layout = _resolve_layout(default_layout, max_line_width, max_line_count, highlight_words)
+    max_line_width, max_line_count, layout = _resolve_layout(default_layout, max_line_width, max_line_count, highlight_words, speech_starts)
     segments = _get_normalized_segments(result, layout)
     srt_lines, block_idx = [], 1
     for segment in segments:
@@ -288,11 +277,11 @@ def _format_vtt_karaoke(words, default_start_ts):
     return "".join(words_formatted).strip()
 
 
-def generate_vtt(result, max_line_width=None, max_line_count=None, highlight_words=False, *, default_layout=False):
+def generate_vtt(result, max_line_width=None, max_line_count=None, highlight_words=False, *, default_layout=False, speech_starts=()):
     """
     Generate WebVTT content for web-native subtitles. ``default_layout`` as for :func:`generate_srt`.
     """
-    max_line_width, max_line_count, layout = _resolve_layout(default_layout, max_line_width, max_line_count, highlight_words)
+    max_line_width, max_line_count, layout = _resolve_layout(default_layout, max_line_width, max_line_count, highlight_words, speech_starts)
     segments = _get_normalized_segments(result, layout)
 
     vtt_lines = ["WEBVTT", ""]

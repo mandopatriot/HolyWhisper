@@ -19,14 +19,14 @@ _FORCE_WORDS = ("true", "1", "yes", "on")
 #: when the ASR engine cannot decode on it. Mirrors config.ACCELERATED_PREPROCESS_DEVICES;
 #: restated here because this module deliberately imports no configuration -- everything it
 #: decides is a pure function of its arguments.
-_UVR_ACCELERATED_TYPES = frozenset({"CUDA", "GPU", "NPU", "AMD"})
+_UVR_ACCELERATED_TYPES = frozenset({"CUDA", "GPU", "NPU"})
 
 
 def resolve_hybrid_engines(
     *,
     isolate_engines: bool,
     has_intel_unit: bool,
-    has_cuda_or_amd_unit: bool,
+    has_cuda_unit: bool,
     env_value: str,
 ) -> bool:
     """Whether each unit should run its own native engine in its own worker process.
@@ -41,20 +41,20 @@ def resolve_hybrid_engines(
 
     Enabling it still requires the hardware to support it: isolation, plus one unit of
     each vendor family. No override can satisfy those, because one interpreter genuinely
-    cannot hold a CUDA context and an OpenVINO GPU context, nor a CUDA torch build and a
-    ROCm one -- so ``HYBRID_ENGINES=true`` on a single-vendor host is simply ignored.
+    cannot hold a CUDA context and an OpenVINO GPU context -- so ``HYBRID_ENGINES=true`` on
+    a single-vendor host is simply ignored.
 
     ``env_value`` is matched case-insensitively.
     """
     normalized = (env_value or "").strip().lower()
     if normalized not in _FORCE_WORDS:
         return False
-    return bool(isolate_engines and has_intel_unit and has_cuda_or_amd_unit)
+    return bool(isolate_engines and has_intel_unit and has_cuda_unit)
 
 
-def hybrid_is_possible(*, isolate_engines: bool, has_intel_unit: bool, has_cuda_or_amd_unit: bool) -> bool:
+def hybrid_is_possible(*, isolate_engines: bool, has_intel_unit: bool, has_cuda_unit: bool) -> bool:
     """Whether the host could run hybrid engines, ignoring preference and overrides."""
-    return bool(isolate_engines and has_intel_unit and has_cuda_or_amd_unit)
+    return bool(isolate_engines and has_intel_unit and has_cuda_unit)
 
 
 def hybrid_blocked_reason() -> str:
@@ -72,7 +72,7 @@ def _select_engine(state: dict, *, hardware_units: list, logger) -> None:
         if state["asr_device_env"] == "AUTO":
             state["device"] = engine_registry.resolve_auto_device(hardware_units)
         logger.info(
-            "ASR_ENGINE=AUTO resolved to %s using hardware tier %s (ASR_DEVICE=%s; order: CUDA > AMD > GPU > NPU > CPU)",
+            "ASR_ENGINE=AUTO resolved to %s using hardware tier %s (ASR_DEVICE=%s; order: CUDA > GPU > NPU > CPU)",
             engine,
             tier,
             state["asr_device_env"],
@@ -132,7 +132,7 @@ def _narrow_pool(state: dict, hardware_units: list, keep: list, *, logger, messa
 def _restrict_pool_to_intel(state: dict, *, hardware_units: list, logger) -> None:
     """Keep a non-Intel unit from being handed an OpenVINO IR only the Intel engine reads.
 
-    Leaving CUDA/AMD/CPU units in the pool let the scheduler give this task a non-Intel
+    Leaving CUDA/CPU units in the pool let the scheduler give this task a non-Intel
     slot, where the factory silently degraded to Faster-Whisper, handed the OpenVINO
     directory to CTranslate2 -- which failed, decided the directory was a corrupt CT2
     model, and deleted the weights out from under the Intel unit.
@@ -152,8 +152,8 @@ def _restrict_pool_to_intel(state: dict, *, hardware_units: list, logger) -> Non
 def _restrict_pool_to_requested_device(state: dict, *, hardware_units: list, logger) -> None:
     """Make an explicit Intel ASR_DEVICE actually decide which unit runs the task.
 
-    Scoped to Intel units on purpose. CUDA and AMD units stay in the pool even when the
-    other is requested, because hybrid engines exist precisely so each unit can run its
+    Scoped to Intel units on purpose. CUDA units stay in the pool even when Intel
+    is requested, because hybrid engines exist precisely so each unit can run its
     native engine. Intel is the case that breaks: GPU and NPU are two units behind one
     OpenVINO engine, so the scheduler will happily serve an NPU request from the iGPU while
     every log line still says the request was honoured.
@@ -210,15 +210,15 @@ def _refuse_hybrid_for_explicit_engine(state: dict, *, possible: bool, logger) -
 def _resolve_hybrid(state: dict, *, hardware_units: list, logger) -> None:
     """Decide hybrid mode and say why, so half throughput is never silent."""
     has_intel = any(unit.get("type") in ("GPU", "NPU") for unit in hardware_units)
-    has_cuda_or_amd = any(unit.get("type") in ("CUDA", "AMD") for unit in hardware_units)
-    possible = hybrid_is_possible(isolate_engines=state["isolate_engines"], has_intel_unit=has_intel, has_cuda_or_amd_unit=has_cuda_or_amd)
+    has_cuda = any(unit.get("type") == "CUDA" for unit in hardware_units)
+    possible = hybrid_is_possible(isolate_engines=state["isolate_engines"], has_intel_unit=has_intel, has_cuda_unit=has_cuda)
     if state["engine_source"] == "explicit":
         _refuse_hybrid_for_explicit_engine(state, possible=possible, logger=logger)
         return
     state["hybrid"] = resolve_hybrid_engines(
         isolate_engines=state["isolate_engines"],
         has_intel_unit=has_intel,
-        has_cuda_or_amd_unit=has_cuda_or_amd,
+        has_cuda_unit=has_cuda,
         env_value=state["hybrid_env"],
     )
     _report_hybrid_outcome(state, possible=possible, logger=logger)
@@ -228,7 +228,7 @@ def _report_hybrid_outcome(state: dict, *, possible: bool, logger) -> None:
     """Say what hybrid resolved to, so half the available throughput is never silent."""
     if state["hybrid"]:
         logger.info(
-            "Hybrid engines enabled: CUDA/AMD units run %s, Intel GPU/NPU units run %s, each in its own worker process.",
+            "Hybrid engines enabled: CUDA units run %s, Intel GPU/NPU units run %s, each in its own worker process.",
             engine_registry.ENGINE_FASTER_WHISPER,
             engine_registry.ENGINE_INTEL_WHISPER,
         )
@@ -277,7 +277,7 @@ def _keep_only_drivable_units(state: dict, *, hardware_units: list, logger) -> N
     one task at a time where it could run two.
 
     A unit that can accelerate neither stage is still dropped, because it is a CPU slot
-    wearing an accelerator's name: an AMD unit on an image with no ROCm ONNX Runtime, say.
+    wearing an accelerator's name.
     The trade for the units that stay is deliberate: a task landing on one decodes on the
     CPU, so per-task latency is worse while total throughput is better.
     ``_align_device_with_engine`` still corrects the reported ASR DEVICE, so nothing claims
@@ -328,8 +328,7 @@ def _fall_back_to_a_cpu_unit(state: dict, hardware_units: list, *, logger) -> No
     """Serve on an explicit CPU unit when nothing present accelerates either stage.
 
     The scheduler cannot run with an empty pool, and a host whose only accelerator is
-    unusable -- an AMD card on an image with no ROCm ONNX Runtime, say -- must still serve
-    requests and must still show a unit on the dashboard. A named CPU unit is the honest
+    unusable must still serve requests and must still show a unit on the dashboard. A named CPU unit is the honest
     thing to show: it says what will actually execute, where leaving the unusable
     accelerator in the pool would have the dashboard name silicon that never runs anything.
     """

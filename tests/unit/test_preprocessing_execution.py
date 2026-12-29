@@ -161,7 +161,7 @@ def test_separate_audio_cpu_lock_and_context_cleanup():
 
     with (
         mock.patch("modules.inference.pipeline.preprocessing.execution.create_separator", return_value=fake_separator),
-        mock.patch("modules.inference.pipeline.preprocessing.execution.utils.cpu_lock_ctx") as mock_cpu_ctx,
+        mock.patch("modules.inference.pipeline.preprocessing.execution.cpu_place.cpu_lock_ctx") as mock_cpu_ctx,
     ):
         mock_cpu_ctx.return_value.__enter__ = mock.MagicMock()
         mock_cpu_ctx.return_value.__exit__ = mock.MagicMock(return_value=False)
@@ -187,7 +187,7 @@ def test_separate_audio_without_cpu_lock_and_resolve_output_path():
     lock.__exit__ = mock.MagicMock(return_value=False)
     sep = mock.MagicMock()
 
-    with mock.patch("modules.inference.pipeline.preprocessing.execution.utils.cpu_lock_ctx") as mock_cpu_ctx:
+    with mock.patch("modules.inference.pipeline.preprocessing.execution.cpu_place.cpu_lock_ctx") as mock_cpu_ctx:
         execution.separate_audio(
             lock,
             sep,

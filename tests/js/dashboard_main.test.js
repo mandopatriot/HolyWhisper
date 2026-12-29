@@ -16,7 +16,6 @@ function buildDashboardDom() {
         <button id="filter-all"></button>
         <button id="filter-asr"></button>
         <button id="filter-detectlang"></button>
-        <button id="filter-v1"></button>
       </div>
     </div>
     <div id="history-section">
@@ -24,7 +23,6 @@ function buildDashboardDom() {
         <button id="hist-filter-all"></button>
         <button id="hist-filter-asr"></button>
         <button id="hist-filter-detectlang"></button>
-        <button id="hist-filter-v1"></button>
       </div>
     </div>
     <div id="analytics-section"></div>
@@ -616,6 +614,24 @@ describe("main.js", () => {
     expect(html).not.toContain("Intel GPU (GPU.0)");
   });
 
+  it("says on the job's row that the isolation ran on the processor or not at all, and why", () => {
+    expect(context.isolationTag({ isolation: "cpu", isolation_cpu_reason: "NVIDIA RTX ran out of memory" })).toContain(
+      "Isolated on the CPU: NVIDIA RTX ran out of memory"
+    );
+    expect(context.isolationTag({ isolation: "skipped", isolation_skip_reason: "the disk is full: <b>" })).toContain(
+      "Not isolated: the disk is full: &lt;b&gt;"
+    );
+    expect(context.isolationTag({ isolation: "skipped" })).toContain("Not isolated: see the log");
+    expect(context.isolationTag({})).toBe("");
+
+    const job = { filename: "film.mkv", type: "Transcription", isolation: "cpu", isolation_cpu_reason: "NVIDIA RTX ran out of memory" };
+    evalInContext(context, `fullTaskHistory = ${JSON.stringify([{ ...job, task_id: "done", status: "completed", completed_at: "now", result: { text: "ok" } }])}`);
+    context.renderHistory();
+    expect(dom.window.document.getElementById("history-list").textContent).toContain("Isolated on the CPU");
+    context._renderActiveTaskList({ tasks: [{ ...job, task_id: "runs", status: "active" }] }, 1000, null);
+    expect(dom.window.document.getElementById("task-list").textContent).toContain("Isolated on the CPU");
+  });
+
   it("keeps a malformed task id out of the history card's inline handlers and escapes completed_at", () => {
     evalInContext(
       context,
@@ -764,6 +780,20 @@ describe("main.js", () => {
     expect(audit).toContain("No audio source provided");
   });
 
+  it("shows no speed for a language detection, which only reads samples of the film", () => {
+    const job = { task_id: "card", filename: "film.mkv", completed_at: "now", status: "completed", video_duration: 3600, active_elapsed_sec: 12, result: {}, logs: [] };
+    const cardOf = (type) => {
+      evalInContext(context, `fullTaskHistory = ${JSON.stringify([{ ...job, type }])}`);
+      context.renderHistory();
+      return dom.window.document.getElementById("history-list").textContent;
+    };
+    expect(cardOf("Transcription")).toContain("Speed: 300.0x");
+    for (const type of ["Language Detection", "Language Detection (Coalesced)"]) {
+      expect(cardOf(type)).toContain("Took:");
+      expect(cardOf(type)).not.toContain("Speed");
+    }
+  });
+
   it("renders slot suffix for history hardware when multiple units of the same family exist", () => {
     evalInContext(
       context,
@@ -818,13 +848,6 @@ describe("main.js", () => {
     expect(npu.label).toBe("Intel NPU");
   });
 
-  it("selects AMD hardware kind and bolt icon", () => {
-    expect(context._hardwareKind({ type: "AMD", id: "amd:0", name: "AMD GPU 0" })).toBe("amd");
-    expect(context._amdVisual(true, {}).icon).toBe("bolt");
-    expect(context.getHwIconAndLabel("amd:0").label).toContain("AMD GPU");
-    expect(context._normalizeHardwareFamily({ id: "amd:1", type: "AMD" })).toBe("amd");
-  });
-
   it("renders hardware in history cards using history unit metadata when IDs are missing", () => {
     evalInContext(
       context,
@@ -865,6 +888,10 @@ describe("main.js", () => {
     });
     expect(typeOnlyTag).toContain("CPU");
     expect(typeOnlyTag).toContain("settings_input_component");
+
+    // A job from before 2.2 can still name an AMD unit.
+    const amdTag = context._historyHardwareTag({ history_unit_id: "amd:0", history_unit_type: "AMD", history_unit_name: "AMD GPU 0" });
+    expect(amdTag).toContain("amd:0");
 
     expect(context._historyHardwareIconForType("CUDA")).toBe("rocket_launch");
     expect(context._historyHardwareIconForType("NPU")).toBe("psychology_alt");
@@ -959,8 +986,9 @@ describe("main.js", () => {
 
     expect(context.getTaskFilterCategory({ type: "/asr", stage: "Inference" })).toBe("asr");
     expect(context.getTaskFilterCategory({ type: "/detect-language", stage: "Queued" })).toBe("detectlang");
-    expect(context.getTaskFilterCategory({ type: "Translate", stage: "Vocal Separation" })).toBe("detectlang");
-    expect(context.getTaskFilterCategory({ type: "/v1/audio/transcriptions", stage: "Inference" })).toBe("v1");
+    // A film whose voice is isolated is still a film.
+    expect(context.getTaskFilterCategory({ type: "Translation", stage: "Vocal Separation" })).toBe("asr");
+    expect(context.getTaskFilterCategory({ type: "Transcription", stage: "UVR" })).toBe("asr");
     expect(context.getTaskFilterCategory({ type: "misc", stage: "idle" })).toBe("other");
 
     const updateStatsSpy = vi.fn();
@@ -992,11 +1020,28 @@ describe("main.js", () => {
 
     matchesSpy.mockClear();
 
-    evalInContext(context, "activeTaskFilter = 'v1'");
+    evalInContext(context, "activeTaskFilter = 'asr'");
     await context.updateStats();
 
     expect(matchesSpy).toHaveBeenCalled();
-    expect(matchesSpy.mock.calls.map((call) => call[1]).every((value) => value === "v1")).toBe(true);
+    expect(matchesSpy.mock.calls.map((call) => call[1]).every((value) => value === "asr")).toBe(true);
+  });
+
+  it("offers the SRT button only for a subtitle, and forgets the entries of an older list", () => {
+    const failed = { task_id: "failed", type: "Transcription", status: "failed", live_text: "half a sentence", result: { error: "stopped" } };
+    const done = { task_id: "done", type: "Transcription", status: "completed", live_text: "words", result: { text: "1" } };
+    evalInContext(context, `fullTaskHistory = ${JSON.stringify([failed, done])}`);
+    context.renderHistory();
+    const list = dom.window.document.getElementById("history-list").innerHTML;
+    expect(list).toContain("downloadSrtById('done')");
+    expect(list).not.toContain("downloadSrtById('failed')");
+
+    evalInContext(context, `fullTaskHistory = ${JSON.stringify([done])}`);
+    context.renderHistory();
+    expect([...evalInContext(context, "globalThis.historyCardTasks").keys()]).toEqual(["done"]);
+    evalInContext(context, "fullTaskHistory = []");
+    context.renderHistory();
+    expect(evalInContext(context, "globalThis.historyCardTasks").size).toBe(0);
   });
 
   it("covers live-text refresh, eta hidden branch, and stale card removal", async () => {

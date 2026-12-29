@@ -123,12 +123,22 @@ def echoes_style(new_text: str, old_text: str) -> bool:
     return any(f" {run} " in new and f" {run} " not in old for run in runs)
 
 
+def refusals(new: List[Any], old: List[Any]) -> List[str]:
+    """The tests a re-decode fails, in words for a log and without any of its text; none means it may replace the original."""
+    text, old_text = joined_text(new), joined_text(old)
+    kept = _overlap(text, old_text)
+    tests = (
+        (_has_upper(text) and bool(_SENTENCE.search(text)), "no capitals or no punctuation"),
+        (kept >= MIN_OVERLAP, f"only {kept:.1%} of the words kept"),
+        (most_repeats(new) <= MAX_REPEATS, f"a line more than {MAX_REPEATS} times"),
+        (not echoes_style(text, old_text), "the style text repeated"),
+    )
+    return [failed for passed, failed in tests if not passed]
+
+
 def accepted(new: List[Any], old: List[Any]) -> bool:
     """Capitals and punctuation back, nearly the same words, no loop, and no echo of the style text."""
-    text, old_text = joined_text(new), joined_text(old)
-    punctuated = _has_upper(text) and bool(_SENTENCE.search(text))
-    faithful = _overlap(text, old_text) >= MIN_OVERLAP and most_repeats(new) <= MAX_REPEATS
-    return punctuated and faithful and not echoes_style(text, old_text)
+    return not refusals(new, old)
 
 
 def _shift(item: Any, offset: float) -> Any:

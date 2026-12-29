@@ -57,6 +57,7 @@ def test_taking_a_unit_sets_the_threshold_of_its_engine():
         MODEL_POOL={"GPU.0": SimpleNamespace(engine_type="INTEL-WHISPER")},
         PREPROCESSOR_POOL={"GPU.0": object()},
         init_unit=mock.Mock(),
+        bring_back=mock.Mock(),
     )
     with (
         mock.patch.dict("sys.modules", {"modules.inference.runtime.model_manager": manager}),
@@ -65,6 +66,7 @@ def test_taking_a_unit_sets_the_threshold_of_its_engine():
         concurrency._initialize_unit_model_and_preprocessor(unit)
     assert vad_threshold.current() == 0.3
     manager.init_unit.assert_not_called()
+    manager.bring_back.assert_called_once_with(unit)
 
 
 @pytest.mark.parametrize("engine", ["INTEL-WHISPER", "FASTER-WHISPER"])

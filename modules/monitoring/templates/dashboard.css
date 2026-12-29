@@ -570,6 +570,7 @@ summary:hover { opacity: 0.8; }
         width: 100%;
         line-height: 1.35;
         white-space: normal;
+        overflow-wrap: anywhere;
         overflow: visible;
         text-overflow: clip;
         margin-bottom: 2px;

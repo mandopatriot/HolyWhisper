@@ -316,6 +316,14 @@ def test_clear_telemetry(client):
         mock_clear.assert_called_once()
 
 
+def test_clearing_telemetry_empties_the_charts(client, monkeypatch):
+    """The charts are drawn from the points /status sends, and an answer being written keeps its own."""
+    monkeypatch.setattr(telemetry, "TELEMETRY_HISTORY", telemetry.deque({"timestamp": float(at), "telemetry": {}} for at in range(5)))
+    before = telemetry.get_service_stats()["telemetry_history"]
+    assert client.post("/system/telemetry/clear", headers=_admin_headers()).status_code == 200
+    assert (len(before), client.get("/status").json()["telemetry_history"]) == (5, [])
+
+
 def test_update_settings_out_of_bounds_retention(client):
     """Test update_settings rejects retention values out of allowed bounds."""
     payload = {"telemetry_retention_hours": 9999}

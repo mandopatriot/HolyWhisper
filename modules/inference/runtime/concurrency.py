@@ -6,20 +6,22 @@ import queue
 import sys
 import threading
 import time
-from typing import Optional
+from typing import Any, Optional
 
-from modules.core import config, model_provisioning, utils
+from modules.core import config, cpu_place, model_provisioning, utils
 from modules.inference import scheduler
 from modules.inference.pipeline import preprocessing
-from modules.inference.runtime import vad_threshold
+from modules.inference.runtime import unit_rest, vad_threshold
 from modules.inference.scheduler import state_helpers as scheduler_state_helpers
 from modules.inference.scheduler import unit_choice
 
 logger = logging.getLogger(__name__)
 
 _PAUSED_STAGE = "Paused for Priority Task"  # dashboard contract: status=queued + this stage
-PRIORITY_RETRY_DELAY_SEC = 0.05
-STANDARD_RETRY_DELAY_SEC = 0.5
+# A waiting job is woken when a unit or its turn may have come. These are only for what wakes nobody.
+_NEXT_CHECK_SEC = 0.5  # the first in line: a busy preprocessor on a unit it could borrow, a client that left, a stop
+_BEHIND_CHECK_SEC = 5.0  # the others, who can't go before it anyway
+_DOWNLOAD_CHECK_SEC = 2.0  # the model download, whose percentage is also on the dashboard
 
 
 def _is_preprocessor_lock_available(unit_id):
@@ -125,38 +127,14 @@ def _try_take_idle_unit():
         idle_count = scheduler.STATE.hw_pool.qsize()
     except AttributeError:
         idle_count = 0
-
-    if idle_count <= 0:
-        return None
-
-    @contextlib.contextmanager
-    def _acquire_model_lock_nonblocking():
-        acquired = scheduler.STATE.model_lock.acquire(blocking=False)
-        try:
-            yield acquired
-        finally:
-            pass  # not released here: the caller releases when the unit is returned
-
-    with _acquire_model_lock_nonblocking() as acquired:
-        if not acquired:
-            return None
-        try:
-            return unit_choice.take_idle_unit(scheduler.STATE.hw_pool)
-        except queue.Empty:
-            scheduler.STATE.model_lock.release()
-            return None
+    return _try_acquire_unit_now() if idle_count > 0 else None
 
 
 def _priority_acquire_unit():
     """Attempt to acquire a unit for a priority task.
 
-    If this priority task has targeted a specific unit, prefer to borrow that
-    unit when it becomes preemptible. If the targeted unit is not yet available,
-    but an idle unit is free, use the idle unit instead to avoid deadlock.
-    Otherwise, prefer idle hardware first before borrowing from the preemptible pool.
-
-    Returns a tuple (unit, borrowed) where `unit` is the selected unit dict or None,
-    and `borrowed` is True when the unit was borrowed from a preemptible pool.
+    The unit it asked for comes first, when that can be borrowed. Until then an idle one is taken, so nothing deadlocks.
+    A task that asked for none takes an idle unit before it borrows one. Gives the unit or None, and whether it's borrowed.
     """
     unit = None
     borrowed = False
@@ -179,12 +157,6 @@ def _priority_acquire_unit():
     return unit, borrowed
 
 
-def _has_priority_tasks_in_registry():
-    """Return True when any priority task is currently registered."""
-    with scheduler.STATE.task_registry_lock:
-        return any(t.get("is_priority", False) for t in scheduler.STATE.task_registry.values())
-
-
 def _mark_task_queued_once(queued_added, stage="Waiting for Hardware"):
     """Mark current task queued exactly once and return updated state."""
     if not queued_added:
@@ -198,23 +170,13 @@ def _mark_task_queued_once(queued_added, stage="Waiting for Hardware"):
 def _try_acquire_unit_now():
     """Try immediate semaphore+queue acquisition, returning unit or None."""
 
-    @contextlib.contextmanager
-    def _acquire_lock_nonblocking():
-        acquired = scheduler.STATE.model_lock.acquire(blocking=False)
-        try:
-            yield acquired
-        finally:
-            # Intentionally not releasing here. The caller releases on successful handoff.
-            pass
-
-    with _acquire_lock_nonblocking() as acquired:
-        if not acquired:
-            return None
-        try:
-            return unit_choice.take_idle_unit(scheduler.STATE.hw_pool)
-        except queue.Empty:
-            scheduler.STATE.model_lock.release()
-            return None
+    if not scheduler.STATE.model_lock.acquire(blocking=False):
+        return None
+    try:
+        return unit_choice.take_idle_unit(scheduler.STATE.hw_pool)
+    except queue.Empty:
+        scheduler.STATE.model_lock.release()
+        return None
 
 
 def _acquire_unit_for_task(is_priority):
@@ -231,6 +193,7 @@ def _acquire_unit_for_task(is_priority):
                 unit, borrowed, queued_added = _loop_step_acquire(task_id, is_priority, queued_added)
         finally:
             _finalize_queued_status(queued_added)
+        scheduler_state_helpers.scheduler_ordering.note_start(scheduler.STATE, task_id)
     return unit, borrowed
 
 
@@ -239,7 +202,7 @@ def _loop_step_acquire(task_id, is_priority, queued_added) -> tuple[Optional[dic
         return None, False, _wait_for_model_download(queued_added)
 
     if _is_task_waiting_for_earlier_fifo(task_id, is_priority):
-        return None, False, _wait_in_scheduler_queue(queued_added)
+        return None, False, _wait_in_scheduler_queue(queued_added, _BEHIND_CHECK_SEC)
 
     unit, borrowed = _try_allocating_unit(is_priority)
     if unit is None:
@@ -248,7 +211,7 @@ def _loop_step_acquire(task_id, is_priority, queued_added) -> tuple[Optional[dic
     if unit is not None:
         return unit, borrowed, queued_added
 
-    return None, False, _wait_in_scheduler_queue(queued_added)
+    return None, False, _wait_in_scheduler_queue(queued_added, _NEXT_CHECK_SEC)
 
 
 def _is_task_waiting_for_earlier_fifo(task_id, is_priority) -> bool:
@@ -264,14 +227,12 @@ def _try_non_priority_acquire(is_priority) -> Optional[dict]:
 def _finalize_queued_status(queued_added: bool):
     if queued_added:
         scheduler.decrement_queued_session()
-        scheduler.STATE.cond.notify_all()
 
 
 def _wait_for_model_download(queued_added: bool) -> bool:
     """Hold the task in the queue while startup provisioning downloads the models.
 
-    Waiting here rather than inside init_unit keeps the task out of MODEL_POOL and the
-    hardware pool, so it neither holds a unit nor reports "active" while it waits.
+    Waiting here and not in init_unit, it neither holds a unit nor reports "active".
     """
     # `or 0`, not a .get default: the key is always present, so a stored None skipped the
     # default and put the literal "Downloading Model (None%)" on the dashboard.
@@ -281,16 +242,14 @@ def _wait_for_model_download(queued_added: bool) -> bool:
     # Refresh every iteration so the dashboard tracks download progress. Stage-only
     # updates pass progress=None because task progress is monotonic.
     scheduler.update_task_progress(None, stage, sample_temp=False)
-    scheduler.STATE.cond.notify_all()
-    scheduler.STATE.cond.wait(timeout=0.5)
+    scheduler.STATE.cond.wait(timeout=_DOWNLOAD_CHECK_SEC)
     return res
 
 
-def _wait_in_scheduler_queue(queued_added: bool) -> bool:
+def _wait_in_scheduler_queue(queued_added: bool, check_sec: float) -> bool:
+    """Wait for a change. It wakes nobody else: waiting jobs that woke each other kept /status from answering."""
     res = _mark_task_queued_once(queued_added)
-    scheduler.STATE.cond.notify_all()
-    scheduler.STATE.cond.wait(timeout=0.1)
-    time.sleep(0.001)
+    scheduler.STATE.cond.wait(timeout=check_sec)
     return res
 
 
@@ -310,16 +269,51 @@ def _should_yield_to_priority_tasks(is_priority: bool) -> bool:
 def model_lock_ctx(priority=None):
     """Hardware resource acquisition context with priority borrowing support."""
     is_priority = priority if priority is not None else getattr(utils.THREAD_CONTEXT, "is_priority", False)
-    unit, borrowed = _acquire_unit_for_task(is_priority)
-
-    # Everything after the acquisition sits inside the try, so the unit always goes back.
+    unit, borrowed, model = _take_loaded_unit(is_priority)
     try:
-        if is_priority:
-            _handle_priority_unit_setup(unit)
-        model = _initialize_unit_model_and_preprocessor(unit)
         yield model, unit["id"]
     finally:
         _cleanup_unit_after_task(unit, borrowed)
+
+
+def _take_loaded_unit(is_priority) -> tuple[dict, bool, Any]:
+    """A unit with its engine loaded, and whether it's borrowed. From one that can't load it the job goes on to another."""
+    while True:
+        unit, borrowed = _acquire_unit_for_task(is_priority)
+        with _given_back_on_error(unit, borrowed):
+            model = _load_or_let_rest(unit, borrowed, is_priority)
+            if model is not None:
+                return unit, borrowed, model
+        _go_on_without_it()  # out here, as the unit is no longer this job's to give back when its client leaves in there
+
+
+def _load_or_let_rest(unit: dict, borrowed: bool, is_priority) -> Any:
+    """The unit's engine, or None when it didn't load and the unit rests now."""
+    if is_priority:
+        _handle_priority_unit_setup(unit)
+    try:
+        return _initialize_unit_model_and_preprocessor(unit)
+    except unit_rest.EngineNotLoadedError:
+        if borrowed or not unit_rest.begin(scheduler.STATE, unit):
+            raise
+    return None
+
+
+@contextlib.contextmanager
+def _given_back_on_error(unit: dict, borrowed: bool):
+    try:
+        yield
+    except BaseException:
+        _cleanup_unit_after_task(unit, borrowed)
+        raise
+
+
+def _go_on_without_it():
+    """The unit's engine didn't load, so it rests, and the job is in line again for another one."""
+    scheduler.update_task_metadata(unit_id=None, status="initializing")
+    if getattr(utils.THREAD_CONTEXT, "is_priority", False):  # it may have counted on this unit, so it asks again which job should pause
+        scheduler.release_priority()
+        scheduler.wait_for_priority()
 
 
 def _handle_priority_unit_setup(unit: dict):
@@ -345,17 +339,18 @@ def _initialize_unit_model_and_preprocessor(unit: dict):
     scheduler.update_task_metadata(status="active", start_active=time.time(), unit_id=unit["id"])
     model_manager = sys.modules["modules.inference.runtime.model_manager"]
     model_pool, preprocessor_pool = model_manager.MODEL_POOL, model_manager.PREPROCESSOR_POOL
-    if unit["id"] not in model_pool:
+    if unit["id"] in model_pool:
+        model_manager.bring_back(unit)
+    else:
         model_manager.init_unit(unit)
-
-    if unit["id"] not in preprocessor_pool:
-        preprocessor_pool[unit["id"]] = preprocessing.create_manager(unit)
 
     model = model_pool.get(unit["id"])
     if model is None:
         # Prefer the real load failure; the empty pool is only its symptom.
         reason = getattr(model_manager, "LAST_INIT_ERROR", {}).get(unit["id"])
-        raise RuntimeError(reason or f"Engine pool for {unit['id']} is empty after initialization.")
+        raise unit_rest.EngineNotLoadedError(reason or f"Engine pool for {unit['id']} is empty after initialization.")
+    if unit["id"] not in preprocessor_pool:
+        preprocessor_pool[unit["id"]] = preprocessing.create_manager(unit)
     vad_threshold.use_for(model)  # INTEL_VAD_THRESHOLD on INTEL-WHISPER, VAD_THRESHOLD otherwise
 
     scheduler.update_task_metadata(
@@ -371,18 +366,23 @@ def _initialize_unit_model_and_preprocessor(unit: dict):
 
 
 def _cleanup_unit_after_task(unit: dict, borrowed: bool):
+    # One hold for both steps. A film that saw the first without the second went on while its unit was still lent out.
+    with scheduler.STATE.cond:
+        _leave_unit()
+        if borrowed:  # the original task can take it back
+            scheduler.mark_unit_preemptible(unit["id"])
+            logger.info("[Engine] Priority task finished with borrowed unit %s", unit["id"])
+        else:
+            unit_choice.give_back(scheduler.STATE.hw_pool, unit)
+            scheduler.STATE.model_lock.release()
+        scheduler.STATE.cond.notify_all()
+
+
+def _leave_unit():
     try:
-        scheduler.update_task_metadata(unit_id=None, status="post-processing")
+        scheduler.update_task_metadata(unit_id=None, status=scheduler.status_without_unit())
     except (KeyError, RuntimeError, ValueError, TypeError, AttributeError):
         logger.exception("[Engine] Failed to update post-processing metadata during cleanup.")
-
-    if borrowed:
-        # Return unit to preemptible pool so the original task can take it back
-        scheduler.mark_unit_preemptible(unit["id"])
-        logger.info("[Engine] Priority task finished with borrowed unit %s", unit["id"])
-    else:
-        scheduler.STATE.hw_pool.put(unit)
-        scheduler.STATE.model_lock.release()
 
 
 def _get_current_task_info():
@@ -425,6 +425,7 @@ def _handle_preemption_pause_resume(unit_id, u_sync, pause_req_evt, pause_genera
         _set_pause_confirmed(u_sync, pause_generation)
         try:
             if _is_resume_event_active(u_sync, pause_req_evt):
+                scheduler.mark_unit_preemptible(unit_id)  # not when the request was taken back just now: the film goes on, on this unit
                 _wait_for_resume_signal(unit_id, u_sync, pause_req_evt)
                 _reclaim_preempted_unit(unit_id)
         finally:
@@ -591,7 +592,7 @@ def _execute_preemption_flow(
     scheduler.update_task_progress(progress, _PAUSED_STAGE, sample_temp=False)
     logger.debug("[Engine] Task marked as paused (status=queued, stage=Paused for Priority Task)")
 
-    scheduler.mark_unit_preemptible(unit_id)
+    cpu_place.lend()  # a detection on the processor waited for it for good, and this job for the detection
 
     _handle_preemption_pause_resume(unit_id, u_sync, pause_req_evt, pause_generation=pause_generation)
 

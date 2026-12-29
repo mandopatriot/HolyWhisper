@@ -41,15 +41,15 @@ The scheduler uses queued waiting and cooperative yielding under contention. Tun
 - **Intel ASR Chunking & Streaming**: For Intel Whisper runtime workloads, set `INTEL_ASR_CHUNK_DURATION` (default `300` seconds) to chunk audio processing. This keeps long jobs bounded and preserves continuous progress metrics. `INTEL-WHISPER` accelerates ASR on Intel GPUs; Intel NPUs are for vocal isolation, so ASR falls back to CPU when no Intel GPU is available.
 - **Intel segment timing**: see [Intel segment timing](#intel-segment-timing) below.
 - **UVR Preprocessing Chunking**: Set `UVR_CHUNK_DURATION` (default `600` seconds / 10 minutes) to segment vocal separation. This caps peak RAM utilization and enables periodic chunk-level progress updates on the dashboard.
-- **Bazarr timeout**: Set to `54000` (15 hours) for high reliability.
+- **Bazarr's transcription/translation timeout**: Set to `54000` (15 hours) for high reliability.
 - **RAM**: 32GB recommended for language detection on extremely large libraries.
 
 ## Troubleshooting
 
 | Issue | Fix |
 | ------- | ----- |
-| NPU preprocessing fails or hangs | Use `ASR_PREPROCESS_DEVICE=CPU`, or reduce `UVR_CHUNK_DURATION` so each separation pass fits the NPU's static-shape memory budget. `ASR_BEAM_SIZE` is a decoder setting and does not affect UVR. The NPU is not an ASR execution target. |
-| Model load fails | Reduce `ASR_BEAM_SIZE` to 4 |
+| NPU preprocessing fails or hangs | Leave the NPU out with `MAX_NPU_UNITS=0`, or reduce `UVR_CHUNK_DURATION` so each separation pass fits the NPU's static-shape memory budget. `ASR_BEAM_SIZE` is a decoder setting and does not affect UVR. The NPU is not an ASR execution target. |
+| Model load fails | The log says why. If memory is short, free some or set a smaller `ASR_MODEL` |
 | Build fails | Check disk space/RAM (~17GB needed) |
 | Slow first run | Normal — OpenVINO compilation for Intel GPU/NPU preprocessing can take 2–5 min |
 
@@ -63,7 +63,7 @@ As of v1.0.4, you can control exactly how many hardware units the service utiliz
 
 - **`MAX_CUDA_UNITS`**: Caps NVIDIA GPUs utilized.
 - **`MAX_GPU_UNITS` / `MAX_NPU_UNITS`**: Caps Intel Silicon units.
-- **`MAX_CPU_UNITS`**: Caps concurrent multi-threaded CPU tasks (VAD, FFmpeg). Set to `AUTO` to run as many at once as fit in `CPU_CORE_LIMIT` (default 4).
+- **`MAX_CPU_UNITS`**: Leave it at 1. A higher number doesn't run more jobs at once on the CPU, it divides `CPU_CORE_LIMIT` (default 4) and leaves each job fewer threads.
 
 ## 🧠 Model Lifecycle Management
 
@@ -102,8 +102,8 @@ The service supports multiple ASR backend engines to run inference. You can conf
 
 - **`AUTO`** (Default): The configured default value of `ASR_ENGINE`. Always resolves to `FASTER-WHISPER`, for reproducible decoding across hardware.
   Hardware selection still chooses the task's unit; CUDA accelerates Faster-Whisper, while
-  Intel/AMD units remain available for preprocessing. An explicit `ASR_DEVICE` constrains
-  that unit selection, and an explicit engine selects an engine-specific backend.
+  Intel units remain available for preprocessing. `ASR_DEVICE=GPU` or `NPU` leaves only
+  that kind of unit in use, and an explicit engine selects an engine-specific backend.
 - **`FASTER-WHISPER`**: Uses the CTranslate2 engine, and is what `AUTO` resolves to. This is the recommended choice for general CPU and NVIDIA CUDA environments, offering extremely fast processing and low memory footprint.
 - **`INTEL-WHISPER`**: Uses the Intel Whisper engine (`IntelWhisperEngine`) on Intel Integrated/Arc GPUs. Intel NPUs accelerate vocal isolation only. With no Intel GPU or NPU in the host, and on a CPU unit of any host, `ASR_ENGINE=INTEL-WHISPER` decodes with `FASTER-WHISPER` instead (logged at startup); OpenVINO on the CPU cannot be selected, and happens only as the fallback of an NPU unit that cannot execute the model.
 - **`PARAKEET`**: NVIDIA NeMo models on onnx-asr, with a Whisper companion for language detection and the languages they do not cover (see [REFERENCE.md](REFERENCE.md)). Tuning knobs:
@@ -185,6 +185,10 @@ The `vad_filter` parameter (default: `true`) enables Voice Activity Detection to
 | `VAD_SPEECH_PAD_MS=1200` | 0.131 | 2260 | 48.1% | 2 |
 
 In the pad study without the word layout, 1200 ms lowered WER on every one of the five titles and cut deletions by about a sixth. The costs are line starts (within 0.2 s of the human line, 51.7% falls to 48.1% in the table above) and time: those runs took about 1.6 to 1.9 times as long, measured with other work running, so the figure is indicative only. 800 and 900 ms are worse than either, with about twice as many lowercase streams. On INTEL-WHISPER this setting also replaces its own 500 ms padding, which hasn't been measured at 1200.
+
+**large-v3 on an NVIDIA card keeps `VAD_THRESHOLD=0.5`.** On an RTX 5080 (six titles with vocal isolation, 2026-12-23), 0.3 kept 51 more spoken lines (3471 to 3522), but made-up lines over silence went from 9 to 19 for the same decoding time.
+
+Known limit: an outro such as "Thanks for watching." that lasts 10 seconds or more is dropped as invented, whatever `vad_filter` says. A real one that the decoder stretched that long goes with it. That was seen once, with `INTEL_VAD_MODE=mask`.
 
 ### large-v3-turbo on an Intel GPU
 
@@ -305,7 +309,9 @@ With openvino-genai 2026.5.1, `INTEL-WHISPER` runs beam search (`ASR_BEAM_SIZE`,
 | Film D | human subtitle / Parakeet | 0.323 → 0.304 / 0.175 → 0.163 | 0.60 → 1.13 s / 6 → 11 | 654 → 1076 s |
 | Show U | roll-up captions | 0.375 → 0.396 (spoken lines kept 357 → 325 of 504) | – | 115 → 204 s |
 
-Beam search helps dialogue, but on the children's show it lost lines, its line starts were less exact on both films, and it took 1.5–1.8× as long. For subtitles, where timing and turnaround count, greedy stays the default; turn beam search on for dialogue-heavy material where the words matter most.
+With large-v3, beam search helps dialogue, but on the children's show it lost lines, its line starts were less exact on both films, and it took 1.5–1.8× as long. For subtitles, where timing and turnaround count, greedy stays the default; turn beam search on for dialogue-heavy material where the words matter most.
+
+**With the default model, large-v3-turbo, it doesn't pay.** On nine titles (6 hours, the same A380, a build of 16 December, without vocal isolation) the WER against human subtitles was 0.183 with and without it. Beam search kept 39 fewer of 5,264 spoken lines, wrote 118 lines in lowercase without punctuation where the normal decode wrote none, and took 44% longer.
 
 **Loop guards.** Beam search cannot use an active `INTEL_REPETITION_PENALTY` (OpenVINO GenAI rejects any value but 1.0 with it, including the default 1.15), and without a guard it wrote segments repeating one phrase hundreds of times (film D: 21 repeated cues; show U: "a," 220 times). `HALLUCINATION_COMPRESSION_RATIO` (default 4.0) drops those segments; the loops compressed 26–44 times, no real line went above 2.83, and repeated phrases said twice within 30 s kept both copies as often as greedy did (97% / 93% / 69%).
 
@@ -635,16 +641,19 @@ The tagger hears a shout over music as singing often enough that spoken lines go
 
 Vocal isolation (UVR) is the slowest stage on the A380: about 0.08 times the audio's length, or two thirds of a job's time (2.1.0, ten titles). It earns that where music sits under the dialogue, and does little in quiet scenes. With `SELECTIVE_ISOLATION_MUSIC` set (or a request's `selective_isolation`), a request that isolates vocals is tagged first, with the same sound tagger the sung lines use, now also reading AudioSet's Music class. Seconds where Music reaches the threshold are padded 2 s each side and joined across gaps of 5 s or less. Those stretches alone are cut from the isolation input, joined end to end, and isolated in one UVR call, so there's no start-up cost per stretch. The vocal stem is laid back into the 16 kHz mix at its stretches with 50 ms crossfades, and that file is decoded. No music skips UVR. Music over 90% of the file isolates it whole. Any failure falls back to full isolation, except a full disk: the whole file needs more room than the stretches, so the mix is decoded. The sung-lines pass reuses the tags. Each phase is timed in the log (`[SelectiveIso]`: tagging, cut, UVR, splice), and the same numbers go into the task's `selective_isolation` record in `/history`: threshold, stretches, isolated and total seconds, share, outcome (`stretches`, `no music`, `whole file`, `skipped: the disk is full`, or a fallback naming what failed) and the seconds of each phase that ran, including those before a failure.
 
-Measured on the Arc A380 on 2026-12-17 (commit 5f0e9ef, large-v3-turbo, nine titles, 5.9 hours):
+Measured on the A380 with ten titles (8.2 hours, large-v3-turbo), the same requests with full isolation and with `0.5`:
 
-| | WER (weighted) | spoken lines kept, of 5266 | sung lines kept, of 174 | lines over silence | time |
-| --- | --- | --- | --- | --- | --- |
-| no isolation | 0.208 | 4543 | 71 | 17 | 10.0 min |
-| Music ≥ 0.30 (60% of the audio) | 0.196 | 4710 | 137 | 80 | 29.9 min |
-| Music ≥ 0.50 (52% of the audio) | 0.195 | 4698 | 131 | 87 | 28.9 min |
-| full isolation | 0.189 | 4738 | 136 | 86 | 40.6 min |
+| | full isolation | `0.5` |
+| --- | --- | --- |
+| audio isolated | 100% | 50% |
+| time for the ten requests | 63 min | 43 min |
+| lines that start over 0.5 s late | 78 | 96 |
+| lines gone before their last word | 109 | 107 |
+| spoken lines of the human files kept | 6,057 | 5,988 |
+| WER (mean per title) | 14.0% | 14.3% |
+| lines over silence | 31 | 17 |
 
-At 0.5 that keeps about 70% of isolation's WER gain, 80% of its extra spoken lines and 90% of its sung lines, in 71% of the time. The bar for a default was 75% of the WER gain, so it stays off. It's an option for a busy server.
+It saves time, 31% here and between 5% and 57% per title, depending on how much music there is. Three of the titles, sent again one after the other to a server with nothing else to do, took 38% less. It pays with late starts, up to six more in one title. That's why it's off by default.
 
 ### Gap re-check (`GAP_RECHECK`)
 
@@ -681,17 +690,17 @@ It recovers 8–11 lines but adds more wrong text than it finds. The kept text i
 
 ### Speech in a language Whisper doesn't know (known limit)
 
-A transcription request that names its language (Bazarr sends `language=en`) decodes every passage as that language, unless `ASR_FORCE_TRANSCRIPTION` (or the request's `force_transcription`) is on. Translation requests, and transcriptions with forced transcription on, follow the language of each passage instead (see `ASR_FORCE_TRANSCRIPTION` in the README), and this paragraph doesn't apply to them. For a language Whisper knows, that mostly works out: Spanish dialogue comes out as an English translation, close to what forced subtitles give, and some lines stay in their own language. For a language it barely knows or an invented one (Arapaho, Scottish Gaelic, a film's alien language), it writes invented words or plausible English that was never said. There is no setting for this. A check was measured on 2026-12-13 and not built: Whisper's language identification can't tell an unknown language from accented or noisy English on short lines (at any model size, it tagged about half of such passages while also tagging up to 1.5% of ordinary English lines), and the one combination that looked safe needs the decoder's word confidence, which OpenVINO GenAI does not report. In ten ordinary English titles (6.85 hours) there was one such passage.
+A transcription request that names its language (Bazarr sends `language=en`) decodes every passage as that language, unless `ASR_FORCE_TRANSCRIPTION` (or the request's `force_transcription`) is on. Translation requests, and transcriptions with forced transcription on, follow the language of each passage instead (see `ASR_FORCE_TRANSCRIPTION` in [REFERENCE.md](REFERENCE.md#configuration-reference)), and this paragraph doesn't apply to them. For a language Whisper knows, that mostly works out: Spanish dialogue comes out as an English translation, close to what forced subtitles give, and some lines stay in their own language. For a language it barely knows or an invented one (Arapaho, Scottish Gaelic, a film's alien language), it writes invented words or plausible English that was never said. There is no setting for this. A check was measured on 2026-12-13 and not built: Whisper's language identification can't tell an unknown language from accented or noisy English on short lines (at any model size, it tagged about half of such passages while also tagging up to 1.5% of ordinary English lines), and the one combination that looked safe needs the decoder's word confidence, which OpenVINO GenAI does not report. In ten ordinary English titles (6.85 hours) there was one such passage.
 
 ### Cue timing from word times (`SUBTITLE_LAYOUT_WORDS`)
 
-When the server lays out an SRT or VTT request (Bazarr's requests) and has word times, the first cue of a segment starts at its first word, never before the decoder's segment; the last keeps the segment's end, so the text stays up as long as before. Without words, a cue keeps the decoder segment's start and is cut to `SUBTITLE_MAX_DURATION` (5 s).
+When the server lays out an SRT or VTT request (Bazarr's requests) and has word times, the first cue of a segment starts at its first word, never before the decoder's segment; the last keeps the segment's end, so the text stays up as long as before. The exception is a line that `FASTER-WHISPER` or `INTEL-WHISPER` timed late: it starts where the voice was heard (see [API.md](API.md)). Without words, a cue keeps the decoder segment's start and is cut to `SUBTITLE_MAX_DURATION` (5 s).
 
 The decoder often starts a segment at the end of the sound before the speech: crowd noise, music, a door. Segment timing (`INTEL_SEGMENT_TIMING`) can't move such a start, because the noise is inside a speech region. The cue then shows its text seconds early and is gone when the line is spoken.
 
 - Example: a five-word line in film D, decoder segment 11:01.33–11:08.91, first word at 11:06.14. Without words the cue ran 11:01.33–11:06.33; with words it starts at 11:06.14 (the human cue: 11:06.23).
 
-`SUBTITLE_LAYOUT_WORDS=auto` (the default) asks for words on INTEL-WHISPER with `INTEL_WORD_TIMESTAMPS=true`, and on FASTER-WHISPER on the CPU (outside hybrid mode).
+`SUBTITLE_LAYOUT_WORDS=auto` (the default) asks for words on INTEL-WHISPER with `INTEL_WORD_TIMESTAMPS=true`, and on FASTER-WHISPER (outside hybrid mode).
 
 **Measured** on an Arc A380 (image all-fixes-d2a48c6) by laying out the same decodes with and without words. Four titles (show A, show S, show C, film D); starts against the human cue, mean per title:
 
@@ -724,7 +733,8 @@ The decoder often starts a segment at the end of the sound before the speech: cr
   | subgen turbo (reference) | 0.124 | 2268 | 42.5% | 0.247 s | 20 | 73 |
 
   The gain is the layout's, not the decode's. A separate control, at the 1200 ms pad (so not comparable with the table, which is at the default pad: 2197 without words), asked faster-whisper for words but dropped them before the layout: first-word starts, and no more kept lines (2229 with words, against 2230 without). At the default pad, the +49 (2197 → 2246) comes with the words reaching the layout. **Cost: none measurable.** On a quiet dev01 (cores 4-7, one fresh container per run, nothing else running), one clean pair over the five titles took 893.9 s with words against 931.7 s without (−4.1%), per title between −13.5% and +8.7%, which is run-to-run noise. Two more rounds overlapped other work and aren't counted. The word timestamps come from the same decode: the layout run's SRTs were byte-identical to the earlier runs that asked for words by request.
-- `true` asks every engine. It is not measured on faster-whisper on a GPU or on the NeMo engines, and a segment that comes back without words falls back to character-share timing. In `HYBRID_ENGINES` mode `auto` doesn't ask, since the unit, and so the engine, is chosen after the request is read.
+- **faster-whisper on an NVIDIA GPU:** `auto` asks there too, since the model and the word pass are the same as on the CPU. On an RTX 5080 without words (large-v3, vocal isolation, the same five titles), 119 cues started more than 1 s before the human one and 32 lines were in silence, against 23 and 16 on the Arc A380 with words. A third of those 32 were real lines shown 7 to 55 s early, which word times put right. The cost of the word pass on a GPU isn't measured yet.
+- `true` asks every engine. It is not measured on the NeMo engines, and a segment that comes back without words falls back to character-share timing. In `HYBRID_ENGINES` mode `auto` doesn't ask, since the unit, and so the engine, is chosen after the request is read.
 
 ### Word lead on FASTER-WHISPER (`FW_WORD_LEAD_SEC`)
 
@@ -798,7 +808,7 @@ Measured on 2026-12-19 on HolyWhisper 9397019, with film AD (4 h 23 m, the longe
 
 `INTEL-WHISPER` silences the audio outside VAD speech before decoding (padded by `VAD_SPEECH_PAD_MS`, default 500 ms), and Whisper puts many segment starts inside that silence. On a full film (film D, scored against a Parakeet run and the human subtitle), 187 of 426 starts after a pause were more than 0.3 s early, some by many seconds. `INTEL_SEGMENT_TIMING=true` (the default) corrects the times after decoding:
 
-- **Starts in silence.** A segment start where the detector heard no speech (the silenced audio, or the pad either side of speech) moves to the detector's own unpadded speech start less 300 ms. Silero reports a start about 0.25 to 0.3 s after speech audibly begins. Measured live on an Arc A380, the median start error after a pause on that film went from -0.26 s to -0.04 s, and the share within 0.2 s from 43% to 70%. The 300 ms lead was chosen by replaying leads of 0 to 400 ms offline; that replay used a separate VAD pass whose speech edges differ slightly from the server's, and gave 58% for the same lead. A move that would leave a segment shorter than 0.1 s is not made, so a hallucinated line lying wholly in silence keeps its times. On a word request a start never passes its first word, and the first word is clamped to the new start.
+- **Starts in silence.** A segment start where the detector heard no speech (the silenced audio, or the pad either side of speech) moves to the detector's own unpadded speech start less 300 ms. Silero reports a start about 0.25 to 0.3 s after speech audibly begins. Measured live on an Arc A380, the median start error after a pause on that film went from -0.26 s to -0.04 s, and the share within 0.2 s from 43% to 70%. The 300 ms lead was chosen by replaying leads of 0 to 400 ms offline; that replay used a separate VAD pass whose speech edges differ slightly from the server's, and gave 58% for the same lead. A move that would leave a segment shorter than 0.1 s is not made, so a hallucinated line lying wholly in silence keeps its times. On a word request a start goes no further than 0.05 s before its first word ends, and a first word that began earlier is cut to the new start. Stopping where the word begins was replayed on the same film: 62 more starts came more than 0.3 s early, and only two fewer were that late.
 - **Whole-second grid segments (word requests).** Decoding greedily, Whisper large-v3 often falls into a rhythm of whole-second timestamps: runs of segments a whole number of seconds long (at least 1 s, within 5 ms) that drift up to 2 s from the speech while the words stay right. This is the decoder's own timestamp tokens, not an OpenVINO GenAI cut, and it happens with VAD on or off and with any repetition penalty. When the segments carry word timings, such a segment takes its start from its first word (never before the previous segment ends) and its end from its last word (never shorter, never past the next segment's start). A request without word timings has nothing inside such a run to correct from, so only its starts in silence are corrected. On `INTEL-WHISPER` segments carry word timings when the server has `INTEL_WORD_TIMESTAMPS=true` and the request asks for `word_timestamps=true`.
 - **Ends are left alone.** They run early rather than late (about -0.3 s before a pause), so moving them by the same rule made them worse.
 
@@ -820,7 +830,7 @@ Measured on dev01's CPU (all-fixes code, `vad_filter` and word timestamps on, gr
 | 1 s (`1.0`, the default here) | 0 of 6 | within ±10 of no padding |
 | none (`0`) | 0 of 6 | — |
 
-- Timing isn't quoted from the CPU run: the machine wasn't quiet. The crash didn't reproduce on the CPU.
+- Timing isn't quoted from the CPU run: the machine wasn't quiet. None of these clips crashed on the CPU. On 2026-12-23 one other clip did (show B, 0:19:50 to 0:22:40, large-v3-turbo with word timestamps), each time it was tried.
 
 **Measured on the Arc A380** (one image, `INTEL_WINDOW_PAD_SEC` 0, 1 and 30; word timestamps on; nothing else on the card):
 

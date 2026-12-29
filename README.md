@@ -42,16 +42,16 @@ A running job, the history and the charts. Click one to see it full size.
 
 The image is `ghcr.io/mandopatriot/holywhisper`. Container image names must be lowercase, so
 it's `holywhisper` there, though the project is HolyWhisper. Pick the tag for your hardware
-from the table below. Models download on first start into `./model_cache` (about 3 GB for an
-Intel GPU).
+from the [table below](#hardware). Models download on first start into `./model_cache` (about
+1.7 GB, or 3.2 GB for an NVIDIA GPU).
 
-Intel Arc or iGPU, with `docker run`. `PUID` and `PGID` are your user (`id -u`, `id -g`): the
+Intel Arc or iGPU, with `docker run`. `PUID` and `PGID` are your user (`id -u`, `id -g`, never 0): the
 container gives its two folders to that user, joins the groups of the GPU's device nodes
 (`/dev/dri/renderD*`) by itself, and then runs the service as that user with no root powers left:
 
 ```bash
 mkdir -p model_cache data
-export ADMIN_API_KEY="$(openssl rand -hex 32)"   # keep it, the settings page asks for it
+export ADMIN_API_KEY="$(openssl rand -hex 32)"; echo "$ADMIN_API_KEY"   # keep it, the dashboard asks for it
 docker run -d --name holywhisper --restart unless-stopped -p 9000:9000 -e PUID="$(id -u)" -e PGID="$(id -g)" \
   -e ADMIN_API_KEY="${ADMIN_API_KEY:?set it first}" \
   --device /dev/dri:/dev/dri \
@@ -85,23 +85,7 @@ services:
     restart: unless-stopped
 ```
 
-`ADMIN_API_KEY` guards the settings, log and purge routes, and the task history and live text
-(the dashboard's History tab and live panel need it typed into Settings when it's set). Set it.
-Without it, all of these need `API_KEY` when that's set, and otherwise only an
-`Origin` or `Referer` of the dashboard's own address (a real domain name over plain http also has to be
-in `TRUSTED_HOSTS`) or of `CORS_ORIGINS`, headers any client can send, so
-set `ADMIN_API_KEY` to keep them private. `API_KEY` also guards
-transcription. Bazarr's Whisper provider can't send a key yet, and the HolySubtitles plugin can from its
-version 2.2.0 on. So with Bazarr leave `API_KEY` empty and keep port 9000 on your own network,
-never forwarded from the internet. OpenAI-style clients that send a key work with it set.
-
-The `intel` image already transcribes on the Intel GPU (`INTEL-WHISPER`) with word timings and
-vocal isolation on. No GPU? Use the `:cpu` tag and remove the GPU device lines (usually `/dev/dri:/dev/dri`),
-which are `--device /dev/dri:/dev/dri` in `docker run` and the `devices:` block with
-`- /dev/dri:/dev/dri` in Compose. Vocal
-isolation is off there, and `ENABLE_VOCAL_SEPARATION=true` turns it on. The dashboard is at `http://<server's IP>:9000`.
-
-On an NVIDIA GPU, install the NVIDIA Container Toolkit and driver 580 or newer on the host, and use the
+**NVIDIA GPU.** Install the NVIDIA Container Toolkit and driver 580 or newer on the host, and use the
 `nvidia` tag. In `docker run`, put `--gpus all` in place of `--device /dev/dri:/dev/dri`. In Compose,
 put this in place of the `devices:` block:
 
@@ -115,19 +99,30 @@ put this in place of the `devices:` block:
               capabilities: [gpu]
 ```
 
-`PUID` and `PGID` can't be 0. If you're logged in as root, use the ID of a normal user, such as
-1000. Without `PUID`, the service runs as `nobody` (65534). A container started with `user:` (or
-`--user`) as a non-root user is run as that user unchanged, as before, and then needs `group_add`
-for the GPU. The
-entrypoint needs Docker's default `CHOWN`, `SETUID` and `SETGID` capabilities; under rootless Docker
-or Podman, or Kubernetes with `runAsNonRoot`, use `user:` instead.
+**No GPU.** Use the `cpu` tag and leave out the `--device` line or the `devices:` block. Vocal
+isolation is off there, and `ENABLE_VOCAL_SEPARATION=true` turns it on.
+
+**Unraid.** Don't run the command above in its terminal, where you're root.
+[These fields](docs/SETUP.md#unraid) go into **Add Container**.
+
+The dashboard is at `http://<server's IP>:9000`.
+
+**Keys.** Always set `ADMIN_API_KEY`. Without it and without `API_KEY`, any client on your network can get at
+the settings, the logs and the task history with its live text. To see them on the dashboard, type the key
+into its Settings. Without a key, a dashboard opened by a real domain name over plain http shows them only
+with that name in [`TRUSTED_HOSTS`](docs/SETUP.md). `API_KEY` also guards transcription. Bazarr's
+Whisper provider can't send a key yet, and the HolySubtitles plugin can from its version 2.2.0 on. So with
+Bazarr leave `API_KEY` empty and keep port 9000 on your own network, never forwarded from the internet. OpenAI-style clients that
+send a key work with it set.
 
 ### Connect Bazarr
 
 1. Under **Settings > Providers**, add **Whisper** with the endpoint `http://<server's IP>:9000`.
    `127.0.0.1` usually doesn't work when Bazarr runs in a container.
-2. Set **Transcription/translation timeout in seconds** to `54000`, because the time in the queue counts
-   too. **Test Connection** then shows HolyWhisper's version.
+2. **Don't skip this one:** set **Transcription/translation timeout in seconds** to `54000` (15 hours).
+   Bazarr's default is one hour, and the time in the queue counts. A film that takes longer is started three
+   times and never answered, and the next search does the same again.
+   **Test Connection** then shows HolyWhisper's version.
 3. A Whisper subtitle's score is below Bazarr's default minimum, so Bazarr never fetches one by itself.
    Under **Settings > Subtitles**, on the **Processing** tab, open **Whisper As Fallback** and turn on
    **Use Whisper as Fallback for Automated Searches** (Bazarr 1.6 and newer). Single series and new imports
@@ -136,20 +131,22 @@ or Podman, or Kubernetes with `runAsNonRoot`, use `user:` instead.
 4. To try it, search manually for an episode's subtitles and pick the Whisper one. The job shows on
    the dashboard, `http://<server's IP>:9000`, and waits there while the models download.
 
+[Setup](docs/SETUP.md#check-that-it-works) has the checks for your GPU and the usual first errors.
+
 ## Hardware
 
 | Hardware | Tag | Transcription | Tested on HolyWhisper |
 | --- | --- | --- | --- |
 | Intel Arc GPU | `intel` | GPU (OpenVINO), large-v3-turbo | **Yes**, Arc A380 |
-| Intel iGPU, 11th-generation Core or newer | `intel` | GPU (OpenVINO), large-v3-turbo | Not yet tested on HolyWhisper ([check yours](docs/SETUP.md#check-that-the-intel-gpu-is-used)) |
+| Intel iGPU, 11th-generation Core, N100 or newer | `intel` | GPU (OpenVINO), large-v3-turbo | Not yet tested on HolyWhisper ([check yours](docs/SETUP.md#check-that-the-intel-gpu-is-used)) |
 | Older Intel iGPU, such as the UHD 630 | `cpu` | CPU | The `intel` image's driver doesn't support it |
 | Intel NPU | `intel` | CPU; the NPU runs vocal isolation | Not yet tested on HolyWhisper |
 | No GPU | `cpu` | CPU, large-v3-turbo | **Yes** |
-| NVIDIA GPU | `nvidia` | GPU (CUDA), large-v3 | **Yes**, RTX 5080 |
+| NVIDIA GPU, GTX 16, RTX 20 or newer ([older ones](docs/REFERENCE.md#prerequisites)) | `nvidia` | GPU (CUDA), large-v3 | **Yes**, RTX 5080 |
 | NVIDIA GPU and Intel iGPU | `nvidia-intel` | either GPU | Not yet tested on HolyWhisper. Its CUDA part is built like the one in `nvidia` |
 | AMD GPU | `cpu` | CPU | AMD GPUs aren't supported for now |
 
-Each tag above follows releases, so it moves to a new release's image when one comes out. `ghcr.io/mandopatriot/holywhisper:2.1.1-intel` and the like pin one release. `:latest` is the latest release's `full` image, with every engine in one and the largest download. Builds of `main` between releases are `main-intel` and the like.
+Each tag above follows releases, so it moves to a new release's image when one comes out. `ghcr.io/mandopatriot/holywhisper:2.2.0-intel` and the like pin one release. `:latest` is the latest release's `full` image, with every engine in one and the largest download. Builds of `main` between releases are `main-intel` and the like.
 
 ## Check that an image is genuine
 
@@ -270,9 +267,9 @@ read HolyWhisper's column as a good case. More about this test is in
 
 ## More
 
-- [Reference](docs/REFERENCE.md): features, every setting, the full Compose file, the API, Bazarr setup.
+- [Setup](docs/SETUP.md): every `docker run` command, first checks and errors, building images, validation.
+- [Reference](docs/REFERENCE.md): features, every setting, the full Compose file, the API, media folders for Bazarr.
 - [Tuning](docs/TUNING.md): every default and the measurements behind it.
-- [Setup](docs/SETUP.md): building images and running the validation checks.
 - [API](docs/API.md) and [architecture](docs/ARCHITECTURE.md).
 - [Security](.github/SECURITY.md): reporting a vulnerability.
 - [Contributing](.github/CONTRIBUTING.md): pull requests, the check suite and the licence for contributions.

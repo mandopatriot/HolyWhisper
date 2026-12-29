@@ -25,6 +25,9 @@ logger = logging.getLogger(__name__)
 #: Default cache location, relative to the working directory the container starts in.
 LOCAL_CACHE = "./model_cache"
 
+#: Default data folder (settings, history, logs), when WHISPER_PERSISTENT_DIR isn't set.
+DEFAULT_PERSISTENT_DIR = "/app/data"
+
 #: Free space the temp directory must keep, when the environment does not say otherwise.
 DEFAULT_TEMP_MIN_FREE_MB = 256
 
@@ -75,10 +78,18 @@ def _within_range(value: float, minimum: float | None, maximum: float | None) ->
     return maximum is None or value <= maximum
 
 
+def switch_word(value: object) -> bool | None:
+    """True for ``true``, ``1``, ``yes`` or ``on``, False for ``false``, ``0``, ``no`` or ``off``, in any case, else None."""
+    word = str(value).strip().lower()
+    if word in ("true", "1", "yes", "on"):
+        return True
+    return False if word in ("false", "0", "no", "off") else None
+
+
 def bool_env(name: str, default: bool) -> bool:
-    """Whether a switch is on: ``true``, ``1``, ``yes`` or ``on``, in any case. Any other value it is set to is off."""
+    """Whether a switch is on, by :func:`switch_word`. Any other value it is set to is off."""
     raw = os.environ.get(name)
-    return default if raw is None else raw.strip().lower() in ("true", "1", "yes", "on")
+    return default if raw is None else switch_word(raw) is True
 
 
 def _temp_min_free_mb() -> int:
@@ -203,7 +214,7 @@ def resolve_runtime_dirs() -> dict[str, object]:
     persistent_fallback = os.path.abspath(os.path.join(ov_cache_dir, ".state"))
     persistent_dir = resolve_writable_dir(
         "Persistent state",
-        [os.environ.get("WHISPER_PERSISTENT_DIR", "/app/data")],
+        [os.environ.get("WHISPER_PERSISTENT_DIR", DEFAULT_PERSISTENT_DIR)],
         persistent_fallback,
     )
     state_dir = resolve_writable_dir("State", _state_dir_candidates(persistent_dir), persistent_fallback)

@@ -31,9 +31,9 @@
 # is too long for the change you are validating.
 #
 # Which engine can use which device is a hard constraint, not a preference:
-#   FASTER-WHISPER  CTranslate2  -> CUDA or CPU only; no OpenVINO or ROCm backend exists
+#   FASTER-WHISPER  CTranslate2  -> CUDA or CPU only; no OpenVINO backend exists
 #   INTEL-WHISPER   OpenVINO     -> Intel GPU (the NPU cannot execute Whisper's dynamic IR)
-#   PARAKEET        ONNX Runtime -> CUDA, or Intel GPU via OpenVINO; NPU/AMD units run it on
+#   PARAKEET        ONNX Runtime -> CUDA, or Intel GPU via OpenVINO; NPU units run it on
 #                                   the CPU. Its Whisper companion follows FASTER-WHISPER.
 # A combination outside that table would silently run on the CPU and report a clean pass.
 
@@ -44,8 +44,8 @@
 # nuc|user@10.0.0.5|intel|PARAKEET|NPU|smoke
 
 # A Windows host is driven through WSL2. Only NVIDIA reaches a Linux container there --
-# Intel GPU/NPU are not exposed at all, and AMD appears via /dev/dxg but falls back to the
-# CPU -- so `nvidia` is the only target that can support an accelerator claim.
+# Intel GPU/NPU are not exposed at all, and an AMD card isn't used -- so `nvidia` is the
+# only target that can support an accelerator claim.
 # gpubox|user@10.0.0.6|nvidia|FASTER-WHISPER|AUTO|smoke|wsl:Ubuntu
 
 # Dual-boot hosts: retain one physical-machine label across Linux and Windows rows. The

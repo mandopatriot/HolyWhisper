@@ -153,15 +153,14 @@ def _decode_all(model, audio: np.ndarray, gaps: list, request: dict) -> dict:
     """``{gap index: [segments]}``, decoding the gaps in packed clips."""
     found = collections.defaultdict(list)
     spans = [(gap["start"], gap["end"]) for gap in gaps]
-    for clip in gap_recheck_pack.plan(spans, config_gap_recheck.GAP_RECHECK_PAD_SEC, len(audio) / gap_recheck_pack.RATE):
-        request["consume"].get("preemption_check", _never_pauses)()
-        try:
-            decoded = _decode_clip(model, clip, audio, request)
-        except worker_channel.WorkerTimeoutError as exc:  # each further clip would wait up to half an hour for the same card
-            logger.warning("[GapRecheck] The engine stopped answering; the other gaps stay as they are: %s", exc)
-            break
-        for index, segment in decoded:
-            found[index].append(segment)
+    try:
+        for clip in gap_recheck_pack.plan(spans, config_gap_recheck.GAP_RECHECK_PAD_SEC, len(audio) / gap_recheck_pack.RATE):
+            request["consume"].get("preemption_check", _never_pauses)()
+            for index, segment in _decode_clip(model, clip, audio, request):
+                found[index].append(segment)
+    except worker_channel.WorkerTimeoutError as exc:
+        # The film itself is done, and each further clip would wait up to half an hour for the same card.
+        logger.warning("[GapRecheck] The hardware unit stopped answering. The other gaps stay as they are: %s", exc)
     return found
 
 

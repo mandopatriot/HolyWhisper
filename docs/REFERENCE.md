@@ -17,88 +17,27 @@ Concurrency correctness is the top project priority.
 
 ## ⚡ Quick Start
 
-Deploy instantly using standard `docker-compose.yml`:
+The [README](../README.md#quick-start) has a short Compose file for the published images.
+
+For an Intel GPU on Windows 11 / WSL2, put these lines in place of its `devices:` block:
 
 ```yaml
-services:
-  whisper-pro-asr:
-    # Choose the edition matching your hardware (the README's Hardware table) and uncomment
-    # its devices below; latest is `full`. Models are downloaded on first start into
-    # ./model_cache, so images ship without weights:
-    #   cpu | intel | nvidia | full
-    #   nvidia-intel      (see the image table below)
-    image: ghcr.io/mandopatriot/holywhisper:latest
-    container_name: whisper-pro-asr
-    ports:
-      # Set ADMIN_API_KEY (history, settings, logs, purge) in .env. Set API_KEY (status,
-      # transcription) too only if every client can send a key. Bazarr can't. The
-      # HolySubtitles plugin can, from 2.2.0 on. Use "127.0.0.1:9000:9000" to keep it local.
-      - "9000:9000"
-    restart: unless-stopped
-
-    # 1. Intel Silicon (NPU/GPU)
-    # Linux Intel hosts (the entrypoint adds the nodes' groups itself):
-    # devices:
-    #   - /dev/dri:/dev/dri # Intel iGPU / Arc (all render nodes)
-    #   - /dev/accel:/dev/accel # Intel NPU (all accel nodes)
-    # Windows 11 / WSL2 Intel hosts:
-    # devices:
-    #   - /dev/dxg:/dev/dxg # WSL GPU bridge
-    #   - /dev/dri:/dev/dri # Optional if WSL exposes DRM render nodes
-    #   - /dev/accel:/dev/accel # Optional if WSL exposes Intel NPU accel nodes
-    # pid: host
-    # privileged: true
-
-    # 2. NVIDIA Silicon (CUDA)
-    # Note: Requires NVIDIA Container Toolkit on the HOST for driver passthrough.
-    # deploy:
-    #   resources:
-    #     reservations:
-    #       devices:
-    #         - driver: nvidia
-    #           count: 1
-    #           capabilities: [ gpu ]
-
-    environment:
-      # Runs as you (id -u, id -g): the container gives ./model_cache and ./data to that user
-      # and drops root before Python starts. Set USER_ID and GROUP_ID in .env.
-      - PUID=${USER_ID:?set USER_ID in .env}
-      - PGID=${GROUP_ID:?set GROUP_ID in .env}
-      # --- [AUTHENTICATION] --- in .env; leave API_KEY empty with Bazarr
-      - API_KEY=${API_KEY:-}
-      - WHISPER_API_KEY=${WHISPER_API_KEY:-}  # older name for API_KEY, used when API_KEY is empty
-      - ADMIN_API_KEY=${ADMIN_API_KEY:-}
-      - TRUSTED_HOSTS=${TRUSTED_HOSTS:-}  # this server's domain name, if the dashboard answers 403 and asks for it
-      # --- [SSD WRITE PROTECTION] ---
-      - WHISPER_TEMP_DIR=/tmp/whisper
-
-    tmpfs:
-      - /tmp/whisper:size=2G,mode=1777
-
-    volumes:
-      # AI models are downloaded here on first start and reused on every restart.
-      # Also holds pre-compiled hardware binaries (NPU) and the Hugging Face cache.
-      - ./model_cache:/app/model_cache
-      # Persistent storage for task history, telemetry, and system logs
-      - ./data:/app/data
-      # Recommended: Map your media volumes to enable instant (0-copy) local processing
-      # The service will prioritize reading these files directly over network uploads.
-      # - /path/to/my/media:/media
-      # - /mnt/nas/tv:/tv
-      # - /mnt/nas/movies:/movies
+    devices:
+      - /dev/dxg:/dev/dxg # WSL GPU bridge
+      # - /dev/dri:/dev/dri # Optional if WSL exposes DRM render nodes
+      # - /dev/accel:/dev/accel # Optional if WSL exposes Intel NPU accel nodes
+    pid: host
+    privileged: true
 ```
 
-1. Save the file, and put `USER_ID` and `GROUP_ID` (`id -u`, `id -g`) and `ADMIN_API_KEY` in `.env` beside it.
-2. Launch: `docker compose up -d`
-
 > [!TIP]
-> **Not sure which edition to pick?** Run `scripts/audit_hardware.sh` (Linux) or
+> **Not sure which edition to pick?** In a clone of this repository, run `scripts/audit_hardware.sh` (Linux) or
 > `scripts/audit_hardware.ps1` (Windows / Docker Desktop on WSL2). It inspects the host's
 > GPUs, real Docker NVIDIA access, render nodes, Intel NPU and AMD ROCm nodes, and free disk,
 > then prints the recommended `BUILD_TARGET` and `docker compose` command. Add `--env`
 > (`-Env` in PowerShell) to write `BUILD_TARGET`/`HOST_INTEL_RENDER_GID` straight into `.env`.
 >
-> **Autonomous Hardware Resolution**: The engine automatically detects and adapts to your specific hardware (NVIDIA CUDA, Intel NPU, or Integrated GPU), optimizing the processing pipeline without requiring manual intervention. On WSL2 `/dev/dxg`, AMD detection still works, but UVR falls back to CPU in this Linux container.
+> **Autonomous Hardware Resolution**: The engine automatically detects and adapts to your specific hardware (NVIDIA CUDA, Intel NPU, or Integrated GPU), optimizing the processing pipeline without requiring manual intervention.
 
 ## First Start
 
@@ -111,8 +50,8 @@ needs into `./model_cache` and reuses them on every subsequent start.
   stage `Downloading Model (xx%)`, then run automatically once it completes. They are not
   rejected.
 - `GET /status` reports `engines.whisper.status: "downloading"` while this is happening.
-- Expect roughly 3-4.5 GB on first start, depending on the target and whether vocal
-  separation is enabled. Later starts skip straight to serving.
+- Expect about 1.7 GB on first start, or 3.2 GB on an NVIDIA GPU. On the CPU and an Intel GPU the first
+  translation downloads large-v3 too, another 3.1 GB.
 
 Keep `./model_cache` on a persistent volume; deleting it forces a fresh download.
 
@@ -268,7 +207,16 @@ The version is baked into the images, so the version commit comes before the las
 
 If the tag's run says an image isn't published, wait for `main`'s run on that commit, then use "Re-run failed jobs". A newer push can cancel a `main` run that is still waiting for its turn. Re-run that one first. To build the missing images on the tag instead, untested, start a new run: `gh workflow run ci.yml --ref v2.1.0 -f build_missing=true`.
 
-No tag moves until every target has its image. If the "Publish & Release" job fails part-way, re-run it: it sets the same tags to the same digests. A re-run of an older release leaves `:intel`, `:latest` and the other tags a newer release has taken over. To take back a bad release, delete its Git tag and re-run that job in the previous release's run (GitHub allows it for 30 days).
+No tag moves until every target has its image. If the "Publish & Release" job fails part-way, re-run it: it sets the same tags to the same digests. A re-run of an older release leaves `:intel`, `:latest` and the other tags a newer release has taken over. The `main-<target>` tags follow the builds `main` makes itself: a commit that reaches `main` with images already published from a `release/*` branch leaves them where they were.
+
+To take back a bad release, delete its Git tag and re-run that job in the previous release's run (GitHub allows it for 30 days). This works when the previous release is 2.2.0 or newer. The job of a 2.1.x release moves no tags, so to go back from 2.2.0 point them at the last 2.1.x by hand, here at 2.1.1:
+
+```bash
+for target in cpu intel nvidia full nvidia-intel; do docker buildx imagetools create --prefer-index=false --tag "ghcr.io/mandopatriot/holywhisper:$target" "ghcr.io/mandopatriot/holywhisper:2.1.1-$target"; done
+docker buildx imagetools create --prefer-index=false --tag ghcr.io/mandopatriot/holywhisper:latest ghcr.io/mandopatriot/holywhisper:2.1.1-full
+```
+
+A `v2.1.x` tag pushed after 2.2.0 still runs the old workflow, which takes `:latest`, `:intel` and the other plain tags for itself. Afterwards re-run the "Publish & Release" job of the newest release.
 
 Do not rely on auto-generated GitHub release notes; curate the description before tagging.
 
@@ -287,13 +235,13 @@ Coverage policy for monitored dashboard and analytics JavaScript files (`modules
 
 ### Advanced Intelligence
 
-- **FIFO Fairness with Priority Yielding**: Tasks are processed in arrival order within the same priority tier. High-priority language detection still preempts ASR when needed, but detect-language requests are also processed FIFO among themselves.
+- **FIFO Fairness with Priority Yielding**: Tasks are processed in arrival order within the same priority tier, except that a short transcription goes ahead of the longer ones that wait (`SHORT_REQUESTS_FIRST`). High-priority language detection still preempts ASR when needed, but detect-language requests are also processed FIFO among themselves.
 - **Deterministic Dashboard Ordering**: Active and historical task cards are rendered in arrival order (`start_time`) so operators see the same sequence tasks entered the system.
 - **Intel ASR Chunking & Streaming**: Refactored OpenVINO engine transcription to split long media files dynamically into structured chunks guided by speech VAD timestamps, ensuring stability on very long movies.
 - **UVR Chunk Progress Tracking**: Computes and emits real-time preprocessing progress updates per UVR chunk to keep the dashboard progress bar fluid during vocal separation.
 - **Progress by Time**: `progress` in `/status` gives each stage roughly its share of the job's time. Vocal isolation fills 5 to 60%, one step per UVR chunk. The decode climbs from wherever the bar stands to 95%, following the audio position. Without isolation the decode has the whole bar. Language detection inside a transcription changes the stage and leaves the percentage alone. The number never goes down, also when a crashed isolation starts again, and it is 100 only when the job is done.
 - **Graceful Temp-Storage Fallback**: A temp file goes to the RAM disk while that keeps 256 MB free (`WHISPER_TEMP_MIN_FREE_MB`), or 1.5 times the file's estimated size when that is more. Otherwise it goes to the persistent folder.
-- **Cooperative Pre-emption**: High-priority operations (such as language detection) pause long-running ASR at deterministic checkpoints, including pre-vocal-separation, HQ-prep FFmpeg progress boundaries, and pre-inference, ensuring responsive API behavior under saturation. A paused task holds no worker channel: a decode that is asked to pause closes its stream and resumes on what is left, so the priority task's own inference is never waiting on the task it paused.
+- **Cooperative Pre-emption**: High-priority operations (such as language detection) pause long-running ASR at deterministic checkpoints, including pre-vocal-separation, HQ-prep FFmpeg progress boundaries, and pre-inference, ensuring responsive API behavior under saturation. A paused task holds no worker channel: a decode that is asked to pause closes its stream and resumes on what is left, so the priority task's own inference is never waiting on the task it paused. A vocal isolation in a worker process starts over after a pause, so a job gives it up once at most, and later requests wait until it's done.
 - **Consolidated Batch Montage**: Consolidates multiple sampling targets into a single high-density montage. Language detection takes one 30-second sample from a file of up to 2 minutes, 5 up to 20 minutes, 9 up to an hour, 13 up to 3 hours and 15 above that. This allows for a **single-pass UVR isolation** across multiple non-contiguous segments, eliminating repeated model loading overhead.
 - **Global VAD & In-Memory Slicing**: Features a unified Voice Activity Detection scan across the entire montage (built once via FFmpeg concat into a single file). Individual probe segments are then sliced from that montage as **NumPy arrays in memory** rather than re-extracted to disk per slice, significantly reducing VAD overhead.
 - **Customizable ASR Parameters**: Fine-tune transcription with `initial_prompt` (context guidance), `vad_filter` (silence suppression), and `word_timestamps` (word-level timing).
@@ -322,7 +270,7 @@ Coverage policy for monitored dashboard and analytics JavaScript files (`modules
 - **Interactive Documentation**: Full OpenAPI/Swagger interface available at `/docs` for testing and endpoint exploration.
 - **Live SRT Streaming**: Features a real-time, auto-scrolling SubRip (SRT) display during processing, providing immediate visual feedback identical to the final output.
 - **Persistent History Dashboard**: Maintains a durable log of all ASR and Language Detection tasks, including the hardware unit used for each completed task. The most recent 1,000 completed tasks are kept on disk (a fixed limit), and their transcriptions can be downloaded as `.srt` files directly from the dashboard.
-- **Industrial Telemetry**: Real-time progress monitoring, including completion percentages (%), segment counts (`Seg 11 | 01:20 / 05:00`), active processing stages (e.g., UVR Preprocessing, Transcribing), and detailed hardware state reporting. NVIDIA usage is sourced from `nvidia-smi`; AMD GPU utilization is tracked by task and preprocessor activity inference (reporting `100%` when busy, `0%` when idle); Intel GPU and NPU utilization prefer native device counters before falling back to Windows performance counters or task/activity inference when needed.
+- **Industrial Telemetry**: Real-time progress monitoring, including completion percentages (%), segment counts (`Seg 11 | 01:20 / 05:00`), active processing stages (e.g., UVR Preprocessing, Transcribing), and detailed hardware state reporting. NVIDIA usage is sourced from `nvidia-smi`; Intel GPU and NPU utilization prefer native device counters before falling back to Windows performance counters or task/activity inference when needed.
 - **Granular Performance Auditing**: Every task provides a detailed breakdown of its execution phases, including exact time spent in **Queue**, **Vocal Isolation**, and **AI Inference**.
 - **Material 3 Expressive Dashboard**: `/dashboard` and `/analytics` share one Material 3 Expressive layer (`modules/monitoring/templates/m3_expressive.css`, merged last by `template_loader`): the M3 color roles the dashboard uses, with tonal surface containers, the expressive shape scale (up to 48px corners, shape-morph on press), spring-approximated motion via CSS `linear()` easing, Roboto Flex emphasized typography, Material Symbols Rounded icons with animated FILL, a connected button-group tab bar, wavy busy progress, and `prefers-reduced-motion` support. A comprehensive monitoring interface at `/dashboard` (or the root `/` when accessed via browser) featuring live task progress bars, system resource visualization, real-time auto-scrolling logs, and a **Live Refresh** toggle with fixed polling intervals (1s, 2s, 5s, 10s).
 - **Bazarr Optimized**: Purpose-built for high-volume subtitle automation with stable SRT, VTT, and verbose JSON output formats.
@@ -354,8 +302,7 @@ UVR runs on `Intel(R) AI Boost` while ASR goes to the iGPU or CPU per the table 
 
 > [!IMPORTANT]
 > **AMD GPUs aren't supported for now.** HolyWhisper ships no ROCm image, so an AMD host runs
-> the `cpu` image and everything runs on its CPU. The detection and metrics code is still in
-> the service.
+> the `cpu` image and everything runs on its CPU. The service doesn't look for the card.
 
 ### System Architecture
 
@@ -382,10 +329,10 @@ The service is highly tunable via environment variables in `docker-compose.yml`.
 | Variable | Default | Purpose |
 | :--- | :--- | :--- |
 | **Runtime Control** | | |
-| `ASR_DEVICE` | `AUTO` | Inference target: `AUTO`, `CUDA`, `GPU` (an Intel GPU), `NPU` (an Intel NPU) or `CPU`. `AMD` is accepted too, but no HolyWhisper image drives an AMD GPU. Any other value works like `AUTO`. The device is fixed at start, so the settings API refuses to change it. |
-| `ASR_PREPROCESS_DEVICE` | `AUTO` | Inference target: `AUTO`, `CUDA`, `NPU`, `GPU`, or `CPU`. AUTO uses the next available accelerator (CUDA, then an Intel NPU or GPU reported by OpenVINO) and falls back to CPU when needed. |
+| `ASR_DEVICE` | `AUTO` | Inference target: `AUTO`, `CUDA`, `GPU` (an Intel GPU), `NPU` (an Intel NPU) or `CPU`. Any other value works like `AUTO`. `GPU` and `NPU` leave only the units of that kind in use. `CUDA` and `CPU` take none away, so with `CPU` a card in the host still decodes. To keep jobs off it, set `MAX_CUDA_UNITS=0` or `MAX_GPU_UNITS=0`. The device is fixed at start, so the settings API refuses to change it. |
+| `ASR_PREPROCESS_DEVICE` | `AUTO` | Where vocal isolation runs: `AUTO`, `CUDA`, `GPU` (an Intel GPU), `NPU` (an Intel NPU) or `CPU`. With two or more cards or NPUs in use, each isolates its own jobs, whatever is set here. With one or none in use, `AUTO` takes the host's Intel NPU, else its Intel GPU, else CUDA, else the CPU. A device named here is used if the host has it. If not, isolation runs on the CPU, with a warning in the log. `CPU` doesn't move isolation off a card or an NPU that is in use. |
 | `ASR_MODEL` | `Systran/faster-whisper-large-v3`; `large-v3-turbo` when it's unset (or empty) and `FASTER-WHISPER` runs on the CPU; `OpenVINO/whisper-large-v3-turbo-fp16-ov` for `INTEL-WHISPER` when unset | Model ID (HuggingFace) or local path. Left unset or empty on a host whose ASR runs with `FASTER-WHISPER` on the CPU, the default is large-v3-turbo. Two `INTEL-WHISPER` cases differ: (1) on a host with no Intel GPU or NPU, `INTEL-WHISPER` falls back to `FASTER-WHISPER` on the CPU and gets turbo; (2) `INTEL-WHISPER` itself uses OpenVINO weights: by default large-v3-turbo's fp16 export (`OpenVINO/whisper-large-v3-turbo-fp16-ov`, pinned to one revision, cached in `whisper-openvino-turbo`), on an Intel GPU, an NPU, or the CPU after an NPU that can't run the model. Setting `ASR_MODEL=Systran/faster-whisper-large-v3` keeps `INTEL-WHISPER` on the earlier default, large-v3 (`OpenVINO/whisper-large-v3-fp16-ov`, pinned, in `whisper-openvino`, where an existing cache already has it). On the Arc A380, turbo decoded nine titles about 3.2× faster than large-v3 with its worker at about 2 GB instead of 5–6.7 GB, at WER 0.187 against 0.178 ([docs/TUNING.md](TUNING.md#large-v3-turbo-on-an-intel-gpu)). The `PARAKEET` Whisper companion keeps large-v3. **Turbo can't translate**: it was trained to transcribe only, and asked to translate it returns the source language. So a translate request (`task=translate`, `/v1/audio/translations`) on a unit running turbo, the CPU or INTEL default, runs on large-v3 instead: the unit swaps to large-v3 for the request and back afterwards (`TRANSLATE_WITH_LARGE_V3`, on by default). With the swap off, it's refused with HTTP 400 and a message saying so, never answered in the wrong language. `FASTER-WHISPER`'s default weights are pinned to one revision too; a Hugging Face model you name yourself isn't. On `FASTER-WHISPER` (CPU), turbo is kept in its own CTranslate2 cache directory (`whisper-turbo`) and runs with a 0.3 speech threshold unless `VAD_THRESHOLD` is set: on five CPU titles, 2189 spoken lines of 2400 kept against large-v3's 2153 at WER 0.142 against 0.148. Turbo was about 3x faster than large-v3 (measured at 0.5; 0.3 decodes more speech) ([docs/TUNING.md](TUNING.md#large-v3-turbo-on-the-cpu)). Set `ASR_MODEL` to any value, `Systran/faster-whisper-large-v3` included, to choose the weights yourself. With `PARAKEET` this is the **Whisper companion** that answers language detection and every language the NeMo model does not cover. |
-| `ASR_ENGINE` | `INTEL-WHISPER` in the `intel` images, else `AUTO` | Selects ASR backend engine. Options: `AUTO`, `FASTER-WHISPER`, `INTEL-WHISPER`, `PARAKEET`. `AUTO` resolves to `FASTER-WHISPER` on every host. `OPENAI-WHISPER`, `WHISPERX` and `CANARY` were removed in 2.1. For one release the first two are accepted as `FASTER-WHISPER` and `CANARY` as `PARAKEET`, with a warning at startup. Invalid values fail startup. |
+| `ASR_ENGINE` | `INTEL-WHISPER` in the `intel` images, else `AUTO` | Selects ASR backend engine. Options: `AUTO`, `FASTER-WHISPER`, `INTEL-WHISPER`, `PARAKEET`. `AUTO` resolves to `FASTER-WHISPER` on every host. `OPENAI-WHISPER`, `WHISPERX` and `CANARY` were removed in 2.1. The first two are still accepted as `FASTER-WHISPER` and `CANARY` as `PARAKEET`, with a warning at startup. A later release won't start with them. Invalid values fail startup. |
 | **NVIDIA NeMo engine** (`PARAKEET` only) | | |
 | `NEMO_MODEL` | `nemo-parakeet-tdt-0.6b-v3` | `nemo-parakeet-tdt-0.6b-v3` (default, 25 languages) or `nemo-parakeet-tdt-0.6b-v2` (English only). Anything outside this pinned catalog is refused and the default loads. |
 | `NEMO_QUANTIZATION` | `AUTO` | `AUTO` = fp32 on CUDA and Intel GPU, int8 on the CPU (accelerators are slower at int8, not faster: Parakeet int8 ran 7.6x real time on CUDA against 123x fp32, and the OpenVINO GPU plugin cannot execute the int8 graph). `INT8` / `FP32` force one everywhere. |
@@ -419,7 +366,9 @@ The service is highly tunable via environment variables in `docker-compose.yml`.
 | `INTEL_VAD_MODE` | `compact` | `INTEL-WHISPER` only, and only for requests with `vad_filter` on (the default) whose VAD found speech; otherwise the full audio is decoded as before. `compact` joins the padded speech regions with `INTEL_COMPACT_GAP_SEC` (default 0.5 s) of silence between them, decodes that, and maps segment and word times back, as faster-whisper does, so the decoder never sees long silence. `mask` zeroes non-speech in place and decodes the full timeline; anything other than `mask` is compact. With `INTEL_SEGMENT_TIMING` on, start correction runs on the result in either mode; the speech check (`SPEECH_CHECK`) applies in either mode. The default together with `INTEL_VAD_THRESHOLD=0.3` since 2026-12-14: on ten titles on an Arc A380 the two kept 209 more spoken lines (5370 against 5161 of 6136) and lowered word error against the human subtitles from 0.219 to 0.191, for 10 more lines in silence and less exact line starts: 53.1% → 50.9% of line starts within 0.2 s of the human cue, and 6.1% → 6.9% more than 1 s off, weighted by cues over nine titles (show T's late captions left out; the mean per title is 54.6% → 50.8% and 5.9% → 7.0%, see TUNING). `mask` alone fell into decoder loops over real dialogue that compact ends. See [docs/TUNING.md](TUNING.md#intel-vad-mode-mask-or-compact-intel_vad_mode). |
 | `INTEL_VAD_THRESHOLD` | `0.3`, or `VAD_THRESHOLD` when that is set | `INTEL-WHISPER` only. The Silero threshold for a request's speech detection: the decode mask, speech-region splitting, the decode of each gap clip, the resume path and the after-decode speech check. Finding the gaps uses `LD_VAD_THRESHOLD`, as before. Lower lets through quieter, narrated and music-backed speech. A deployment that set `VAD_THRESHOLD` keeps that value on INTEL-WHISPER unless it also sets `INTEL_VAD_THRESHOLD`; every other engine uses `VAD_THRESHOLD` (default 0.5), except FASTER-WHISPER under the CPU turbo default, which uses 0.3 while `VAD_THRESHOLD` is unset (see `ASR_MODEL`). The engine is the one serving the request's unit, so a CPU unit that fell back to faster-whisper follows the FASTER-WHISPER rule. 0–1; anything else falls back. |
 | `INTEL_COMPACT_GAP_SEC` | `0.5` | `INTEL-WHISPER`, `INTEL_VAD_MODE=compact` only. Seconds of silence put between joined speech regions, read at startup. A longer gap may read to the decoder as a real pause and make it less likely to start a line where the previous one ended (being measured on the A380); 0 joins regions back to back. An empty value means the default; values outside 0–3, or unparseable ones, fall back to 0.5 with a logged warning. |
-| `AGGRESSIVE_OFFLOAD` | `false` | With `MODEL_IDLE_TIMEOUT=0`, unload the models as soon as the last task ends. A timeout above 0 wins over it. |
+| `AGGRESSIVE_OFFLOAD` | `false` | With `MODEL_IDLE_TIMEOUT=0`, unload the models as soon as the last task ends. A timeout above 0 wins over it. Either way `true` unloads the isolation model after every isolation, and the next one loads it again. |
+| `SHORT_REQUESTS_FIRST` | `queue` | `queue` lets a short transcription, such as the pieces a subtitle client sends while somebody waits, go ahead of the films that wait for a unit. After three in a row a film gets its turn. A running film isn't interrupted. It works for the first 40 transcriptions, the running ones included. The ones behind them wait in the order they came. `off` starts every transcription in the order it came. `false`, `0` and `no` count as `off`, and `true`, `1`, `yes` and `on` as `queue`. An unknown value counts as `queue`, with a line in the log. |
+| `SHORT_REQUEST_MAX_SEC` | `130` | The longest audio, in seconds, that counts as short for `SHORT_REQUESTS_FIRST` (1 to 600). |
 | `SPEECH_CHECK` | `true` | After decoding, drop a segment whose whole text is a stock hallucination ("you", "Thank you.", "I'm sorry."), or at least half an outro ("Thanks for watching"), when Silero finds no speech near it. |
 | `SPEECH_CHECK_PAD_SEC` | `0.3` | How far either side of a segment, in seconds (0–5), speech may lie and still count for the speech check. |
 | `HALLUCINATION_COMPRESSION_RATIO` | `4.0` | Drop a segment whose text compresses more than this (Whisper's compression ratio, length over zlib-compressed length): a decoder loop such as "a, a, a, …" 220 times. Loops measured 26–44; no real line in the A380 test set went above 2.83. `0` turns it off; values between 0 and 2, and above 100, fall back to 4.0. |
@@ -428,10 +377,11 @@ The service is highly tunable via environment variables in `docker-compose.yml`.
 | `SUBTITLE_PROMO_TEXT` | `Made with HolyWhisper` | Text to display in the promo card. |
 | `SUBTITLE_PROMO_DURATION` | `3.0` | Duration (in seconds) to display the promo card. |
 | `SUBTITLE_DEFAULT_LAYOUT` | `true` | Lay out SRT/VTT from `/asr` when the request sets no `max_line_width` and no word highlighting, targeting professional subtitle rules: at most 2 balanced lines of 42 characters, broken at punctuation or between phrases where possible; long segments split at word boundaries and timed from word timings when available; cues targeting 1–5 s at up to 20 characters per second, as cue spacing allows, with an 84 ms gap; squeezed one-line cues joined. See docs/API.md. `false` restores one cue per segment. |
-| `SUBTITLE_MAX_LINE_WIDTH` / `SUBTITLE_MAX_LINES` | `42` / `2` | Line width (10–200 characters) and lines per cue (1–4) for the default layout. |
+| `SUBTITLE_MAX_LINE_WIDTH` / `SUBTITLE_MAX_LINES` | `42` / `2` | Line width (10–200 characters) and lines per cue (1–4) for the default layout. The width is in Latin characters: 42 is 16 full-width characters in Japanese and Chinese, and 35 characters in Thai (see docs/API.md). |
 | `SUBTITLE_MIN_DURATION` / `SUBTITLE_MAX_CPS` / `SUBTITLE_MAX_DURATION` / `SUBTITLE_MIN_GAP` | `1.0` / `20` / `5.0` / `0.084` | Cue hold (0–5 s), reading-speed (5–60 characters per second), length (1–60 s) and between-cue gap (0–1 s) limits for the default layout. |
-| `SUBTITLE_LAYOUT_WORDS` | `auto` | Ask the engine for word timings when the server lays subtitles out and the request leaves `word_timestamps` unset, so cues are timed from the words. The first cue starts at its first word, never before the decoder's segment, the last keeps the segment's end, and split cues follow their words. `auto` asks on `INTEL-WHISPER` with `INTEL_WORD_TIMESTAMPS=true` and on `FASTER-WHISPER` on the CPU. Those were measured with the defaults: INTEL with large-v3, and the CPU with large-v3-turbo at a 0.3 speech threshold (image all-fixes-8949fbe, 2026-12-16: 2197 spoken lines kept without words, 2246 with; the 2189 in the `ASR_MODEL` row is an earlier build). Another model on the CPU gets word timings too, unmeasured; `SUBTITLE_LAYOUT_WORDS=false` turns them off. On four Arc A380 titles, cue starts more than 1 s off the human subtitle fell from 6.8% to 3.9%, and starts within 0.2 s rose from 58.4% to 60.6%, with the words unchanged, for about 7% more decode time. On five CPU titles with faster-whisper, spoken lines kept rose from 2197 to 2246 of 2400, starts within 0.2 s from 50.0% to 51.7%, and lines in silence fell from 6 to 3 ([docs/TUNING.md](TUNING.md#cue-timing-from-word-times-subtitle_layout_words)). In `HYBRID_ENGINES` mode `auto` doesn't ask, since a request may be decoded by another engine; set `true` to have it. `true` asks every engine. A segment that comes back without words falls back to character-share timing. `false` never asks. |
-| `SUNG_LINES` | `auto` | What happens to sung lines. `auto`: on a request that isolates vocals (`clean_audio=true`, or `clean_audio` left out with `ENABLE_VOCAL_SEPARATION=true`) and is at least `SUNG_LINES_MIN_AUDIO_SEC` long, every sung line is flagged `sung`. With `SUNG_LINES_DROP_BACKGROUND=true`, a sung run in a voice that also speaks in the file is kept as scene singing, a run in a voice that never speaks is dropped as a background song, and the speech and short-run guards keep some unmatched lines as ordinary, unflagged lines. Any other request is left as decoded, with no model loaded. `always`: every sung line is kept and flagged, on any request. `never`: off. A request can name its own with `sung_lines=`. Measured on eight titles against human subtitles: 88% of sung lines found; with the drop on, 99% of scene singing kept, 62% of background-song lines dropped and 0.2% of spoken lines lost on those titles, but most songs dropped on held-out musicals ([docs/TUNING.md](TUNING.md#sung-lines-sung_lines)). It uses two small models ([NOTICE.md](../NOTICE.md)): a sound tagger (21 MB), needed by `auto` and `always`, and a voice model (26 MB), needed only to drop background songs (`SUNG_LINES_DROP_BACKGROUND`). They are downloaded at startup when every request would use them: the tagger under `SUNG_LINES=always` or under `auto` on a server with `ENABLE_VOCAL_SEPARATION=true`, and the voice model there too when the drop is on; otherwise each is downloaded by the first request that needs it. If a download fails, that request's lines are returned as decoded, and requests in the next 10 minutes go without the model before it is tried again. |
+| `SUBTITLE_READABILITY` | `pauses,hold,fragments` | Rules the default layout adds, comma separated. All three are on when it's empty or not set. `off` switches all of them off, and naming some switches on just those. `pauses`: a cue stays up over a pause of at most 0.5 s before the next one. `hold`: a short cue is held to 1.2 times `SUBTITLE_MIN_DURATION`, and every cue to 0.3 s after its last word, where there is room. Neither of the two holds a cue into new speech that the speech scan heard. `fragments`: a cue left under 0.4 s is joined with a longer next one when both fit two lines. A name that isn't in this list is ignored with a warning. New in 2.2: after an upgrade lines stay up a little longer and blink less. `off` takes only these three rules away, see docs/API.md for what else is new. |
+| `SUBTITLE_LAYOUT_WORDS` | `auto` | Ask the engine for word timings when the server lays subtitles out and the request leaves `word_timestamps` unset, so cues are timed from the words. The first cue starts at its first word, never before the decoder's segment, the last keeps the segment's end, and split cues follow their words. Lines that `FASTER-WHISPER` or `INTEL-WHISPER` timed late are the exception, they start where the voice was heard (`SUBTITLE_REPAIR_LATE_STARTS`, docs/API.md). `auto` asks on `INTEL-WHISPER` with `INTEL_WORD_TIMESTAMPS=true` and on `FASTER-WHISPER`. Those were measured with the defaults: INTEL with large-v3, and the CPU with large-v3-turbo at a 0.3 speech threshold (image all-fixes-8949fbe, 2026-12-16: 2197 spoken lines kept without words, 2246 with; the 2189 in the `ASR_MODEL` row is an earlier build). `FASTER-WHISPER` on an NVIDIA GPU decodes the same words, so its numbers come from the same models on the CPU ([docs/TUNING.md](TUNING.md#word-lead-on-faster-whisper-fw_word_lead_sec)); `SUBTITLE_LAYOUT_WORDS=false` turns them off. On four Arc A380 titles, cue starts more than 1 s off the human subtitle fell from 6.8% to 3.9%, and starts within 0.2 s rose from 58.4% to 60.6%, with the words unchanged, for about 7% more decode time. On five CPU titles with faster-whisper, spoken lines kept rose from 2197 to 2246 of 2400, starts within 0.2 s from 50.0% to 51.7%, and lines in silence fell from 6 to 3 ([docs/TUNING.md](TUNING.md#cue-timing-from-word-times-subtitle_layout_words)). In `HYBRID_ENGINES` mode `auto` doesn't ask, since a request may be decoded by another engine; set `true` to have it. `true` asks every engine. A segment that comes back without words falls back to character-share timing. `false` never asks. |
+| `SUNG_LINES` | `auto` | What happens to sung lines. `auto`: on a request that isolates vocals (`clean_audio=true`, or `clean_audio` left out with `ENABLE_VOCAL_SEPARATION=true`) and is at least `SUNG_LINES_MIN_AUDIO_SEC` long, every sung line is flagged `sung`. With `SUNG_LINES_DROP_BACKGROUND=true`, a sung run in a voice that also speaks in the file is kept as scene singing, a run in a voice that never speaks is dropped as a background song, and the speech and short-run guards keep some unmatched lines as ordinary, unflagged lines. Any other request is left as decoded, with no model loaded. `always`: every sung line is kept and flagged, on any request. `never`: off, and so are `false`, `0`, `no` and `off`. A request can name its own with `sung_lines=`. Measured on eight titles against human subtitles: 88% of sung lines found; with the drop on, 99% of scene singing kept, 62% of background-song lines dropped and 0.2% of spoken lines lost on those titles, but most songs dropped on held-out musicals ([docs/TUNING.md](TUNING.md#sung-lines-sung_lines)). It uses two small models ([NOTICE.md](../NOTICE.md)): a sound tagger (21 MB), needed by `auto` and `always`, and a voice model (26 MB), needed only to drop background songs (`SUNG_LINES_DROP_BACKGROUND`). They are downloaded at startup when every request would use them: the tagger under `SUNG_LINES=always` or under `auto` on a server with `ENABLE_VOCAL_SEPARATION=true`, and the voice model there too when the drop is on; otherwise each is downloaded by the first request that needs it. If a download fails, that request's lines are returned as decoded, and requests in the next 10 minutes go without the model before it is tried again. |
 | `SUNG_LINES_MARKS` | `true` | Write a segment flagged `sung` between music notes in SRT, VTT, TXT and TSV output (`♪ La la la ♪`), as subtitles mark lyrics; every cue split from the segment gets its own pair, and a sung and a spoken line never share a cue. The JSON answer keeps the plain text and the `sung` flag either way. On the eight titles, 84% of the marks were on lines a human subtitle also marks as sung (75% on a children's show whose characters talk in rhythm over music). `false` writes sung lines like any other. |
 | `SUNG_LINES_RATIO` | `-0.75` | A segment is sung when the tagger's Singing probability stands at or above this against Speech: log10((singing + 0.001) / (speech + 0.001)). Lower finds more sung lines and flags more spoken ones. Accepted range −3 to 3. |
 | `SUNG_LINES_DROP_BACKGROUND` | `false` | Under `auto`, drop sung runs whose voice matches none of the file's dialogue speakers as background songs, and flag matched runs `scene`. Off by default: on held-out musicals the characters' singing voices often didn't match their speaking voices, and the rule dropped their songs (film AJ on an Arc A380: 289 of 311 sung segments dropped, 5 kept); no `SUNG_LINES_MATCH` value kept those songs and still dropped soundtrack ones ([docs/TUNING.md](TUNING.md#sung-lines-sung_lines)). `SUNG_LINES_MATCH`, `SUNG_LINES_KEEP_SPEECH` and `SUNG_LINES_MIN_RUN_SEC` apply only with this on. |
@@ -440,7 +390,7 @@ The service is highly tunable via environment variables in `docker-compose.yml`.
 | `SUNG_LINES_MIN_RUN_SEC` | `6` | A sung run whose segments last less than this in total (0–600 seconds) is never dropped: when its voice matches no speaker it is kept as ordinary lines, unmarked. The wrong drops were short runs, such as a spoken "Aww." over music that the tagger heard as singing. It cut the spoken lines lost from 0.4% to 0.2% and kept 9 more of 353 background lines. `0` turns it off. |
 | `SUNG_LINES_MIN_AUDIO_SEC` | `600` | `auto` skips sung-line processing on audio shorter than this many seconds (0–86400; nothing is decoded again and no model is loaded): a clip has too little dialogue to know the speakers by, and a client that sends a file in pieces gets each piece judged without the others. `0` judges everything. |
 | `SUNG_LINES_RECOVER` | `0.1` | Recover sung lines the speech mask hides, on requests `auto` acts on: the sound tagger runs before the decode instead of after it (at the same time as vocal isolation, when that runs on a GPU or an NPU), and every second where it hears singing (Singing at least this, 0–1, and at `SUNG_LINES_RATIO` or more against Speech) is decoded although the speech VAD left it out. Silero reads much singing on a vocal stem as non-speech, so whole songs never reached the decoder. Measured on a test host's CPU: with INTEL-WHISPER a children's show got 33 more of its 107 sung cues without losing spoken lines, and two other titles were unchanged or within a few cues; with FASTER-WHISPER the same show got 16 more sung and 22 more spoken cues, and a title with soundtrack songs stayed within run-to-run variation. With INTEL-WHISPER decodes took 1–6% longer. On an Arc A380, across seven titles with songs, it kept 121 of 161 scene-sung cues against 85 and 4180 spoken cues against 4164, with 2 more cues where the human subtitle has nothing. The tagger's pass before the decode took 356 s, about 7% of the eight titles' 79 min, but it moves work the sung rule did anyway, and the total time didn't rise (60.6 against 67.8 min) ([docs/TUNING.md](TUNING.md#recovering-sung-lines-the-speech-mask-hides-sung_lines_recover)). INTEL-WHISPER and FASTER-WHISPER only, and only where the speech VAD masks the audio; requests decoded by speech region (no language given, or translations) are not affected. `0` turns it off. |
-| `SUNG_LINES_RECOVER_SPEECH` | `0` | Recover dialogue the speech mask hides, on the same requests as `SUNG_LINES_RECOVER`. Every stretch of at least a second where the sound tagger hears Speech at least this (0–1) on the mix, widened by 0.5 s each side, is decoded although the speech VAD left it out. Silero on the vocal stem drops shouted and long quiet talk ([#136](https://github.com/mandopatriot/HolyWhisper/issues/136)). Measured on a test host's CPU with FASTER-WHISPER and isolation on. In film B a shouted scene kept 25 of 30 lines against 3 and a second one 4 of 5 against 1, and a quiet Spanish stretch in film A kept 24 of 29 against 5. On ten English titles spoken lines kept went from 5460 to 5676 of 6136 and lines over silence from 77 to 79, while sung lines kept fell from 147 to 140 of 254. On five of them WER went from 0.148 to 0.135 and cues in lowercase streams from 260 to 123, with 4% more time. The widening also brings back background shouts the human subtitles leave out, and in a crowd scene a few recovered lines can start 5–8 s early. INTEL-WHISPER and FASTER-WHISPER only, and only where the speech VAD masks the audio. Requests decoded by speech region (no language given, or translations) are not affected. Off (`0`) by default since 2.0.1. On the Arc A380 with INTEL-WHISPER, 0.3 brought the shouted scenes back but spoken-style lines over silence on the ten titles went from 33 to 74, and more lines started over 5 s early. `0.3` turns it on. It's being reworked to keep the dialogue without the extra text ([#136](https://github.com/mandopatriot/HolyWhisper/issues/136)). |
+| `SUNG_LINES_RECOVER_SPEECH` | `0` | Recover dialogue the speech mask hides, on the same requests as `SUNG_LINES_RECOVER`. Every stretch of at least a second where the sound tagger hears Speech at least this (0–1) on the mix, widened by 0.5 s each side, is decoded although the speech VAD left it out. Silero on the vocal stem drops shouted and long quiet talk ([#136](https://github.com/mandopatriot/HolyWhisper/issues/136)). Measured on a test host's CPU with FASTER-WHISPER and isolation on. In film B a shouted scene kept 25 of 30 lines against 3 and a second one 4 of 5 against 1, and a quiet Spanish stretch in film A kept 24 of 29 against 5. On ten English titles spoken lines kept went from 5460 to 5676 of 6136 and lines over silence from 77 to 79, while sung lines kept fell from 147 to 140 of 254. On five of them WER went from 0.148 to 0.135 and cues in lowercase streams from 260 to 123, with 4% more time. The widening also brings back background shouts the human subtitles leave out, and in a crowd scene a few recovered lines can start 5–8 s early. INTEL-WHISPER and FASTER-WHISPER only, and only where the speech VAD masks the audio. Requests decoded by speech region (no language given, or translations) are not affected. Off (`0`) by default since 2.0.1. On the Arc A380 with INTEL-WHISPER, 0.3 brought the shouted scenes back but spoken-style lines over silence on the ten titles went from 33 to 74, and more lines started over 5 s early. `0.3` turns it on. A version that keeps the dialogue without the extra text hasn't been found yet ([#136](https://github.com/mandopatriot/HolyWhisper/issues/136)). |
 | `SUNG_LINES_TAGGER_STEP_SEC` | `1.0` | How often the sound tagger reads a 2 s window: `1.0` or `0.5` seconds. At `1.0` the tagger takes about 35 seconds per hour of audio on one CPU core (dev01) and the rule kept 573 of 582 scene-singing lines (98%); at `0.5` it takes twice as long and kept 579 (99.5%), both measured with `SUNG_LINES_MIN_RUN_SEC=0`. Any other value is `1.0`. |
 | `SUNG_LINES_TAGGER_DURING_ISOLATION` | `true` | Run the sound tagger at the same time as vocal isolation, when that runs on a GPU or an NPU. With `false` it runs after the isolation, and a job takes about a tenth longer. The subtitles are the same either way. |
 | **Optimization** | | |
@@ -457,18 +407,18 @@ The service is highly tunable via environment variables in `docker-compose.yml`.
 | **Preprocessing** | | |
 | `ENABLE_VOCAL_SEPARATION` | `true` in the GPU images, `false` in `cpu` | UVR background removal. On clean test speech it gains nothing: measured on an RTX 5090 as 76% slower (RTF 0.063 -> 0.110), with no gain on clean speech and 1.7 points lost on harder audio. On for the GPU images because films carry music and effects under the dialogue: there it keeps more lines and makes fewer errors. On an Arc A380 a two-hour film takes about 14 minutes with it and under four without. |
 | `UVR_CHUNK_DURATION` | `600` | Chunk duration in seconds for UVR separation (0 to disable). |
-| `UVR_MDX_BATCH_SIZE` | `1` | Overlapping windows per separation model call (whole number, 1–16). audio-separator itself never batches, so above 1 the server's own demix loop stacks the windows; the stem is the same up to float rounding. Leave at 1: on an Intel Arc A380, batching was slower. Isolating a 37-minute episode took 157 s at 1, 307 s at 4 (about 2x), and 217 s at 4 with a static shape (about 1.4x). To try batching on an OpenVINO GPU, fix the shape with `UVR_OPENVINO_OPTIONS=reshape_input=input[N,4,3072,256]`, where N is the batch size (shape for the default UVR-MDX-NET-Inst_HQ_3; other models differ); without it the GPU plugin compiles for a dynamic batch axis and runs much slower. |
+| `UVR_MDX_BATCH_SIZE` | `1` | Overlapping windows per separation model call (whole number, 1–16). audio-separator itself never batches, so the server has its own demix loop. At 1 the stem is the library's byte for byte, above 1 it's the same up to float rounding. Leave at 1: on an Intel Arc A380, batching was slower. Isolating a 37-minute episode took 157 s at 1, 307 s at 4 (about 2x), and 217 s at 4 with a static shape (about 1.4x). To try batching on an OpenVINO GPU, fix the shape with `UVR_OPENVINO_OPTIONS=reshape_input=input[N,4,3072,256]`, where N is the batch size (shape for the default UVR-MDX-NET-Inst_HQ_3; other models differ); without it the GPU plugin compiles for a dynamic batch axis and runs much slower. |
 | `UVR_MDX_OVERLAP` | `0.1` | Overlap between separation segments (0.05–0.75). audio-separator's own default is 0.25; 0.1 means fewer model calls (about 15% less isolation time on an Arc A380, 18% on a CPU) with equal or better accuracy in our tests. Raise it if seams are heard. |
 | `UVR_OPENVINO_PRECISION` | *(device default)* | OpenVINO precision for separation: `FP16`, `FP32` or `ACCURACY`. Empty leaves OpenVINO's default for the device. |
 | `UVR_OPENVINO_OPTIONS` | *(empty)* | Extra OpenVINO execution-provider options for separation, `key=value` pairs separated by `;`, for measurement (e.g. `num_streams=2`). `device_type`, `cache_dir` and `precision` are refused (precision has its own setting); rejected entries are logged. |
 | `UVR_FULL_BAND` | `false` | Isolate vocals from the request's original media (44.1 kHz stereo), when it has some (a container upload, or a mapped `local_path` or `video_file`), instead of the 16 kHz mono WAV. It keeps more of every voice: in our tests that helped where the subtitles include songs, but added background lyrics and non-dialogue speech elsewhere, with dialogue accuracy about equal. Raw-PCM uploads always use the 16 kHz path. |
 | `ENABLE_LD_PREPROCESSING` | `true` | Toggles UVR background removal engine for language detection. |
-| `LD_VAD_THRESHOLD` | `0.3` | Aggressiveness of VAD during language identification (0.0 to 1.0, not checked). |
-| `SMART_SAMPLING_SEARCH` | `false` | Enables localized entropy-based signal searching in sparse audio. |
-| `MAX_CUDA_UNITS` | `1` | Max NVIDIA GPUs to utilize (supports `ALL`, `AUTO`; `0` uses none). |
+| `LD_VAD_THRESHOLD` | `0.3` | Aggressiveness of VAD during language identification (0.0 to 1.0; a value over 1 gives the default, with a line in the log). |
+| `SMART_SAMPLING_SEARCH` | `false` | For language detection. Cuts the file into as many parts as it takes samples. In a WAV each sample starts at the first of three places, 10 s apart from the start of its part, that isn't quiet. In any other file it starts in the middle of its part. |
+| `MAX_CUDA_UNITS` | `1` | Max NVIDIA GPUs to utilize (supports `ALL`, `AUTO`; `0` uses none). Each card after the first has its own worker processes for transcription and vocal isolation, which take more memory. |
 | `MAX_GPU_UNITS` | `1` | Max Intel GPUs to utilize (supports `ALL`, `AUTO`; `0` uses none). |
 | `MAX_NPU_UNITS` | `1` | Max Intel NPUs to utilize (supports `ALL`, `AUTO`; `0` uses none). |
-| `MAX_CPU_UNITS` | `1` | Max concurrent CPU scheduler units (supports `ALL`, `AUTO`). Caps CPU fallbacks, including AMD hosts. |
+| `MAX_CPU_UNITS` | `1` | Leave it at `1`. It adds no jobs: a host without a card or an NPU runs one at a time, whatever is set here. A higher number divides `CPU_CORE_LIMIT` by it, so each job gets fewer threads. `ALL` and `AUTO` don't divide it. |
 | `FFMPEG_HWACCEL` | `none` | FFmpeg's `-hwaccel` (`cuda`, `vaapi`, `qsv`). It only speeds up video decoding, and the service decodes only the audio, so leave it at `none`. |
 | `FFMPEG_FILTER` | `dynaudnorm` | Normalization filter: `dynaudnorm` (Standard) or `loudnorm` (Broadcast). |
 | **Segment-First Decoding** | | |
@@ -485,6 +435,7 @@ The service is highly tunable via environment variables in `docker-compose.yml`.
 | `API_KEY` / `WHISPER_API_KEY` | *(empty)* | Optional API key to authenticate transcription, language-ID, and telemetry API routes, and everything `ADMIN_API_KEY` covers when that one isn't set. Leave it empty when Bazarr uses the server, since Bazarr can't send a key. |
 | `ADMIN_API_KEY` | *(empty)* | Distinct admin API key for task history and detail, `/system/settings`, log downloads, and the clearing routes. With it set, `API_KEY` doesn't open them. |
 | `TRUSTED_HOSTS` | *(empty)* | Comma-separated host names of this server, such as `whisper.example.org`, whole names without a port and without wildcards. Needed when a page is opened by a real domain name over plain http: without any key for the dashboard's history and settings, and without `API_KEY` for jobs started from a page, such as `/docs`. See [API.md](API.md#requests-from-web-pages-trusted_hosts). |
+| `METRICS_ENABLED` | `false` | Serves queue, job and unit counters for Prometheus at [`GET /metrics`](API.md#get-metrics), behind `API_KEY` when that's set. |
 | `CORS_ORIGINS` | *(empty)* | Comma-separated list of allowed CORS origins (e.g. `http://localhost:3000`). Without a key, these pages may also start jobs and use the settings. |
 | `CORS_ALLOW_ALL` | `false` | Enables wildcard CORS (`*`). Defaults to `false` for cross-origin security. |
 
@@ -495,8 +446,8 @@ on first start into `./model_cache`.
 
 | Your hardware | Use this image |
 | :--- | :--- |
-| No GPU | **`cpu`** |
-| Intel iGPU / Arc / NPU | **`intel`** |
+| No GPU, or an older Intel iGPU | **`cpu`** |
+| Intel Arc, NPU, or iGPU of an 11th-generation Core or newer | **`intel`** |
 | NVIDIA GPU | **`nvidia`** |
 | NVIDIA GPU **and** an Intel iGPU in the same box | **`nvidia-intel`** |
 | AMD Radeon | not supported for now: **`cpu`** |
@@ -535,19 +486,17 @@ the smallest image for the most likely one.
 
 The service supports multiple ASR backend engines to run inference. You can configure this using the `ASR_ENGINE` environment variable. The following options are available:
 
-- **`AUTO`** (default): Always resolves to **`FASTER-WHISPER`**, on every host. The engine no longer varies with the accelerators present, so the same deployment decodes identically across the fleet. Hardware still selects which *unit* the task runs on, in the order `CUDA` -> `AMD` -> `Intel GPU` -> `Intel NPU` -> `CPU`; when the chosen unit is one CTranslate2 cannot drive (AMD, Intel GPU/NPU), ASR reports and runs on the CPU while that unit stays available for vocal isolation. To use an accelerator-specific engine, ask for it explicitly.
+- **`AUTO`** (default): Always resolves to **`FASTER-WHISPER`**, on every host. The engine no longer varies with the accelerators present, so the same deployment decodes identically across the fleet. Hardware still selects which *unit* the task runs on, in the order `CUDA` -> `Intel GPU` -> `Intel NPU` -> `CPU`; when the chosen unit is one CTranslate2 cannot drive (Intel GPU/NPU), ASR reports and runs on the CPU while that unit stays available for vocal isolation. To use an accelerator-specific engine, ask for it explicitly.
   - On every device, including an Intel GPU, AUTO picks `FASTER-WHISPER`; set `INTEL-WHISPER` to decode on the Intel GPU. An Intel NPU stays free for vocal isolation.
-  - An explicit `ASR_DEVICE` constrains this choice. For example,
-    `ASR_DEVICE=CPU` always resolves `AUTO` to `FASTER-WHISPER`, even when
-    Intel hardware is visible to the container.
-- **`FASTER-WHISPER`**: Uses the CTranslate2 engine, and is what `AUTO` resolves to everywhere. Extremely fast with a low memory footprint on NVIDIA CUDA and CPU. CTranslate2 has no ROCm or OpenVINO backend, so on AMD or Intel hosts it decodes on the CPU -- the startup banner says so rather than naming a device it cannot address.
-- **`INTEL-WHISPER`**: Uses the OpenVINO-based Intel Whisper engine (`IntelWhisperEngine`) on Intel Integrated/Arc GPUs, and is **the only engine that accelerates ASR on Intel** -- set `ASR_ENGINE=INTEL-WHISPER` to use it, as `AUTO` will not select it for you. Intel NPU is a vocal-isolation target, not an ASR target. On a host with no Intel GPU or NPU, or only ones OpenVINO can't use (a startup warning says why), and on a CPU unit of any host, `ASR_ENGINE=INTEL-WHISPER` decodes with `FASTER-WHISPER` instead, and says so in the log: OpenVINO on the CPU cannot be selected. The engine itself runs on a CPU only as the fallback of an NPU unit that cannot execute the model. Word-level timestamps are opt-in on this engine (`INTEL_WORD_TIMESTAMPS=true`); without it, `word_timestamps=true` returns segment timings only and logs a warning once.
+  - `ASR_DEVICE` doesn't change the engine.
+- **`FASTER-WHISPER`**: Uses the CTranslate2 engine, and is what `AUTO` resolves to everywhere. Extremely fast with a low memory footprint on NVIDIA CUDA and CPU. CTranslate2 has no OpenVINO backend, so on Intel hosts it decodes on the CPU -- the startup banner says so rather than naming a device it cannot address.
+- **`INTEL-WHISPER`**: Uses the OpenVINO-based Intel Whisper engine (`IntelWhisperEngine`) on Intel Integrated/Arc GPUs, and is **the only engine that accelerates ASR on Intel** -- the `intel` image sets it, and in the others you set `ASR_ENGINE=INTEL-WHISPER`, as `AUTO` will not select it for you. Intel NPU is a vocal-isolation target, not an ASR target. On a host with no Intel GPU or NPU, or only ones OpenVINO can't use (a startup warning says why), and on a CPU unit of any host, `ASR_ENGINE=INTEL-WHISPER` decodes with `FASTER-WHISPER` instead, and says so in the log: OpenVINO on the CPU cannot be selected. The engine itself runs on a CPU only as the fallback of an NPU unit that cannot execute the model. Word-level timestamps need `INTEL_WORD_TIMESTAMPS=true`, which the `intel` image sets too; without it, `word_timestamps=true` returns segment timings only and logs a warning once.
 - **`PARAKEET`** (opt-in): the NVIDIA NeMo model Parakeet-TDT-0.6B-v3 runs through [onnx-asr](https://github.com/istupakov/onnx-asr) on the ONNX Runtime build every image already ships. It covers **25 European languages** (bg, cs, da, de, el, en, es, et, fi, fr, hr, hu, it, lt, lv, mt, nl, pl, pt, ro, ru, sk, sl, sv, uk); the optional `NEMO_MODEL=nemo-parakeet-tdt-0.6b-v2` covers English only, and routing follows the selected model's set. Neither has a language-identification head, so the engine carries a **Whisper companion** (`ASR_MODEL`, on Faster-Whisper) that:
   - answers every language detection -- `/detect-language`, gap filling and per-region detection behave exactly as on `FASTER-WHISPER`;
   - transcribes every language outside the 25, and every request whose language could not be determined;
   - translates, since Parakeet has no translation. A translate request for English audio stays on Parakeet as a transcription.
 
-  The routing is per decode call and logged as `[NeMo] route=nemo|whisper reason=...`. Parakeet is a transducer: much faster than Whisper and structurally free of Whisper's decoder loops; its token timings become word timestamps. Runs on CUDA and on an Intel GPU (OpenVINO execution provider); NPU and AMD units run it on the CPU. **Not the default**, and not a drop-in for Bazarr on multilingual libraries -- see [docs/ASR_ENGINE_EVALUATION.md](ASR_ENGINE_EVALUATION.md) for why, and for the measurements.
+  The routing is per decode call and logged as `[NeMo] route=nemo|whisper reason=...`. Parakeet is a transducer: much faster than Whisper and structurally free of Whisper's decoder loops; its token timings become word timestamps. Runs on CUDA and on an Intel GPU (OpenVINO execution provider); NPU units run it on the CPU. **Not the default**, and not a drop-in for Bazarr on multilingual libraries -- see [docs/ASR_ENGINE_EVALUATION.md](ASR_ENGINE_EVALUATION.md) for why, and for the measurements.
 
 When `ASR_ENGINE` is set explicitly, unsupported values are rejected at startup with a clear validation error.
 
@@ -560,7 +509,7 @@ For an exhaustive deployment featuring all optimization toggles and hardware pas
 ```yaml
 services:
   whisper-pro-asr:
-    image: ghcr.io/mandopatriot/holywhisper:latest
+    image: ghcr.io/mandopatriot/holywhisper:intel # the tag for your hardware
     container_name: whisper-pro-asr
     restart: unless-stopped
     ports:
@@ -610,7 +559,7 @@ services:
       - ASR_MODEL=
  
       # AUTO always resolves to FASTER-WHISPER, on every host. Hardware detection is a
-      # separate decision: it selects the execution UNIT (CUDA > AMD > Intel GPU > NPU >
+      # separate decision: it selects the execution UNIT (CUDA > Intel GPU > NPU >
       # CPU), not the engine. An explicit ASR_DEVICE constrains which unit is chosen.
       # PARAKEET runs NVIDIA NeMo models for 25 European languages, with ASR_MODEL as
       # its Whisper companion for language detection and every other language.
@@ -670,7 +619,7 @@ services:
     volumes:
       # Persistent cache for AI models and pre-compiled hardware binaries (NPU)
       - ./model_cache:/app/model_cache
-      # Persistent storage for task history, telemetry and logs
+      # Persistent storage for task history, analytics and logs
       - ./data:/app/data
       # Recommended: Map your media volumes to enable instant (0-copy) local processing
       # The service will prioritize reading these files directly over network uploads.
@@ -706,7 +655,7 @@ Main entry point for generating subtitles.
 ### 3. Service Analytics & Dashboard
 
 **GET** `/status`  
-Health-check endpoint returning model metadata, hardware status, and versioning information.
+Model metadata, hardware status and version. The health check is `/health`.
 
 **GET** `/dashboard` (or **GET** `/` via Browser)  
 Interactive Material Design interface for real-time monitoring of task progress, hardware utilization, and application memory.
@@ -721,17 +670,14 @@ View the settings, or change how long telemetry and logs are kept. The model and
 
 ## 📺 Bazarr Configuration
 
-To use this service with **Bazarr**:
+The README has [the steps](../README.md#connect-bazarr). Bazarr then uploads each film's audio, mixed down to mono, and that's enough for subtitles.
 
-1. **Provider**: Choose **Whisper** (or `whisper-asr-webservice`).
-2. **Endpoint**: `http://<YOUR_DOCKER_IP>:9000`
-3. **Timeouts**: Should be set very high (54000) for long movies
-4. **Pass video filename to Whisper**: Turn it on. Volume mapping needs it, and so does decoding a 5.1, 7.1 or Atmos track from its centre channel, where films put the dialogue ([`CENTER_CHANNEL`](TUNING.md#centre-channel-on-surround-audio-center_channel), on by default). Bazarr's default upload is already mixed down to mono.
-5. **Volume Mapping (Highly Recommended)**:
+With your media folders in HolyWhisper's container it reads the film itself, without the upload, and can use a surround track's centre channel:
 
-- Ensure your Bazarr and Whisper-Pro-ASR containers share the same media paths (e.g., both map `/tv` to the same actual folder).
-- When configured this way, Bazarr sends the *file path* to Whisper. Whisper Pro checks if it can read that path locally. If yes, it uses the mapped file directly and skips upload materialization.
-- If paths don't match, Whisper Pro automatically falls back to handling the full file upload from Bazarr.
+1. Mount the folders at the same paths as in Bazarr's container. Read-only is enough: `-v /mnt/nas/tv:/tv:ro`.
+2. In Bazarr's Whisper provider, turn on **Pass video filename to Whisper**.
+
+When HolyWhisper can't read a path, it uses the upload.
 
 ---
 

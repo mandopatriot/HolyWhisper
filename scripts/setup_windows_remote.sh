@@ -174,6 +174,6 @@ cat <<EOF
 
     scripts/remote_validate.sh ${USERNAME}@${HOST} --wsl ${DISTRO} --full
 
-  On Windows only NVIDIA reaches Linux containers. Intel GPU/NPU are not exposed, and AMD
-  is detected through /dev/dxg but falls back to CPU -- see docs/REMOTE_VALIDATION.md.
+  On Windows only NVIDIA reaches Linux containers. Intel GPU/NPU are not exposed, and an
+  AMD card isn't used -- see docs/REMOTE_VALIDATION.md.
 EOF

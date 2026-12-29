@@ -4,6 +4,7 @@ and its helpers), used only for local_path/video_file-resolved sources -- never 
 uploaded audio_file content."""
 
 import json
+import unicodedata
 from unittest import mock
 
 import pytest
@@ -309,6 +310,58 @@ def test_select_audio_stream_index_skips_commentary_and_description_titles():
     ):
         streams = [{"index": 1, "language": "eng", "title": title}, {"index": 2, "language": "eng", "title": "English 5.1"}]
         assert _select_audio_stream_index(streams, "en") == 2, title
+
+
+def test_select_audio_stream_index_knows_the_names_in_other_languages():
+    """As streaming services, discs and files name such a track, also with the accents stored on their own."""
+    for title in (
+        "franceză – descriere audio",
+        "Zvučni opis",
+        "Audionarráció",
+        "Ηχητική περιγραφή",
+        "Sesli Betimleme",
+        "Аудиодескрипция",
+        "Аудіоопис",
+        "Тифлокоментування",
+        "תיאור קולי",
+        "الوصف الصوتي",
+        "हिंदी - ऑडियो जानकारी",
+        "Deskripsi Audio",
+        "Perihalan Audio",
+        "Tiếng Anh – Mô tả âm thanh",
+        "ไทย - เสียงบรรยายภาพ",
+        "バリアフリー日本語音声ガイド",
+        "영어 - 화면 해설",
+        "화면해설",
+        "음성 설명",
+        "음성 코멘터리",
+        "导演评论音轨",
+        "導演評論音軌",
+        "英語 - 口述影像",
+        "Audiodescripció",
+        "Piste musicale isolée",
+        "Isolierte Musikspur",
+        "Audiobook",
+    ):
+        for name in (title, unicodedata.normalize("NFD", title)):
+            streams = [{"index": 1, "language": "eng", "title": name}, {"index": 2, "language": "eng"}]
+            assert _select_audio_stream_index(streams, "en") == 2, title
+
+
+def test_select_audio_stream_index_keeps_dialogue_names_in_other_languages():
+    """The film's own track, as the same services name it, also when one of the words' parts is in it."""
+    for title in (
+        "Korea [Asli]",
+        "Bahasa Inggeris",
+        "Αγγλικά [Αρχική]",
+        "ไทย [ต้นฉบับ]",
+        "영어 [원어]",
+        "日本語",
+        "Philanthropist",
+        "Magyar narráció",
+    ):
+        streams = [{"index": 1, "language": "eng", "title": title}, {"index": 2, "language": "eng"}]
+        assert _select_audio_stream_index(streams, "en") == 1, title
 
 
 def test_select_audio_stream_index_keeps_a_commentary_when_it_is_the_only_match():

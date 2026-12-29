@@ -6,12 +6,14 @@ import os
 import shutil
 import subprocess
 import wave
+import weakref
 from unittest import mock
 
 import numpy as np
 import pytest
 
 from modules.core import utils
+from modules.inference.engines import worker_channel
 from modules.inference.pipeline import selective_isolation as si
 from modules.inference.pipeline import sound_tagger, sung_lines
 from modules.inference.pipeline.preprocessing import stems
@@ -120,9 +122,10 @@ def test_music_nearly_everywhere_isolates_the_whole_file(on, monkeypatch):
     whole.assert_called_once()
 
 
-def test_a_tagging_failure_isolates_the_whole_file(on, monkeypatch):
+@pytest.mark.parametrize("error", [OSError("no audio"), MemoryError()], ids=["no audio", "full memory"])
+def test_a_tagging_failure_isolates_the_whole_file(on, monkeypatch, error):
     """A failure before the decision falls back to today's full isolation."""
-    monkeypatch.setattr(si.vad, "decode_audio", mock.Mock(side_effect=OSError("no audio")))
+    monkeypatch.setattr(si.vad, "decode_audio", mock.Mock(side_effect=error))
     with mock.patch.object(si.full_band_isolation, "isolate_from_best_input", return_value="/iso.wav") as whole:
         assert si.isolate("/a.wav", "GPU.0", "run") == "/iso.wav"
     whole.assert_called_once()
@@ -235,6 +238,7 @@ def test_the_whole_files_isolation_decides_the_mark_in_the_history(on, monkeypat
         tried.append(path)
         if len(tried) == 2 and whole_file_works:
             return "/iso.wav"
+        task["isolation_cpu_reason"] = task.get("isolation_cpu_reason", "NVIDIA ran out of memory")  # the stretches' card
         stems.give_up(path, RuntimeError("no"), "[UVR] Processing failed on GPU.0")
         return path
 
@@ -249,7 +253,7 @@ def test_the_whole_files_isolation_decides_the_mark_in_the_history(on, monkeypat
     monkeypatch.setattr(si, "_cut", lambda source, spans, out: open(out, "wb").close())
     assert si.isolate("/a.wav", "GPU.0", run) == ("/iso.wav" if whole_file_works else "/a.wav")
     assert len(tried) == 2 and task["isolation"] == mark
-    assert (task["isolation_skip_reason"] is None) == whole_file_works
+    assert (task["isolation_skip_reason"] is None, task["isolation_cpu_reason"]) == (whole_file_works, None)
 
 
 def test_a_full_disk_earlier_in_the_request_does_not_count(on, monkeypatch, tmp_path):
@@ -259,6 +263,31 @@ def test_a_full_disk_earlier_in_the_request_does_not_count(on, monkeypatch, tmp_
     assert _isolate_music(monkeypatch, tmp_path, run) == ("/iso.wav", "fallback: RuntimeError", 1)
 
 
+def test_a_separation_that_hangs_is_not_tried_with_the_whole_film(on, monkeypatch, tmp_path):
+    """The card hangs for that one too, for another half an hour."""
+    run = mock.Mock(side_effect=worker_channel.WorkerTimeoutError("got no further"))
+    with pytest.raises(worker_channel.WorkerTimeoutError):
+        _isolate_music(monkeypatch, tmp_path, run)
+    assert run.call_count == 1
+
+
+@pytest.mark.parametrize("step", ["tagging", "splice"])
+def test_a_full_memory_isolates_the_whole_file(on, monkeypatch, tmp_path, step):
+    """The samples the failed step held are free again before the whole file's isolation starts."""
+    held, stem = [], tmp_path / "stem.wav"
+    stem.write_bytes(b"x")
+
+    def out_of_memory(*_args, **_kwargs):
+        samples = np.zeros(10, dtype=np.float32)
+        held.append(weakref.ref(samples))
+        raise MemoryError
+
+    monkeypatch.setattr(si, {"tagging": "_tag", "splice": "splice"}[step], out_of_memory)
+    monkeypatch.setattr(si, "_whole", lambda *_args: "/iso.wav" if held[0]() is None else "still held")
+    path, outcome, _ = _isolate_music(monkeypatch, tmp_path, mock.Mock(return_value=str(stem)))
+    assert (path, outcome) == ("/iso.wav", "fallback: tagging MemoryError" if step == "tagging" else "fallback: MemoryError")
+
+
 def test_a_disk_that_fills_up_at_the_splice_ends_it_too(on, monkeypatch, tmp_path):
     """The stem fitted, the spliced audio doesn't."""
     stem = tmp_path / "stem.wav"
@@ -266,6 +295,75 @@ def test_a_disk_that_fills_up_at_the_splice_ends_it_too(on, monkeypatch, tmp_pat
     monkeypatch.setattr(si, "_write_wav", mock.Mock(side_effect=OSError(errno.ENOSPC, "No space left on device")))
     assert _isolate_music(monkeypatch, tmp_path, mock.Mock(return_value=str(stem))) == ("/a.wav", "skipped: the disk is full", 0)
     assert not list(tmp_path.iterdir()), "the joined file and the stem are removed"
+
+
+@pytest.mark.parametrize("step", ["_cut", "_write_wav", "separation"], ids=["at the cut", "at the splice", "in the separation"])
+def test_a_disk_that_fills_up_is_a_skipped_isolation_in_the_history(on, monkeypatch, tmp_path, step):
+    """The job has the mark and the reason, wherever it happened. The separation's own reason names the folder, and stays."""
+    monkeypatch.setattr(utils.THREAD_CONTEXT, "isolation_disk_full", True, raising=False)  # left by the thread's last job
+    task = {}
+    stem = tmp_path / "stem.wav"
+    stem.write_bytes(b"x")
+
+    def preprocess_audio(path, **_kwargs):
+        full = step == "separation" and stems.skip_if_disk_is_full(OSError(errno.ENOSPC, "No space left on device", "/data/tmp"))
+        return path if full else str(stem)
+
+    def run(path, _unit_id, force):
+        manager = mock.Mock(preprocess_audio=preprocess_audio)
+        return resumable_decode.separate(manager, path, force=force, stage="Vocal Separation", preemption_check=mock.Mock())
+
+    monkeypatch.setattr(si.scheduler, "update_task_metadata", task.update)
+    monkeypatch.setattr(si.config, "TEMP_DIR", str(tmp_path))
+    monkeypatch.setattr(si.vad, "decode_audio", lambda path: np.zeros(40 * RATE, dtype=np.float32))
+    monkeypatch.setattr(si.sound_tagger, "tags", lambda *a, **k: _steps([10], 40))
+    monkeypatch.setattr(si, "_cut", lambda source, spans, out: open(out, "wb").close())
+    if step != "separation":
+        monkeypatch.setattr(si, step, mock.Mock(side_effect=OSError(errno.ENOSPC, "No space left on device")))
+    assert si.isolate("/a.wav", "GPU.0", run) == "/a.wav"
+    assert (task["isolation"], task["selective_isolation"]["outcome"]) == ("skipped", "skipped: the disk is full")
+    folder = ": '/data/tmp'" if step == "separation" else ""
+    assert task["isolation_skip_reason"] == f"the disk is full: [Errno 28] No space left on device{folder}"
+
+
+def test_a_full_ram_folder_sends_the_pieces_to_the_disk(on, monkeypatch, tmp_path):
+    """The stretches were left as they are, though the disk had room."""
+    ram, disk = tmp_path / "ram", tmp_path / "disk"
+    ram.mkdir()
+    disk.mkdir()
+    stem = tmp_path / "stem.wav"
+    stem.write_bytes(b"x")
+    asked = []
+
+    def folder(required_bytes=0):
+        asked.append(required_bytes)
+        return str(disk)
+
+    monkeypatch.setattr(si.config, "get_temp_dir", folder)
+    path, outcome, whole = _isolate_music(monkeypatch, ram, mock.Mock(return_value=str(stem)))
+    assert (os.path.dirname(path), outcome, whole) == (str(disk), "stretches", 0)
+    assert asked == [5 * 2 * RATE, 40 * 2 * RATE]  # second 10 with 2 s on each side, then the whole mix, at 16 kHz
+
+
+@pytest.mark.parametrize(("source", "expected"), [(None, 64_000), ({"path": "/tv/film.mkv"}, 352_800)])
+def test_the_room_the_cut_needs(source, expected):
+    """Two seconds of the 16 kHz WAV, or of the film's own sound at 44.1 kHz in stereo."""
+    token = si.full_band_isolation._SOURCE.set(source)
+    try:
+        assert si.full_band_isolation.input_bytes(2.0) == expected
+    finally:
+        si.full_band_isolation._SOURCE.reset(token)
+
+
+@pytest.mark.skipif(not (shutil.which("ffmpeg") and os.path.exists("/dev/full")), reason="needs ffmpeg and /dev/full")
+def test_a_disk_that_fills_up_while_ffmpeg_cuts_is_a_full_disk(tmp_path):
+    """ffmpeg gives no error number, so the whole file was isolated, which needs more room still."""
+    source, full = tmp_path / "in.wav", tmp_path / "out.wav"
+    si._write_wav(str(source), np.zeros(30 * RATE, dtype=np.float32))
+    full.symlink_to("/dev/full")
+    with pytest.raises(RuntimeError) as failed:
+        si._cut(str(source), [(0.0, 20.0)], str(full))
+    assert stems.full_disk_code(failed.value) == errno.ENOSPC
 
 
 def test_the_tagger_reads_music_from_the_same_pass(monkeypatch):

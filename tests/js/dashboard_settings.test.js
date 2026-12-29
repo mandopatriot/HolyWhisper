@@ -1,3 +1,4 @@
+const fs = require("fs");
 const path = require("path");
 const { JSDOM } = require("jsdom");
 const { evalInContext, loadScriptInContext, createMatchMediaStub } = require("./helpers");
@@ -67,6 +68,7 @@ describe("dashboard settings", () => {
       expandedElements: new Set(),
       fullTaskHistory: [],
       rollingTelemetryBuffer: [],
+      dropRunningRefresh: vi.fn(),
       charts: {},
       localStorage: {
         getItem: () => null,
@@ -103,6 +105,16 @@ describe("dashboard settings", () => {
     dom.window.document.getElementById("admin-api-key-input").value = "admin_key_1";
     await context.onKeyChanged();
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["api-key-input", "admin-api-key-input"])("keeps a corrected key: %s", (id) => {
+    const html = fs.readFileSync(path.join(__dirname, "../../modules/monitoring/templates/dashboard.html"), "utf8");
+    const page = new JSDOM(html).window.document;
+    dom.window.document.getElementById(id).value = "corrected";
+    evalInContext(context, page.getElementById(id).getAttribute("onchange"));
+    dom.window.document.getElementById(id).value = "";
+    context.loadDashboardApiKeys();
+    expect(dom.window.document.getElementById(id).value).toBe("corrected");
   });
 
   it("loadRetentionSettings clamps values above slider maxima consistently with labels", async () => {
@@ -335,6 +347,7 @@ describe("dashboard settings", () => {
 
     expect(alerts.some((msg) => msg.includes("Task history purged successfully."))).toBe(true);
     expect(renderCalls).toBe(1);
+    expect(context.dropRunningRefresh).toHaveBeenCalledTimes(1);
     expect(evalInContext(context, "fullTaskHistory.length")).toBe(0);
   });
 
@@ -370,6 +383,7 @@ describe("dashboard settings", () => {
 
     expect(alerts.some((msg) => msg.includes("Telemetry history purged successfully."))).toBe(true);
     expect(resetCalls).toBe(1);
+    expect(context.dropRunningRefresh).toHaveBeenCalledTimes(1);
     expect(evalInContext(context, "rollingTelemetryBuffer.length")).toBe(0);
   });
 

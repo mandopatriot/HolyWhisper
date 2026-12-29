@@ -3,6 +3,7 @@
 import json
 import wave
 from types import SimpleNamespace
+from unittest import mock
 
 import numpy as np
 import pytest
@@ -166,6 +167,19 @@ def test_a_voiced_gap_is_decoded_and_its_text_kept(on, pipeline, tmp_path, monke
     assert not list(tmp_path.iterdir())
 
 
+def test_a_card_that_hangs_is_waited_for_once(on, pipeline, tmp_path, monkeypatch):
+    """Each wait can take half an hour, and the film is already done."""
+    monkeypatch.setattr(gap_recheck.config, "get_temp_dir", lambda: str(tmp_path))
+    one_each = [[(at, at + 2.0)] for at in (3.0, 13.0, 23.0)]
+    monkeypatch.setattr(gap_recheck.gap_recheck_pack, "plan", lambda *_args: one_each)
+    monkeypatch.setattr(gap_recheck.gap_recheck_pack, "samples", lambda _clip, audio: audio[:RATE])
+    model = mock.Mock()
+    model.transcribe.side_effect = worker_channel.WorkerTimeoutError("no answer within 1800s")
+    assert gap_recheck.apply(model, "/a.wav", list(FIRST_PASS), None, options={"language": "en"}, consume=CONSUME) == FIRST_PASS
+    assert model.transcribe.call_count == 1
+    assert not list(tmp_path.iterdir())
+
+
 def test_an_echo_of_the_neighbour_is_not_kept(on, pipeline):
     """The decoder repeating the next line: decoded, judged an echo, left out."""
     out = gap_recheck.apply(FakeModel("After."), "/a.wav", list(FIRST_PASS), None, options={}, consume=CONSUME)
@@ -216,21 +230,6 @@ def test_a_tagger_that_fails_to_run_leaves_silero_to_decide(on, pipeline, monkey
     model = FakeModel()
     gap_recheck.apply(model, "/a.wav", list(FIRST_PASS), None, options={}, consume=CONSUME)
     assert len(model.calls) == 1
-
-
-def test_a_card_that_hangs_is_waited_for_once(on, pipeline, tmp_path, monkeypatch):
-    """Each wait can take half an hour, and the film is already done. The 59 s gap makes two clips."""
-    monkeypatch.setattr(gap_recheck.config, "get_temp_dir", lambda: str(tmp_path))
-    calls = []
-
-    def hang(path, **_kwargs):
-        calls.append(path)
-        raise worker_channel.WorkerTimeoutError("no answer within 1800s")
-
-    first_pass = [_seg(0.0, 1.0, "Before.")]
-    out = gap_recheck.apply(SimpleNamespace(transcribe=hang), "/a.wav", list(first_pass), None, options={}, consume=CONSUME)
-    assert out == first_pass and len(calls) == 1
-    assert not list(tmp_path.iterdir())
 
 
 def test_the_dump_gets_features_and_text(on, pipeline, tmp_path, monkeypatch):

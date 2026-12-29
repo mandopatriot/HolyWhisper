@@ -12,7 +12,6 @@ from modules.core import config, config_nemo, engine_registry, process_exec
 from modules.inference import scheduler
 from modules.inference.pipeline import openvino_resolver
 from modules.inference.runtime import model_manager
-from modules.monitoring.amd_utilization_helpers import resolve_amd_utilization
 from modules.monitoring.windows_accelerator_counters import (
     _gpu_counter_command,
     _npu_counter_command,
@@ -86,7 +85,7 @@ def _is_preprocessor_accelerated(pm: Any) -> bool:
         return False
     if type(pm.separator).__name__ in ("Mock", "MagicMock", "NonCallableMagicMock", "NonCallableMock"):
         return True
-    tokens = ("OpenVINO", "CUDA", "ROCM", "MIGraphX", "Dml", "DML")
+    tokens = ("OpenVINO", "CUDA")
     providers = getattr(pm.separator, "onnx_execution_provider", [])
     return any(any(token in str(p) for token in tokens) for p in providers)
 
@@ -353,13 +352,6 @@ def _resolve_unit_utilization(unit_type: str, unit_id: Any) -> int | None:
 
     resolvers = {
         "CUDA": lambda: _resolve_cuda_utilization(unit_id),
-        "AMD": lambda: resolve_amd_utilization(
-            unit_id,
-            resolve_index=_resolve_index,
-            inactive_zero_result=_inactive_accelerator_zero_result,
-            store_real_accelerator_sample=_store_real_accelerator_sample,
-            fetch_single_accelerator_load=_fetch_single_accelerator_load,
-        ),
         "GPU": lambda: _resolve_intel_unit_utilization("GPU", unit_id, exclude_nvidia=True),
         "NPU": lambda: _resolve_intel_unit_utilization("NPU", unit_id, exclude_nvidia=False),
     }

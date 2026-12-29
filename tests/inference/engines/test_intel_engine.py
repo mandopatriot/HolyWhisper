@@ -355,10 +355,10 @@ def test_intel_detect_language_branches():
         lang, _, _ = engine.detect_language(np.zeros(16000))
         assert lang == "fr"
 
-        # Failure
+        # A failure is the caller's to handle: a guessed language would be believed.
         engine.pipeline.generate.side_effect = RuntimeError("Detect Fail")
-        lang, _, _ = engine.detect_language(np.zeros(16000))
-        assert lang == "en"
+        with pytest.raises(RuntimeError, match="Detect Fail"):
+            engine.detect_language(np.zeros(16000))
 
 
 class TestDetectLanguageUsesOneWindow:
@@ -556,8 +556,8 @@ class TestIntelInitializationBranches:
         with pytest.raises(RuntimeError, match="cannot execute this model"):
             self._engine(monkeypatch, load=load)
 
-    def test_a_corrupted_model_is_purged_reprovisioned_and_retried(self, monkeypatch):
-        """Purging deletes the directory, so a retry without re-provisioning cannot succeed."""
+    def test_a_corrupted_model_is_reprovisioned_and_retried(self, monkeypatch):
+        """The download deletes the damaged one under its lock. The engine never does: another container could be writing it."""
         attempts = {"n": 0}
 
         def load(_model_path, dev):
@@ -578,7 +578,7 @@ class TestIntelInitializationBranches:
 
         assert engine.device == "GPU"
         assert attempts["n"] == 2
-        purge.assert_called_once()
+        purge.assert_not_called()
         provision.assert_called_once()
 
     @pytest.mark.parametrize("comes", [True, False])

@@ -49,15 +49,14 @@ def full_disk_code(error: BaseException) -> int | None:
 
 
 def _code_from_ffmpeg(error: BaseException) -> int | None:
-    """The same from pydub's failed ffmpeg call, which gives no number, only what ffmpeg printed.
+    """The same from a failed ffmpeg call, pydub's or our own, which gives no number, only what ffmpeg printed.
 
     ffmpeg writes it as "[out#0/wav @ 0x5dc2] Error writing trailer: No space left on device". A file's name or title with
     those words never stands like that: the reason comes last, and a title has no brackets before it.
     """
-    if type(error).__name__ != "CouldntEncodeError":
-        return None
+    printed = {"CouldntEncodeError": str(error), "CommandExecutionError": getattr(error, "stderr", "")}.get(type(error).__name__, "")
     line = r"^\[[^\]]+\] Error [^:]+: {}$"
-    return next((code for code in _FULL if re.search(line.format(os.strerror(code)), str(error), re.MULTILINE)), None)
+    return next((code for code in _FULL if re.search(line.format(os.strerror(code)), printed, re.MULTILINE)), None)
 
 
 def _temp_files(error: BaseException) -> set[str]:

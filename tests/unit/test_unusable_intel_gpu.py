@@ -27,7 +27,6 @@ def _load(openvino_devices: list[str] | None, *, cuda: int = 0, nodes: tuple = (
         mock.patch.dict(os.environ, settings),
         mock.patch("ctranslate2.get_cuda_device_count", return_value=cuda),
         mock.patch.dict(sys.modules, {"openvino": openvino}),
-        mock.patch("modules.core.config_helpers._has_amd_hardware", return_value=False),
         mock.patch("modules.core.config_helpers._is_intel_drm_present", return_value=True),
         mock.patch("os.path.exists", side_effect=lambda path: path in nodes if path in _NODES else exists(path)),
     ):

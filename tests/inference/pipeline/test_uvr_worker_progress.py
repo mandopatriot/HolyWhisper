@@ -155,7 +155,7 @@ def test_the_ffmpeg_stage_goes_through_the_relay_in_the_worker():
 
 
 def test_a_crash_retry_keeps_the_task_progress(monkeypatch):
-    """The retry starts over, but clients see the percentage, so nothing sets it back."""
+    """The retry starts over, but clients see the percentage, so nothing sets it back. Only the mark for a run on the processor goes."""
     calls = []
     monkeypatch.setattr(isolated.scheduler, "update_task_metadata", lambda **kw: calls.append(("meta", kw)))
     prep = _preprocessor(FakeChannel())
@@ -170,4 +170,4 @@ def test_a_crash_retry_keeps_the_task_progress(monkeypatch):
 
     monkeypatch.setattr(prep, "_separate_once", _once)
     assert prep.preprocess_audio("/tmp/clip.wav") == "/tmp/clip.vocals.wav"
-    assert calls == [("attempt",), ("attempt",)]
+    assert calls == [("attempt",), ("meta", {"isolation": None, "isolation_cpu_reason": None}), ("attempt",)]

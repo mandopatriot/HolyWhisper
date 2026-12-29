@@ -5,7 +5,6 @@ Configuration Helper Utilities for HolyWhisper
 import importlib
 import logging
 import os
-import sys
 from typing import Any
 
 from modules.core import intel_gpu
@@ -26,34 +25,9 @@ def get_unit_limit(env_var: str, default: int = 1, min_value: int = 0) -> int:
         return max(min_value, int(default))
 
 
-def _is_explicit_amd_target(target: str) -> bool:
-    dev = target.upper()
-    return dev in ("ROCM", "DML", "DIRECTML") or dev.startswith("AMD")
-
-
-def _detect_explicit_amd_first(
-    max_cuda: int,
-    max_amd: int,
-    hardware_units: list[dict[str, str]],
-    state: dict[str, str],
-    *,
-    is_explicit_dev: bool,
-    is_explicit_prep: bool,
-) -> None:
-    _detect_amd_hardware(max_amd, hardware_units, state)
-    amd_dev = state["device"]
-    amd_prep = state["prep_device"]
-    _detect_cuda_hardware(max_cuda, hardware_units, state)
-    if amd_dev == "AMD" and is_explicit_dev:
-        state["device"] = "AMD"
-        state["compute"] = "float16"
-    if amd_prep == "AMD" and is_explicit_prep:
-        state["prep_device"] = "AMD"
-
-
 #: Values that read as "off" wherever this module parses a boolean environment variable,
 #: matching config.py's ISOLATE_ENGINES/ISOLATE_PREPROCESSING parsing.
-_FALSE_WORDS = ("0", "false", "no")
+_FALSE_WORDS = ("0", "false", "no", "off")
 
 
 def is_worker_context() -> bool:
@@ -66,29 +40,14 @@ def is_worker_context() -> bool:
     return (os.environ.get("WHISPER_WORKER_CONTEXT") or "").strip().lower() not in ("", *_FALSE_WORDS)
 
 
-def detect_hardware(max_cuda: int, max_gpu: int, max_npu: int, max_amd: int, hardware_units: list[dict[str, str]]) -> tuple[str, str, str]:
+def detect_hardware(max_cuda: int, max_gpu: int, max_npu: int, hardware_units: list[dict[str, str]]) -> tuple[str, str, str]:
     """Detect acceleration hardware and returns (detected_device, detected_prep_device, detected_compute)."""
     if is_worker_context():
         return _worker_stand_in(hardware_units)
 
     state = {"device": "CPU", "prep_device": "CPU", "compute": "int8"}
-    is_explicit_dev = _is_explicit_amd_target(os.environ.get("ASR_DEVICE", ""))
-    is_explicit_prep = _is_explicit_amd_target(os.environ.get("ASR_PREPROCESS_DEVICE", ""))
-
-    if is_explicit_dev or is_explicit_prep:
-        _detect_explicit_amd_first(
-            max_cuda,
-            max_amd,
-            hardware_units,
-            state,
-            is_explicit_dev=is_explicit_dev,
-            is_explicit_prep=is_explicit_prep,
-        )
-    else:
-        _detect_cuda_hardware(max_cuda, hardware_units, state)
-        _detect_amd_hardware(max_amd, hardware_units, state)
-
-    _detect_intel_hardware(max_gpu, max_npu, hardware_units, state, is_explicit_prep=is_explicit_prep)
+    _detect_cuda_hardware(max_cuda, hardware_units, state)
+    _detect_intel_hardware(max_gpu, max_npu, hardware_units, state)
     _ensure_cpu_fallback_unit(hardware_units)
     return state["device"], state["prep_device"], state["compute"]
 
@@ -99,151 +58,6 @@ def _worker_stand_in(hardware_units: list[dict[str, str]]) -> tuple[str, str, st
     name = {"GPU": "Intel GPU", "NPU": "Intel NPU"}.get(unit)
     hardware_units.append({"type": unit, "id": unit, "name": name} if name else {"type": "CPU", "id": "CPU", "name": "Host CPU"})
     return "CPU", "CPU", "int8"
-
-
-def _detect_amd_hardware(max_amd: int, hardware_units: list[dict[str, str]], state: dict[str, str]) -> None:
-    try:
-        if max_amd <= 0 or not _has_amd_hardware():
-            return
-        logger.debug("Auto-detected AMD GPU hardware.")
-        before = len(hardware_units)
-        _append_amd_units(max_amd, hardware_units)
-        if len(hardware_units) > before:
-            _update_amd_state(max_amd, state)
-    except (ImportError, AttributeError, ValueError, TypeError, RuntimeError, OSError) as e:
-        logger.debug("AMD GPU detection skipped: %s", e)
-
-
-def _check_amd_dml(available: list[str]) -> bool:
-    if sys.platform != "win32" or "DmlExecutionProvider" not in available:
-        return False
-    return _is_explicit_amd_target(os.environ.get("ASR_DEVICE", "")) or _is_explicit_amd_target(os.environ.get("ASR_PREPROCESS_DEVICE", ""))
-
-
-def _has_rocm_hardware(available: list[str]) -> bool:
-    return any(p in available for p in ("ROCMExecutionProvider", "MIGraphXExecutionProvider"))
-
-
-def _check_amd_ort_providers() -> bool:
-    try:
-        ort = importlib.import_module("onnxruntime")
-        available = ort.get_available_providers()
-        return _has_rocm_hardware(available) or _check_amd_dml(available)
-    except (ImportError, AttributeError, RuntimeError, OSError):
-        return False
-
-
-def _has_amdxc64(folder_path: str) -> bool:
-    return os.path.isfile(os.path.join(folder_path, "amdxc64.so"))
-
-
-def _has_nested_amdxc64(folder_path: str) -> bool:
-    try:
-        children = os.listdir(folder_path)
-    except OSError:
-        return False
-    return any(_has_amdxc64(os.path.join(folder_path, child)) for child in children)
-
-
-def _has_amd_wsl_driver_folder(folder_path: str) -> bool:
-    """Return True if amdxc64.so is in the folder or one nested Adrenalin subdirectory."""
-    if not os.path.isdir(folder_path):
-        return False
-    return _has_amdxc64(folder_path) or _has_nested_amdxc64(folder_path)
-
-
-def _is_amd_wsl_driver_present() -> bool:
-    """Return True if AMD Radeon WSL display driver (amdxc64.so) is mounted in /usr/lib/wsl/drivers."""
-    drivers_dir = "/usr/lib/wsl/drivers"
-    if not os.path.isdir(drivers_dir):
-        return False
-    try:
-        return any(_has_amd_wsl_driver_folder(os.path.join(drivers_dir, item)) for item in os.listdir(drivers_dir))
-    except OSError:
-        return False
-
-
-def _has_amd_wsl_hardware() -> bool:
-    return os.path.exists("/dev/dxg") and os.path.exists("/opt/rocm/lib/librocdxg.so") and _is_amd_wsl_driver_present()
-
-
-def has_amd_wsl_hardware() -> bool:
-    """Public wrapper for AMD WSL hardware detection."""
-    return _has_amd_wsl_hardware()
-
-
-def _has_amd_win32_hardware() -> bool:
-    return sys.platform == "win32" and _check_amd_ort_providers()
-
-
-def _has_amd_linux_hardware() -> bool:
-    return os.path.exists("/dev/dri") and _is_amd_drm_present()
-
-
-def _has_rocm_runtime() -> bool:
-    """Return True if this image ships a ROCm runtime that can drive an AMD GPU."""
-    return os.path.isdir("/opt/rocm") or bool(os.environ.get("ROCM_PATH"))
-
-
-def _has_amd_hardware() -> bool:
-    """Return True if an AMD GPU card is present (presence only; see _has_rocm_runtime)."""
-    if os.path.exists("/dev/kfd") or _has_amd_wsl_hardware():
-        return True
-    return _has_amd_win32_hardware() or _has_amd_linux_hardware()
-
-
-def _count_amd_drm_devices() -> int:
-    drm_root = "/sys/class/drm"
-    if not os.path.isdir(drm_root):
-        return 0
-    count = 0
-    for vendor_file in _iter_drm_vendor_files(drm_root):
-        if _read_vendor_id(vendor_file) == "0x1002":
-            count += 1
-    return count
-
-
-def _is_amd_drm_present() -> bool:
-    return _count_amd_drm_devices() > 0
-
-
-def _count_schedulable_amd_units() -> int:
-    """Count AMD GPUs that have a usable execution provider (not WSL dxg-only)."""
-    drm_count = _count_amd_drm_devices()
-    if drm_count > 0:
-        return drm_count
-    if os.path.exists("/dev/kfd") or _has_amd_win32_hardware():
-        return 1
-    return 0
-
-
-def _append_amd_units(max_amd: int, hardware_units: list[dict[str, str]]) -> None:
-    # A card being present is not the same as this image being able to drive it. Only the
-    # AMD images ship ROCm; elsewhere an AMD GPU is still visible through /dev/kfd and DRM,
-    # joins the scheduler pool, and then runs on the CPU while every log line reads
-    # "AMD GPU 0". Measured on a Ryzen host with an RTX 5090 and the nvidia image: 15 of 55
-    # tasks were dispatched to an AMD unit in an image containing no ROCm at all -- 27% of a
-    # CUDA validation silently running on the CPU.
-    # DirectML on win32 drives AMD without ROCm, so the requirement applies only where
-    # ROCm is the driver -- everywhere else the check would disable a working path.
-    if sys.platform != "win32" and not _has_rocm_runtime():
-        logger.info("AMD GPU present but this image ships no ROCm runtime; not adding it to the pool.")
-        return
-    units_to_use = min(_count_schedulable_amd_units(), max_amd)
-    for i in range(units_to_use):
-        hardware_units.append({"type": "AMD", "id": f"amd:{i}", "name": f"AMD GPU {i}"})
-
-
-def _update_amd_state(max_amd: int, state: dict[str, str]) -> None:
-    if max_amd <= 0:
-        return
-    # Only take the ASR device slot if nothing faster claimed it yet
-    if state["device"] == "CPU":
-        state["device"] = "AMD"
-        state["compute"] = "float16"
-    # Only take the prep_device slot if nothing else (CUDA/GPU/NPU) claimed it
-    if state["prep_device"] == "CPU":
-        state["prep_device"] = "AMD"
 
 
 def _detect_cuda_hardware(max_cuda: int, hardware_units: list[dict[str, str]], state: dict[str, str]) -> None:
@@ -272,17 +86,13 @@ def _detect_intel_hardware(
     max_npu: int,
     hardware_units: list[dict[str, str]],
     state: dict[str, str],
-    *,
-    is_explicit_prep: bool = False,
 ) -> None:
     try:
         ov = importlib.import_module("openvino")
         core = ov.Core()
         devices = intel_gpu.listed_devices(core)
         logger.debug("OpenVINO Available Devices: %s", devices)
-        gpu_count, npu_count = _append_intel_units(
-            core, devices, max_gpu, max_npu, hardware_units, state=state, is_explicit_prep=is_explicit_prep
-        )
+        gpu_count, npu_count = _append_intel_units(core, devices, max_gpu, max_npu, hardware_units, state=state)
         # OpenVINO answered, so its list decides, as in bootstrap. The workers get the same list, and a GPU
         # added from its device node failed every request.
         intel_gpu.set_unusable("GPU", gpu_count <= 0 and _can_use_gpu_node_fallback(max_gpu))
@@ -290,7 +100,7 @@ def _detect_intel_hardware(
     except (ImportError, AttributeError, ValueError, TypeError, RuntimeError, OSError) as e:
         logger.debug("Intel accelerator detection skipped: %s", e)
         max_npu = intel_gpu.no_npu(max_npu) if isinstance(e, ModuleNotFoundError) else max_npu
-        _append_intel_node_fallbacks(max_gpu, max_npu, hardware_units, state=state, is_explicit_prep=is_explicit_prep)
+        _append_intel_node_fallbacks(max_gpu, max_npu, hardware_units, state=state)
 
 
 def _append_intel_node_fallbacks(
@@ -299,20 +109,19 @@ def _append_intel_node_fallbacks(
     hardware_units: list[dict[str, str]],
     *,
     state: dict[str, str],
-    is_explicit_prep: bool = False,
 ) -> None:
     """Fallback to Linux device-node detection when OpenVINO enumeration fails."""
-    _append_npu_node_fallback(max_npu, hardware_units, state=state, is_explicit_prep=is_explicit_prep)
+    _append_npu_node_fallback(max_npu, hardware_units, state=state)
     _append_gpu_node_fallback(max_gpu, hardware_units, state=state)
 
 
-def _update_npu_state(state: dict[str, str], is_explicit_prep: bool) -> None:
+def _update_npu_state(state: dict[str, str]) -> None:
     if state["device"] == "CPU":
         state["device"] = "NPU"
-    _claim_npu_prep_slot(state, is_explicit_prep)
+    _claim_npu_prep_slot(state)
 
 
-def _claim_npu_prep_slot(state: dict[str, str], is_explicit_prep: bool) -> None:
+def _claim_npu_prep_slot(state: dict[str, str]) -> None:
     """Give the NPU the preprocessing slot, ahead of an iGPU that is also present.
 
     This is deliberate, not an accident of enumeration order. UVR runs on the NPU
@@ -325,8 +134,6 @@ def _claim_npu_prep_slot(state: dict[str, str], is_explicit_prep: bool) -> None:
     pipeline, which the NPU genuinely cannot execute (see modules/core/device_probe.py).
     The change silently disabled the NPU's one working use.
     """
-    if is_explicit_prep and state.get("prep_device") == "AMD":
-        return
     state["prep_device"] = "NPU"
 
 
@@ -335,12 +142,11 @@ def _append_npu_node_fallback(
     hardware_units: list[dict[str, str]],
     *,
     state: dict[str, str],
-    is_explicit_prep: bool = False,
 ) -> None:
     if not intel_gpu.has_npu_node(max_npu):
         return
     hardware_units.append({"type": "NPU", "id": "NPU", "name": "Intel NPU"})
-    _update_npu_state(state, is_explicit_prep)
+    _update_npu_state(state)
     logger.info("Detected Intel NPU via /dev/accel fallback")
 
 
@@ -405,7 +211,6 @@ def _append_intel_units(
     hardware_units: list[dict[str, str]],
     *,
     state: dict[str, str],
-    is_explicit_prep: bool = False,
 ) -> tuple[int, int]:
     gpu_detect_count = 0
     npu_detect_count = 0
@@ -427,7 +232,6 @@ def _append_intel_units(
                 max_npu,
                 hardware_units,
                 state=state,
-                is_explicit_prep=is_explicit_prep,
             )
     return gpu_detect_count, npu_detect_count
 
@@ -505,7 +309,6 @@ def _append_intel_npu(
     hardware_units: list[dict[str, str]],
     *,
     state: dict[str, str],
-    is_explicit_prep: bool = False,
 ) -> int:
     if npu_detect_count >= max_npu:
         return npu_detect_count
@@ -515,7 +318,7 @@ def _append_intel_npu(
     hardware_units.append({"type": "NPU", "id": dev, "name": _get_ov_device_name(core, dev)})
     if state["device"] == "CPU":
         state["device"] = "NPU"
-    _claim_npu_prep_slot(state, is_explicit_prep)
+    _claim_npu_prep_slot(state)
     return npu_detect_count + 1
 
 

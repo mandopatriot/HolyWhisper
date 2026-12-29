@@ -14,7 +14,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from modules.core import model_ownership
+from modules.core import download_lock, model_ownership
 
 logger = logging.getLogger(__name__)
 
@@ -231,13 +231,19 @@ def _execute_download_attempt(
     return False
 
 
+def _is_intact(path: Path, validator_fn: Callable[[str | Path], bool], description: str) -> bool:
+    if not path.exists() or not validator_fn(path):
+        return False
+    logger.info("[Integrity] %s already exists and passed integrity verification.", description)
+    return True
+
+
 def _existing_asset(path: Path, validator_fn: Callable[[str | Path], bool], description: str) -> bool | None:
     """True for a valid asset, False for a damaged one that isn't the server's to replace, None when a download is due."""
+    if _is_intact(path, validator_fn, description):
+        return True
     if not path.exists():
         return None
-    if validator_fn(path):
-        logger.info("[Integrity] %s already exists and passed integrity verification.", description)
-        return True
     logger.warning("[Integrity] Existing %s failed integrity check.", description)
     own = model_ownership.is_own_download(path)
     purge_corrupted_path(path, description)
@@ -258,13 +264,17 @@ def download_with_integrity_retry(
     (e.g., `max_retries=2` executes up to two total attempts).
     """
 
-    existing = _existing_asset(Path(target_path), validator_fn, description)
-    if existing is not None:
-        return existing
+    path = Path(target_path)
+    if _is_intact(path, validator_fn, description):
+        return True
+    with download_lock.held(path):
+        existing = _existing_asset(path, validator_fn, description)
+        if existing is not None:
+            return existing
 
-    for attempt in range(1, max_retries + 1):
-        if _execute_download_attempt(download_fn, validator_fn, target_path, description, attempt=attempt, max_retries=max_retries):
-            return True
+        for attempt in range(1, max_retries + 1):
+            if _execute_download_attempt(download_fn, validator_fn, target_path, description, attempt=attempt, max_retries=max_retries):
+                return True
 
     logger.error("[Integrity] All %d download/validation attempts failed for %s.", max_retries, description)
     return False

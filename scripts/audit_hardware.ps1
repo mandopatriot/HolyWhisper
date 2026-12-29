@@ -172,12 +172,8 @@ $target = "cpu"
 # CPU while its name promises otherwise. Conversely an AMD or NVIDIA render node is not
 # Intel evidence, and treating it as such selected nvidia-intel on NVIDIA+AMD hosts.
 #
-# There is deliberately no `amd` branch. This script audits a Windows/Docker Desktop host,
-# where ROCm has no path into a Linux container at all: /dev/kfd is not exposed and
-# /dev/dxg only makes the adapter visible. Recommending `amd` there built a ~14GB image
-# whose every request ran on the CPU while the target name claimed otherwise -- so an AMD
-# card falls through to `cpu`, which is what actually executes. scripts/audit_hardware.sh
-# still selects `amd`, because on Linux it is real.
+# There is no `amd` branch: HolyWhisper doesn't use AMD cards, so one falls through to `cpu`,
+# which is what actually executes. scripts/audit_hardware.sh does the same.
 if ($hasNvidia -and $hasNvidiaToolkit -and $hasIntelRenderNode) {
     $target = "nvidia-intel"
 } elseif ($hasNvidia -and $hasNvidiaToolkit) {
@@ -208,8 +204,8 @@ if (($target -eq "intel" -or $target -eq "nvidia-intel") -and $renderGid) {
 }
 Show-Report "Intel NPU (/dev/accel) is not exposed to WSL2 containers: do NOT claim NPU validation on this host."
 if ($hasAmd) {
-    Show-Report "An AMD GPU is present, but ROCm has no route into a Linux container on Windows;"
-    Show-Report "the cpu target is what actually runs. Use a native Linux host to validate AMD."
+    Show-Report "An AMD GPU is present, but HolyWhisper doesn't use AMD cards."
+    Show-Report "On an AMD-only host the cpu target is what runs."
 }
 if ($hasNvidia -and -not $hasNvidiaToolkit) {
     Show-Report "Docker cannot currently access the NVIDIA GPU; do not claim CUDA validation."

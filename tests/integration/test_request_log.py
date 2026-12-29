@@ -22,7 +22,7 @@ _UPGRADE = {"Connection": "Upgrade", "Upgrade": "websocket", "Sec-WebSocket-Vers
 def _ask(monkeypatch):
     """Send a request to the app under the settings clean_stop.serve gives uvicorn; ``ask.log`` is what was logged."""
     settings = []
-    monkeypatch.setattr("modules.api.support.clean_stop._Server.run", lambda server: settings.append(server.config))
+    monkeypatch.setattr("modules.api.support.clean_stop._Server.run", lambda server, _sockets: settings.append(server.config))
     with pytest.raises(SystemExit):
         clean_stop.serve(holywhisper.create_app(testing=True), "127.0.0.1", 0)
     server = uvicorn.Server(settings[0])

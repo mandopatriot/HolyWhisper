@@ -19,6 +19,9 @@ import numpy as np
 
 from modules.core import config, process_exec, utils, utils_helpers
 from modules.inference import scheduler
+from modules.inference.engines.worker_channel import WorkerTimeoutError
+from modules.inference.pipeline import vad
+from modules.inference.pipeline.language_detection_core import UNKNOWN_LANGUAGE
 
 # Lazy load containers
 _LIBS = {"sf": None}
@@ -132,7 +135,8 @@ def _execute_batch_scan(audio_path, offsets, model_manager, scans, start_time=No
         # Build it first so a paused ASR task cannot extend the priority task's unit claim.
         montage_path = _step_create_montage(audio_path, offsets, scans, perf)
 
-        with model_manager.model_lock_ctx() as (model, unit_id):
+        # Without a clear answer the unit is taken again for the whole file, so a film that paused for this one waits for both.
+        with scheduler.takes_unit_again(), model_manager.model_lock_ctx() as (model, unit_id):
             perf["dur_queue"] = time.time() - perf["start_queue"]
 
             # Phase 2: Isolation
@@ -144,14 +148,31 @@ def _execute_batch_scan(audio_path, offsets, model_manager, scans, start_time=No
             if res is not None:
                 return res
 
-    except utils_helpers.SourceReadError:
-        raise  # the whole film, read next, is in the same folder
+    except (utils_helpers.SourceReadError, WorkerTimeoutError):
+        raise  # the whole film, read next, is in the same folder, and would go to the same card
     except (OSError, ValueError, RuntimeError, ImportError, TypeError) as e:
         logger.exception("[LD] Batch consensus scan failed: %s", e)
     finally:
         _cleanup_batch_assets(montage_path, isolated_path)
 
-    return model_manager.run_language_detection(audio_path)
+    return _detect_on_whole_file(audio_path, model_manager)
+
+
+def _detect_on_whole_file(audio_path, model_manager):
+    """The second try, on the file itself. Raw sound, as Bazarr sends it, gets a WAV header first: no decoder opens it without."""
+    input_flags = getattr(utils.THREAD_CONTEXT, "input_flags", None)
+    if not input_flags:
+        return model_manager.run_language_detection(audio_path)
+    folder = config.get_temp_dir(required_bytes=os.path.getsize(audio_path))
+    with tempfile.NamedTemporaryFile(suffix=".wav", delete=False, dir=folder) as tmp:
+        wav_path = tmp.name
+    utils.track_file(wav_path)
+    try:
+        command = ["ffmpeg", "-y", "-loglevel", "error", *input_flags, "-i", audio_path, "-c", "copy", wav_path]
+        process_exec.run_capture(command, timeout=vad.FFMPEG_DECODE_TIMEOUT_SEC, check=True)
+        return model_manager.run_language_detection(wav_path)
+    finally:
+        utils.secure_remove(wav_path)
 
 
 def run_voting_detection_on_isolated(audio_path, model, model_manager, start_time=None):
@@ -417,9 +438,9 @@ def _format_detection_result(voting_details, scans):
     """Encapsulate probability aggregation into a finalized response schema."""
     if not voting_details:
         return {
-            "detected_language": "en",
-            "language": "en",
-            "language_code": "en",
+            "detected_language": UNKNOWN_LANGUAGE,
+            "language": UNKNOWN_LANGUAGE,
+            "language_code": UNKNOWN_LANGUAGE,
             "confidence": 0.0,
             "segments_processed": scans,
             "voting_details": {},

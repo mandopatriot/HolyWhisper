@@ -86,3 +86,21 @@ def test_standardize_audio_clears_input_flags_and_probes_natively():
             assert "s16le" not in captured_cmds[0]
     finally:
         utils.INPUT_FLAGS_VAR.reset(token)
+
+
+@pytest.mark.parametrize(
+    ("sent", "raw"),
+    [({"encode": word}, True) for word in ("false", "False", "0", "no", "off")]
+    + [({"encode": word}, False) for word in ("true", "1", "on", "", "raw")]
+    + [({name: word}, True) for name in ("raw_pcm", "is_pcm") for word in ("true", "1", "yes", "on")]
+    + [({"raw_pcm": word}, False) for word in ("false", "off", "2")]
+    + [({}, False)],
+)
+@pytest.mark.anyio
+async def test_an_upload_is_raw_pcm_only_when_the_request_says_so(monkeypatch, sent, raw):
+    """encode off, or raw_pcm or is_pcm on, from the query or the form. An unreadable value leaves it to FFmpeg."""
+    monkeypatch.setattr(utils.THREAD_CONTEXT, "input_flags", None)
+    for query, form in ((sent, {}), ({}, sent)):
+        request = mock.MagicMock(query_params=query)
+        await request_utils.resolve_and_materialize_upload(None, None, None, form, request)
+        assert utils.THREAD_CONTEXT.input_flags == (["-f", "s16le", "-ar", "16000", "-ac", "1"] if raw else None)

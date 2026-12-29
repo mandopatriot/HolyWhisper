@@ -48,9 +48,12 @@ def _added_share(new: List[Any], old: List[Any]) -> float:
     return (after - before) / before if before else 0.0
 
 
-def accepted(new: List[Any], old: List[Any]) -> bool:
-    """INTEL-WHISPER's tests, plus at most 20% more words than the stream had."""
-    return bool(new) and flat.accepted(new, old) and _added_share(new, old) <= MAX_ADDED
+def _refusals(new: List[Any], old: List[Any]) -> List[str]:
+    """INTEL-WHISPER's tests the re-decode fails, and the one for added words. Never any of its text: this goes to the log."""
+    if not new:
+        return ["nothing came back"]
+    added = _added_share(new, old)
+    return flat.refusals(new, old) + ([f"{added:.1%} more words"] if added > MAX_ADDED else [])
 
 
 def _shifted(segment: Any, offset: float) -> Any:
@@ -120,10 +123,10 @@ def _flush(held: List[Any], redecode: Callable[[float, float], List[Any]], clips
     try:
         new = redecode(start, end)
     except _ERRORS as exc:
-        logger.warning("[FW] Kept a lowercase stream (the re-decode failed: %s).", exc)
+        logger.warning("[FW] Kept a lowercase stream at %.1f-%.1f s (the re-decode failed: %s).", start, end, exc)
         return held
-    if not accepted(new, held):
-        logger.info("[FW] Kept a lowercase stream at %.1f-%.1f s (the re-decode didn't pass).", start, end)
+    if failed := _refusals(new, held):
+        logger.info("[FW] Kept a lowercase stream at %.1f-%.1f s (the re-decode didn't pass: %s).", start, end, ", ".join(failed))
         return held
     logger.info("[FW] Re-decoded a lowercase stream at %.1f-%.1f s: %d segments -> %d.", start, end, len(held), len(new))
     return new

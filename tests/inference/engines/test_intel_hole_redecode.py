@@ -79,6 +79,18 @@ def test_an_open_last_segment_runs_to_the_chunk_end():
     assert not hole.holes(chunks, _audio(20))
 
 
+def test_an_open_end_in_the_middle_runs_to_the_next_line():
+    """A loop left without an end, with well filled lines after it: no stretch, so those lines aren't decoded and written a second time."""
+    after = [_chunk(float(k), k + 1.0, "One more line of talk.") for k in range(3, 40)]
+    assert not hole.holes([_chunk(0.0, -1, "Boom! " * 4), *after], _audio(40))
+
+
+def test_the_gap_after_an_open_end_is_still_a_hole():
+    """Next to no words from the open line to the next one: that part is decoded again, and only that part."""
+    after = [_chunk(float(k), k + 1.0, "One more line of talk.") for k in range(20, 40)]
+    assert hole.holes([_chunk(0.0, -1, "Boom!"), *after], _audio(40)) == [(0, 1, 0.0, 20.0)]
+
+
 @pytest.mark.parametrize(
     ("new", "old", "expected"),
     [

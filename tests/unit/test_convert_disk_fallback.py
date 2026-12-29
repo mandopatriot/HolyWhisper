@@ -51,13 +51,16 @@ def test_a_conversion_out_of_space_runs_once_more_on_disk(tmp_path, caplog):
     assert not getattr(utils.THREAD_CONTEXT, "convert_on_disk", False)
 
 
-@pytest.mark.parametrize("errors", [[RuntimeError("FFmpeg failed with return code 1")], [_no_space(), _no_space()]])
-def test_other_failures_or_a_full_disk_are_not_retried(tmp_path, caplog, errors):
-    """Only out of space on the temp folder retries, and only once: a bad file, or a disk that is
-    full too, ends the conversion."""
+@pytest.mark.parametrize("errors, given", [([RuntimeError("FFmpeg failed: code 1")], None), ([_no_space(), _no_space()], "full")])
+def test_other_failures_or_a_full_disk_are_not_retried(tmp_path, caplog, errors, given):
+    """Only out of space on the temp folder retries, and only once: a bad file ends the conversion, and a disk that is
+    full too is told to the caller, as the file is fine."""
     ffmpeg, duration, temp_dir, choose = _patched(tmp_path, errors)
     with duration, temp_dir, choose, ffmpeg as run:
-        assert _convert_base(_source(tmp_path), utils.STANDARD_AUDIO_FLAGS, 16000, 1) is None
+        try:
+            assert _convert_base(_source(tmp_path), utils.STANDARD_AUDIO_FLAGS, 16000, 1) is given
+        except utils_helpers.NoTempSpaceError:
+            assert given == "full"
     assert run.call_count == len(errors)
     assert [record.levelname for record in caplog.records if "standardization failed" in record.getMessage()][-1] == "ERROR"
     assert not getattr(utils.THREAD_CONTEXT, "convert_on_disk", False)
@@ -85,7 +88,8 @@ def test_the_retry_forwards_every_option(tmp_path):
 
 
 def test_the_out_of_space_check():
-    """ENOSPC as an OSError, or in FFmpeg's stderr; nothing else."""
+    """A full disk or quota as an OSError, or in FFmpeg's stderr; nothing else."""
+    assert _out_of_space(OSError(errno.EDQUOT, "Disk quota exceeded"))
     assert _out_of_space(OSError(errno.ENOSPC, "No space left on device"))
     assert _out_of_space(_no_space())
     assert not _out_of_space(RuntimeError("FFmpeg failed with return code 1"))

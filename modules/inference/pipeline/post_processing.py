@@ -51,11 +51,6 @@ def _extract_segments_or_none(result):
 
 
 def _filter_segment(seg, text):
-    prob = seg.get("probability", 1.0)
-    if _is_low_confidence(prob):
-        _drop_segment_text(seg, "[Filter] Dropped segment due to low confidence (%.2f)", prob)
-        return
-
     if is_outro(seg) and _seconds(seg) >= _OUTRO_MAX_SEC:
         _drop_segment_text(seg, "[Filter] Dropped a stock outro stretched over %.0f s", _seconds(seg), level=logging.INFO)
         return
@@ -75,10 +70,6 @@ def compression_ratio(text: str) -> float:
 def _is_loop(ratio: float) -> bool:
     limit = config_loop_guards.HALLUCINATION_COMPRESSION_RATIO
     return bool(limit) and ratio > limit
-
-
-def _is_low_confidence(prob: float) -> bool:
-    return prob < config.HALLUCINATION_SILENCE_THRESHOLD
 
 
 def is_outro(seg) -> bool:
