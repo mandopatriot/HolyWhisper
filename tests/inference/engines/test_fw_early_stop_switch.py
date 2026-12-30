@@ -120,9 +120,10 @@ def test_a_folders_config_counts_before_its_name(setting, monkeypatch, tmp_path,
 @pytest.mark.parametrize(
     ("value", "how", "said"),
     [
-        (None, {}, "is on: it isn't set, and this is large-v3-turbo on the processor."),
-        (None, {"runs_on": "cuda"}, "is off: it isn't set, and by itself it's on only on the processor, not on cuda."),
-        (None, {"model_id": "large-v3"}, "is off: it isn't set, and by itself it's on only for large-v3-turbo, which"),
+        (None, {}, "is on: it isn't set to true or false, and this is large-v3-turbo on the processor."),
+        (None, {"runs_on": "cuda"}, "is off: it isn't set to true or false, and by itself it's on only on the processor, not on cuda."),
+        (None, {"model_id": "large-v3"}, "is off: it isn't set to true or false, and by itself it's on only for large-v3-turbo, which"),
+        ("ture", {}, "is on: it isn't set to true or false, and"),
         ("true", {"runs_on": "cuda"}, "is on: it's set so."),
         ("false", {}, "is off: it's set so."),
         ("true", {"methods": {"encode": None}}, "is off: this faster-whisper lacks a method it needs."),

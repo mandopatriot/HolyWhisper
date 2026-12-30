@@ -15,10 +15,11 @@ import dataclasses
 import re
 from typing import Any, Callable, Dict, Generator, Iterable, Iterator, List, NamedTuple
 
+from modules.core import subtitle_breaks
+
 _WORD_CHARS = re.compile(r"[^\w\s]")
 #: Words of one line follow each other without a pause in what the decoder hears. In the film they're this far apart only where the VAD cut.
 _CUT_SEC = 2.0
-_SENTENCE_ENDS = (".", "!", "?", "…")
 
 
 class AddedTokens(list):
@@ -69,7 +70,8 @@ def _with_its_words(line: Any) -> Any:
         return line
     before = [".", *(word.word for word in line.words)]
     words = [*map(_beside_the_next, before, line.words, line.words[1:]), line.words[-1]]
-    return dataclasses.replace(line, start=words[0].start, words=words)
+    start = line.start if words[0] is line.words[0] else words[0].start  # a word can begin before its line, and that line stays
+    return dataclasses.replace(line, start=start, words=words)
 
 
 def _beside_the_next(before: str, word: Any, following: Any) -> Any:
@@ -80,9 +82,10 @@ def _beside_the_next(before: str, word: Any, following: Any) -> Any:
 
 
 def _starts_sentence(before: str, word: str) -> bool:
-    """Whether the word starts a sentence and goes on without a mark. After one the pause can be real: "Marta, ... is that you?"."""
+    """Whether the word starts a sentence and goes on without a mark. After one the pause can be real: "Marta, ... is that you?".
+    The point after "Mr." ends no sentence."""
     said = word.strip()
-    return before.strip().endswith(_SENTENCE_ENDS) and said[:1].isupper() and said[-1:].isalnum()
+    return subtitle_breaks.kind(before.strip(), said) == "sentence" and said[:1].isupper() and said[-1:].isalnum()
 
 
 def _put_back(lines: Iterable[Any], aside: _Aside) -> Iterator[Any]:

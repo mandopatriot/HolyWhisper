@@ -346,10 +346,10 @@ def _wanted(device: str, model_id: str) -> Tuple[bool, str]:
     if config_intel.FW_EARLY_STOP_SEARCH is not None:
         return config_intel.FW_EARLY_STOP_SEARCH, "it's set so"
     if str(device).upper() != "CPU":
-        return False, f"it isn't set, and by itself it's on only on the processor, not on {device}"
+        return False, f"it isn't set to true or false, and by itself it's on only on the processor, not on {device}"
     if not whisper_family.is_turbo(model_id):
-        return False, "it isn't set, and by itself it's on only for large-v3-turbo, which this model isn't known to be"
-    return True, "it isn't set, and this is large-v3-turbo on the processor"
+        return False, "it isn't set to true or false, and by itself it's on only for large-v3-turbo, which this model isn't known to be"
+    return True, "it isn't set to true or false, and this is large-v3-turbo on the processor"
 
 
 def switch(model: Any, device: str, model_id: str) -> None:

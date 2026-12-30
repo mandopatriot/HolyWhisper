@@ -231,6 +231,7 @@ def test_a_word_before_a_cut_goes_to_the_one_it_was_heard_with(words, times):
         [(" bring", 10.0, 10.5), (" the", 80.0, 80.5)],  # lowercase text has no marks, so a missing one says nothing
         [(" Bring", 10.0, 10.5), (" the", 10.5, 11.0), (" lamp.", 80.0, 80.5)],  # not the word that starts the sentence
         [(" Ask", 10.0, 10.5), (" Marta", 10.5, 11.0), (" again.", 80.0, 80.5)],  # a capital, but the sentence began before it
+        [(" Mr.", 10.0, 10.5), (" Smith", 10.5, 11.0), (" left.", 80.0, 80.5)],  # the point after a title ends no sentence
         [(" Bring.", 10.0, 10.5)],
     ],
 )
@@ -239,6 +240,16 @@ def test_other_words_stay_where_they_are(words):
     line = _spoken(*words, tokens=AddedTokens())
     found, _ = fw_added_lines.around(lambda result: result, (iter([line]), "info"))
     assert list(found) == [line]
+
+
+@pytest.mark.parametrize("later", [3.0, 80.0])
+def test_a_line_whose_first_word_stays_keeps_its_start(later):
+    """Without the VAD a word can begin before its line. The line before would be cut for it. Whether a later word moves or not."""
+    said = _spoken((" No.", 2.5, 2.9), (" We", 2.9, 3.0), (" can", later, later + 0.5), tokens=AddedTokens())
+    line = replace(said, start=3.0)
+    found, _ = fw_added_lines.around(lambda result: result, (iter([line]), "info"))
+    (kept,) = found
+    assert (kept.start, kept.words[0].start, kept.words[1].end) == (3.0, 2.5, later)
 
 
 def test_todays_lines_keep_their_words_before_a_cut():
