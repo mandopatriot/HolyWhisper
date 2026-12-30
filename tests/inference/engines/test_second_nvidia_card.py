@@ -41,9 +41,10 @@ class _Worker:
 @pytest.fixture(name="start", params=["FASTER-WHISPER", "PARAKEET", "vocal isolation"])
 def _start(request, monkeypatch):
     """Start the engine or the isolation on some units, and give back each worker's loads."""
+    for module, name in ((isolated_engine.worker_channel, "WorkerChannel"), (isolated, "_Channel")):
+        monkeypatch.setattr(module, name, _Worker)
     for module in (isolated_engine, isolated):
         monkeypatch.setattr(module, "_CHANNELS", {})
-        monkeypatch.setattr(module.worker_channel, "WorkerChannel", _Worker)
     monkeypatch.delenv("CUDA_VISIBLE_DEVICES", raising=False)
 
     def start(*units):
