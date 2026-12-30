@@ -77,7 +77,7 @@ UVR_OPENVINO_OPTIONS = _options()
 UVR_FULL_BAND = os.environ.get("UVR_FULL_BAND", "false").strip().lower() in ("1", "true", "yes", "on")
 
 #: Keep the finished pieces of a film's isolation, so that a language detection in between costs none of them
-#: (preprocessing/finished_pieces.py). Off by default: tried on a processor, not yet on a card.
+#: (preprocessing/finished_pieces.py). Off by default: tried on a processor and an RTX 5080, not yet on an Intel card.
 UVR_KEEP_PIECES = config_paths.bool_env("UVR_KEEP_PIECES", False)
 
 
