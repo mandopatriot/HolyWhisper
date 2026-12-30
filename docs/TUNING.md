@@ -43,6 +43,7 @@ The scheduler uses queued waiting and cooperative yielding under contention. Tun
 - **UVR Preprocessing Chunking**: Set `UVR_CHUNK_DURATION` (default `600` seconds / 10 minutes) to segment vocal separation. This caps peak RAM utilization and enables periodic chunk-level progress updates on the dashboard.
 - **Bazarr's transcription/translation timeout**: Set to `54000` (15 hours) for high reliability.
 - **RAM**: 32GB recommended for language detection on extremely large libraries.
+- **`FASTER-WHISPER` on a processor with little memory**: two hours of film with two language questions went through with a limit of 6 GB. The most the server took was 4.6 GB. With 2.3.0 a film of 90 minutes failed there with a `500` after the first question. This was measured with large-v3-turbo and without vocal isolation of the film. With it on, more is needed.
 
 ## Troubleshooting
 
