@@ -20,7 +20,7 @@ from modules.inference.pipeline.language_detection_core import (
     run_language_detection,
     run_language_detection_core,
 )
-from modules.inference.pipeline.preprocessing import stems
+from modules.inference.pipeline.preprocessing import isolated, stems
 from modules.inference.pipeline.selective_isolation import isolate as isolate_vocals
 from modules.inference.runtime import (
     decode_options,
@@ -332,7 +332,9 @@ def _isolate_vocals_if_needed(audio_path, unit_id, perf, model=None):
         # force: the request asked for it (clean_audio=true). Without it the preprocessor checks
         # ENABLE_VOCAL_SEPARATION again (off by default) and returned the original audio.
         stems.forget_client_note()
-        processed_path = isolate_vocals(audio_path, unit_id, run_vocal_isolation_direct, check_preemption)
+        with isolated.film_isolates():
+            processed_path = isolate_vocals(audio_path, unit_id, run_vocal_isolation_direct, check_preemption)
+        isolated.make_room_for(model)  # the film is read and scanned before its decode begins
         perf["dur_iso"] = time.time() - perf["start_iso"]
         perf["client_note"] = stems.client_note()
         if perf["client_note"]:

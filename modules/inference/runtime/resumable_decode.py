@@ -49,7 +49,7 @@ from modules.core import config, temp_sweep, utils
 from modules.inference import scheduler
 from modules.inference.engines import extra_speech, fw_flat_redecode, worker_channel
 from modules.inference.pipeline import vad
-from modules.inference.pipeline.preprocessing import finished_pieces, stems
+from modules.inference.pipeline.preprocessing import finished_pieces, isolated, stems
 from modules.inference.runtime import model_segment_processing, resume_tail, speech_clips, vad_threshold
 from modules.inference.runtime.concurrency import _determine_preemption_needed, _get_current_task_info
 
@@ -211,7 +211,9 @@ def decode(model, processed_path: str, call: dict, clips: list | None, *, consum
     remaining = None
     phrases_until = None
     tail = resume_tail.applies(clips, model)
+    consume = _with_room_after_a_wait(consume, model)
     while True:
+        isolated.make_room_for(model)
         now, later, words = _next_pass(remaining, phrases_until)
         with _transcribed(model, processed_path, _with_words(call, words), now, info=info, tail=tail, bounded=bool(later)) as (
             segments,
@@ -232,6 +234,16 @@ def decode(model, processed_path: str, call: dict, clips: list | None, *, consum
         remaining, phrases_until = _after_pass(segments, watched.crash, asked, (later, phrases_until), consume=consume, context=context)
         if not remaining:
             return results, info
+
+
+def _with_room_after_a_wait(consume: dict, model) -> dict:
+    """The wait for a question also ends the worker it isolated in: the rest of the film is read next, and that takes memory too."""
+
+    def _wait() -> None:
+        consume["preemption_check"]()
+        isolated.make_room_for(model)
+
+    return {**consume, "preemption_check": _wait}
 
 
 def _with_words(call: dict, words: bool) -> dict:

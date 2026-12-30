@@ -50,6 +50,12 @@ _CALL_TIMEOUT_SEC = config_paths.float_env("UVR_WORKER_CALL_TIMEOUT_SEC", 1800.0
 _LOST = (worker_channel.WorkerError, OSError)
 
 
+class _Channel(worker_channel.WorkerChannel):
+    """An isolation worker's channel. A language question isolates too, also when the films' isolation is off."""
+
+    out_of_memory_tip = ", or turn vocal isolation off (ENABLE_VOCAL_SEPARATION for films, ENABLE_LD_PREPROCESSING for language detection)"
+
+
 def channel_for(device_type: str) -> worker_channel.WorkerChannel:
     """Return (creating on first use) the single channel for ``device_type``."""
     channel = _CHANNELS.get(device_type)
@@ -62,7 +68,7 @@ def channel_for(device_type: str) -> worker_channel.WorkerChannel:
         channel = _CHANNELS.get(device_type)
         if channel is None:
             slug = str(device_type).lower().replace(".", "_")
-            channel = worker_channel.WorkerChannel(
+            channel = _Channel(
                 preprocessing_worker.worker_main,
                 name=f"uvr-{slug}-worker",
                 log_tag=f"UVR {device_type} worker",
@@ -70,6 +76,46 @@ def channel_for(device_type: str) -> worker_channel.WorkerChannel:
             )
             _CHANNELS[device_type] = channel
     return channel
+
+
+#: How many films isolate now. One may need its worker several times, with the lock free in between.
+_FILMS = {"isolating": 0}
+_FILMS_LOCK = threading.Lock()
+
+
+@contextlib.contextmanager
+def film_isolates() -> Generator[None, None, None]:
+    """While a film isolates, no other film's decode ends the worker."""
+    with _FILMS_LOCK:
+        _FILMS["isolating"] += 1
+    try:
+        yield
+    finally:
+        with _FILMS_LOCK:
+            _FILMS["isolating"] -= 1
+
+
+def make_room_for(decoder: Any) -> None:
+    """Before the film is read and decoded on the processor: end the isolation worker that runs there too, if nobody uses it.
+
+    It keeps about 3 GB until the server is idle, also after the 30 seconds of a language question, and the decode needs up to
+    3.7 GB when it goes on after one. Both didn't fit into 6 GB, and the system killed one of them. The next isolation starts a
+    new worker, which takes seconds. On a card the worker stays: there it holds the card's memory.
+    """
+    if str(getattr(decoder, "device", None)).upper() != "CPU":
+        return
+    with _FILMS_LOCK:
+        if not _FILMS["isolating"]:
+            _end_if_free(_CHANNELS.get("CPU"))
+
+
+def _end_if_free(channel: Optional[worker_channel.WorkerChannel]) -> None:
+    if channel is None:
+        return
+    ran = channel.is_running()
+    channel.end_if_free()  # also one that has died, for its warning
+    if ran and not channel.is_running():
+        logger.info("[Isolated] Ended the UVR CPU worker: the decode needs the memory")
 
 
 def shutdown_all() -> None:
@@ -221,7 +267,7 @@ class IsolatedPreprocessor:
         Returns None when nothing is loaded, so ``if preprocessor.separator`` keeps
         meaning "UVR is using memory", exactly as it did in-process.
         """
-        if not self._state_cache.get("loaded"):
+        if not self._state_cache.get("loaded") or not self._channel.is_running():
             return None
         return _SeparatorProbe(self._state_cache.get("providers", []))
 
@@ -360,7 +406,7 @@ class IsolatedPreprocessor:
 
     def offload(self) -> None:
         """Ask the worker to release the UVR model's device memory, keeping the process."""
-        if self._handle is None:
+        if self._handle is None or not self._channel.is_running():
             return
         try:
             self._channel.call("offload", handle=self._handle)
@@ -372,7 +418,8 @@ class IsolatedPreprocessor:
         if self._handle is None:
             return
         try:
-            self._channel.call("unload", handle=self._handle)
+            if self._channel.is_running():  # else the question starts a worker that has nothing to drop
+                self._channel.call("unload", handle=self._handle)
         except _LOST as exc:
             # A dead worker already released everything this call would have freed.
             logger.info("[Isolated] UVR unload skipped for %s: %s", self._device_id, exc)

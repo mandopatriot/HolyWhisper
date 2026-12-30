@@ -42,6 +42,7 @@ from multiprocessing.process import BaseProcess
 from typing import Any, Optional
 
 from modules.inference import stopping
+from modules.inference.engines import worker_deaths
 
 logger = logging.getLogger(__name__)
 
@@ -67,12 +68,6 @@ _ABANDON_DRAIN_TIMEOUT_SEC = 30.0
 #: acted on; it terminates the stream exactly as "done" does, and is separate so the two
 #: outcomes stay distinguishable rather than a partial run reading as a complete one.
 _TERMINAL_EVENTS = ("done", "cancelled")
-
-#: What a signal that ended the worker mostly means.
-_SIGNAL_NOTES = {
-    9: " (SIGKILL -- most likely the system, out of memory)",
-    11: " (SIGSEGV -- native crash in the vendor runtime)",
-}
 
 #: What _drain_to_terminal_event accepts as "the pipe is clean again" -- the above plus the
 #: error terminator, which also ends the worker's side of the request.
@@ -167,6 +162,9 @@ class WorkerChannel:
     ``worker_main`` must be a module-level function (spawn pickles it by reference)
     taking a single :class:`Connection`.
     """
+
+    #: What helps beside more memory when the system killed the worker, for one that can be switched off.
+    out_of_memory_tip = ""
 
     def __init__(
         self,
@@ -308,6 +306,7 @@ class WorkerChannel:
         (shutdown, RPC timeout/error, dead-process reap) invalidates cached handles.
         """
         self._close_connection(self._state["conn"])
+        worker_deaths.warn_if_killed(self._log_tag, self._state["process"], self.out_of_memory_tip)
         self._terminate_process(self._state["process"])
         self._state["process"] = None
         self._state["conn"] = None
@@ -365,35 +364,11 @@ class WorkerChannel:
         except (EOFError, OSError) as exc:
             # Read the exit status before tearing down -- teardown clears the process
             # handle, and with it the only evidence of how the worker died.
-            detail = self._death_detail()
+            detail = worker_deaths.detail(self._state["process"])
             # The lock is held, so tear down directly; shutdown() would deadlock here.
             self._teardown_worker()
             raise self._error_cls(f"{self._log_tag} died during '{cmd}' ({detail}): {str(exc) or 'pipe closed'}") from exc
         return request_id
-
-    def _death_detail(self) -> str:
-        """Describe how the worker died, for an error a reader can act on.
-
-        A native crash closes the pipe and surfaces as a bare EOFError, so without the
-        exit status the message is just "worker died" with an empty reason. A negative
-        code is the fatal signal -- -11 (SIGSEGV) points at the vendor runtime rather
-        than at anything in Python.
-        """
-        process = self._state["process"]
-        # A child that has just died is not reaped until it is waited on, and until then
-        # exitcode is None -- which would report "no exit status" for every crash.
-        try:
-            process.join(timeout=2)
-        except (AttributeError, AssertionError, ValueError):
-            pass
-        try:
-            code = int(getattr(process, "exitcode", None))
-        except (TypeError, ValueError):
-            # Still running, already reaped, or not a real process (tests).
-            return "no exit status"
-        if code < 0:
-            return f"killed by signal {-code}{_SIGNAL_NOTES.get(-code, '')}"
-        return f"exit code {code}"
 
     def _receive(self, cmd: str) -> dict[str, Any]:
         """Await one message. Must run with the lock held."""
@@ -407,7 +382,7 @@ class WorkerChannel:
                 raise self._timeout_error_cls(f"{self._log_tag} worker timed out after {self._call_timeout_sec}s during '{cmd}'")
             return conn.recv()
         except (EOFError, OSError) as exc:
-            detail = self._death_detail()
+            detail = worker_deaths.detail(self._state["process"])
             self._teardown_worker()
             raise self._error_cls(f"{self._log_tag} died during '{cmd}' ({detail}): {str(exc) or 'pipe closed'}") from exc
 
@@ -559,6 +534,22 @@ class WorkerChannel:
         return False
 
     # --- shutdown ----------------------------------------------------------------
+
+    @contextmanager
+    def _if_free(self) -> Iterator[bool]:
+        """Hold the lock if no call has it, and say so. Asking and taking it are one step, so no other job gets in between."""
+        free = self._lock.acquire(blocking=False)
+        try:
+            yield free
+        finally:
+            if free:
+                self._lock.release()
+
+    def end_if_free(self) -> None:
+        """End the worker unless a call has it. Never waits for one. One that died unseen leaves its warning here."""
+        with self._if_free() as free:
+            if free and self._state["process"] is not None:
+                self._teardown_worker()
 
     def _begin_shutdown(self) -> None:
         with self._shutdown_state_lock:
