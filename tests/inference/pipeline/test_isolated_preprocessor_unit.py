@@ -36,6 +36,11 @@ class FakeChannel:
         self.streams_opened = 0
         self.closed_streams = 0
 
+    @staticmethod
+    def is_running():
+        """Its worker is there; the ones that end are in test_room_for_the_decode.py."""
+        return True
+
     def call(self, cmd, **kwargs):
         """Record the RPC and return its scripted result."""
         self.calls.append((cmd, kwargs))
