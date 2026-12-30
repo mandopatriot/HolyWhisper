@@ -13,10 +13,13 @@ from __future__ import annotations
 
 import functools
 import itertools
+import logging
 import sys
 from typing import Any
 
 import numpy as np
+
+logger = logging.getLogger(__name__)
 
 #: Frames of 10 ms prepared at a time, about 20 s. The last piece takes what's left as well: numpy multiplies a single frame in
 #: another way, which can change its last digit.
@@ -26,7 +29,13 @@ PIECE_FRAMES = 2048
 def in_pieces(library_model: Any) -> None:
     """Have the extractor that faster-whisper's model class uses work in pieces. On the class, and once."""
     extractor = getattr(sys.modules.get(library_model.__module__), "FeatureExtractor", None)
-    if extractor is None or hasattr(extractor.__call__, "__wrapped__"):
+    if extractor is None:
+        logger.warning(
+            "[FasterWhisper] This version of faster-whisper prepares its sound in a place the server doesn't know. Films are prepared "
+            "in one go, and a long one needs a lot of memory for a moment."
+        )
+        return
+    if hasattr(extractor.__call__, "__wrapped__"):
         return
     whole = extractor.__call__
 

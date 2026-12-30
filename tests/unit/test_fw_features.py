@@ -97,8 +97,17 @@ def test_the_sound_is_not_held_several_times(extractors):
     assert highest < 80e6
 
 
-def test_a_library_without_this_extractor_stays_as_it_is():
-    """An update can move it. The film is then prepared as before."""
+def test_a_library_without_this_extractor_stays_as_it_is(caplog):
+    """An update can move it. The film is then prepared as before, and the log says so."""
     assert not hasattr(sys.modules[__name__], "FeatureExtractor")
     fw_features.in_pieces(type("WhisperModel", (), {"__module__": __name__}))
+    assert [record.levelname for record in caplog.records] == ["WARNING"]
+    assert "a long one needs a lot of memory" in caplog.text
     fw_features.in_pieces(type("WhisperModel", (), {"__module__": "not_loaded_at_all"}))
+    assert len(caplog.records) == 2
+
+
+def test_the_log_is_quiet_when_it_works(extractors, caplog):
+    """Loading a model again changes nothing and says nothing."""
+    fw_features.in_pieces(type("WhisperModel", (), {"__module__": "a_library"}))
+    assert not caplog.records and hasattr(type(extractors[1]).__call__, "__wrapped__")
