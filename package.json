@@ -39,7 +39,7 @@
     "fast-uri": "4.2.3",
     "glob": "14.0.6",
     "markdown-it": "15.0.3",
-    "minimatch": "11.0.13",
+    "minimatch": "11.0.25",
     "undici": "8.12.4",
     "cosmiconfig": {
       "js-yaml": "^4.3.2"
