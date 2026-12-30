@@ -2,18 +2,11 @@
 
 import pytest
 
-from modules.api.support import layout_words
-from modules.core import config_subtitles, short_forms
+from modules.core import config, config_subtitles, short_forms, subtitles
 
 
-def _line(*words, **more):
-    """A line whose words are said one after the other, half a second each."""
-    said = [{"word": word, "start": at / 2, "end": at / 2 + 0.5} for at, word in enumerate(words)]
-    return {"start": 0.0, "end": len(words) / 2, "text": "".join(words).strip(), "words": said, **more}
-
-
-def _mended(line, language="en"):
-    return short_forms.mended({"segments": [line], "language": language})["segments"][0]
+def _mended(text, language="en"):
+    return short_forms.mended([{"start": 0.0, "end": 1.0, "text": text}], language)[0]["text"]
 
 
 @pytest.mark.parametrize(
@@ -25,14 +18,12 @@ def _mended(line, language="en"):
         ("It isn'nt so, he didnn't", "It isn't so, he didn't"),
         ("You don´t say, it´´s late", "You don't say, it's late"),
         ("Don''t. She''ll come", "Don't. She'll come"),
-        ("so i said i'm here, i´ll go", "so I said I'm here, I'll go"),
+        ("so i said i'm here,\ni´ll go", "so I said I'm here,\nI'll go"),
     ],
 )
 def test_a_bent_form_gets_its_right_one(written, right):
-    """In the text and in the words."""
-    line = _mended(_line(*(f" {word}" for word in written.split())))
-    assert line["text"] == right
-    assert "".join(word["word"] for word in line["words"]).strip() == right
+    """Each has one."""
+    assert _mended(written) == right
 
 
 @pytest.mark.parametrize(
@@ -48,28 +39,8 @@ def test_a_bent_form_gets_its_right_one(written, right):
     ],
 )
 def test_nothing_else_is_touched(text):
-    """The line is the very same."""
-    line = {"start": 0.0, "end": 1.0, "text": text}
-    result = {"segments": [line], "language": "en"}
-    assert short_forms.mended(result) is result
-
-
-def test_the_words_keep_their_times():
-    """The one that got the rest of the form lasts to its end, the others stay the same objects."""
-    line = _line(" I", " don'", " t", " know")
-    said = _mended(line)["words"]
-    assert [(word["word"], word["start"], word["end"]) for word in said] == [(" I", 0.0, 0.5), (" don't", 0.5, 1.5), (" know", 1.5, 2.0)]
-    assert said[0] is line["words"][0] and len(line["words"]) == 4
-
-
-def test_two_in_one_line():
-    """The first one doesn't move the second."""
-    assert _mended(_line(" i", " don'", " t,", " i", " can'", " t"))["text"] == "I don't, I can't"
-
-
-def test_a_line_without_words():
-    """Only the text is there to mend."""
-    assert _mended({"text": "i know", "words": None}) == {"text": "I know", "words": None}
+    """The text stays."""
+    assert _mended(text) == text
 
 
 @pytest.mark.parametrize(
@@ -78,22 +49,34 @@ def test_a_line_without_words():
 )
 def test_only_english_lines(line, answer, mends):
     """ "i" is a word in Italian. The line's own language counts first."""
-    said = {"text": "i know", "language": line} if line else {"text": "i know"}
-    assert (_mended(said, answer)["text"] == "I know") is mends
+    cue = {"text": "i know", "language": line} if line else {"text": "i know"}
+    assert (short_forms.mended([cue], answer)[0]["text"] == "I know") is mends
 
 
-@pytest.mark.parametrize(
-    ("on", "params", "text"),
-    [
-        (True, {}, "I know"),
-        (False, {}, "i know"),
-        (True, {"max_line_width": 40}, "i know"),
-        (True, {"subtitle_highlight_words": True}, "i know"),
-    ],
-)
-def test_only_what_the_server_lays_out(monkeypatch, on, params, text):
-    """A client with its own width gets the decoder's text. The result itself never changes, so a JSON answer doesn't either."""
+def _srt(monkeypatch, on, **request):
+    """An answer with a bent form in each of its two segments, written as SRT."""
     monkeypatch.setattr(config_subtitles, "SUBTITLE_REPAIR_SHORT_FORMS", on)
-    result = {"segments": [{"start": 0.0, "end": 1.0, "text": "i know"}], "language": "en"}
-    assert layout_words.with_corrected_starts(result, params, "srt")["segments"][0]["text"] == text
-    assert result["segments"][0]["text"] == "i know"
+    monkeypatch.setattr(config, "SUBTITLE_PROMO_ENABLED", False)
+    words = ["That's", "just", "it.", "i", "don'", "t", "want", "him", "to", "be", "a", "clerk."]
+    said = [{"word": f" {word}", "start": at / 4, "end": at / 4 + 0.25} for at, word in enumerate(words)]
+    segments = [
+        {"start": said[a]["start"], "end": said[b - 1]["end"], "text": " ".join(words[a:b]), "words": said[a:b]}
+        for a, b in ((0, 3), (3, 12))
+    ]
+    result = {"segments": segments, "language": "en"}
+    written = subtitles.generate_srt(result, default_layout=True, **request)
+    assert result["segments"][1]["text"] == "i don' t want him to be a clerk."
+    return written
+
+
+def test_a_mend_never_moves_a_time_or_a_break(monkeypatch):
+    """With and without it the subtitle is the same but for the letters."""
+    mended = _srt(monkeypatch, True)
+    assert "I don't want" in mended
+    assert mended.replace("I don't", "i don' t") == _srt(monkeypatch, False)
+
+
+@pytest.mark.parametrize("request_", [{"max_line_width": 40}, {"highlight_words": True}])
+def test_only_what_the_server_lays_out(monkeypatch, request_):
+    """A client with its own width, or with words highlighted, gets the decoder's text."""
+    assert _srt(monkeypatch, True, **request_) == _srt(monkeypatch, False, **request_)

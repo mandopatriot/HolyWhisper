@@ -2,7 +2,7 @@
 Subtitle generation and text wrapping helper utilities.
 """
 
-from modules.core import config, config_subtitles, config_sung, subtitle_layout, unspaced_text
+from modules.core import config, config_subtitles, config_sung, short_forms, subtitle_layout, unspaced_text
 
 SUNG_MARK = subtitle_layout.SUNG_MARK
 
@@ -92,7 +92,7 @@ def _get_normalized_segments(result, layout=None):
     original_segments, used_fallback = _extract_or_build_fallback_segments(result)
     segments = [dict(seg) for seg in original_segments]
     if layout and not used_fallback:
-        return _laid_out_with_promo(segments, layout)
+        return _laid_out_with_promo(segments, layout, result.get("language"))
     return _with_fixed_promo(segments, used_fallback)
 
 
@@ -105,8 +105,9 @@ def _with_fixed_promo(segments: list, used_fallback: bool) -> list:
     return [promo_seg] + segments
 
 
-def _laid_out_with_promo(segments: list, layout: tuple) -> list:
+def _laid_out_with_promo(segments: list, layout: tuple, language: str | None) -> list:
     cues = subtitle_layout.lay_out(segments, max_line_width=layout[0], max_lines=layout[1], speech_starts=layout[2])
+    cues = short_forms.mended(cues, language)
     if not _promo_is_enabled():
         return cues
     promo_end = config.SUBTITLE_PROMO_DURATION
