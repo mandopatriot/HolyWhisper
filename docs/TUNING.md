@@ -489,6 +489,8 @@ turbo is known by the layers in the model's `config.json`, or by "turbo" in the 
 
 A word at the start of an added line could stand alone, long before the rest of its line, when a silence was cut out between them. 2.3 puts it back to its line. One of the 3 made-up lines was such a word.
 
+**On an RTX 5080** (30 December 2026, large-v3, e21ef491, an episode of 54 minutes and the first 57 minutes of a film): 3 windows were searched again, and one of them gave 2 lines. One is really said there. The other is a single word 38 s before it that isn't said there. No other line changed. The decode took 3.7% and 1.6% longer. Two titles are too few for a default on cards.
+
 ### Decoder loops (`INTEL_LOOP_REDECODE`)
 
 OpenVINO GenAI sometimes loops inside a window: one short line written six or more times in a row ("I'm sorry." on show A, a misheard lyric over a song in film D). The repeat filter keeps one copy, so whatever was said under the loop is lost.
