@@ -14,9 +14,10 @@ from starlette.datastructures import UploadFile as StarletteUploadFile
 
 from modules.api.routes import detect_coalescing
 from modules.api.routes.detect_coalescing import CoalescedDetectResult, DetectResponsePayload
-from modules.api.support import job_threads
+from modules.api.support import film_window, job_threads
 from modules.api.support import request_utils as routes_utils
 from modules.api.support.local_path import normalize_bazarr_request_params
+from modules.api.support.readable_json import ReadableJSONResponse
 from modules.core import config, utils
 from modules.inference.pipeline import language_detection
 from modules.inference.runtime import model_manager
@@ -28,9 +29,12 @@ logger = logging.getLogger(__name__)
 # Deliberately broad handlers catch through this name: pylint flags a bare `except Exception` and inline disables are banned.
 _ANY_EXCEPTION: tuple[type[Exception], ...] = (Exception,)
 
+#: The fields this route reads, which are the ones the dashboard and the history show.
+_REQUEST_FIELDS = frozenset({"local_path", "file_path", "original_path", "file", "audio_file", "video_file", "encode", "raw_pcm", "is_pcm"})
 
-@router.post("/detect-language")
-@router.post("/detectlang")
+
+@router.post("/detect-language", response_class=ReadableJSONResponse)
+@router.post("/detectlang", response_class=ReadableJSONResponse)
 async def detect_language(
     request: Request,
     local_path: Optional[str] = Query(None),
@@ -50,9 +54,7 @@ async def detect_language(
         # 1. Parse request parameters dynamically
         form_data = await routes_utils.parse_form_data(request)
 
-        resolved_local_path, uploaded_file = await routes_utils.resolve_and_materialize_upload(
-            local_path, audio_file, file, form_data, request
-        )
+        resolved_local_path, uploaded_file = await film_window.resolve_source(local_path, audio_file, file, form_data, request)
 
         video_file = routes_utils.extract_video_file(form_data, request)
         worker_context = _build_detect_worker_context(request, form_data, resolved_local_path, video_file)
@@ -60,6 +62,7 @@ async def detect_language(
 
         start_time = time.time()
         filename = routes_utils.get_display_name_early(resolved_local_path, uploaded_file, video_file)
+        # Only a whole film read by its path has a key. A window is a file of its own here, so it never shares an answer.
         dedupe_key = detect_coalescing.build_dedupe_key(resolved_local_path, uploaded_file) if config.ENABLE_LD_REQUEST_COALESCING else None
 
         if dedupe_key:
@@ -73,10 +76,14 @@ async def detect_language(
                 run_detection_internal=_run_detection_internal,
             )
 
-        return await _run_detection_without_dedupe(resolved_local_path, uploaded_file, filename, start_time, worker_context=worker_context)
+        # A question that shares its answer isn't watched: when its client leaves, another one may still wait.
+        async with abandoned.watching(request) as utils.THREAD_CONTEXT.client_gone:
+            answer = await _run_detection_without_dedupe(
+                resolved_local_path, uploaded_file, filename, start_time, worker_context=worker_context
+            )
+        return film_window.finish_answer(uploaded_file, answer)
     except _ANY_EXCEPTION as e:
-        msg, code = routes_utils.handle_error(e, "LD")
-        return JSONResponse(content={"error": msg}, status_code=code)
+        return routes_utils.error_response(e, "LD")
 
 
 def _build_detect_worker_context(
@@ -85,12 +92,12 @@ def _build_detect_worker_context(
     resolved_local_path: Optional[str] = None,
     video_file: Optional[str] = None,
 ) -> dict:
-    params = normalize_bazarr_request_params(_build_request_params(request, form_data))
+    params = _build_request_params(request, form_data)
     if resolved_local_path:
         params["local_path"] = resolved_local_path
     return {
         "caller_info": _get_caller_info(request),
-        "request_json": _mask_sensitive_params(params),
+        "request_json": routes_utils.shown_fields(params),
         "endpoint": request.url.path,
         "input_flags": getattr(utils.THREAD_CONTEXT, "input_flags", None),
         "audio_source_mode": getattr(utils.THREAD_CONTEXT, "audio_source_mode", None),
@@ -99,35 +106,21 @@ def _build_detect_worker_context(
 
 
 def _build_request_params(request: Request, form_data: dict) -> dict:
-    """Dump form fields into a display/audit dict, skipping file uploads.
+    """The fields the route knows, as text for the dashboard and the history, skipping file uploads.
 
     `await request.form()` (Starlette) yields plain `starlette.datastructures.UploadFile`
     instances, not the `fastapi.UploadFile` subclass -- checking against the subclass
     here always failed, so uploads fell through to `str(v)` and leaked a raw
     'UploadFile(filename=...)' repr into the audit payload instead of being skipped."""
-    params = dict(request.query_params)
-    for k, v in form_data.items():
-        if not isinstance(v, StarletteUploadFile):
-            params[k] = str(v)
-    return params
-
-
-def _mask_sensitive_params(params: dict) -> dict:
-    sanitized = params.copy()
-    for key in ("hf_token", "api_key"):
-        if key in sanitized:
-            sanitized[key] = "[MASKED]"
-    return sanitized
+    sent = normalize_bazarr_request_params({**request.query_params, **form_data})
+    return {k: str(v) for k, v in sent.items() if k in _REQUEST_FIELDS and not isinstance(v, StarletteUploadFile)}
 
 
 def _get_caller_info(request: Request) -> dict:
     ip = "127.0.0.1"
     if request.client:
         ip = request.client.host
-    return {
-        "ip": ip,
-        "user_agent": request.headers.get("User-Agent", "Unknown"),
-    }
+    return routes_utils.shown_fields({"ip": ip, "user_agent": request.headers.get("User-Agent", "Unknown")})
 
 
 async def _run_detection_without_dedupe(

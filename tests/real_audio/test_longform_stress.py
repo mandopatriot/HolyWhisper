@@ -33,7 +33,7 @@ pytestmark = [
     pytest.mark.slow,
     # Gated on the opt-in flag alone. What this clip exercises -- chunk boundaries, VAD
     # across long pauses, decoder loops, invented speech in silence -- is a property of the
-    # engine on long audio, not of CUDA, and it is worth measuring on Intel and AMD too.
+    # engine on long audio, not of CUDA, and it is worth measuring on Intel too.
     # Requiring nvidia-smi made the whole file unrunnable on any non-NVIDIA accelerator.
     # The flag is already explicit opt-in, so nothing runs this by accident.
     pytest.mark.skipif(

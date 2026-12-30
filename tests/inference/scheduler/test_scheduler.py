@@ -196,14 +196,14 @@ def test_release_priority_ignores_duplicate_queued_priority_same_source(monkeypa
         "is_priority": True,
         "status": "active",
         "unit_id": "GPU",
-        "source_path": "/tv/American Dad!/Specials/American Dad! - S00E05 - I Love Patrick Stewart SDTV.mp4",
+        "source_path": "/tv/Some Show!/Specials/Some Show! - S00E05 - Some Special Title SDTV.mp4",
     }
     scheduler.STATE.task_registry["queued_duplicate_ld"] = {
         "task_id": "queued_duplicate_ld",
         "is_priority": True,
         "status": "queued",
         "unit_id": None,
-        "request_json": {"video_file": "/tv/American Dad!/Specials/American Dad! - S00E05 - I Love Patrick Stewart SDTV.mp4"},
+        "request_json": {"video_file": "/tv/Some Show!/Specials/Some Show! - S00E05 - Some Special Title SDTV.mp4"},
     }
 
     monkeypatch.setattr(utils.THREAD_CONTEXT, "is_priority", True)

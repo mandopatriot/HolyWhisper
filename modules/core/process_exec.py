@@ -1,9 +1,20 @@
 """Process execution helpers without direct subprocess imports."""
 
 import asyncio
+import errno
+import logging
+import os
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Callable
+
+logger = logging.getLogger(__name__)
+
+#: How ffmpeg's line ends when the disk or the quota is full.
+FULL = (os.strerror(errno.ENOSPC), os.strerror(errno.EDQUOT))
+
+#: How long a killed process may take to end.
+_KILLED_WAIT_SEC = 5.0
 
 
 @dataclass(frozen=True)
@@ -54,7 +65,15 @@ async def _terminate_process(proc) -> None:
     except asyncio.TimeoutError:
         if proc.returncode is None:
             proc.kill()
-            await proc.wait()
+            await _last_wait(proc)
+
+
+async def _last_wait(proc) -> None:
+    """A process that reads from a mount that hangs doesn't end until the mount answers, and the job doesn't wait for that."""
+    try:
+        await asyncio.wait_for(proc.wait(), timeout=_KILLED_WAIT_SEC)
+    except asyncio.TimeoutError:
+        logger.warning("[System] Process %s was killed but hasn't ended, it may wait for a disk or mount that doesn't answer", proc.pid)
 
 
 async def _run_capture_async(command: list[str]) -> CommandResult:

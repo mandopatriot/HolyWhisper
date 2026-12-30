@@ -3,7 +3,7 @@
 With word timestamps, OpenVINO GenAI keeps the memory of the longest token run any one window
 has decoded (openvinotoolkit/openvino.genai#5263). At 448 tokens per window a looping window
 raised the worker by about 1.5 GB on an Arc A380 and spilled it past the card during its own
-request (window 8, Cars: 5151 -> 6670 MiB of 5784), which the recycle between requests cannot
+request (window 8, film D: 5151 -> 6670 MiB of 5784), which the recycle between requests cannot
 stop. 448 is also 8-14% faster than 224 with the same text. So, with ``INTEL_TOKEN_GUARD``:
 
 - **between chunks** (each ``generate()`` call covers about 300 s), a chunk that ended at or over

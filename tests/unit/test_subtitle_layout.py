@@ -1,16 +1,20 @@
 """Default subtitle layout (modules/core/subtitle_layout.py) and its use by the SRT/VTT writers."""
 
 import importlib
+import random
 from unittest import mock
 
 import pytest
 
-from modules.core import config_subtitles, subtitle_layout, subtitles
+from modules.core import config_subtitles, subtitle_breaks, subtitle_layout, subtitles
 
 _LONG = (
-    "Was that floating like a Cadillac or was that stinging like a beamer I'm confused "
-    "and I want to know which one of those it was before the race starts again"
+    "Was that climbing like a mountain or was that swinging like a ladder I'm thinking "
+    "and I want to know which one of those it was before the rain starts again"
 )
+
+
+_RULES = {"pauses", "hold", "fragments"}
 
 
 def _cues(segments, width=42, lines=2):
@@ -36,8 +40,15 @@ def _defaults():
         SUBTITLE_MAX_CPS=20.0,
         SUBTITLE_MAX_DURATION=5.0,
         SUBTITLE_MIN_GAP=0.084,
+        SUBTITLE_READABILITY=frozenset(),  # each rule has its own tests
     ):
         yield
+
+
+@pytest.fixture(name="rule")
+def _rule(monkeypatch):
+    """Switches one rule of ``SUBTITLE_READABILITY`` on, and no other."""
+    return lambda name: monkeypatch.setattr(config_subtitles, "SUBTITLE_READABILITY", frozenset({name}))
 
 
 class TestCues:
@@ -60,9 +71,9 @@ class TestCues:
 
     def test_cue_break_prefers_a_sentence_end(self):
         """Two sentences that need two cues are split between them."""
-        text = "I told you I had a plan for taking the earth as our own. The heroes of Earth will react to it quickly"
+        text = "I told you I had a list for moving the piano by the sea. The people of Paris will answer to it quickly"
         cues = _cues([{"start": 0.0, "end": 9.0, "text": text}])
-        assert " ".join(_lines(cues[0])) == "I told you I had a plan for taking the earth as our own."
+        assert " ".join(_lines(cues[0])) == "I told you I had a list for moving the piano by the sea."
 
     def test_cue_never_ends_on_an_article(self):
         """A break right after "the" or "a" is avoided when another fits."""
@@ -72,12 +83,12 @@ class TestCues:
 
     def test_an_abbreviation_is_not_a_sentence_end(self):
         """An abbreviation like "U.S." does not attract a break the way a full stop does."""
-        cue = _cues([{"start": 0.0, "end": 3.0, "text": "There are scrolls inside the U.S. government."}])[0]
+        cue = _cues([{"start": 0.0, "end": 3.0, "text": "There are letters inside the U.S. government."}])[0]
         assert _lines(cue)[0].split()[-1] != "U.S."
 
     def test_of_does_not_start_a_cue(self):
-        """ "of" binds to the noun before it, so a cue break avoids "... manor | of yours"."""
-        text = "One of the two occupants of that lovely country manor of yours is catching a bullet today."
+        """ "of" binds to the noun before it, so a cue break avoids "... choir | of yours"."""
+        text = "One of the six musicians of that little village choir of yours is boarding a flight today."
         cues = _cues([{"start": 0.0, "end": 7.0, "text": text}])
         assert all(not cue["text"].startswith("of ") for cue in cues[1:])
 
@@ -107,7 +118,7 @@ class TestCues:
         assert _cues([{"start": 10.0, "end": 14.0, "text": "so-called", "words": words}])[0]["start"] == pytest.approx(10.0)
 
     def test_a_one_cue_segment_starts_at_its_first_word_and_keeps_its_end(self):
-        """A segment that starts on noise before the speech (Cars 11:01, speech at 11:06) shows its text when it is spoken."""
+        """A segment that starts on noise before the speech (5 s before it, on film D) shows its text when it is spoken."""
         words = [{"word": " Wee,", "start": 666.14, "end": 666.5}, {"word": " finish.", "start": 667.0, "end": 667.6}]
         cues = _cues([{"start": 661.33, "end": 668.91, "text": "Wee, finish.", "words": words}])
         assert (cues[0]["start"], cues[0]["end"]) == (pytest.approx(666.14), pytest.approx(668.91))
@@ -154,14 +165,33 @@ class TestReview:
 
     def test_no_is_a_sentence_end(self):
         """A sentence-final "No." is a real sentence end, with no weak-ending penalty."""
-        assert subtitle_layout._break_kind("No.", "Wait") == "sentence"
-        assert subtitle_layout._break_cost(["No.", "Wait"], 0) == 0.0
+        assert subtitle_breaks.kind("No.", "Wait") == "sentence"
+        assert subtitle_breaks.cost(["No.", "Wait"], 0) == 0.0
 
-    def test_an_over_width_word_lifts_the_bound(self):
+    def test_an_over_width_word_counts_as_one_line(self):
         """A cue holding a word longer than a line is still a candidate when it fits."""
         tokens = ["x" * 50, "y" * 40]
         context = subtitle_layout._ChunkContext(tokens, None, 42, 2, 91)
         assert not context.too_long(0, 1)
+
+    @pytest.mark.parametrize("long", ["きゃ" + "ぁ" * 20, "a" * 50, "…" * 50])
+    def test_the_bound_leaves_out_no_cue_that_fits(self, long):
+        """The same cues as a search that tries every start, with words longer than a line anywhere."""
+        for seed in range(25):
+            rng = random.Random(seed)
+            words = rng.choices(["the", "a", "walked", "hotel,", "never.", "because"], k=30) + [long] * rng.randint(1, 3)
+            rng.shuffle(words)
+            segment = {"start": 0.0, "end": 12.0, "text": " ".join(words)}
+            bounded = _cues([dict(segment)])
+            with mock.patch.object(subtitle_layout._ChunkContext, "too_long", return_value=False):
+                assert bounded == _cues([dict(segment)])
+
+    def test_a_word_longer_than_a_line_doesnt_make_the_search_long(self):
+        """Each end tries at most a cue's worth of starts. Without a bound it was over 7,000 tries here."""
+        text = "word " * 60 + "a" * 50 + " word" * 60
+        with mock.patch.object(subtitle_layout, "_fits", wraps=subtitle_layout._fits) as fits:
+            _cues([{"start": 0.0, "end": 60.0, "text": text}])
+        assert fits.call_count < 121 * 20
 
     def test_two_full_lines_are_a_candidate(self):
         """A cue of two full 42-character lines (85 characters joined) is not pruned."""
@@ -195,19 +225,19 @@ class TestLines:
 
     def test_two_lines_are_balanced(self):
         """The two lines of a cue differ by little, not filled top-first."""
-        text = "Was that floating like a Cadillac or was that stinging like a beamer"
+        text = "Was that climbing like a mountain or was that swinging like a ladder"
         top, bottom = _lines(_cues([{"start": 0.0, "end": 4.0, "text": text}])[0])
         assert abs(len(top) - len(bottom)) <= 10
         assert max(len(top), len(bottom)) <= 42
 
     def test_line_break_prefers_a_comma(self):
         """A clause end near the middle wins over the exact middle."""
-        text = "If you want to win this race, you are going to need a crew chief"
-        assert _lines(_cues([{"start": 0.0, "end": 4.0, "text": text}])[0])[0] == "If you want to win this race,"
+        text = "If you want to win this game, you are going to need a good coach"
+        assert _lines(_cues([{"start": 0.0, "end": 4.0, "text": text}])[0])[0] == "If you want to win this game,"
 
     def test_writer_keeps_the_layout_line_breaks(self):
         """The SRT writer does not re-wrap the balanced lines greedily."""
-        text = "Was that floating like a Cadillac or was that stinging like a beamer"
+        text = "Was that climbing like a mountain or was that swinging like a ladder"
         with mock.patch("modules.core.config.SUBTITLE_PROMO_ENABLED", False):
             srt = subtitles.generate_srt({"segments": [{"start": 0.0, "end": 4.0, "text": text}]}, default_layout=True)
         assert _blocks(srt)[0][2:] == _lines(_cues([{"start": 0.0, "end": 4.0, "text": text}])[0])
@@ -221,10 +251,31 @@ class TestTimes:
         cues = _cues([{"start": 0.0, "end": 0.3, "text": "Hi."}, {"start": 5.0, "end": 6.0, "text": "Later."}])
         assert cues[0]["end"] == 1.0
 
+    @pytest.mark.parametrize(("following", "expected"), [(5.0, 1.2), (1.2, 1.116)], ids=["room", "next cue close"])
+    def test_short_cue_is_held_past_the_minimum(self, rule, following, expected):
+        """With ``hold``, a short cue gets a fifth more than the minimum, as far as the next cue allows."""
+        segments = [{"start": 0.0, "end": 0.3, "text": "Hi."}, {"start": following, "end": 6.0, "text": "Later."}]
+        assert _cues(segments)[0]["end"] == 1.0
+        rule("hold")
+        assert _cues(segments)[0]["end"] == pytest.approx(expected)
+
     def test_cue_ends_a_gap_before_the_next(self):
         """A cue ends 84 ms before the next one starts."""
         cues = _cues([{"start": 0.0, "end": 3.0, "text": "First line."}, {"start": 3.0, "end": 5.0, "text": "Second line."}])
         assert cues[0]["end"] == pytest.approx(3.0 - 0.084)
+
+    @pytest.mark.parametrize(
+        ("end", "following", "expected"),
+        [(2.0, 2.4, 2.316), (2.0, 2.7, 2.0), (4.8, 5.3, 4.8)],
+        ids=["short pause closed", "longer pause left", "past five seconds left"],
+    )
+    def test_a_short_pause_between_cues_is_closed(self, rule, end, following, expected):
+        """With ``pauses``, a pause of up to 0.5 s doesn't blank the screen, and the next start stays."""
+        segments = [{"start": 0.0, "end": end, "text": "First line."}, {"start": following, "end": 8.0, "text": "Second line."}]
+        assert _cues(segments)[0]["end"] == end
+        rule("pauses")
+        cues = _cues(segments)
+        assert (cues[0]["end"], cues[1]["start"]) == (pytest.approx(expected), following)
 
     def test_fast_cue_is_held_toward_the_reading_speed(self):
         """A cue faster than 20 characters per second is held longer."""
@@ -256,9 +307,28 @@ class TestMerge:
         cues = _cues([{"start": 0.0, "end": 0.5, "text": "Hey."}, {"start": 1.5, "end": 2.0, "text": "What up?"}])
         assert len(cues) == 2
 
+    @pytest.mark.parametrize(
+        ("start", "text", "expected"),
+        [
+            (0.2, "You kids gotta repair your kitchen, just like I'm doing.", 1),
+            (0.2, "You kids gotta repair your kitchen, just like I'm doing this week and the next.", 2),
+            (0.6, "You kids gotta repair your kitchen, just like I'm doing.", 2),
+            (0.2, "x" * 43, 2),
+        ],
+        ids=["gone before it can be read", "too long together", "readable", "a word longer than a line"],
+    )
+    def test_a_fragment_is_joined_with_a_longer_cue(self, rule, start, text, expected):
+        """With ``fragments``, a cue left under 0.4 s shares the two lines of the next one when both fit."""
+        segments = [{"start": 0.0, "end": 0.1, "text": "Well..."}, {"start": start, "end": 3.0, "text": text}]
+        assert len(_cues(segments)) == 2
+        rule("fragments")
+        cues = _cues(segments)
+        assert len(cues) == expected
+        assert " ".join(cue["text"] for cue in cues).split() == ["Well...", *text.split()]
+
     def test_a_two_line_cue_is_never_joined(self):
         """Only one-line cues are joined, so a joined cue never needs a third line."""
-        long = "Was that floating like a Cadillac or was that stinging like a beamer"
+        long = "Was that climbing like a mountain or was that swinging like a ladder"
         cues = _cues([{"start": 0.0, "end": 0.5, "text": long}, {"start": 0.6, "end": 2.0, "text": "What up?"}])
         assert len(cues) == 2
 
@@ -376,6 +446,36 @@ class TestPromo:
             srt = subtitles.generate_srt({"segments": []}, default_layout=True)
         assert "[No dialogue detected]" in srt
         assert "00:00:03,000 --> 00:00:08,000" in srt
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (None, _RULES),
+        ("", _RULES),
+        (" , ", _RULES),
+        ("on", _RULES),
+        (" Off ", set()),
+        ("0", set()),
+        (" Pauses ,", {"pauses"}),
+        ("hold,fragments", {"hold", "fragments"}),
+        ("pauses,pause", {"pauses"}),
+        ("sentences", set()),
+    ],
+    ids=["unset", "empty", "a comma", "on", "off", "0", "spaces and capitals", "two of them", "an unknown name", "a rule that is gone"],
+)
+def test_the_readability_rules_are_on_unless_switched_off_or_named(monkeypatch, caplog, value, expected):
+    """All are on by default, a list switches on just its own, and a name that isn't a rule is left out and named in the log."""
+    monkeypatch.delenv("SUBTITLE_READABILITY", raising=False)
+    if value is not None:
+        monkeypatch.setenv("SUBTITLE_READABILITY", value)
+    try:
+        assert importlib.reload(config_subtitles).SUBTITLE_READABILITY == expected
+    finally:
+        monkeypatch.undo()
+        importlib.reload(config_subtitles)
+    unknown = {"pauses,pause": "pause", "sentences": "sentences"}.get(value)
+    assert [f"no rule {unknown}." in record.message for record in caplog.records] == ([True] if unknown else [])
 
 
 def test_minimum_duration_is_kept_within_the_maximum(monkeypatch):

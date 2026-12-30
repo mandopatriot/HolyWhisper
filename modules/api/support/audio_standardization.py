@@ -11,6 +11,7 @@ import os
 import time
 from typing import Optional
 
+from modules.api.support import temp_space
 from modules.core import utils, utils_helpers
 from modules.inference.pipeline import full_band_isolation
 from modules.inference.runtime import model_manager
@@ -43,6 +44,8 @@ def _run_convert_to_wav(
     except utils_helpers.SourceReadError as exc:
         return None, exc.ANSWER
     except (RuntimeError, ValueError, OSError) as exc:
+        if temp_space.is_full(exc):
+            raise temp_space.refusal() from exc
         # The path and FFmpeg's message (which quotes the path) stay at DEBUG, out of the INFO log.
         logger.warning("[Prep] FFmpeg conversion failed (%s)", type(exc).__name__)
         logger.debug("[Prep] FFmpeg conversion failed for %s: %s", source_path, exc)
@@ -223,5 +226,8 @@ def get_clean_wav_or_error(
             utils.format_duration(time.time() - start),
         )
         return clean_wav, None
+    except utils_helpers.SourceReadError as exc:
+        logger.warning("[Prep] The search for the audio track failed: %s", exc)
+        return None, exc.ANSWER
     finally:
         utils.THREAD_CONTEXT.input_flags = None

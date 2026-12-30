@@ -8,9 +8,10 @@ the other channels back over the dialogue.
 Only a layout that carries FC and at least two other channels is used this way: 3.0 and up,
 5.1, 7.1, and the bed an Atmos stream (TrueHD, E-AC-3 JOC) decodes to. Stereo has no FC, and
 ``pan=mono|c0=FC`` on it produces silence with no error, so stereo, mono, an unknown layout and
-a probe that fails all keep the downmix. Raw PCM uploads (Bazarr's default ``encode=false``)
-are mono already and are never probed; Bazarr with "Pass video filename" sends ``video_file``,
-which the server decodes from the source, so it applies there.
+a film ffprobe can't read all keep the downmix. A folder that fails ends the job (source_read).
+Raw PCM uploads (Bazarr's default ``encode=false``) are mono already and are never probed; Bazarr
+with "Pass video filename" sends ``video_file``, which the server decodes from the source, so it
+applies there.
 
 Some concerts have next to nothing in the centre. :func:`_centre_is_empty` finds them, and they
 keep the downmix too.
@@ -26,7 +27,7 @@ import os
 import re
 from typing import Optional
 
-from modules.core import process_exec
+from modules.core import process_exec, source_read
 
 logger = logging.getLogger(__name__)
 
@@ -106,7 +107,8 @@ def _window_is_empty(source_path: str, index: Optional[int], layout: str, start:
     """Whether the fronts are heard in this window and the centre is far under them."""
     command = ["ffmpeg", "-hide_banner", "-nostats", "-ss", f"{start:.1f}", "-t", str(_WINDOW_SEC), "-i", source_path]
     command += ["-map", f"0:{index}", "-af", "astats=measure_perchannel=RMS_level:measure_overall=none", "-f", "null", "-"]
-    levels = dict(zip(_layouts()[layout.strip().lower()], map(float, _RMS.findall("\n".join(_run(command, "stderr"))))))
+    lines = _run(command, "stderr", source_path=source_path)
+    levels = dict(zip(_layouts()[layout.strip().lower()], map(float, _RMS.findall("\n".join(lines)))))
     front = max(levels.get("FL", -math.inf), levels.get("FR", -math.inf))
     return front > _QUIET_DB and levels.get("FC", front) < front - _EMPTY_GAP_DB
 
@@ -129,7 +131,7 @@ def _stream_to_decode(source_path: str, stream_index: Optional[int]) -> tuple[Op
 
 def _audio_streams(source_path: str) -> list:
     """The source's audio streams as ``(index, channels, default, layout)`` rows."""
-    rows = (_stream_row(line) for line in _run([*_PROBE.split(), source_path]))
+    rows = (_stream_row(line) for line in _run([*_PROBE.split(), source_path], source_path=source_path))
     return [row for row in rows if row is not None]
 
 
@@ -186,18 +188,30 @@ def _table_start(lines: list[str]) -> int:
 
 def _duration(source_path: str) -> float:
     """The source's length in seconds, 0 when it isn't known."""
-    lines = _run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", source_path])
+    lines = _run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", source_path], source_path=source_path)
     try:
         return float(lines[0])
     except (IndexError, ValueError):
         return 0.0
 
 
-def _run(command: list[str], stream: str = "stdout") -> list[str]:
-    """The lines of the command's stdout (or stderr), or [] when it fails or can't run."""
+def _run(command: list[str], stream: str = "stdout", *, source_path: Optional[str] = None) -> list[str]:
+    """The lines of the command's stdout (or stderr), or [] when it fails or can't run.
+
+    With ``source_path``, the film it reads, a folder that fails raises SourceReadError.
+    """
+
+    def run() -> process_exec.CommandResult:
+        result = process_exec.run_capture(command, timeout=_PROBE_TIMEOUT_SEC, check=True)
+        for line in result.stderr.splitlines():
+            source_read.stop_on_read_error(line)  # a window that breaks off
+        return result
+
     try:
-        result = process_exec.run_capture(command, timeout=_PROBE_TIMEOUT_SEC)
+        result = source_read.look(run, source_path) if source_path else run()
+    except source_read.SourceReadError:
+        raise
     except (OSError, RuntimeError) as exc:
         logger.debug("[Audio] %s failed: %s", command[0], exc)
         return []
-    return (getattr(result, stream) or "").strip().splitlines() if result.returncode == 0 else []
+    return (getattr(result, stream) or "").strip().splitlines()

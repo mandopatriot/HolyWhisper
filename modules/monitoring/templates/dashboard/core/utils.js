@@ -15,8 +15,7 @@ function _resolveHwPrefixMatch(uid, unitId) {
     const mapping = [
         ['cuda', 'rocket_launch', 'NVIDIA GPU'],
         ['npu', 'psychology_alt', 'Intel NPU'],
-        ['gpu', 'developer_board', 'Intel GPU'],
-        ['amd', 'bolt', 'AMD GPU']
+        ['gpu', 'developer_board', 'Intel GPU']
     ];
     const match = mapping.find(([prefix]) => uid.startsWith(prefix));
     if (!match) {
@@ -54,7 +53,7 @@ function _statusDataForHardwareLabeling() {
     return null;
 }
 
-const _HARDWARE_FAMILY_PREFIXES = ['cuda', 'npu', 'gpu', 'amd'];
+const _HARDWARE_FAMILY_PREFIXES = ['cuda', 'npu', 'gpu'];
 
 function _normalizeHardwareFamily(unit) {
     const source = String((unit && (unit.id || unit.type)) || '').toLowerCase();
@@ -109,13 +108,26 @@ function getAuthHeaders(contentType, admin) {
 // The keys the server last refused. The first one is asked for: the admin calls send the API key when no admin key is typed.
 const refusedKeys = { 'API Key': false, 'Admin API Key': false };
 
+function refusedKey() {
+    return Object.keys(refusedKeys).find((name) => refusedKeys[name]);
+}
+
 function noteKeyAnswer(key, response) {
     refusedKeys[key] = response.status === 401;
-    const refused = Object.keys(refusedKeys).find((name) => refusedKeys[name]);
+    const refused = refusedKey();
     const notice = document.getElementById('key-notice');
     if (notice) {
         notice.style.display = refused ? 'flex' : 'none';
         document.getElementById('key-notice-name').textContent = refused || '';
+    }
+}
+
+// A 403 has nothing to do with the keys typed here. The server's own words say what to set.
+async function noteRefusal(response) {
+    const notice = document.getElementById('refusal-notice');
+    if (notice) {
+        notice.textContent = response.status === 403 ? (await response.clone().json().catch(() => ({}))).error || '' : '';
+        notice.style.display = notice.textContent ? 'block' : 'none';
     }
 }
 

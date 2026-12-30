@@ -80,6 +80,20 @@ def test_a_folder_that_hangs_holds_one_thread(folders):
     assert len(set(asking)) == 1
 
 
+@pytest.mark.parametrize("link", ["film.mkv", "one.mkv", "a b.mkv"])
+def test_a_link_into_a_folder_that_hangs_leaves_its_own_folder_free(folders, link):
+    """One film of the disk lies on the NAS. The other films of the disk are found at once."""
+    root, asking = folders
+    (root / "disk" / "shelf").mkdir()
+    (root / "disk" / "shelf" / link).symlink_to(root / "nas" / "film.mkv")
+    name = link.replace(" ", "%2B")  # a plus sign for the space, as some clients send it
+    transcribed = mock.patch("modules.api.routes.asr.routes_utils.get_clean_wav_or_error", return_value=(None, ("found", 418)))
+    with transcribed:
+        (refused, _), (found, seconds) = _answers(("POST", f"/asr?local_path={root}/disk/shelf/{name}", {}), _asr(root, "disk"))
+    assert (refused.status_code, found.json()) == (503, {"error": "found"}) and seconds < 0.8
+    assert len(asking) == 1
+
+
 @pytest.mark.parametrize("field", ["local_path", "video_file"])
 def test_the_upload_is_used_when_the_folder_hangs(folders, field):
     """The job works on the upload and doesn't go to the folder again."""

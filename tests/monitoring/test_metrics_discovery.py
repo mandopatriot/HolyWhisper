@@ -398,11 +398,11 @@ def test_is_task_using_accelerator_cuda_stages():
     assert _is_task_using_accelerator(task_ld, "CUDA") is True
 
 
-def test_supports_asr_stage_on_unit_amd():
-    """AMD ASR runs on CPU, so transcription stages are not accelerator work."""
+def test_supports_asr_stage_on_unit_follows_the_engine():
+    """Faster-Whisper has no NPU backend, so transcription stages there are not accelerator work."""
     from modules.monitoring.metrics_discovery import _supports_asr_stage_on_unit
 
-    assert _supports_asr_stage_on_unit("AMD") is False
+    assert _supports_asr_stage_on_unit("NPU") is False
     assert _supports_asr_stage_on_unit("CUDA") is True
 
 

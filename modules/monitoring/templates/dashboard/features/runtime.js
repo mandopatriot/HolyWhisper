@@ -16,20 +16,41 @@ function _renderStatusData(data) {
     _renderLastUpdate();
 }
 
-// options.force: one refresh even while Refresh is paused (opening a task's live or log section).
+// options.force: one refresh even while Refresh is paused (opening a task's live section).
 function _refreshAllowed(options) {
     return refreshEnabled || Boolean(options?.force);
+}
+
+// The timer waits for a refresh under way: on a slow line the next one overtook it each time, and nothing was ever drawn.
+// Ten megabytes can take minutes. One that takes longer than this has probably lost its line.
+const STALLED_REFRESH_MS = 300000;
+let refreshStartedAt = 0;
+
+function refreshOnTimer() {
+    if (Date.now() - refreshStartedAt > STALLED_REFRESH_MS) {
+        void updateStats();
+    }
+}
+
+// What a refresh under way brings is older than what the page shows now.
+function dropRunningRefresh() {
+    latestStatusRequestSeq += 1;
+    refreshStartedAt = 0;
 }
 
 async function updateStats(options) {
     if (!_refreshAllowed(options)) return;
     const requestSeq = ++latestStatusRequestSeq;
+    refreshStartedAt = Date.now();
     try {
         const data = await _loadStatusWithDetails(requestSeq);
         if (data) {
             _renderStatusData(data);
         }
     } catch (e) { console.error(e); }
+    if (requestSeq === latestStatusRequestSeq) {
+        refreshStartedAt = 0;
+    }
 }
 
 // /status carries no history or task details: those come from /history and /system/tasks/{id},
@@ -71,6 +92,9 @@ async function _fetchHistoryData() {
     try {
         const response = await _fetchAdmin('/history');
         _noteKeyAnswerOf(refresh, 'Admin API Key', response);
+        if (refresh === latestStatusRequestSeq) {
+            await noteRefusal(response);
+        }
         if (!response.ok) {
             console.warn('History fetch failed:', response.status, response.statusText);
             return null;
@@ -82,7 +106,7 @@ async function _fetchHistoryData() {
     }
 }
 
-// The live text and logs of each active task whose live or log section is open, in the
+// The live text of each active task whose live section is open, in the
 // same order the list renders them in (the sections are keyed by position).
 async function _attachOpenTaskDetails(data) {
     const ordered = _filteredActiveTasks(data.tasks || []).slice().sort(_compareTaskOrder);
@@ -91,7 +115,7 @@ async function _attachOpenTaskDetails(data) {
 }
 
 function _isTaskSectionOpen(domKey) {
-    return expandedElements.has(`${domKey}_live`) || expandedElements.has(`${domKey}_logs`);
+    return expandedElements.has(`${domKey}_live`);
 }
 
 // The last detail seen per task: a failed fetch reuses it, so an open panel isn't blanked.
@@ -116,21 +140,34 @@ async function _attachTaskDetail(task) {
 
 function _rememberTaskDetail(taskId, detail) {
     lastTaskDetails.delete(taskId);
-    lastTaskDetails.set(taskId, { live_text: detail.live_text, logs: detail.logs });
+    lastTaskDetails.set(taskId, { live_text: detail.live_text });
     if (lastTaskDetails.size > LAST_TASK_DETAILS_LIMIT) {
         lastTaskDetails.delete(lastTaskDetails.keys().next().value);
     }
 }
 
+// /status is small. When its answer got lost, the next refresh asks again after this and not after STALLED_REFRESH_MS.
+const STATUS_FETCH_TIMEOUT_MS = 30000;
+
 async function _fetchStatusData() {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), STATUS_FETCH_TIMEOUT_MS);
+    try {
+        return await _readStatusData(controller.signal);
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+async function _readStatusData(signal) {
     const refresh = latestStatusRequestSeq;
-    const response = await fetch('/status', { headers: getAuthHeaders() });
+    const response = await fetch('/status', { headers: getAuthHeaders(), signal });
     _noteKeyAnswerOf(refresh, 'API Key', response);
     if (!response.ok) {
         console.warn('Status fetch failed:', response.status, response.statusText);
         return null;
     }
-    return response.json();
+    return await response.json();
 }
 
 function _hasValidStatusData(data) {
@@ -200,7 +237,7 @@ function _refreshHistoryAndTabs(data) {
 
 function _autoScrollTaskBuffers() {
     setTimeout(() => {
-        document.querySelectorAll('#task-list .live-text-box, #task-list .log-buffer').forEach((box) => {
+        document.querySelectorAll('#task-list .live-text-box').forEach((box) => {
             box.scrollTop = box.scrollHeight;
         });
     }, 100);
@@ -318,8 +355,7 @@ function _hardwareKind(unit) {
     const fixedKinds = {
         NPU: 'npu',
         CPU: 'cpu',
-        CUDA: 'cuda',
-        AMD: 'amd'
+        CUDA: 'cuda'
     };
     if (fixedKinds[unit.type]) {
         return fixedKinds[unit.type];
@@ -342,17 +378,12 @@ const _HARDWARE_KIND_VISUAL_BUILDERS = {
     'intel-gpu': (unit, isUsed, telemetry) => _intelGpuVisual(isUsed, telemetry),
     npu: (unit, isUsed, telemetry) => _npuVisual(isUsed, telemetry),
     cuda: (unit, isUsed, telemetry) => _cudaVisual(unit, isUsed, telemetry),
-    amd: (unit, isUsed, telemetry) => _amdVisual(isUsed, telemetry),
     cpu: (unit, isUsed, telemetry, tasks) => _cpuVisual(isUsed, tasks)
 };
 
 function _hardwareKindVisual(kind, unit, isUsed, telemetry, tasks) {
     const builder = _HARDWARE_KIND_VISUAL_BUILDERS[kind];
     return builder ? builder(unit, isUsed, telemetry, tasks) : { icon: 'memory', isUsed };
-}
-
-function _amdVisual(isUsed, telemetry) {
-    return { icon: 'bolt', isUsed };
 }
 
 function _intelGpuVisual(isUsed, telemetry) {

@@ -38,14 +38,19 @@ def _setup_units(hw_list):
         model_manager.PREPROCESSOR_POOL[unit["id"]] = mock.MagicMock()
 
 
-@pytest.fixture(autouse=True)
-def _cleanup_hw_patcher():
-    """Ensure HARDWARE_UNITS patch does not leak between tests."""
+def _stop_hw_patcher():
+    """Take back the HARDWARE_UNITS patch of _setup_units. Every module that uses _setup_units has to do it after each test."""
     global _HW_PATCHER
-    yield
     if _HW_PATCHER is not None:
         _HW_PATCHER.stop()
         _HW_PATCHER = None
+
+
+@pytest.fixture(autouse=True)
+def _cleanup_hw_patcher():
+    """Ensure HARDWARE_UNITS patch does not leak between tests."""
+    yield
+    _stop_hw_patcher()
 
 
 def _assert_events_in_order(events, expected_pairs):

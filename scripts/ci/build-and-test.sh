@@ -213,7 +213,7 @@ printf "\n--- Regenerating Coverage Badge (Mandatory Final Stage) ---\n"
 	-v "${PROJECT_ROOT}/docs/assets:/app/docs/assets" \
 	-v "${REPORTS_DIR}:/reports" \
 	-v "${TOOL_CACHE_VOLUME}:/var/cache/whisper-pro-asr-tools" \
-	whisper-pro-asr-test /bin/bash -lc "if [ ! -s /reports/coverage.xml ]; then echo 'Error: /reports/coverage.xml is missing or empty'; exit 1; fi; genbadge coverage -i /reports/coverage.xml -o /app/docs/assets/coverage.svg"
+	whisper-pro-asr-test /bin/bash -lc "if [ ! -s /reports/coverage.xml ]; then echo 'Error: /reports/coverage.xml is missing or empty'; exit 1; fi; genbadge coverage --local -i /reports/coverage.xml -o /app/docs/assets/coverage.svg"
 
 if [[ ! -s "${PROJECT_ROOT}/docs/assets/coverage.svg" ]]; then
 	echo "Error: Mandatory coverage badge is missing or empty at docs/assets/coverage.svg" >&2

@@ -5,23 +5,6 @@ from unittest import mock
 from modules.inference.runtime import model_manager
 
 
-def test_post_process_silence_threshold():
-    """Test that low probability segments are dropped."""
-    # Mock config
-    with mock.patch("modules.core.config.HALLUCINATION_SILENCE_THRESHOLD", 0.85):
-        with mock.patch("modules.core.config.HALLUCINATION_PHRASES", []):
-            segments = [
-                {"text": "Normal speech", "probability": 0.90},
-                {"text": "Ghost noise", "probability": 0.80},
-                {"text": "Clear speech", "probability": 0.99},
-            ]
-            result = {"segments": segments}
-
-            processed = model_manager._post_process_results(result, "dummy")
-
-            assert [segment["text"] for segment in processed["segments"]] == ["Normal speech", "Clear speech"]
-
-
 def test_post_process_repetition_threshold():
     """A run reaching the threshold collapses to its first segment; a shorter run is kept whole."""
     with mock.patch("modules.core.config.HALLUCINATION_REPETITION_THRESHOLD", 3):
@@ -170,10 +153,7 @@ def test_post_process_collapse_log_has_no_transcript_text(caplog):
 
 def test_post_process_drops_punctuation_only_segments():
     """A "." or "..." segment is as empty as a blank one; a music note is not."""
-    with (
-        mock.patch("modules.core.config.HALLUCINATION_PHRASES", []),
-        mock.patch("modules.core.config.HALLUCINATION_SILENCE_THRESHOLD", 0.5),
-    ):
+    with mock.patch("modules.core.config.HALLUCINATION_PHRASES", []):
         segments = [
             {"start": 0.0, "end": 1.0, "text": "Real.", "probability": 0.9},
             {"start": 1.0, "end": 30.0, "text": ".", "probability": 0.9},

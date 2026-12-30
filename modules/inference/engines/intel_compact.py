@@ -1,7 +1,7 @@
 """What the Intel engine decodes: the masked timeline, or the speech regions joined.
 
 The engine used to zero everything outside the padded VAD regions and decode the full
-timeline (``mask``). On the A380 that lost words in speech the mask had kept: S01E05 lost
+timeline (``mask``). On the A380 that lost words in speech the mask had kept: an episode of show A lost
 9.3% of the human subtitle's words with the mask against 2.5% without it, while the mask
 itself covered only 1.6% of Parakeet's words. The decoder skips speech after long zeroed
 gaps.
@@ -15,13 +15,13 @@ By default regions are not butted together: ``INTEL_COMPACT_GAP_SEC`` (0.5 s) of
 separates them (0 joins them back to back). Back to back,
 the decoder had no boundary to put an edge on, and a word or segment it placed a little
 before a join mapped to the end of the previous region, tens of seconds early on the
-original timeline (S01E05: "I remember" spoken at 815.8 s came out at 756.2 s). In the gap,
+original timeline (show A: two words spoken at 815.8 s came out at 756.2 s). In the gap,
 a start snaps forward to the next region and an end back to the previous region's end, and
 a word never stretches across a gap.
 
 The gap alone did not stop a start landing just before a join. With only a short pause,
 Whisper often begins the next segment where the previous one ended, so its start fell in
-the last half second of the old region ("Professor Davis", spoken at 1139.2 s, came out at
+the last half second of the old region (a name, spoken at 1139.2 s, came out at
 1085.4 s). A segment or word that starts in the last ``TAIL_SEC`` of a region and runs on
 past that region's end therefore starts at the next region instead.
 """
@@ -226,7 +226,7 @@ def _start_at_first_word(start: float, index: int, raw_words: list, words: list 
     """The first word's start when it sits in a later region than the segment's start.
 
     A segment that begins in one region and whose words are all spoken past a join started up
-    to minutes early on the file's timeline (10 Cloverfield Lane: "this is the common area"
+    to minutes early on the file's timeline (film B: a line
     13 s before it was said). Its first word knows where the speech is.
     """
     if not words:

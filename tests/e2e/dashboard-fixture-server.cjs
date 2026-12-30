@@ -118,7 +118,7 @@ function defaultHistoryPayload() {
     {
       task_id: "h-v1",
       filename: "history-v1.mkv",
-      type: "/v1/audio/transcriptions",
+      type: "Transcription",
       completed_at: "now",
       status: "completed",
       video_duration: 150,
@@ -206,7 +206,7 @@ function defaultStatusPayload() {
     {
       task_id: "v1-1",
       filename: "movie-v1.mkv",
-      type: "/v1/audio/transcriptions",
+      type: "Transcription",
       status: "queued",
       stage: "Queued",
       progress: 0,
@@ -414,7 +414,7 @@ function v1LifecycleScenario(tick) {
         {
           task_id: "v1-life-1",
           filename: "v1-life.mkv",
-          type: "/v1/audio/transcriptions",
+          type: "Transcription",
           status: "queued",
           stage: "Queued",
           progress: 0,
@@ -431,7 +431,7 @@ function v1LifecycleScenario(tick) {
         {
           task_id: "v1-life-1",
           filename: "v1-life.mkv",
-          type: "/v1/audio/transcriptions",
+          type: "Transcription",
           status: "active",
           stage: "Inference",
           progress: 55,
@@ -450,7 +450,7 @@ function v1LifecycleScenario(tick) {
         {
           task_id: "v1-life-1",
           filename: "v1-life.mkv",
-          type: "/v1/audio/transcriptions",
+          type: "Transcription",
           status: "post-processing",
           stage: "Post-Processing",
           progress: 99,
@@ -470,7 +470,7 @@ function v1LifecycleScenario(tick) {
         {
           task_id: "v1-life-1",
           filename: "v1-life.mkv",
-          type: "/v1/audio/transcriptions",
+          type: "Transcription",
           completed_at: "now",
           status: "completed",
           video_duration: 150,
@@ -507,7 +507,7 @@ function mixedLifecycleScenario(tick) {
         {
           task_id: "mix-b-active",
           filename: "mix-active-b.mkv",
-          type: "/v1/audio/transcriptions",
+          type: "Transcription",
           status: "active",
           stage: "Inference",
           progress: 35,
@@ -576,7 +576,7 @@ function concurrencyBurstScenario(tick) {
         {
           task_id: "conc-gpu-v1-1",
           filename: "gpu-v1-transcribe.mkv",
-          type: "/v1/audio/transcriptions",
+          type: "Transcription",
           status: "active",
           stage: "Inference",
           progress: 50,
@@ -590,7 +590,7 @@ function concurrencyBurstScenario(tick) {
         {
           task_id: "conc-cuda-v1-2",
           filename: "cuda-v1-translate.mkv",
-          type: "/v1/audio/translations",
+          type: "Translation",
           status: "active",
           stage: "Inference",
           progress: 75,

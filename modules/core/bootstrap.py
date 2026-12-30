@@ -10,17 +10,14 @@ import os
 import sys
 from pathlib import Path
 
-from modules.core import boot_diagnostics
-from modules.core.config_helpers import has_amd_wsl_hardware
+from modules.core import amd_settings, boot_diagnostics
 
 # Library roots baked into the image per accelerator, and the boot-log reason each one reports.
 _WSL_LIB_DIR = "/usr/lib/wsl/lib"
 _LIBS_CPU = "/app/libs/cpu"
 _LIBS_INTEL = "/app/libs/intel"
-_LIBS_AMD = "/app/libs/amd"
 _LIBS_NVIDIA = "/app/libs/nvidia"
 _REASON_INTEL = "Intel OpenVINO"
-_REASON_AMD = "AMD ROCm"
 _REASON_NVIDIA = "NVIDIA CUDA"
 
 
@@ -31,13 +28,13 @@ def initialize_hardware_path():
     """
     _ensure_wsl_library_path()
     boot_logger = _get_boot_logger()
+    amd_settings.drop(boot_logger)
     # Unset or empty is auto, as in config: the nvidia images don't set ASR_DEVICE.
     device = (os.getenv("ASR_DEVICE") or os.getenv("DEVICE") or "auto").lower()
     preprocess_device = os.getenv("ASR_PREPROCESS_DEVICE", "auto").lower()
     is_intel_hw = _detect_intel_hardware(boot_logger)
     is_nvidia_hw = _detect_nvidia_hardware()
-    is_amd_hw = _detect_amd_hardware()
-    target_lib, context_reason = _resolve_target_library(device, preprocess_device, is_nvidia_hw, is_intel_hw, is_amd_hw)
+    target_lib, context_reason = _resolve_target_library(device, preprocess_device, is_nvidia_hw, is_intel_hw)
     _activate_target_library(boot_logger, target_lib, context_reason)
 
 
@@ -89,22 +86,6 @@ def _has_intel_drm_vendor() -> bool:
     return False
 
 
-def _detect_amd_hardware() -> bool:
-    if os.path.exists("/dev/kfd") or has_amd_wsl_hardware():
-        return True
-    return _has_amd_drm_vendor()
-
-
-def _has_amd_drm_vendor() -> bool:
-    for vendor_path in Path("/sys/class/drm").glob("card*/device/vendor"):
-        try:
-            if vendor_path.read_text(encoding="utf-8").strip().lower() == "0x1002":
-                return True
-        except OSError:
-            continue
-    return False
-
-
 def _detect_nvidia_hardware() -> bool:
     if os.path.exists("/dev/nvidia0") or os.path.exists("/dev/nvidiactl") or os.path.exists("/dev/nvidia-uvm"):
         return True
@@ -119,20 +100,16 @@ def _detect_nvidia_via_ctranslate2() -> bool:
         return False
 
 
-def _resolve_target_library(
-    device: str, preprocess_device: str, is_nvidia_hw: bool, is_intel_hw: bool, is_amd_hw: bool
-) -> tuple[str | None, str]:
+def _resolve_target_library(device: str, preprocess_device: str, is_nvidia_hw: bool, is_intel_hw: bool) -> tuple[str | None, str]:
     # Order is the whole contract here: an explicitly named preprocess device outranks the
-    # ASR device, and the dual-GPU case outranks either vendor's own check. Expressed as a
-    # sequence so the precedence is one readable list rather than six paired branches.
+    # ASR device. Expressed as a sequence so the precedence is one readable list rather than
+    # paired branches.
     # An explicit Intel preprocess device is only reachable when UVR does not have to share
     # this interpreter with a CUDA ASR context -- see _intel_preprocess_is_reachable.
     effective_preprocess = preprocess_device if _intel_preprocess_is_reachable(device, preprocess_device, is_nvidia_hw) else "auto"
     candidates = (
-        lambda: _check_explicit_preprocess_library(effective_preprocess, is_nvidia_hw, is_intel_hw, is_amd_hw),
-        lambda: _check_dual_gpu_path(device, preprocess_device, is_nvidia_hw, is_amd_hw),
+        lambda: _check_explicit_preprocess_library(effective_preprocess, is_nvidia_hw, is_intel_hw),
         lambda: _check_nvidia_library(device, is_nvidia_hw),
-        lambda: _check_amd_library(device, preprocess_device, is_amd_hw),
         lambda: _check_intel_library(device, preprocess_device, is_intel_hw),
     )
     for check in candidates:
@@ -189,9 +166,7 @@ def _asr_would_use_cuda(device: str) -> bool:
     return normalized in ("auto", "cuda") or normalized.startswith("cuda:") or normalized.startswith("nvidia")
 
 
-def _check_explicit_preprocess_library(
-    preprocess_device: str, is_nvidia_hw: bool, is_intel_hw: bool, is_amd_hw: bool
-) -> tuple[str, str] | None:
+def _check_explicit_preprocess_library(preprocess_device: str, is_nvidia_hw: bool, is_intel_hw: bool) -> tuple[str, str] | None:
     """Resolve from an explicitly named preprocess device, ahead of the ASR device.
 
     ONNX Runtime is used by UVR, VAD and hardware detection -- not by any ASR engine.
@@ -213,53 +188,26 @@ def _check_explicit_preprocess_library(
         return None
     if normalized == "cpu":
         return _LIBS_CPU, "CPU"
-    return _explicit_vendor_library(preprocess_device, is_nvidia_hw, is_intel_hw, is_amd_hw)
+    return _explicit_vendor_library(preprocess_device, is_nvidia_hw, is_intel_hw)
 
 
-def _explicit_vendor_library(preprocess_device: str, is_nvidia_hw: bool, is_intel_hw: bool, is_amd_hw: bool) -> tuple[str, str] | None:
+def _explicit_vendor_library(preprocess_device: str, is_nvidia_hw: bool, is_intel_hw: bool) -> tuple[str, str] | None:
     """The vendor runtime an explicitly named, non-CPU preprocess device asks for.
 
-    Intel first, then AMD, then NVIDIA -- the same precedence the paired branches had, kept
+    Intel first, then NVIDIA -- the same precedence the paired branches had, kept
     as an ordered table so the order is visible in one place rather than implied by control
     flow. None when the named device does not match any vendor present on this host.
     """
     vendors = (
         (_should_use_intel_path(preprocess_device, is_intel_hw), _LIBS_INTEL, _REASON_INTEL),
-        (_should_use_amd_path(preprocess_device, is_amd_hw), _LIBS_AMD, _REASON_AMD),
         (_should_use_nvidia_path(preprocess_device, is_nvidia_hw), _LIBS_NVIDIA, _REASON_NVIDIA),
     )
     return next(((path, label) for matched, path, label in vendors if matched), None)
 
 
-def _is_auto_device_pair(device: str, preprocess_device: str) -> bool:
-    return device.lower() == "auto" and preprocess_device.lower() == "auto"
-
-
-def _check_dual_gpu_path(device: str, preprocess_device: str, is_nvidia_hw: bool, is_amd_hw: bool) -> tuple[str, str] | None:
-    """Load AMD ONNX libs when both NVIDIA and AMD GPUs are present.
-
-    CTranslate2 still binds CUDA directly for ASR. This override is only for
-    AUTO resolution so explicit CUDA / AMD selections still follow the normal
-    provider-specific path checks below.
-    """
-    if not _is_auto_device_pair(device, preprocess_device):
-        return None
-    if not is_nvidia_hw or not is_amd_hw:
-        return None
-    if not os.path.exists(_LIBS_AMD):
-        return None
-    return _LIBS_AMD, _REASON_AMD
-
-
 def _check_nvidia_library(device: str, is_nvidia_hw: bool) -> tuple[str, str] | None:
     if _should_use_nvidia_path(device, is_nvidia_hw):
         return _LIBS_NVIDIA, _REASON_NVIDIA
-    return None
-
-
-def _check_amd_library(device: str, preprocess_device: str, is_amd_hw: bool) -> tuple[str, str] | None:
-    if _should_use_amd_path(device, is_amd_hw) or _should_use_amd_path(preprocess_device, is_amd_hw):
-        return _LIBS_AMD, _REASON_AMD
     return None
 
 
@@ -273,19 +221,6 @@ def _check_cpu_library() -> tuple[str | None, str]:
     if os.path.exists(_LIBS_CPU):
         return _LIBS_CPU, "CPU Runtime"
     return None, "Default"
-
-
-def _is_explicit_amd_device(normalized: str) -> bool:
-    if normalized in {"amd", "rocm"} or normalized.startswith("amd"):
-        return True
-    return sys.platform == "win32" and normalized in {"dml", "directml"}
-
-
-def _should_use_amd_path(device: str, is_amd_hw: bool) -> bool:
-    if not os.path.exists(_LIBS_AMD):
-        return False
-    normalized = device.lower()
-    return _is_explicit_amd_device(normalized) or (normalized == "auto" and is_amd_hw)
 
 
 def _should_use_nvidia_path(device: str, is_nvidia_hw: bool) -> bool:

@@ -18,7 +18,7 @@ import sys
 import tempfile
 import threading
 
-from modules.core import config_model_paths, config_nemo, config_sung, engine_registry, model_integrity, nemo_catalog
+from modules.core import config_model_paths, config_nemo, config_sung, download_lock, engine_registry, model_integrity, nemo_catalog
 
 logger = logging.getLogger(__name__)
 
@@ -108,6 +108,9 @@ PROVISION_STARTED = threading.Event()
 #: Set by the first finished transcription. An engine fetches missing weights again when it loads, so
 #: a server whose startup download gave up can still work.
 TRANSCRIBED = threading.Event()
+#: Set before the first extra model (vocal isolation, sound tagger): the speech models are there, and a job
+#: goes on without an extra one.
+SPEECH_READY = threading.Event()
 _PROVISION_LOCK = threading.Lock()
 _STATE_LOCK = threading.Lock()
 PROGRESS = {"stage": "Idle", "percent": 0, "error": None}
@@ -125,8 +128,9 @@ def is_ready():
 
 
 def gave_up():
-    """Return True when the startup download failed and no transcription has worked since."""
-    return PROVISION_COMPLETE.is_set() and not MODEL_READY.is_set() and not TRANSCRIBED.is_set()
+    """Return True when the startup download of a speech model failed and no transcription has worked since."""
+    works = MODEL_READY.is_set() or SPEECH_READY.is_set() or TRANSCRIBED.is_set()
+    return PROVISION_COMPLETE.is_set() and not works
 
 
 def should_gate_tasks():
@@ -159,7 +163,7 @@ def _stream_to_file(url, target_file, expected_sha256, timeout=120):
     os.makedirs(target_dir, exist_ok=True)
     with requests.get(url, stream=True, timeout=timeout) as resp:
         resp.raise_for_status()
-        temp_fd, temp_path = tempfile.mkstemp(dir=target_dir, prefix="model_dl_")
+        temp_fd, temp_path = tempfile.mkstemp(dir=target_dir, prefix=download_lock.PART_PREFIX)
         digest = hashlib.sha256()
         try:
             with os.fdopen(temp_fd, "wb") as handle:
@@ -276,7 +280,10 @@ def ensure_nemo_onnx(target_dir, spec, quantizations):
 
 def _fill_in_failed(target_dir, validate, download, spec) -> bool:
     """Whether an incomplete directory was there and couldn't be filled in place."""
-    return os.path.isdir(target_dir) and not validate(target_dir) and not _fill_in_missing_variant(download, spec)
+    if not os.path.isdir(target_dir) or validate(target_dir):
+        return False
+    with download_lock.held(target_dir):
+        return not validate(target_dir) and not _fill_in_missing_variant(download, spec)
 
 
 #: Tries at filling a partial NeMo directory in place. A fill never purges, so a second try is free.
@@ -370,7 +377,7 @@ def ensure_sung_models(target_dir, with_voice: bool = True) -> bool:
 def _engines_to_provision(config) -> list:
     """Every engine this deployment will load.
 
-    A hybrid host runs Faster-Whisper on its CUDA/AMD units and Intel-Whisper on its
+    A hybrid host runs Faster-Whisper on its CUDA units and Intel-Whisper on its
     Intel units, so it needs both weight formats present -- provisioning only the
     "primary" engine would leave half the pool unable to initialise.
     """
@@ -441,12 +448,17 @@ def _ct2_repo_id(config, engine: str) -> str:
     return config.MODEL_ID
 
 
-def _required_assets(config):
-    """Return the (label, callable) provisioning steps required by the active config."""
+def _speech_assets(config) -> list:
+    """The (label, callable) provisioning steps for the models that transcribe."""
     assets = [asset for asset in (_whisper_asset_for_engine(config, engine) for engine in _engines_to_provision(config)) if asset]
     # After the Whisper weights, which a NeMo engine also needs -- as its companion -- and
     # which are the smaller download, so a first start reaches language detection sooner.
-    assets.extend(_nemo_assets(config))
+    return assets + _nemo_assets(config)
+
+
+def _extra_assets(config) -> list:
+    """The steps for the models a job can do without: vocal isolation and the sound tagger."""
+    assets = []
     if getattr(config, "ENABLE_VOCAL_SEPARATION", False):
         assets.append(("UVR", lambda: ensure_uvr_model(config.UVR_MODEL_DIR, config.PERSISTENT_TEMP_DIR)))
     return assets + _sung_assets(config)
@@ -518,9 +530,11 @@ def provision_models(config):
     with _PROVISION_LOCK:
         if MODEL_READY.is_set():
             return True
-        assets = _required_assets(config)
-        total = len(assets)
-        for index, (label, provision) in enumerate(assets):
+        speech, extra = _speech_assets(config), _extra_assets(config)
+        total = len(speech) + len(extra)
+        for index, (label, provision) in enumerate(speech + extra):
+            if index == len(speech):
+                SPEECH_READY.set()
             _set_progress(f"Downloading {label}", int(index * 100 / total))
             if not _provision_one(label, provision):
                 return False

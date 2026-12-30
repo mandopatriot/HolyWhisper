@@ -9,7 +9,8 @@ one UVR call, so there is no per-stretch start-up cost. The vocal stem is then l
 16 kHz mix at its stretches, with short crossfades at each edge, and that file is decoded.
 
 No music at all skips UVR; music over nearly all of the file isolates it whole, as before. Any
-failure (no tagger weights, ffmpeg, UVR) falls back to full isolation, with a warning. Each phase
+failure (no tagger weights, ffmpeg, UVR) falls back to full isolation, with a warning. Only a disk
+too full for the stretches doesn't: the whole file needs more room, so the mix is decoded. Each phase
 is timed in the log (``[SelectiveIso]``) and in the task's ``selective_isolation`` record, which
 /history returns, so its cost can be set against the UVR time it saves.
 
@@ -35,7 +36,9 @@ import numpy as np
 
 from modules.core import config, config_sung, config_uvr, process_exec, utils
 from modules.inference import scheduler
+from modules.inference.engines.worker_channel import WorkerTimeoutError
 from modules.inference.pipeline import full_band_isolation, sound_tagger, sung_models, vad
+from modules.inference.pipeline.preprocessing import stems
 
 logger = logging.getLogger(__name__)
 
@@ -46,7 +49,7 @@ PAD_SEC, BRIDGE_SEC = 2.0, 5.0
 WHOLE_FILE_SHARE = 0.9
 #: Crossfade at each stretch edge, between the mix and the vocal stem.
 FADE_SEC = 0.05
-_LOAD_ERRORS = (OSError, RuntimeError, ValueError, KeyError, ImportError)
+_LOAD_ERRORS = (OSError, RuntimeError, ValueError, KeyError, ImportError, MemoryError)
 
 #: This request's tags: (mix path, step seconds, (steps, 3) Speech/Singing/Music, audio seconds).
 _TAGS: contextvars.ContextVar[Optional[tuple]] = contextvars.ContextVar("selective_isolation_tags", default=None)
@@ -63,7 +66,7 @@ def from_request(value: Any) -> Optional[float]:
     """A request's ``selective_isolation`` as a threshold in [0, 1], or None when absent or unreadable."""
     try:
         number = float(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     return min(max(number, 0.0), 1.0) if np.isfinite(number) else None
 
@@ -79,6 +82,7 @@ def isolate(audio_path: str, unit_id: Any, run_isolation: Callable, pause: Optio
     try:
         mix, steps = _tag(audio_path, pause)
     except _LOAD_ERRORS as exc:
+        exc.__traceback__ = None  # it holds the film's samples, and the whole file needs that memory
         logger.warning("[SelectiveIso] Tagging failed (%s: %s); isolating the whole file.", type(exc).__name__, exc)
         _record(threshold=level, outcome=f"fallback: tagging {type(exc).__name__}", tag_sec=round(time.monotonic() - started, 1))
         return _whole(audio_path, unit_id, run_isolation)
@@ -102,11 +106,27 @@ def _isolate_by_share(audio_path: str, mix: np.ndarray, spans: list, share: floa
     try:
         path = _isolate_stretches(audio_path, mix, spans, *isolation)
     except _LOAD_ERRORS as exc:
-        logger.warning("[SelectiveIso] Stretch isolation failed (%s: %s); isolating the whole file.", type(exc).__name__, exc)
-        _record(outcome=f"fallback: {type(exc).__name__}")
-        return _whole(audio_path, *isolation)
+        exc.__traceback__ = None  # as above
+        return _after_failure(audio_path, exc, isolation)
     _record(outcome="stretches")
     return path
+
+
+def _after_failure(audio_path: str, error: Exception, isolation: tuple) -> str:
+    """The stretches failed: the whole file isolated, or the mix as it is when the disk is full, as that needs more room."""
+    if isinstance(error, WorkerTimeoutError):
+        raise error  # the card hangs, and the whole file would only wait for it as long again
+    if stems.full_disk_code(error) is not None:
+        logger.warning("[SelectiveIso] The disk is too full for the music stretches; decoding the unseparated audio.")
+        _record(outcome="skipped: the disk is full")
+        if not isinstance(error, stems.SeparationDiskFullError):  # that one told the job already, and named the folder
+            scheduler.update_task_metadata(isolation="skipped", isolation_skip_reason=f"the disk is full: {error}")
+        return audio_path
+    logger.warning("[SelectiveIso] Stretch isolation failed (%s: %s); isolating the whole file.", type(error).__name__, error)
+    _record(outcome=f"fallback: {type(error).__name__}")
+    # The stretches' mark goes, the whole file's counts.
+    scheduler.update_task_metadata(isolation=None, isolation_skip_reason=None, isolation_cpu_reason=None)
+    return _whole(audio_path, *isolation)
 
 
 #: This request's record, also written to its task (``selective_isolation`` in /history).
@@ -206,13 +226,13 @@ def _tag(audio_path: str, pause: Optional[Callable[[], Any]]) -> tuple[np.ndarra
 
 def _isolate_stretches(audio_path: str, mix: np.ndarray, spans: list, unit_id: Any, run_isolation: Callable) -> str:
     times: dict = {}
-    joined = _temp_path("music")
+    joined = _temp_path("music", full_band_isolation.input_bytes(sum(e - s for s, e in spans)))
     try:
         _timed(times, "cut", lambda: _cut_from_input(audio_path, spans, joined))
         stem_path = _timed(times, "uvr", lambda: run_isolation(joined, unit_id, force=True))
         try:
             if stem_path == joined:
-                raise RuntimeError("UVR returned its input")
+                raise stems.input_given_back()
             out = _timed(times, "splice", lambda: _splice_to_file(mix, stem_path, spans))
         finally:
             if stem_path != joined:
@@ -252,7 +272,7 @@ def _cut_from_input(audio_path: str, spans: list, joined: str) -> None:
 
 def _splice_to_file(mix: np.ndarray, stem_path: str, spans: list) -> str:
     """Write the spliced audio to a new temp WAV; on any failure the half-made file is removed."""
-    out = _temp_path("spliced")
+    out = _temp_path("spliced", 2 * len(mix))
     try:
         _write_wav(out, splice(mix, np.asarray(vad.decode_audio(stem_path), dtype=np.float32), spans))
     except BaseException:
@@ -290,5 +310,6 @@ def _write_wav(path: str, audio: np.ndarray) -> None:
         handle.writeframes(pcm.tobytes())
 
 
-def _temp_path(kind: str) -> str:
-    return os.path.join(config.TEMP_DIR, f"selective-{kind}-{uuid.uuid4().hex}.wav")
+def _temp_path(kind: str, size: int) -> str:
+    """A new file's path, on the disk when ``size`` bytes don't fit into the RAM folder."""
+    return os.path.join(config.get_temp_dir(required_bytes=size), f"selective-{kind}-{uuid.uuid4().hex}.wav")

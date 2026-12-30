@@ -22,6 +22,9 @@ def lead_for(model: Any) -> float:
 def corrected(result: tuple, lead: float) -> tuple:
     """faster-whisper's ``(segments, info)``, with the words ``lead`` later but never past the end of the audio.
 
+    Near that end a time moves at most half of what is left. Moved up to the end itself, a word that
+    starts just before it would have no length.
+
     A segment with words starts at its first word and ends at its last (faster-whisper sets both
     from them), so its own times move with them. One without words is passed on as it is.
     """
@@ -31,7 +34,7 @@ def corrected(result: tuple, lead: float) -> tuple:
 
 def _moved(segment: Any, lead: float, duration: float) -> Any:
     def later(time: float) -> float:
-        return max(time, min(time + lead, duration))
+        return time + max(0.0, min(lead, (duration - time) / 2))
 
     words = [dataclasses.replace(word, start=later(word.start), end=later(word.end)) for word in segment.words]
     return dataclasses.replace(segment, start=later(segment.start), end=later(segment.end), words=words)

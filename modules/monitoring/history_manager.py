@@ -16,6 +16,8 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 
 from modules.core import config
+from modules.inference import stopping
+from modules.monitoring import stopped_jobs
 from modules.monitoring.history_helpers import (
     accumulate_stats,
     backfill_single_task_filename,
@@ -80,7 +82,7 @@ def _load_history_cache_from_disk() -> tuple[List[Dict[str, Any]], bool]:
 
     legacy_loaded = _load_legacy_history_entries()
     if legacy_loaded is None:
-        return [], False
+        return stopped_jobs.read(HISTORY_FILE), False
 
     legacy_path, legacy_entries = legacy_loaded
     if legacy_entries:
@@ -157,9 +159,9 @@ def _read_analytics_cache_file() -> Tuple[Optional[Dict[str, Any]], Optional[str
 
 def _read_analytics_json_file(path: str) -> Optional[Dict[str, Any]]:
     try:
-        with open(path, "r", encoding="utf-8") as f:
-            loaded = json.load(f)
-    except (IOError, json.JSONDecodeError) as e:
+        with open(path, "r", encoding="utf-8", errors="replace") as f:
+            loaded = json.load(f, parse_constant=lambda _: 0.0, strict=False)  # NaN, which no browser reads, and a control byte
+    except (OSError, ValueError) as e:
         logger.warning("[Analytics] Failed to load analytics file %s: %s", path, e)
         return None
     if not isinstance(loaded, dict):
@@ -277,7 +279,7 @@ def rebuild_analytics_from_history() -> None:
 def _accumulate_task_into_daily_cache(new_cache: Dict[str, Any], task: Dict[str, Any]) -> None:
     if task.get("status") != "completed":
         return
-    duration = float(task.get("video_duration", 0.0))
+    duration = float(task.get("video_duration") or 0.0)  # null for a NaN in the file (load_json_list_file)
     date_str = _extract_task_date(task)
     category = categorize_task(task)
     day_data = _ensure_daily_bucket(new_cache, date_str)
@@ -315,8 +317,10 @@ def _ensure_daily_categories(day_data: Dict[str, Any]) -> None:
 
 def update_analytics(task_data: Dict[str, Any]) -> None:
     """
-    Updates the persistent analytics stats with a completed task's duration.
+    Updates the persistent analytics stats with a completed task's duration. A failed or cancelled one isn't counted.
     """
+    if task_data.get("status", "completed") != "completed":
+        return
     try:
         ensure_analytics_loaded()
         module = sys.modules[__name__]
@@ -334,7 +338,6 @@ def update_analytics(task_data: Dict[str, Any]) -> None:
 
             _persist_analytics_cache(module.ANALYTICS_CACHE)
 
-        # Invalidate stats cache
         module.STATS_CACHE = None
         module.STATS_CACHE_DATE = None
     except (IOError, OSError, ValueError, TypeError) as e:
@@ -349,15 +352,11 @@ def _analytics_date_for_task(task_data: Dict[str, Any]) -> str:
 
 
 def log_completed_task(task_data: Dict[str, Any]) -> None:
-    """
-    Appends a task to RAM cache and defers flushing to SSD for performance.
-
-    Parameters:
-        task_data: Dictionary containing task details and results.
-    """
+    """Save a finished task. While the server stops, only to the small file of stopped_jobs, without a look at the history."""
     module = sys.modules[__name__]
     try:
-        ensure_loaded()
+        if not stopping.REQUESTED.is_set():
+            ensure_loaded()
         _ensure_completion_timestamp(task_data)
         _compute_elapsed_fields(task_data)
         backfill_single_task_filename(task_data)
@@ -374,22 +373,28 @@ def log_completed_task(task_data: Dict[str, Any]) -> None:
         history_entry = task_data.copy()
         truncate_large_segments(history_entry)
 
-        with HISTORY_LOCK:
-            module.HISTORY_CACHE.insert(0, history_entry)
-            module.HISTORY_CACHE = module.HISTORY_CACHE[:MAX_HISTORY_DISK]
-
-            # Invalidate stats cache so it's recalculated on next request
-            module.STATS_CACHE = None
-            module.UNSAVED_COUNT += 1
-
-            # Immediate persistence: Save to SSD after every task completion as requested
-            flush_history()
-
-        # Update analytics stats
+        if stopping.REQUESTED.is_set():
+            stopped_jobs.add(HISTORY_FILE, history_entry)
+        else:
+            _save_to_history(module, history_entry)
         update_analytics(task_data)
 
     except (KeyError, ValueError, TypeError) as e:
         logger.exception("[History] Failed to log task history: %s", e)
+
+
+def _save_to_history(module: Any, history_entry: Dict[str, Any]) -> None:
+    """Puts it first and saves at once. One that can't be written goes again, or no later job could be saved either."""
+    with HISTORY_LOCK:
+        before = module.HISTORY_CACHE
+        module.HISTORY_CACHE = [history_entry, *before][:MAX_HISTORY_DISK]
+        module.STATS_CACHE = None  # recalculated on the next request
+        module.UNSAVED_COUNT += 1
+        try:
+            flush_history()
+        except (TypeError, ValueError):
+            module.HISTORY_CACHE = before
+            raise
 
 
 def _ensure_completion_timestamp(task_data: Dict[str, Any]) -> None:
@@ -464,16 +469,14 @@ def _log_result_shape(task_data: Dict[str, Any]) -> None:
 
 
 def flush_history() -> None:
-    """
-    Synchronizes the RAM cache to the physical SSD.
-    Maintains up to 1000 items on disk.
-    """
+    """Write the RAM cache to the disk, up to MAX_HISTORY_DISK jobs."""
     module = sys.modules[__name__]
     try:
         os.makedirs(os.path.dirname(HISTORY_FILE), exist_ok=True)
         disk_history = _load_disk_history()
         merged = _merge_history_cache(module.HISTORY_CACHE, disk_history)
         _persist_history_data(merged[:MAX_HISTORY_DISK])
+        stopped_jobs.remove(HISTORY_FILE)
 
         module.UNSAVED_COUNT = 0
         module.LAST_SYNC = time.time()
@@ -489,9 +492,9 @@ def _load_disk_history() -> List[Dict[str, Any]]:
 
 
 def _read_history_file_entries() -> Optional[List[Any]]:
-    if not os.path.exists(HISTORY_FILE):
-        return None
-    return load_json_list_file(HISTORY_FILE)
+    stopped = stopped_jobs.read(HISTORY_FILE)
+    loaded = load_json_list_file(HISTORY_FILE)
+    return _merge_history_cache(stopped, [entry for entry in loaded or [] if isinstance(entry, dict)]) if stopped else loaded
 
 
 def _merge_history_cache(ram_history: List[Dict[str, Any]], disk_history: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -588,6 +591,7 @@ def clear_history() -> None:
         module.STATS_CACHE = None
         module.STATS_CACHE_DATE = None
         module.UNSAVED_COUNT = 0
+        stopped_jobs.remove(HISTORY_FILE)
         if os.path.exists(HISTORY_FILE):
             try:
                 os.remove(HISTORY_FILE)

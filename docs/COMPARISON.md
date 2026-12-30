@@ -130,7 +130,7 @@ The song stretches come from HolyWhisper's sound tagger, the ♪ marks in the hu
 HolyWhisper's speech detector can drop real dialogue. Two films show it, measured with 2.1.0 on the Arc A380 on 2026-12-22.
 
 - **Long quiet stretches.** On film A, a Spanish film, HolyWhisper kept 514 of the 856 spoken lines (60%). Most of the rest were quiet stretches where the detector heard silence.
-- **Loud scenes.** In film B, HolyWhisper kept 5 of the 30 lines of a shouted argument, and 743 of 821 in the whole film. In a test build of 2.0.1, `SUNG_LINES_RECOVER_SPEECH=0.3` brought that to 21 by decoding the stretches the sound tagger hears as speech. It's off by default, because on an Intel GPU it also puts more made-up text over silence and starts some lines over 5 s early. A narrower version is planned ([#136](https://github.com/mandopatriot/HolyWhisper/issues/136)).
+- **Loud scenes.** In film B, HolyWhisper kept 5 of the 30 lines of a shouted argument, and 743 of 821 in the whole film. In a test build of 2.0.1, `SUNG_LINES_RECOVER_SPEECH=0.3` brought that to 21 by decoding the stretches the sound tagger hears as speech. It's off by default, because on an Intel GPU it also puts more made-up text over silence and starts some lines over 5 s early. A narrower version was tried on three new films and didn't hold up on one of them ([#136](https://github.com/mandopatriot/HolyWhisper/issues/136)).
 
 ## Is it fair?
 

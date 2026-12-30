@@ -33,6 +33,26 @@ def test_build_request_params_excludes_real_uploaded_file_objects():
     assert params["video_file"] == "/tv/show.avi"
 
 
+def _shown_params(client, **request) -> dict:
+    """What a request to /detect-language leaves for the dashboard and the history."""
+    with (
+        mock.patch.object(routes_detect.config, "ENABLE_LD_REQUEST_COALESCING", False),
+        mock.patch.object(routes_detect, "_run_detection_without_dedupe", return_value={}) as run,
+    ):
+        assert client.post("/detect-language?encode=false&color=red", **request).status_code == 200
+    return run.call_args.kwargs["worker_context"]["request_json"]
+
+
+def test_only_the_fields_the_route_knows_are_kept(routes_client):
+    """From the address, a form or a JSON body, each at a length that can be shown."""
+    form = {"audio_file": (io.BytesIO(b"\x00\x01" * 1000), "a.raw"), "video_file": "/tv/" + "s" * 600, "note": "x"}
+    assert _shown_params(routes_client, data=form) == {"encode": "false", "video_file": "/tv/" + "s" * 496}
+
+    with mock.patch.object(routes_detect.routes_utils, "resolve_and_materialize_upload", return_value=("/tv/show.mkv", None)):
+        shown = _shown_params(routes_client, json={"/tv/show.mkv": "", "raw_pcm": True, "note": "x", "HF_TOKEN": "x"})
+    assert shown == {"encode": "false", "raw_pcm": "True", "local_path": "/tv/show.mkv"}
+
+
 def _sample_worker_context() -> dict:
     return {
         "caller_info": {"ip": "127.0.0.1", "user_agent": "test"},

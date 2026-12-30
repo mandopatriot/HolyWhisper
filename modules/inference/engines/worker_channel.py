@@ -3,16 +3,15 @@
 This is the transport layer shared by every out-of-process engine. It exists for
 three reasons, in descending order of importance:
 
-1. **Reclamation.** Killing a process is the only way to return a CUDA/ROCm/OpenVINO
+1. **Reclamation.** Killing a process is the only way to return a CUDA/OpenVINO
    context's device memory to the OS. In-process teardown (``gc.collect()`` plus
    ``ctranslate2.clear_caches()``) demonstrably reclaims none of it: an idle purge on
    this codebase logs ``CUDA VRAM=193 MB -> CUDA VRAM=193 MB (Delta: +0 MB)``.
-2. **Crash containment.** A native segfault in CTranslate2, ROCm or the OpenVINO GPU
+2. **Crash containment.** A native segfault in CTranslate2 or the OpenVINO GPU
    plugin currently kills the API process. Out-of-process it kills one worker, which
    is respawned on the next call.
 3. **Mutually exclusive runtimes.** One interpreter cannot host a CUDA context and an
-   OpenVINO GPU context (see ``modules/core/config.py``), nor a CUDA torch build and a
-   ROCm torch build. Separate processes are the only way to run them together.
+   OpenVINO GPU context (see ``modules/core/config.py``). Separate processes are the only way to run them together.
 
 **Memory:** a channel owns exactly one worker process, and callers are expected to
 create one channel *per engine type* rather than per hardware unit. The worker keeps
@@ -68,6 +67,12 @@ _ABANDON_DRAIN_TIMEOUT_SEC = 30.0
 #: acted on; it terminates the stream exactly as "done" does, and is separate so the two
 #: outcomes stay distinguishable rather than a partial run reading as a complete one.
 _TERMINAL_EVENTS = ("done", "cancelled")
+
+#: What a signal that ended the worker mostly means.
+_SIGNAL_NOTES = {
+    9: " (SIGKILL -- most likely the system, out of memory)",
+    11: " (SIGSEGV -- native crash in the vendor runtime)",
+}
 
 #: What _drain_to_terminal_event accepts as "the pipe is clean again" -- the above plus the
 #: error terminator, which also ends the worker's side of the request.
@@ -361,7 +366,7 @@ class WorkerChannel:
             detail = self._death_detail()
             # The lock is held, so tear down directly; shutdown() would deadlock here.
             self._teardown_worker()
-            raise self._error_cls(f"{self._log_tag} died during '{cmd}' ({detail}): {exc or 'pipe closed'}") from exc
+            raise self._error_cls(f"{self._log_tag} died during '{cmd}' ({detail}): {str(exc) or 'pipe closed'}") from exc
         return request_id
 
     def _death_detail(self) -> str:
@@ -385,8 +390,7 @@ class WorkerChannel:
             # Still running, already reaped, or not a real process (tests).
             return "no exit status"
         if code < 0:
-            signal_note = " (SIGSEGV -- native crash in the vendor runtime)" if code == -11 else ""
-            return f"killed by signal {-code}{signal_note}"
+            return f"killed by signal {-code}{_SIGNAL_NOTES.get(-code, '')}"
         return f"exit code {code}"
 
     def _receive(self, cmd: str) -> dict[str, Any]:
@@ -403,7 +407,7 @@ class WorkerChannel:
         except (EOFError, OSError) as exc:
             detail = self._death_detail()
             self._teardown_worker()
-            raise self._error_cls(f"{self._log_tag} died during '{cmd}' ({detail}): {exc or 'pipe closed'}") from exc
+            raise self._error_cls(f"{self._log_tag} died during '{cmd}' ({detail}): {str(exc) or 'pipe closed'}") from exc
 
     def call_with_generation(self, cmd: str, **args: Any) -> tuple[Any, int]:
         """Send one command and return ``(result, generation)`` under a single lock hold.

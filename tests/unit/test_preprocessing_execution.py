@@ -2,7 +2,9 @@
 
 from unittest import mock
 
-from modules.inference.pipeline.preprocessing import execution
+import pytest
+
+from modules.inference.pipeline.preprocessing import execution, provider
 
 
 def test_create_separator_passes_expected_defaults():
@@ -59,6 +61,19 @@ def test_try_openvino_candidate_load_skips_disabled_families():
     assert err is first_error
 
 
+@pytest.mark.parametrize("candidate", ["GPU", "GPU.1", "NPU.1"])
+def test_the_retry_gets_the_first_attempts_options(candidate):
+    """Above all no cache_dir: loading a compiled model back from it crashed the process on an Intel GPU."""
+    with (
+        mock.patch.object(execution.openvino_resolver, "is_openvino_family_disabled", return_value=False),
+        mock.patch.object(execution.openvino_resolver, "set_openvino_context_options") as applied,
+    ):
+        assert execution.try_openvino_candidate_load(mock.MagicMock(), "NPU", candidate, RuntimeError("first"))[0]
+    options = applied.call_args.args[0]
+    assert "cache_dir" not in options[0]
+    assert options == provider.openvino_provider_config_for_preprocessing(candidate, "", ["CPU", candidate], 1)[1]
+
+
 def test_try_openvino_candidate_load_success_and_loader_error_paths():
     """Candidate loader should support successful retries and global disable on loader failures."""
     sep = mock.MagicMock()
@@ -68,10 +83,6 @@ def test_try_openvino_candidate_load_success_and_loader_error_paths():
         mock.patch(
             "modules.inference.pipeline.preprocessing.execution.openvino_resolver.is_openvino_family_disabled",
             return_value=False,
-        ),
-        mock.patch(
-            "modules.inference.pipeline.preprocessing.execution.openvino_provider_dispatch.openvino_provider_config",
-            return_value=(["OpenVINOExecutionProvider", "CPUExecutionProvider"], [{"device_type": "GPU.0"}]),
         ),
         mock.patch("modules.inference.pipeline.preprocessing.execution.openvino_resolver.set_openvino_context_options") as mock_set,
     ):
@@ -88,10 +99,6 @@ def test_try_openvino_candidate_load_success_and_loader_error_paths():
         mock.patch(
             "modules.inference.pipeline.preprocessing.execution.openvino_resolver.is_openvino_family_disabled",
             return_value=False,
-        ),
-        mock.patch(
-            "modules.inference.pipeline.preprocessing.execution.openvino_provider_dispatch.openvino_provider_config",
-            return_value=(["OpenVINOExecutionProvider", "CPUExecutionProvider"], [{"device_type": "GPU.0"}]),
         ),
         mock.patch("modules.inference.pipeline.preprocessing.execution.openvino_resolver.set_openvino_context_options"),
         mock.patch(
@@ -154,7 +161,7 @@ def test_separate_audio_cpu_lock_and_context_cleanup():
 
     with (
         mock.patch("modules.inference.pipeline.preprocessing.execution.create_separator", return_value=fake_separator),
-        mock.patch("modules.inference.pipeline.preprocessing.execution.utils.cpu_lock_ctx") as mock_cpu_ctx,
+        mock.patch("modules.inference.pipeline.preprocessing.execution.cpu_place.cpu_lock_ctx") as mock_cpu_ctx,
     ):
         mock_cpu_ctx.return_value.__enter__ = mock.MagicMock()
         mock_cpu_ctx.return_value.__exit__ = mock.MagicMock(return_value=False)
@@ -180,7 +187,7 @@ def test_separate_audio_without_cpu_lock_and_resolve_output_path():
     lock.__exit__ = mock.MagicMock(return_value=False)
     sep = mock.MagicMock()
 
-    with mock.patch("modules.inference.pipeline.preprocessing.execution.utils.cpu_lock_ctx") as mock_cpu_ctx:
+    with mock.patch("modules.inference.pipeline.preprocessing.execution.cpu_place.cpu_lock_ctx") as mock_cpu_ctx:
         execution.separate_audio(
             lock,
             sep,

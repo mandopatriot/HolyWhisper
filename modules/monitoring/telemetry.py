@@ -19,8 +19,8 @@ SERVICE_START_TIME: float = time.time()
 _STOP_EVENT: threading.Event = threading.Event()
 # deque, not list: at the high end of the exposed retention range (720h/30 days,
 # sampled every 2s = up to 1,296,000 entries), list.pop(0) is O(n) per trim --
-# deque.popleft() is O(1). maxlen isn't fixed here because retention_hours (and
-# so max_points) is read fresh from config each time _telemetry_worker() starts.
+# deque.popleft() is O(1). maxlen isn't fixed here because the retention can be
+# changed while the server runs, so _telemetry_worker() trims in every cycle.
 TELEMETRY_HISTORY: deque[dict[str, Any]] = deque()
 _TELEMETRY_LOCK: threading.Lock = threading.Lock()
 
@@ -37,6 +37,9 @@ _DISPLAYABLE_STATUSES: set[str] = {
 # Track which task IDs have already emitted a stale-task warning so repeated
 # dashboard polls do not produce duplicate log entries for the same orphan.
 _STALE_TASK_WARNED: set[str] = set()
+
+#: What a running job's detail adds when its isolation went to the processor or was skipped.
+_ISOLATION_FIELDS = {"isolation", "isolation_cpu_reason", "isolation_skip_reason"}
 
 
 def _clear_stale_task_warned() -> None:
@@ -130,9 +133,6 @@ def start_telemetry_loop() -> threading.Event:
 
 def _telemetry_worker() -> None:
     """Background worker for system metrics."""
-    retention_hours = int(config.TELEMETRY_RETENTION_HOURS)
-    max_points = (retention_hours * 3600) // 2
-
     while not _STOP_EVENT.is_set():
         try:
             metrics = utils.get_system_telemetry()
@@ -149,7 +149,8 @@ def _telemetry_worker() -> None:
                         },
                     }
                 )
-                if len(TELEMETRY_HISTORY) > max_points:
+                max_points = (int(config.TELEMETRY_RETENTION_HOURS) * 3600) // 2
+                while len(TELEMETRY_HISTORY) > max(max_points, 1):
                     TELEMETRY_HISTORY.popleft()
         except (OSError, ValueError, AttributeError, KeyError, TypeError, RuntimeError) as e:
             logger.debug("[Telemetry] Worker cycle failed: %s", e)
@@ -157,10 +158,11 @@ def _telemetry_worker() -> None:
 
 
 def get_task_detail(task_id: str) -> Optional[dict[str, Any]]:
-    """One active task's live text and logs, or None when no task has that id."""
+    """One active task's live text, its logs and what became of its isolation, or None when no task has that id."""
     for task in _get_dashboard_tasks_snapshot():
         if str(task.get("task_id")) == task_id:
-            return {"task_id": task_id, "live_text": task.get("live_text", ""), "logs": list(task.get("logs") or [])}
+            detail = {"task_id": task_id, "live_text": task.get("live_text", ""), "logs": list(task.get("logs") or [])}
+            return detail | {name: task[name] for name in _ISOLATION_FIELDS & task.keys()}
     return None
 
 
@@ -177,6 +179,7 @@ def get_service_stats() -> dict[str, Any]:
 
     return {
         "version": config.VERSION,
+        "features": ["path_window"],  # what a client may use; near the top, as one may read only the start of the answer
         "edition": config.IMAGE_EDITION,
         "version_display": config.VERSION_DISPLAY,
         "build": config.IMAGE_BUILD,
@@ -401,6 +404,12 @@ def _resolve_uvr_status(tasks: list[dict[str, Any]]) -> str:
     return "loaded" if model_manager.is_uvr_actually_loaded() else "ready"
 
 
+def clear_telemetry() -> None:
+    """Forget the points kept so far, which the dashboard's charts are drawn from."""
+    with _TELEMETRY_LOCK:
+        TELEMETRY_HISTORY.clear()
+
+
 def _get_telemetry_snapshot() -> list[dict[str, Any]]:
     with _TELEMETRY_LOCK:
         return _downsample_telemetry(TELEMETRY_HISTORY)
@@ -419,7 +428,7 @@ def _get_latest_telemetry(telemetry_snap: list[dict[str, Any]]) -> dict[str, Any
 
 def _downsample_telemetry(telemetry_snap: list[dict[str, Any]]) -> list[dict[str, Any]]:
     if len(telemetry_snap) <= 300:
-        return telemetry_snap
+        return list(telemetry_snap)
     sampled = [telemetry_snap[int(i * len(telemetry_snap) / 299.0)] for i in range(299)]
     sampled.append(telemetry_snap[-1])
     return sampled

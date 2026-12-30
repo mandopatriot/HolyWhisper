@@ -12,9 +12,10 @@ from fastapi.responses import HTMLResponse, JSONResponse
 
 from modules.api.support import request_utils as routes_utils
 from modules.api.support import security, status_view
-from modules.core import config, config_nemo, engine_registry, logging_setup, model_provisioning, source_offer, utils
+from modules.api.support.readable_json import ReadableJSONResponse
+from modules.core import config, config_metrics, config_nemo, engine_registry, logging_setup, model_provisioning, source_offer, utils
 from modules.inference import scheduler
-from modules.monitoring import dashboard, history_manager, telemetry, telemetry_manager
+from modules.monitoring import dashboard, history_manager, prometheus, telemetry, telemetry_manager
 
 router = APIRouter(tags=["System"])
 logger = logging.getLogger(__name__)
@@ -75,7 +76,7 @@ async def health() -> JSONResponse:
     """
     Health Check
     ---
-    200 while the server takes jobs, 503 when the models couldn't be downloaded. Needs no key, so it says nothing else.
+    200 while the server takes jobs, 503 when a speech model couldn't be downloaded. Needs no key, so it says nothing else.
     """
     # async: a plain def waits for one of the 40 threads that waiting transcriptions hold.
     if model_provisioning.gave_up():
@@ -83,8 +84,8 @@ async def health() -> JSONResponse:
     return JSONResponse(content={"status": "ok"})
 
 
-@router.get("/status")
-@router.get("/system/stats")
+@router.get("/status", response_class=ReadableJSONResponse)
+@router.get("/system/stats", response_class=ReadableJSONResponse)
 def status():
     """
     Hardware and Model Diagnostics
@@ -98,6 +99,18 @@ def status():
 
     logger.debug("[System] Status check: %d active, %d queued", stats.get("active_sessions", 0), stats.get("queued_sessions", 0))
     return stats
+
+
+@router.get("/metrics")
+def metrics():
+    """
+    Prometheus Metrics
+    ---
+    Queue, job and unit counters in Prometheus's text format. 404 unless METRICS_ENABLED is on.
+    """
+    if not config_metrics.METRICS_ENABLED:
+        raise HTTPException(status_code=404)
+    return Response(content=prometheus.render(telemetry.get_minimal_stats()), media_type=prometheus.CONTENT_TYPE)
 
 
 def _normalize_status_aliases(stats: dict):
@@ -160,8 +173,8 @@ def _add_nemo_metadata(engines: dict):
     }
 
 
-@router.get("/history")
-@router.get("/system/history")
+@router.get("/history", response_class=ReadableJSONResponse)
+@router.get("/system/history", response_class=ReadableJSONResponse)
 def get_history(request: Request):
     """
     Retrieve full task history
@@ -169,20 +182,20 @@ def get_history(request: Request):
     Get the list of recently completed and active tasks: transcripts, logs and caller details
     included, so it needs the admin key when ADMIN_API_KEY is set, otherwise API_KEY when set.
     """
-    auth_err = security.verify_task_data_request(request)
+    auth_err = security.verify_admin_request(request)
     if auth_err:
         return JSONResponse(content={"error": auth_err[0]}, status_code=auth_err[1])
     return history_manager.get_history()
 
 
-@router.get("/system/tasks/{task_id}")
+@router.get("/system/tasks/{task_id}", response_class=ReadableJSONResponse)
 def get_task_detail(request: Request, task_id: str):
     """
     One active task's live text and logs
     ---
     The dashboard's live panel reads these here, since /status leaves them out.
     """
-    auth_err = security.verify_task_data_request(request)
+    auth_err = security.verify_admin_request(request)
     if auth_err:
         return JSONResponse(content={"error": auth_err[0]}, status_code=auth_err[1])
     detail = telemetry.get_task_detail(task_id)
@@ -221,6 +234,7 @@ def clear_telemetry(request: Request):
     try:
         security.audit_log_admin_action(request, "clear_telemetry")
         telemetry_manager.clear_telemetry_history()
+        telemetry.clear_telemetry()
         return {"status": "success", "message": "Telemetry cleared"}
     except OSError as e:
         logger.exception("[System] Failed to clear telemetry history: %s", e)
@@ -239,8 +253,8 @@ def trigger_cleanup(request: Request):
         return JSONResponse(content={"error": auth_err[0]}, status_code=auth_err[1])
 
     security.audit_log_admin_action(request, "trigger_cleanup")
-    utils.purge_temporary_assets(scheduler.longest_job_sec())
-    utils.cleanup_old_files(config.LOG_DIR, days=config.LOG_RETENTION_DAYS)
+    utils.purge_temporary_assets(max(scheduler.longest_job_sec(), utils.oldest_upload_sec()))
+    utils.cleanup_old_logs(config.LOG_DIR, days=_log_retention_days_setting())
     return {"status": "success", "message": "Cleanup triggered"}
 
 
@@ -432,6 +446,7 @@ def _update_telemetry_retention_setting(data: dict):
     if "telemetry_retention_hours" in data:
         val = int(data["telemetry_retention_hours"])
         config.update_env("TELEMETRY_RETENTION_HOURS", val)
+        config.TELEMETRY_RETENTION_HOURS = val
         logger.info("[Settings] Telemetry retention updated to %sh", val)
 
 
@@ -463,9 +478,10 @@ def help_endpoint(request: Request):
     """
     API Discovery
     """
+    off = set() if config_metrics.METRICS_ENABLED else {"/metrics"}
     return {
         "app": config.APP_NAME,
         "version": config.VERSION,
-        "endpoints": sorted(security.API_KEY_PROTECTED_PATHS | {"/dashboard", "/logs/download", "/settings"}),
+        "endpoints": sorted((security.API_KEY_PROTECTED_PATHS - off) | {"/dashboard", "/logs/download", "/settings"}),
         "docs": f"{request.base_url}docs",
     }

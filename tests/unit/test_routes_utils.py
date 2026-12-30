@@ -123,11 +123,8 @@ def test_get_display_name_early_prefers_video_file_over_generic_upload_name(tmp_
     prefer video_file over showing the literal generic upload name."""
     tagged_path = routes_utils.MaterializedUploadPath(str(tmp_path / "upload_deadbeef.raw"))
     tagged_path.original_filename = "audio_file"
-    video_file = "/tv/SpongeBob SquarePants/Season 4/SpongeBob SquarePants - S04E24 - Bummer Vacation SDTV.avi"
-    assert (
-        routes_utils.get_display_name_early(audio_file=tagged_path, video_file=video_file)
-        == "SpongeBob SquarePants - S04E24 - Bummer Vacation SDTV.avi"
-    )
+    video_file = "/tv/Some Show/Season 4/Some Show - S04E24 - Some Title SDTV.avi"
+    assert routes_utils.get_display_name_early(audio_file=tagged_path, video_file=video_file) == "Some Show - S04E24 - Some Title SDTV.avi"
 
 
 def test_get_display_name_early_generic_upload_name_without_video_file_falls_back(tmp_path):
@@ -140,8 +137,8 @@ def test_get_display_name_early_generic_upload_name_without_video_file_falls_bac
 
 def test_get_display_name_early_bazarr_style_path_with_parens():
     """Bazarr/Sonarr local paths with spaces and parentheses should resolve to basename."""
-    path = "/tv/Doc - In Your Hands/Season 3/Doc (IT) - S03E01 - Awakenings WEBDL-1080p.mkv"
-    assert routes_utils.get_display_name_early(local_path=path) == "Doc (IT) - S03E01 - Awakenings WEBDL-1080p.mkv"
+    path = "/tv/The Show - Long Name/Season 3/The Show (IT) - S03E01 - Some Title WEBDL-1080p.mkv"
+    assert routes_utils.get_display_name_early(local_path=path) == "The Show (IT) - S03E01 - Some Title WEBDL-1080p.mkv"
 
 
 def test_get_display_name_early_missing_filename_returns_unknown_media():
@@ -432,6 +429,20 @@ def test_extract_ext_input_flags_and_candidates():
     # Overlength candidate extension (> 6 chars) rejected and falls back
     assert extract_ext("file.toolongextension", None) == ".tmp"
     assert extract_ext("file.toolongextension", "file.wav") == ".wav"
+
+
+def test_extract_ext_drops_a_playlist_extension():
+    """An upload is one media file, so it never gets a playlist's name."""
+    extract_ext = routes_utils.extract_ext
+    assert extract_ext("list.m3u8", None) == ".tmp"
+    assert extract_ext("list.M3U", "file.wav") == ".wav"
+    assert extract_ext("audio", "/mnt/media/list.m3u8") == ".tmp"
+
+
+@pytest.mark.parametrize("name", ["list.m3u8?", "list.m3u#", "a. ts", "a.m\u00b2v"])
+def test_extract_ext_takes_letters_and_digits_only(name):
+    """No media file ends in anything else."""
+    assert routes_utils.extract_ext(name, None) == ".tmp"
 
 
 def test_handle_upload_keeps_the_file_name_out_of_info_logs(caplog: pytest.LogCaptureFixture) -> None:

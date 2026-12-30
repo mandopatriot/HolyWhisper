@@ -6,18 +6,25 @@ import logging
 import os
 import secrets
 from typing import Optional
-from urllib.parse import urlparse
 
 from fastapi import Request
 from fastapi.responses import JSONResponse
+
+from modules.api.support import request_utils, web_pages
+from modules.core import config_paths
 
 logger = logging.getLogger(__name__)
 
 
 def _is_wildcard_cors_enabled() -> bool:
-    allow_all = os.environ.get("CORS_ALLOW_ALL", "false").strip().lower() in ("true", "1", "yes")
-    cors_env = os.environ.get("CORS_ORIGINS", os.environ.get("CORS_ALLOWED_ORIGINS", "")).strip()
-    return allow_all or cors_env == "*"
+    """CORS_ALLOW_ALL, or a ``*`` anywhere in CORS_ORIGINS: Starlette opens CORS to everyone for one among other entries too."""
+    allow_all = config_paths.bool_env("CORS_ALLOW_ALL", False)
+    return allow_all or "*" in _listed_cors_origins()
+
+
+def _listed_cors_origins() -> list[str]:
+    cors_env = os.environ.get("CORS_ORIGINS", os.environ.get("CORS_ALLOWED_ORIGINS", ""))
+    return [origin.strip() for origin in cors_env.split(",") if origin.strip()]
 
 
 def get_cors_origins() -> list[str]:
@@ -29,12 +36,9 @@ def get_cors_origins() -> list[str]:
         logger.warning("[Security] CORS wildcard (*) is enabled. Sensitive endpoints may be accessible cross-origin.")
         return ["*"]
 
-    cors_env = os.environ.get("CORS_ORIGINS", os.environ.get("CORS_ALLOWED_ORIGINS", "")).strip()
-    if not cors_env:
-        return []
-
-    origins = [origin.strip() for origin in cors_env.split(",") if origin.strip()]
-    logger.info("[Security] CORS allowed origins configured: %s", origins)
+    origins = _listed_cors_origins()
+    if origins:
+        logger.info("[Security] CORS allowed origins configured: %s", origins)
     return origins
 
 
@@ -106,30 +110,37 @@ def verify_api_request(request: Request) -> Optional[tuple[str, int]]:
     return None
 
 
-MISSING_API_KEY_WARNING = (
-    "[Security] API_KEY is not set: /status, /analytics (and their /system aliases), the "
+OPEN_ROUTES_WARNING = (
+    "[Security] API_KEY is not set: /status, /analytics (and their /system aliases), /metrics (when on), the "
     "transcription routes (/asr, /v1/audio/*) and language detection (/detect-language, /detectlang) "
-    "are reachable without authentication. Set API_KEY before publishing the service beyond localhost."
+    "are reachable without authentication, so keep the port on your own network. Setting API_KEY closes them "
+    "to every client that sends no key, and Bazarr can't send one."
 )
-MISSING_ADMIN_KEY_WARNING = (
-    "[Security] ADMIN_API_KEY is not set: settings, purge and log-download routes (and task history "
-    "and detail, unless API_KEY is set) are guarded only by an Origin/Referer check, which is not "
-    "authentication. Set ADMIN_API_KEY before publishing the service beyond localhost."
+OPEN_ADMIN_ROUTES_WARNING = (
+    "[Security] Neither ADMIN_API_KEY nor API_KEY is set: settings, purge and log-download routes, task "
+    "history and detail are guarded only by an Origin/Referer check, which is not authentication. Set "
+    "ADMIN_API_KEY before publishing the service beyond localhost. Bazarr works on without a key then."
 )
 
 
 def log_unauthenticated_exposure_warning() -> None:
-    """Warn at startup for each optional key that is unset, naming the routes it leaves open."""
-    if not get_api_key():
-        logger.warning(MISSING_API_KEY_WARNING)
-    if not get_admin_api_key():
-        logger.warning(MISSING_ADMIN_KEY_WARNING)
+    """Warn at startup about the routes that no key guards, naming the key to set."""
+    web_pages.log_unusable_hosts()
+    if get_api_key():
+        return
+    logger.warning(OPEN_ROUTES_WARNING)
+    if get_admin_api_key():
+        web_pages.log_names("API_KEY", "web pages such as /docs can start jobs")
+        return
+    logger.warning(OPEN_ADMIN_ROUTES_WARNING)
+    web_pages.log_names("ADMIN_API_KEY", "the dashboard's history and settings work")
 
 
 API_KEY_PROTECTED_PATHS = frozenset(
     {
         "/status",
         "/system/stats",
+        "/metrics",
         # /history and /system/history are behind the admin guard instead (they carry transcripts).
         "/analytics",
         "/system/analytics",
@@ -142,15 +153,29 @@ API_KEY_PROTECTED_PATHS = frozenset(
 )
 
 
+#: The ones that start a job when they get a POST.
+JOB_PATHS = frozenset({"/asr", "/v1/audio/transcriptions", "/v1/audio/translations", "/detect-language", "/detectlang"})
+
+
 def verify_api_path_request(request: Request) -> Optional[tuple[str, int]]:
-    """Apply API_KEY checks only to documented general API surfaces."""
+    """Apply API_KEY checks only to documented general API surfaces, and without that key the page check to new jobs."""
     if request.method == "OPTIONS" or request.url.path not in API_KEY_PROTECTED_PATHS:
         return None
-    return verify_api_request(request)
+    if get_api_key():
+        return verify_api_request(request)
+    return _verify_job_page(request)
+
+
+def _verify_job_page(request: Request) -> Optional[tuple[str, int]]:
+    """A web page has to be one of ours to start a job. A program names no page and isn't asked."""
+    if request.method != "POST" or request.url.path not in JOB_PATHS or _is_wildcard_cors_enabled():
+        return None
+    refused = web_pages.refusal(request, _listed_cors_origins())
+    return (refused, 403) if refused else None
 
 
 def api_key_rejection_response(request: Request) -> Optional[JSONResponse]:
-    """Return a 401 JSON response when a protected API path is unauthorized."""
+    """Return a 401 or 403 JSON response when a protected API path is unauthorized."""
     auth_err = verify_api_path_request(request)
     if not auth_err:
         return None
@@ -159,10 +184,9 @@ def api_key_rejection_response(request: Request) -> Optional[JSONResponse]:
 
 
 def verify_admin_request(request: Request) -> Optional[tuple[str, int]]:
-    """
-    Verify administrative request.
-    If ADMIN_API_KEY is configured, checks token.
-    If no key is configured, verifies anti-CSRF headers / origin.
+    """Verify a request for the settings, the log download, the clearing routes, or task history and detail.
+
+    ADMIN_API_KEY when that is set, otherwise API_KEY when that is set, otherwise one of our own pages has to ask.
     """
     admin_key = get_admin_api_key()
     if admin_key:
@@ -171,78 +195,16 @@ def verify_admin_request(request: Request) -> Optional[tuple[str, int]]:
             return ("Unauthorized: Valid Admin API key required", 401)
         return None
 
-    return _verify_csrf_origin(request)
-
-
-def verify_task_data_request(request: Request) -> Optional[tuple[str, int]]:
-    """Verify a request for task history or detail (transcripts, logs, caller details).
-
-    The admin key when ADMIN_API_KEY is set, otherwise API_KEY when that is set (as these routes
-    had before they moved behind the admin check), otherwise the same-origin check. So the
-    protection is never weaker than with API_KEY alone.
-    """
-    if get_admin_api_key():
-        return verify_admin_request(request)
     if get_api_key():
         return verify_api_request(request)
+
     return _verify_csrf_origin(request)
-
-
-def _is_untrusted_header(header_val: str, req_host: str, allowed_origins: list[str], is_origin: bool) -> bool:
-    if not header_val:
-        return False
-    checker = _is_origin_trusted if is_origin else _is_referer_trusted
-    return not checker(header_val, req_host, allowed_origins)
-
-
-def _check_csrf_header(header_val: str, header_type: str, req_host: str, allowed_origins: list[str]) -> Optional[tuple[str, int]]:
-    is_origin = header_type == "origin"
-    if _is_untrusted_header(header_val, req_host, allowed_origins, is_origin):
-        logger.warning("[Security] Rejected cross-origin admin request from %s: %s", header_type, header_val)
-        return ("Forbidden: Untrusted cross-origin request", 403)
-    return None
 
 
 def _verify_csrf_origin(request: Request) -> Optional[tuple[str, int]]:
-    """
-    Anti-CSRF origin verification for unauthenticated administrative endpoints.
-    Protects against cross-origin state modification from untrusted websites.
-    """
-    origin = request.headers.get("origin", "").strip()
-    referer = request.headers.get("referer", "").strip()
-
-    if not origin and not referer:
-        logger.warning("[Security] Rejected admin request with no Origin or Referer")
-        return ("Forbidden: Origin or Referer header required", 403)
-
-    allowed_origins = get_cors_origins()
-    req_host = request.headers.get("host", "").strip().lower()
-    return _check_csrf_header(origin, "origin", req_host, allowed_origins) or _check_csrf_header(
-        referer, "referer", req_host, allowed_origins
-    )
-
-
-def _is_origin_trusted(origin: str, req_host: str, allowed_origins: list[str]) -> bool:
-    """Check if origin matches request host or explicit CORS allowlist."""
-    if origin in allowed_origins:
-        return True
-    try:
-        parsed = urlparse(origin)
-        return bool(parsed.netloc.lower() == req_host.lower())
-    except (ValueError, AttributeError):
-        return False
-
-
-def _is_referer_trusted(referer: str, req_host: str, allowed_origins: list[str]) -> bool:
-    """Check if referer matches request host or explicit CORS allowlist."""
-    try:
-        parsed = urlparse(referer)
-        origin_from_ref = f"{parsed.scheme}://{parsed.netloc}"
-        if origin_from_ref in allowed_origins:
-            return True
-        return bool(parsed.netloc.lower() == req_host.lower())
-    except (ValueError, AttributeError):
-        return False
+    """Without a key, these routes answer only to a page of ours (:mod:`modules.api.support.web_pages`)."""
+    refused = web_pages.refusal(request, _listed_cors_origins(), page_required=True, key="ADMIN_API_KEY")
+    return (refused, 403) if refused else None
 
 
 def audit_log_admin_action(request: Request, action: str, details: str = "") -> None:
@@ -250,12 +212,12 @@ def audit_log_admin_action(request: Request, action: str, details: str = "") -> 
     peer_ip = request.client.host if request.client else "unknown"
     forwarded_for = request.headers.get("X-Forwarded-For", "").strip() or "unknown"
     user_agent = request.headers.get("user-agent", "unknown")
-    details_str = f" | {details}" if details else ""
+    sent = request_utils.shown_fields({"forwarded_for": forwarded_for, "user_agent": user_agent, "details": details})
     logger.info(
         "[Security Audit] Admin action: '%s' | ClientPeer: %s | X-Forwarded-For: %s | UA: %s%s",
         action,
         peer_ip,
-        forwarded_for,
-        user_agent,
-        details_str,
+        sent["forwarded_for"],
+        sent["user_agent"],
+        f" | {sent['details']}" if details else "",
     )

@@ -95,16 +95,6 @@ def openvino_provider_config_for_preprocessing(
     return ["OpenVINOExecutionProvider", "CPUExecutionProvider"], [provider_options]
 
 
-def _resolve_auto_amd(target_prep: str, available_providers: list[str]) -> ProviderConfig | None:
-    if not openvino_provider_dispatch.has_amd_provider(available_providers):
-        return None
-    if target_prep == "AMD":
-        return openvino_provider_dispatch.amd_provider_config("0", available_providers)
-    if target_prep == "AUTO" and "CUDAExecutionProvider" not in available_providers:
-        return openvino_provider_dispatch.amd_provider_config("0", available_providers)
-    return None
-
-
 def _resolve_auto_accelerator(
     available_providers: list[str],
     available_openvino_devices: list[str],
@@ -129,14 +119,8 @@ def auto_provider_config_for_preprocessing(
     available_openvino_devices: list[str],
     ov_cache_dir: str,
     preprocess_threads: int,
-    target_prep: str = "AUTO",
 ) -> ProviderConfig:
     """Resolve AUTO provider strategy for preprocessing."""
-    target = (target_prep or "AUTO").upper()
-    amd_cfg = _resolve_auto_amd(target, available_providers)
-    if amd_cfg:
-        return amd_cfg
-
     accel_cfg = _resolve_auto_accelerator(available_providers, available_openvino_devices, ov_cache_dir, preprocess_threads)
     return accel_cfg or _cpu_provider_config()
 
@@ -156,24 +140,7 @@ def _resolve_openvino_or_cpu(
     return openvino_provider_config_for_preprocessing(device_id, ov_cache_dir, available_openvino_devices, preprocess_threads)
 
 
-def _resolve_auto(
-    target_prep: str,
-    available_providers: list[str],
-    available_openvino_devices: list[str],
-    ov_cache_dir: str,
-    preprocess_threads: int,
-) -> ProviderConfig:
-    """Resolve AUTO provider selection strategy."""
-    return auto_provider_config_for_preprocessing(
-        available_providers,
-        available_openvino_devices,
-        ov_cache_dir,
-        preprocess_threads,
-        target_prep=target_prep,
-    )
-
-
-def _resolve_non_cuda_amd_preprocessing(
+def _resolve_non_cuda_preprocessing(
     normalized_type: str,
     device_id: str,
     available_providers: list[str],
@@ -186,13 +153,7 @@ def _resolve_non_cuda_amd_preprocessing(
         return _cpu_provider_config()
     if normalized_type in {"OPENVINO", "GPU", "NPU"}:
         return _resolve_openvino_or_cpu(device_id, available_providers, available_openvino_devices, ov_cache_dir, preprocess_threads)
-    return _resolve_auto(
-        normalized_type,
-        available_providers,
-        available_openvino_devices,
-        ov_cache_dir,
-        preprocess_threads,
-    )
+    return auto_provider_config_for_preprocessing(available_providers, available_openvino_devices, ov_cache_dir, preprocess_threads)
 
 
 def resolve_provider_config_for_preprocessing(
@@ -204,24 +165,20 @@ def resolve_provider_config_for_preprocessing(
     *,
     preprocess_threads: int,
 ) -> ProviderConfig:
-    """Resolve preprocessing providers using CUDA/AMD/OpenVINO/CPU dispatch rules."""
+    """Resolve preprocessing providers using CUDA/OpenVINO/CPU dispatch rules."""
     normalized_type = (device_type or "AUTO").upper()
 
     if normalized_type == "CUDA":
         return openvino_provider_dispatch.cuda_or_cpu_provider_config(device_id, available_providers)
 
-    if normalized_type == "AMD":
-        result = openvino_provider_dispatch.amd_provider_config(device_id, available_providers)
-    else:
-        result = _resolve_non_cuda_amd_preprocessing(
-            normalized_type,
-            device_id,
-            available_providers,
-            available_openvino_devices=available_openvino_devices,
-            ov_cache_dir=ov_cache_dir,
-            preprocess_threads=preprocess_threads,
-        )
-
+    result = _resolve_non_cuda_preprocessing(
+        normalized_type,
+        device_id,
+        available_providers,
+        available_openvino_devices=available_openvino_devices,
+        ov_cache_dir=ov_cache_dir,
+        preprocess_threads=preprocess_threads,
+    )
     return _block_openvino_alongside_cuda(result, device_id, available_providers)
 
 
@@ -259,18 +216,15 @@ def _cuda_is_reachable_from_this_process() -> bool:
     so on such a host it is granted in name only while UVR still runs in this interpreter
     beside the live CUDA context.
 
-    ``CUDA_VISIBLE_DEVICES=""`` is ground truth instead. isolated.py sets it (with
-    HIP_VISIBLE_DEVICES) from worker_runtime.ISOLATION_ENV for every GPU and NPU preprocessing
+    ``CUDA_VISIBLE_DEVICES=""`` is ground truth instead. isolated.py sets it
+    from worker_runtime.ISOLATION_ENV for every GPU and NPU preprocessing
     worker, and preprocessing_worker._load applies it before importing this package at all --
     so in that process CUDA cannot be initialised by anything, and an OpenVINO session has
     nothing to collide with. Anywhere else the variable is unset or non-empty and the block
     still applies, which keeps the failure closed: an unreadable or unexpected value reads as
     "CUDA might be here".
     """
-    for name in ("CUDA_VISIBLE_DEVICES", "HIP_VISIBLE_DEVICES"):
-        if os.environ.get(name, None) == "":
-            return False
-    return True
+    return os.environ.get("CUDA_VISIBLE_DEVICES") != ""
 
 
 def _warn_if_substitution_lost_acceleration(providers: list[str], available_providers: list[str]) -> None:

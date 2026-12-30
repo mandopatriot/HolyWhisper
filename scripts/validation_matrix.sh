@@ -17,7 +17,7 @@
 # Which engine can use which device is a hard constraint, not a preference:
 #   FASTER-WHISPER  CTranslate2  -> CUDA or CPU only; no OpenVINO backend exists
 #   INTEL-WHISPER   OpenVINO     -> Intel GPU (the NPU cannot execute Whisper's dynamic IR)
-#   PARAKEET        ONNX Runtime -> CUDA, or Intel GPU via OpenVINO; NPU/AMD units run it on
+#   PARAKEET        ONNX Runtime -> CUDA, or Intel GPU via OpenVINO; NPU units run it on
 #                                   the CPU. Its Whisper companion follows FASTER-WHISPER.
 # A combination outside that table would silently run on the CPU and report a clean pass.
 #
@@ -87,7 +87,7 @@ note() {
 # the matrix reported passes for routing it had never touched. A row that names a preprocess
 # device almost always wants ``on``.
 #
-# ``device`` is ASR_DEVICE. AUTO ranks CUDA > AMD > GPU > NPU, so a device that AUTO would
+# ``device`` is ASR_DEVICE. AUTO ranks CUDA > GPU > NPU, so a device that AUTO would
 # never choose -- the Intel NPU especially -- has to be asked for by name.
 #
 # ``machine`` is a physical-host identifier, not an operating-system label. Rows for a
@@ -101,12 +101,9 @@ note() {
 #
 # The `local` rows below need no host and are always available.
 #
-# Not the `full` target, which these rows used to name. `full` passes /dev/kfd through for
-# the AMD half of the image, and Compose refuses to start when a listed device does not
-# exist -- so on any developer machine without an AMD GPU all four local rows died with
-# `error gathering device information while adding custom device "/dev/kfd"`, before a
-# single test ran. compose/docker-compose.full.yml says so in its own header: a host missing a
-# vendor should use the narrower override. `nvidia-intel` is that override here.
+# Not the `full` target, which these rows used to name. Compose refuses to start when a listed
+# device does not exist, so compose/docker-compose.full.yml says in its own header that a host
+# missing a vendor should use the narrower override. `nvidia-intel` is that override here.
 #
 # Row 2 is the one worth understanding: an explicit Intel preprocess device on a CUDA ASR
 # host is the combination that used to load the Intel ONNX Runtime and then serve UVR on the
@@ -179,15 +176,14 @@ preprocess_is_reachable() {
 		*) ;; # This image does not carry that provider: rejected below.
 		esac
 		;;
-	AMD) ;; # No HolyWhisper image carries an AMD (ROCm) provider: rejected below.
-	*) ;;   # Unknown preprocessing device: rejected below.
+	*) ;; # Unknown preprocessing device: rejected below.
 	esac
 	return 1
 }
 
 device_is_known() {
 	case "${1:-AUTO}" in
-	"" | AUTO | CPU | GPU | NPU | CUDA | AMD) return 0 ;;
+	"" | AUTO | CPU | GPU | NPU | CUDA) return 0 ;;
 	*) ;; # Anything else falls through to the rejection below.
 	esac
 	return 1
@@ -209,7 +205,7 @@ validate_plan() {
 	while IFS='|' read -r m host target engine preprocess suite transport device separation; do
 		[[ -n "$m" ]] || continue
 		if ! device_is_known "$device"; then
-			echo "${m}: unknown device '${device}' (AUTO|CPU|GPU|NPU|CUDA|AMD)" >&2
+			echo "${m}: unknown device '${device}' (AUTO|CPU|GPU|NPU|CUDA)" >&2
 			problems=$((problems + 1))
 		fi
 		if ! separation_is_known "$separation"; then

@@ -31,6 +31,7 @@ GPU is preferred to an idle NPU, which the same priority order already states.
 import queue
 
 from modules.core import config, engine_registry
+from modules.monitoring import prometheus
 
 
 def take_idle_unit(pool: queue.Queue) -> dict:
@@ -49,7 +50,14 @@ def take_idle_unit(pool: queue.Queue) -> dict:
         chosen = min(drivable, key=_speed_rank) if drivable else units[0]
         pool.queue.remove(chosen)
         pool.not_full.notify()
+    prometheus.unit_taken(chosen["id"])
     return chosen
+
+
+def give_back(pool: queue.Queue, unit: dict) -> None:
+    """Put a unit its job is done with back in ``pool``."""
+    prometheus.unit_freed(unit["id"])
+    pool.put(unit)
 
 
 def _drivable(unit: dict) -> bool:

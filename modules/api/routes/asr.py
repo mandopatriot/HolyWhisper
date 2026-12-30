@@ -12,13 +12,15 @@ from typing import Any, Optional, TypedDict
 from fastapi import APIRouter, File, Query, Request, Response, UploadFile
 from fastapi.responses import JSONResponse
 
-from modules.api.support import job_threads, layout_words, openai_answers
+from modules.api.support import film_window, job_threads, layout_words, openai_answers
 from modules.api.support import request_utils as routes_utils
 from modules.api.support.local_path import normalize_bazarr_request_params
+from modules.api.support.readable_json import ReadableJSONResponse, readable
 from modules.api.support.translation_guard import checked_for_translation
-from modules.core import config_paths, languages, utils
+from modules.core import config_paths, config_short_first, languages, utils
 from modules.inference import scheduler
-from modules.inference.pipeline import language_detection, selective_isolation
+from modules.inference.engines.worker_channel import WorkerTimeoutError
+from modules.inference.pipeline import language_detection, selective_isolation, speech_starts
 from modules.inference.runtime import model_manager
 from modules.inference.runtime.concurrency import _check_preemption
 from modules.inference.scheduler import abandoned
@@ -97,9 +99,7 @@ async def transcribe(
     try:
         form_data = await routes_utils.parse_form_data(request)
         params = get_request_params(request, form_data)
-        resolved_local_path, uploaded_file = await routes_utils.resolve_and_materialize_upload(
-            local_path, audio_file, file, form_data, request
-        )
+        resolved_local_path, uploaded_file = await film_window.resolve_source(local_path, audio_file, file, form_data, request)
 
         start_time = time.time()
         video_file = routes_utils.extract_video_file(form_data, request)
@@ -122,14 +122,14 @@ async def transcribe(
             limiter=job_threads.TRANSCRIPTIONS,
         )
         if err:
-            msg, code = err
-            return JSONResponse(content={"error": msg}, status_code=code)
+            return JSONResponse(content={"error": err[0]}, status_code=err[1])
 
+        source_path = film_window.subtitle_path(uploaded_file, source_path)
         stats = {"total": time.time() - start_time}
-        return build_response(result, params, stats, source_path, start_time, openai=openai_answers.serves(request.url.path))
+        answer = build_response(result, params, stats, source_path, start_time, openai=openai_answers.serves(request.url.path))
+        return film_window.finish_answer(uploaded_file, answer)
     except _ANY_EXCEPTION as e:
-        msg, code = routes_utils.handle_error(e)
-        return JSONResponse(content={"error": msg}, status_code=code)
+        return routes_utils.error_response(e)
     finally:
         await routes_utils.cleanup_files_shielded()
         model_manager.decrement_active_session()
@@ -145,11 +145,13 @@ def _build_worker_context(
     if resolved_local_path:
         sanitized_params["local_path"] = resolved_local_path
     return {
-        "caller_info": {
-            "ip": request.client.host if request.client else "127.0.0.1",
-            "user_agent": request.headers.get("User-Agent", "Unknown"),
-        },
-        "request_json": sanitized_params,
+        "caller_info": routes_utils.shown_fields(
+            {
+                "ip": request.client.host if request.client else "127.0.0.1",
+                "user_agent": request.headers.get("User-Agent", "Unknown"),
+            }
+        ),
+        "request_json": routes_utils.shown_fields(sanitized_params),
         "endpoint": request.url.path,
         "clean_audio": params.get("clean_audio"),
         "selective_isolation": params.get("selective_isolation"),
@@ -198,6 +200,7 @@ def _perform_transcription_task(
                 msg, code = err
                 model_manager.record_task_failure(msg, code, context="ASR")
                 return None, source_path, err
+            _mark_short(clean_wav)
 
             # Normalize only here, not in params: stream alignment must keep the caller's
             # exact spelling ("eng", "en-US") because _select_audio_stream_index does its
@@ -213,8 +216,14 @@ def _perform_transcription_task(
                 model_manager.update_task_metadata(result=result)
             return result, source_path, None
         except Exception as e:
-            model_manager.record_task_failure(str(e), 500, context="ASR")
+            model_manager.record_task_failure(str(e), getattr(e, "status_code", 500), context="ASR")
             raise e
+
+
+def _mark_short(clean_wav: str) -> None:
+    """Let this job go ahead of waiting films if its audio is short, measured here and not taken from the client."""
+    if config_short_first.SHORT_REQUESTS_FIRST == "queue":
+        scheduler.update_task_metadata(short=0 < utils.get_audio_duration(clean_wav) <= config_short_first.SHORT_REQUEST_MAX_SEC)
 
 
 def _get_transcription_source(
@@ -259,7 +268,8 @@ def _detect_lang_for_transcription(
     if not lang and model_manager.will_isolate_vocals():
         return None
     detection_target = clean_wav if clean_wav else source_path
-    return _detect_lang_if_needed(lang, detection_target)
+    with scheduler.takes_unit_again():
+        return _detect_lang_if_needed(lang, detection_target)
 
 
 def _run_transcription(
@@ -310,9 +320,10 @@ def _build_base_request_params(
     query_params: QueryParams,
     form_data: FormData,
 ) -> RequestParams:
+    language = _pick_first(query_params, form_data, ["language", "source_lang"])
     params = {
         "task": _pick_first(query_params, form_data, ["task"], "transcribe"),
-        "language": _pick_first(query_params, form_data, ["language", "source_lang"]),
+        "language": language if isinstance(language, str) else None,  # a JSON body can hold anything
         "output_format": openai_answers.requested_format(
             request.url.path, _pick_first(query_params, form_data, ["response_format", "output"])
         ),
@@ -383,7 +394,7 @@ def _parse_subtitle_highlight(query_params: QueryParams, form_data: FormData) ->
         or form_data.get("subtitle_highlight_words")
         or form_data.get("SUBTITLE_HIGHLIGHT_WORDS")
     )
-    return str(val).lower() == "true" if val else config_paths.bool_env("SUBTITLE_HIGHLIGHT_WORDS", False)
+    return config_paths.switch_word(val) is True if val else config_paths.bool_env("SUBTITLE_HIGHLIGHT_WORDS", False)
 
 
 def _pick_first(
@@ -408,7 +419,7 @@ def _parse_bool_param(query_params: QueryParams, form_data: FormData, key: str, 
         val = form_data.get(key)
     if val in (None, ""):
         return default
-    return str(val).lower() in ("true", "1", "yes")
+    return config_paths.switch_word(val) is True
 
 
 def _parse_int_param(
@@ -422,7 +433,7 @@ def _parse_int_param(
         return default
     try:
         return int(val)
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, OverflowError):  # a JSON body can hold Infinity
         return default
 
 
@@ -438,12 +449,21 @@ def _detect_lang_if_needed(lang: Optional[str], path: str) -> Optional[str]:
         model_manager.update_task_progress(0, "Language Detection")
         logger.info("[LD] Running language detection on post-FFmpeg audio")
         logger.debug("[LD] Post-FFmpeg audio: %s", path)
-        with scheduler.stage_only():
-            res = language_detection.run_voting_detection(path, model_manager)
+        try:
+            with scheduler.stage_only():
+                res = language_detection.run_voting_detection(path, model_manager)
+        except WorkerTimeoutError as exc:  # the worker starts again for the film itself, and finds the language with it
+            logger.warning("[LD] The card stopped answering, so the language is left to the transcription: %s", exc)
+            return None
         loggable = {k: v for k, v in res.items() if k != "logs"}
         logger.info("LD Response JSON: %s", json.dumps(loggable, ensure_ascii=False, indent=None))
-        return res.get("detected_language")
+        return _language_to_write_in(res.get("detected_language"))
     return lang
+
+
+def _language_to_write_in(detected: Optional[str]) -> Optional[str]:
+    """English where no speech was heard: left without a language, the decoder would take one from music or noise."""
+    return "en" if detected == language_detection.UNKNOWN_LANGUAGE else detected
 
 
 def build_response(
@@ -464,7 +484,7 @@ def build_response(
     fmt = _normalize_output_format(params.get("output_format", "srt"))
 
     if fmt == "json":
-        return JSONResponse(content=openai_answers.json_answer(result, params) if openai else result)
+        return ReadableJSONResponse(content=openai_answers.json_answer(result, params) if openai else result)
 
     content = _generate_formatted_content(result, params, fmt)
     return _build_file_attachment_response(content, result, params, path, fmt)
@@ -542,29 +562,35 @@ def _log_task_start(task_type: str, params: RequestParams) -> None:
 def _generate_formatted_content(result: dict[str, Any], params: RequestParams, fmt: str) -> str:
     if fmt == "vtt":
         return utils.generate_vtt(
-            result,
+            layout_words.with_corrected_starts(result, params, fmt),
             max_line_width=params.get("max_line_width"),
             max_line_count=params.get("max_line_count"),
             highlight_words=params.get("subtitle_highlight_words", False),
             default_layout=True,
+            speech_starts=speech_starts.times(),
         )
     if fmt == "txt":
         return utils.generate_txt(result)
     if fmt == "tsv":
         return utils.generate_tsv(result)
     return utils.generate_srt(
-        result,
+        layout_words.with_corrected_starts(result, params, fmt),
         max_line_width=params.get("max_line_width"),
         max_line_count=params.get("max_line_count"),
         highlight_words=params.get("subtitle_highlight_words", False),
         default_layout=True,
+        speech_starts=speech_starts.times(),
     )
+
+
+#: What a file name in a header may have. The web server refuses a header with a control character.
+_HEADER_CHARACTERS = "".join(char for char in map(chr, range(32, 127)) if char != '"')
 
 
 def _build_file_attachment_response(content: str, result: dict, params: dict, path: str, fmt: str) -> Response:
     subtitle_lang = result.get("language") or params.get("language") or "en"
-    fname = os.path.splitext(os.path.basename(path))[0]
-    ascii_filename = f"{fname}.{subtitle_lang}-ai.{fmt}".encode("ascii", "ignore").decode("ascii").replace('"', "")
+    fname = readable(os.path.splitext(os.path.basename(path))[0])
+    ascii_filename = "".join(filter(_HEADER_CHARACTERS.__contains__, f"{fname}.{subtitle_lang}-ai.{fmt}"))
     if not ascii_filename.strip():
         ascii_filename = f"transcription.{subtitle_lang}-ai.{fmt}"
     quoted_filename = urllib.parse.quote(f"{fname}.{subtitle_lang}-ai.{fmt}")

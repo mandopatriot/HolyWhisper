@@ -2,14 +2,14 @@
 
 import inspect
 import json
-import logging
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import yaml
 
 from modules.api.routes import system
-from modules.core import logging_setup, model_provisioning
+from modules.core import model_provisioning
 
 ROOT = Path(__file__).parents[2]
 URL = "http://127.0.0.1:9000/health"
@@ -17,7 +17,12 @@ URL = "http://127.0.0.1:9000/health"
 
 @pytest.fixture(autouse=True)
 def _provisioning_state():
-    events = (model_provisioning.MODEL_READY, model_provisioning.PROVISION_COMPLETE, model_provisioning.TRANSCRIBED)
+    events = (
+        model_provisioning.MODEL_READY,
+        model_provisioning.PROVISION_COMPLETE,
+        model_provisioning.SPEECH_READY,
+        model_provisioning.TRANSCRIBED,
+    )
     before = [event.is_set() for event in events]
     for event in events:
         event.clear()
@@ -47,6 +52,26 @@ def test_a_failed_download_is_unhealthy_until_a_transcription_works(client):
     assert _health(client) == (200, {"status": "ok"})
 
 
+@pytest.mark.parametrize(
+    ("failed", "answer"),
+    [
+        ("ensure_ct2_whisper", (503, {"status": "models_unavailable"})),
+        ("ensure_uvr_model", (200, {"status": "ok"})),
+        ("ensure_sung_models", (200, {"status": "ok"})),
+    ],
+)
+def test_only_a_missing_speech_model_is_unhealthy(client, monkeypatch, caplog, failed, answer):
+    """A job goes on without vocal isolation or the sound tagger, so a server that lacks one of them works. The log names it."""
+    monkeypatch.setattr(model_provisioning.config_sung, "SUNG_LINES", "always")
+    for name in ("ensure_ct2_whisper", "ensure_uvr_model", "ensure_sung_models"):
+        monkeypatch.setattr(model_provisioning, name, lambda *_args, there=name != failed: there)
+    folders = {"MODEL_ID": "/made/up", "UVR_MODEL_DIR": "/made/up", "PERSISTENT_TEMP_DIR": "/made/up", "OV_CACHE_DIR": "/made/up"}
+    server = SimpleNamespace(ASR_ENGINE="FASTER-WHISPER", ENABLE_VOCAL_SEPARATION=True, **folders)
+    assert model_provisioning.provision_models(server) is False
+    assert _health(client) == answer
+    assert "Model provisioning failed for " in caplog.text
+
+
 def test_it_answers_while_every_worker_thread_waits():
     """A waiting transcription holds one of the 40 threads that plain def routes run in, so this one runs on the event loop."""
     assert inspect.iscoroutinefunction(system.health)
@@ -58,18 +83,6 @@ def test_it_needs_no_key(client, monkeypatch):
     monkeypatch.setenv("ADMIN_API_KEY", "secret")
     assert client.get("/status").status_code == 401
     assert _health(client) == (200, {"status": "ok"})
-
-
-def test_its_access_log_lines_are_dropped():
-    """One line every 30 seconds would fill the log."""
-    record = logging.LogRecord("uvicorn.access", logging.INFO, "p", 1, '127.0.0.1 - "GET /health HTTP/1.1" 200', (), None)
-    root = logging.getLogger()
-    level = root.level
-    root.setLevel(logging.INFO)
-    try:
-        assert logging_setup.WerkzeugStatusFilter().filter(record) is False
-    finally:
-        root.setLevel(level)
 
 
 def test_the_images_and_compose_ask_it():

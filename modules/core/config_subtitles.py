@@ -8,19 +8,35 @@ only when the request sets no ``max_line_width``; a request that sets it gets ex
 layout it asked for, as before.
 """
 
+import logging
 import os
 
 from modules.core import config_paths
 
+logger = logging.getLogger(__name__)
+
 
 def _layout_words(raw: str):
     """``True`` or ``False`` when set so; ``None`` for ``auto`` (and anything else)."""
-    value = str(raw or "").strip().lower()
-    if value in ("true", "1", "yes"):
-        return True
-    if value in ("false", "0", "no"):
-        return False
-    return None
+    return config_paths.switch_word(raw)
+
+
+def _readability(raw: str) -> frozenset[str]:
+    """The rules that are on: all of them when nothing is set or for ``on``, none for ``off``, else the ones named."""
+    switch = config_paths.switch_word(raw) if raw.strip(" ,") else True
+    if switch is None:
+        return _named_rules(raw)
+    return frozenset(READABILITY_RULES if switch else ())
+
+
+def _named_rules(raw: str) -> frozenset[str]:
+    """The rules a comma-separated list names; a name that isn't one is left out with a warning."""
+    names = {name.strip().lower() for name in raw.split(",") if name.strip()}
+    if unknown := sorted(names.difference(READABILITY_RULES)):
+        logger.warning(
+            "[Subtitles] SUBTITLE_READABILITY has no rule %s. It takes: %s, or off.", ", ".join(unknown), ", ".join(READABILITY_RULES)
+        )
+    return frozenset(names.intersection(READABILITY_RULES))
 
 
 #: Lay out SRT/VTT for requests without ``max_line_width``. Off restores one cue per segment.
@@ -39,10 +55,10 @@ SUBTITLE_MAX_DURATION = config_paths.float_env("SUBTITLE_MAX_DURATION", 5.0, min
 #: a player shows a change of cue rather than one block that changes text.
 SUBTITLE_MIN_GAP = config_paths.float_env("SUBTITLE_MIN_GAP", 0.084, minimum=0.0, maximum=1.0)
 #: Ask the engine for word timings when laying out, so cues are timed from the words: the
-#: first cue starts at its first word (never before the segment), the last keeps the segment's
-#: end, and split cues follow their
+#: first cue starts at its first word (never before the segment, but for a first word that
+#: faster-whisper put after a pause), the last keeps the segment's end, and split cues follow their
 #: words. ``auto`` (the default) asks on INTEL-WHISPER with INTEL_WORD_TIMESTAMPS on, and on
-#: FASTER-WHISPER on the CPU outside hybrid mode, the measured cases: on four A380 titles,
+#: FASTER-WHISPER outside hybrid mode, the measured cases: on four A380 titles,
 #: starts more than 1 s off the human cue fell from 6.8% to 3.9% of cues (compact + 0.3: 7.1%
 #: to 3.6%), with reading speed kept, for about 7% more decode time; on five CPU titles,
 #: spoken lines kept rose from 2197 to 2246 of 2400 and lines in silence fell from 6 to 3.
@@ -50,6 +66,18 @@ SUBTITLE_MIN_GAP = config_paths.float_env("SUBTITLE_MIN_GAP", 0.084, minimum=0.0
 #: Earlier (before the INTEL word-lead correction, and with the segment start kept) words
 #: moved starts after a pause early, so this was off.
 SUBTITLE_LAYOUT_WORDS = _layout_words(os.environ.get("SUBTITLE_LAYOUT_WORDS", "auto"))
+
+#: Start a line that its engine timed late where the speech detector heard the voice (``pipeline/late_first_words.py``).
+#: Only the lines the server lays out itself, on FASTER-WHISPER and INTEL-WHISPER, and only with word timings.
+SUBTITLE_REPAIR_LATE_STARTS = config_paths.bool_env("SUBTITLE_REPAIR_LATE_STARTS", True)
+
+#: The names ``SUBTITLE_READABILITY`` takes, each one rule of the default layout:
+#: ``pauses`` keeps a cue up over a pause of at most 0.5 s before the next one;
+#: ``hold`` holds a short cue a fifth past ``SUBTITLE_MIN_DURATION``, and every cue 0.3 s past its last word, where there is room;
+#: ``fragments`` joins a cue left under 0.4 s with a longer next one.
+READABILITY_RULES = ("pauses", "hold", "fragments")
+#: Which of those rules are on: all of them, unless the setting names some of them or is ``off``.
+SUBTITLE_READABILITY = _readability(os.environ.get("SUBTITLE_READABILITY", ""))
 
 #: A minimum above the maximum would be silently capped by it; keep the pair consistent.
 SUBTITLE_MIN_DURATION = min(SUBTITLE_MIN_DURATION, SUBTITLE_MAX_DURATION)

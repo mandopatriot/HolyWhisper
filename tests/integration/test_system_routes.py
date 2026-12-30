@@ -84,8 +84,9 @@ def test_settings_get(client):
     assert "LOG_RETENTION_DAYS" in data
 
 
-def test_settings_update(client):
+def test_settings_update(client, monkeypatch):
     """A retention change is applied, and shown by the next GET."""
+    monkeypatch.setattr(config, "TELEMETRY_RETENTION_HOURS", 24)
     with mock.patch.dict("os.environ"), mock.patch("modules.core.logging_setup.update_log_retention") as mock_logs:
         payload = {"telemetry_retention_hours": 12, "log_retention_days": 5}
         response = client.post("/system/settings", data=json.dumps(payload), content_type="application/json", headers=_admin_headers())
@@ -315,6 +316,14 @@ def test_clear_telemetry(client):
         mock_clear.assert_called_once()
 
 
+def test_clearing_telemetry_empties_the_charts(client, monkeypatch):
+    """The charts are drawn from the points /status sends, and an answer being written keeps its own."""
+    monkeypatch.setattr(telemetry, "TELEMETRY_HISTORY", telemetry.deque({"timestamp": float(at), "telemetry": {}} for at in range(5)))
+    before = telemetry.get_service_stats()["telemetry_history"]
+    assert client.post("/system/telemetry/clear", headers=_admin_headers()).status_code == 200
+    assert (len(before), client.get("/status").json()["telemetry_history"]) == (5, [])
+
+
 def test_update_settings_out_of_bounds_retention(client):
     """Test update_settings rejects retention values out of allowed bounds."""
     payload = {"telemetry_retention_hours": 9999}
@@ -385,8 +394,9 @@ def test_admin_request_without_origin_or_referer_rejected(client):
         assert "Origin or Referer header required" in data["error"]
 
 
-def test_update_settings_accepts_retention_values_at_ui_slider_cap(client: FlaskCompatibleClient):
+def test_update_settings_accepts_retention_values_at_ui_slider_cap(client: FlaskCompatibleClient, monkeypatch):
     """Backend allows retention values at the dashboard UI slider max (720h/90d)."""
+    monkeypatch.setattr(config, "TELEMETRY_RETENTION_HOURS", 24)
     with mock.patch("modules.core.config.update_env") as mock_update:
         payload = {"telemetry_retention_hours": 720, "log_retention_days": 90}
         response = client.post("/system/settings", data=json.dumps(payload), content_type="application/json", headers=_admin_headers())
@@ -494,39 +504,6 @@ def test_update_settings_rejects_malformed_json_body(client: FlaskCompatibleClie
     assert response.status_code == 400
     data = json.loads(response.data)
     assert "Malformed JSON" in data["error"]
-
-
-# Task history and detail, in each key mode: (keys set, request headers, expected status).
-# The admin key when ADMIN_API_KEY is set, else API_KEY when set, else same-origin only: never
-# weaker than API_KEY alone, which guarded /history before.
-_SAME_ORIGIN = dict(_ADMIN_CSRF_HEADERS)
-TASK_DATA_MODES = [
-    ({"ADMIN_API_KEY": "admin-secret", "API_KEY": "api-secret"}, {}, 401),
-    ({"ADMIN_API_KEY": "admin-secret", "API_KEY": "api-secret"}, _SAME_ORIGIN, 401),
-    ({"ADMIN_API_KEY": "admin-secret", "API_KEY": "api-secret"}, {"X-API-Key": "api-secret"}, 401),
-    ({"ADMIN_API_KEY": "admin-secret", "API_KEY": "api-secret"}, {"X-API-Key": "admin-secret"}, 200),
-    ({"API_KEY": "api-secret"}, {}, 401),
-    ({"API_KEY": "api-secret"}, _SAME_ORIGIN, 401),
-    ({"API_KEY": "api-secret"}, {"X-API-Key": "api-secret"}, 200),
-    ({}, {}, 403),
-    ({}, _SAME_ORIGIN, 200),
-]
-
-
-@pytest.mark.parametrize("path", ["/history", "/system/history", "/system/tasks/t1"])
-@pytest.mark.parametrize("mode", TASK_DATA_MODES)
-def test_task_data_needs_the_strongest_key_set(client, monkeypatch, path, mode):
-    """History and task detail carry transcripts, logs and caller details."""
-    keys, headers, expected = mode
-    for name in ("ADMIN_API_KEY", "API_KEY", "WHISPER_API_KEY"):
-        monkeypatch.delenv(name, raising=False)
-    for name, value in keys.items():
-        monkeypatch.setenv(name, value)
-    with (
-        mock.patch("modules.monitoring.history_manager.get_history", return_value=[{"task_id": "t"}]),
-        mock.patch("modules.monitoring.telemetry.get_task_detail", return_value={"task_id": "t1"}),
-    ):
-        assert client.get(path, headers=headers).status_code == expected
 
 
 def test_status_shows_only_the_public_task_fields(client):

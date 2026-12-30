@@ -150,7 +150,7 @@ if ! is_number "$PUID" || ! is_number "$PGID"; then
 fi
 # Root would keep its capabilities through setpriv, so the drop wouldn't happen.
 if [ "$((10#$PUID))" -eq 0 ] || [ "$((10#$PGID))" -eq 0 ]; then
-	log "PUID and PGID can't be 0: the service never runs as root through PUID. Use user: 0:0 to choose that."
+	log "PUID and PGID can't be 0: the service never runs as root. Use a normal user's ID, such as 1000, or leave both out to run as nobody (65534)."
 	exit 1
 fi
 if (((0x$(effective_caps) & NEEDED_CAPS) != NEEDED_CAPS)); then

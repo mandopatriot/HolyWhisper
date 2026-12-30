@@ -185,6 +185,14 @@ class FlaskCompatibleClient:
         return FlaskCompatibleResponse(resp)
 
 
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_makereport():
+    """Parallel runs send each report between processes as UTF-8. A captured line with a film name that isn't valid UTF-8 broke them off."""
+    report = yield
+    report.sections = [(name, text.encode("utf-8", "backslashreplace").decode()) for name, text in report.sections]
+    return report
+
+
 @pytest.fixture
 def client():
     """FastAPI test client with full orchestration mocks."""
@@ -259,6 +267,9 @@ ORIGINAL_LOCAL_CACHE = config_paths.LOCAL_CACHE
 # creates ./model_cache (with .state and temp) in the checkout. Point the default at the suite's
 # temporary folder instead; test_ov_cache_dir_default restores it for itself.
 config_paths.LOCAL_CACHE = os.path.join(tests.SUITE_STATE_DIR, "model_cache")
+# The default data folder too: /app/data is ./data in the test container, and in a fresh checkout the
+# first of those tests created it and failed real_log_dir_untouched. Later runs found it there.
+config_paths.DEFAULT_PERSISTENT_DIR = tests.SUITE_STATE_DIR
 
 
 def _real_log_dirs() -> list:
