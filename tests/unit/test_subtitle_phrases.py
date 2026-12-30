@@ -1,0 +1,153 @@
+"""The rule ``phrases``: words at the end of a segment go to the phrase the next one goes on with (modules/core/subtitle_phrases.py)."""
+
+import pytest
+
+from modules.core import config_subtitles, subtitle_layout
+from modules.core.subtitle_times import HEARD_START
+
+_ALL = frozenset({"pauses", "hold", "fragments", "phrases"})
+
+
+@pytest.fixture(autouse=True)
+def _defaults(monkeypatch):
+    """The shipped limits, with every rule on."""
+    limits = {"MIN_DURATION": 1.0, "MAX_CPS": 20.0, "MAX_DURATION": 5.0, "MIN_GAP": 0.084, "READABILITY": _ALL}
+    for name, value in limits.items():
+        monkeypatch.setattr(config_subtitles, f"SUBTITLE_{name}", value)
+
+
+def _segment(start, text, step=0.4, **more):
+    """A segment whose words follow each other every ``step`` seconds."""
+    words = [{"word": f" {word}", "start": start + at * step, "end": start + (at + 1) * step} for at, word in enumerate(text.split())]
+    return {"start": start, "end": words[-1]["end"], "text": text, "words": words, **more}
+
+
+def _cues(*segments, max_lines=2):
+    cues = subtitle_layout.lay_out([dict(segment) for segment in segments], max_line_width=42, max_lines=max_lines)
+    assert not [key for cue in cues for key in cue if key.startswith("layout_") or key in (HEARD_START, "last_word_end")]
+    return cues
+
+
+def _texts(*segments, **more):
+    return [cue["text"].replace("\n", " ") for cue in _cues(*segments, **more)]
+
+
+#: Ends in the middle of a phrase, and what goes on after it.
+_BOAT, _REST = "I told him that we would paint the", "old boat tomorrow with him."
+
+
+def test_words_go_to_the_phrase_they_belong_to():
+    """ "the" shows when it's said, with the rest. The cue it leaves ends with its own last word, a moment before the next one."""
+    first, second = _cues(_segment(10.0, _BOAT), _segment(13.2, _REST))
+    assert first["text"].replace("\n", " ") == "I told him that we would paint"
+    assert second["text"].replace("\n", " ") == "the old boat tomorrow with him."
+    assert (first["start"], first["end"], second["start"], second["end"]) == (10.0, 12.716, 12.8, 15.5)
+
+
+def test_the_first_word_of_the_next_sentence_goes_with_it():
+    """It's a sentence end that makes the best break."""
+    assert _texts(_segment(10.0, "They came home late last night. She"), _segment(12.8, "was already asleep by then.")) == [
+        "They came home late last night.",
+        "She was already asleep by then.",
+    ]
+
+
+def test_a_short_cue_goes_whole():
+    """It starts where it did, and never before its segment: a word can be timed a little earlier."""
+    early = _segment(10.0, "We left the")
+    early["words"][0]["start"] = 9.9
+    (cue,) = _cues(early, _segment(11.2, "house at noon."))
+    assert (cue["text"], cue["start"]) == ("We left the house at noon.", 10.0)
+
+
+def test_a_whole_cue_keeps_where_it_was_heard():
+    """A start the repair of late starts found goes along."""
+    (cue,) = _cues(_segment(10.0, "We left the", heard_start=9.4), _segment(11.2, "house at noon."))
+    assert cue["start"] == 9.4
+
+
+def _untouched(*segments):
+    """Whether the cues are the ones without the rule."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(config_subtitles, "SUBTITLE_READABILITY", _ALL - {"phrases"})
+        without = _cues(*segments)
+    return _cues(*segments) == without
+
+
+@pytest.mark.parametrize(
+    "segments",
+    [
+        [_segment(10.0, _BOAT + " wall."), _segment(13.6, _REST)],  # a sentence end
+        [_segment(10.0, _BOAT), _segment(14.2, _REST)],  # a pause of a second
+        [_segment(10.0, _BOAT), _segment(13.1, _REST)],  # they overlap by 0.1 s
+        [_segment(10.0, _BOAT), _segment(13.2, "Marta said so yesterday to him.")],  # a capital: a new sentence, or a name
+        [_segment(10.0, "Listen to me"), _segment(11.2, "I must go home now.")],  # "I" can start one too, so a whole cue stays
+        [_segment(10.0, _BOAT, sung=True), _segment(13.2, _REST)],
+        [_segment(10.0, _BOAT), _segment(13.2, _REST, heard_start=13.0)],  # its start was put right already
+        [_segment(10.0, "We went and painted"), _segment(11.6, "boats and then houses.")],  # no place is much better
+        [_segment(10.0, _BOAT) | {"words": []}, _segment(13.2, _REST)],  # nothing says when a word is said
+        [_segment(10.0, _BOAT), _segment(13.2, _REST) | {"words": None}],
+        [_segment(10.0, _BOAT), {"start": 13.2, "end": 14.0, "text": " "}],
+    ],
+)
+def test_other_ends_stay(segments):
+    """The cues are the same as without the rule."""
+    assert _untouched(*segments)
+
+
+def test_the_cue_that_is_left_goes_off_after_its_own_last_word():
+    """0.3 s after it, though the word that moved is said only 1.1 s later."""
+    before = _segment(10.0, _BOAT)
+    before["words"][-1] |= {"start": 13.9, "end": 14.0}
+    before["end"] = 14.0
+    first, second = _cues(before, _segment(14.0, _REST))
+    assert (first["end"], second["start"]) == (13.1, 13.9)
+
+
+def test_the_cue_that_is_left_never_ends_before_it_starts():
+    """Its words can be timed before the segment begins."""
+    before = _segment(10.0, "They came home late last night. She")
+    for at, word in enumerate(before["words"][:-1]):
+        word |= {"start": 9.0 + at / 10, "end": 9.1 + at / 10}
+    first, second = _cues(before, _segment(12.8, "was already asleep by then."))
+    assert first["start"] == 10.0 and first["end"] > 11.0 and second["start"] == 12.4
+
+
+def test_the_rule_can_be_left_out(monkeypatch):
+    """The other three rules stay on without it."""
+    monkeypatch.setattr(config_subtitles, "SUBTITLE_READABILITY", _ALL - {"phrases"})
+    assert _texts(_segment(10.0, _BOAT), _segment(13.2, _REST)) == [_BOAT, _REST]
+
+
+def test_before_i_a_phrase_still_goes():
+    """Its capital says nothing."""
+    assert _texts(_segment(10.0, "They came home late last night. But"), _segment(12.8, "I was already asleep by then."))[1][:5] == "But I"
+
+
+@pytest.mark.parametrize(
+    ("step", "rest"),
+    [
+        (0.3, "old wooden fishing boat of my grandfather and later the whole garden fence."),  # 75 letters: two lines hold no more
+        (0.98, "old boat tomorrow with him."),  # 4.9 s: with one word more it lasts too long
+    ],
+)
+def test_a_cue_that_is_full_takes_no_more(step, rest):
+    """Neither in letters nor in seconds."""
+    assert _untouched(_segment(10.0, _BOAT), _segment(13.2, rest, step=step))
+
+
+def test_text_without_spaces_stays():
+    """What the break rules know are words."""
+    assert _untouched(_segment(10.0, "我们把"), _segment(10.4, "旧船涂好了"))
+
+
+def test_nothing_is_lost_over_many_segments():
+    """Words can move at every end, and none is lost, doubled or out of order."""
+    lines = ["We left the", "house and went to", "the river. My", "brother had the", "keys to a", "boat there. It", "was very old."]
+    segments, at = [], 10.0
+    for line in lines:
+        segments.append(_segment(at, line))
+        at = segments[-1]["end"] + 0.1
+    texts = _texts(*segments)
+    assert " ".join(texts) == " ".join(lines)
+    assert texts[-1] == "It was very old."

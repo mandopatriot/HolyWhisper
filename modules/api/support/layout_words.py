@@ -5,7 +5,7 @@ Split out of the ASR route to keep it inside the project's module-length limit.
 
 from __future__ import annotations
 
-from modules.core import config, config_intel, config_subtitles, engine_registry, subtitles
+from modules.core import config, config_intel, config_subtitles, engine_registry, short_forms, subtitles
 from modules.inference.pipeline import late_first_words
 
 
@@ -17,8 +17,9 @@ def wanted(params: dict, output_format: str) -> bool:
 
 
 def with_corrected_starts(result: dict, params: dict, output_format: str) -> dict:
-    """``result`` for the writer. A client that sets the width itself or wants words highlighted gets the engine's own times."""
-    return late_first_words.for_layout(result) if subtitles.server_lays_out(params, output_format) else result
+    """``result`` for the writer, with its bent short forms mended. A client that sets the width itself or wants words highlighted
+    gets the engine's own times and text."""
+    return late_first_words.for_layout(short_forms.mended(result)) if subtitles.server_lays_out(params, output_format) else result
 
 
 def layout_words_on() -> bool:

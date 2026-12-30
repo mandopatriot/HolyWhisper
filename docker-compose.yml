@@ -241,7 +241,9 @@ services:
       - SUBTITLE_REPAIR_EARLY_STARTS=${SUBTITLE_REPAIR_EARLY_STARTS:-true}
       # Start a line that comes late where the voice was heard (true/false). Needs word timings.
       - SUBTITLE_REPAIR_LATE_STARTS=${SUBTITLE_REPAIR_LATE_STARTS:-true}
-      # Rules that make short lines easier to read: pauses, hold, fragments. Empty = all three; off = none;
+      # Mend bent short forms in English lines (don' t, isn'nt, don´t) and a small "i" (true/false).
+      - SUBTITLE_REPAIR_SHORT_FORMS=${SUBTITLE_REPAIR_SHORT_FORMS:-true}
+      # Rules that make lines easier to read: pauses, hold, fragments, phrases. Empty = all four; off = none;
       # a list, for example pauses,hold = just those.
       - SUBTITLE_READABILITY=${SUBTITLE_READABILITY:-}
       # --- [SUNG LINES] ---
