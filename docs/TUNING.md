@@ -676,6 +676,24 @@ The tagger hears a shout over music as singing often enough that spoken lines go
 | shows U, T, R and D, films AI and D | 114 → 37 | 537 → 525 |
 | films AJ, AK and AL | 85 → 19 | 117 → 107 |
 
+### Faster vocal isolation (`UVR_PREPARE_AHEAD`)
+
+Vocal isolation works through a film in stretches of about 6 seconds. For each one the processor does some work before and after the card's part, and the card waits meanwhile. With `UVR_PREPARE_AHEAD=true` one more thread on the processor prepares the next stretch and finishes the last one while the card works on this one. The card still has only one stretch at a time. It has no effect when the isolation runs on the processor.
+
+Measured on 30 December 2026 with 2.3's code (e21ef491), the whole job with vocal isolation, large-v3-turbo on the A380 and large-v3 on the RTX 5080:
+
+| | off | on | less time |
+| --- | --- | --- | --- |
+| Arc A380, an episode of 22 minutes | 147 and 146 s | 125 s | 14.5% |
+| Arc A380, 50 minutes of a film | 261 and 257 s | 237 s | 8.6% |
+| RTX 5080, three titles, each twice | 502 s in all | 499 s in all | no real difference |
+
+- The voice is the same byte for byte in every run.
+- The server took up to 254 MB more memory on the A380, and up to 38 MB more on the RTX 5080.
+- The card took up to 64 MB more on the RTX 5080. On the A380 that wasn't measured.
+
+It's off by default and worth trying on a slower card. The RTX 5080 isolates so fast that there's little left to gain. A weak processor and a computer with little memory haven't been measured. If your films take longer with it there, take it out again.
+
 ### Selective isolation (`SELECTIVE_ISOLATION_MUSIC`)
 
 Vocal isolation (UVR) is the slowest stage on the A380: about 0.08 times the audio's length, or two thirds of a job's time (2.1.0, ten titles). It earns that where music sits under the dialogue, and does little in quiet scenes. With `SELECTIVE_ISOLATION_MUSIC` set (or a request's `selective_isolation`), a request that isolates vocals is tagged first, with the same sound tagger the sung lines use, now also reading AudioSet's Music class. Seconds where Music reaches the threshold are padded 2 s each side and joined across gaps of 5 s or less. Those stretches alone are cut from the isolation input, joined end to end, and isolated in one UVR call, so there's no start-up cost per stretch. The vocal stem is laid back into the 16 kHz mix at its stretches with 50 ms crossfades, and that file is decoded. No music skips UVR. Music over 90% of the file isolates it whole. Any failure falls back to full isolation, except a full disk: the whole file needs more room than the stretches, so the mix is decoded. The sung-lines pass reuses the tags. Each phase is timed in the log (`[SelectiveIso]`: tagging, cut, UVR, splice), and the same numbers go into the task's `selective_isolation` record in `/history`: threshold, stretches, isolated and total seconds, share, outcome (`stretches`, `no music`, `whole file`, `skipped: the disk is full`, or a fallback naming what failed) and the seconds of each phase that ran, including those before a failure.

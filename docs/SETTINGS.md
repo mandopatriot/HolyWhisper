@@ -191,7 +191,7 @@ Write switches as `true` or `false`. An empty value turns most of them off, even
 | `UVR_MDX_OVERLAP` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `UVR_OPENVINO_OPTIONS` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `UVR_OPENVINO_PRECISION` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
-| `UVR_PREPARE_AHEAD` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `UVR_PREPARE_AHEAD` | `false` | Faster vocal isolation on a graphics card, worth trying on a slower one: on an Arc A380 a film took 8.6% less time and an episode 14.5%, on an RTX 5080 it made no real difference. The voice is the same. It takes up to 254 MB more memory and gives the processor more work. Described in [TUNING.md, Faster vocal isolation](TUNING.md#faster-vocal-isolation-uvr_prepare_ahead). |
 | `UVR_WORKER_CALL_TIMEOUT_SEC` | `1800` | Deadline for one call into the vocal-separation worker, and how long a separation may go without getting further. A slow one that gets on may take longer. On expiry the worker restarts, so a wedged separation doesn't hold the device for every later request. `0` turns the deadline off. |
 
 ## Worker processes

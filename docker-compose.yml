@@ -342,7 +342,8 @@ services:
       - UVR_FULL_BAND=${UVR_FULL_BAND:-false}
       # Keep a film's finished pieces, so that a language detection in between costs none of them.
       - UVR_KEEP_PIECES=${UVR_KEEP_PIECES:-false}
-      # Prepare the next window of the separation on the processor while the card works on this one.
+      # Faster vocal isolation, worth trying on a slower card such as an Arc A380: the processor prepares the next
+      # window while the card works on this one. Takes up to 254 MB more memory (docs/TUNING.md).
       - UVR_PREPARE_AHEAD=${UVR_PREPARE_AHEAD:-false}
       # Vocal Separation Logic Toggles
       #

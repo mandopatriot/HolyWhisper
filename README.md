@@ -179,6 +179,22 @@ docker buildx imagetools inspect ghcr.io/mandopatriot/holywhisper:intel --format
 Everything else already has a good default for your image, so you can leave it alone. Every option is in
 [docs/SETTINGS.md](docs/SETTINGS.md) and [docs/REFERENCE.md](docs/REFERENCE.md#configuration-reference).
 
+### Worth trying on a slower card: faster vocal isolation
+
+`UVR_PREPARE_AHEAD=true` lets the processor prepare the next piece of the vocal isolation while the graphics
+card works on this one, so the card waits less. It's worth trying when vocal isolation runs on a slower card.
+On an Arc A380 a film took 8.6% less time and an episode 14.5%. On an RTX 5080 it made no real difference.
+The voice is the same with and without it.
+It does nothing when the isolation runs on the processor, as with the `cpu` image.
+
+It's off by default. Put `- UVR_PREPARE_AHEAD=true` under `environment:` in the Compose file above, or
+`-e UVR_PREPARE_AHEAD=true` into `docker run`. With this repository's own `docker-compose.yml`, the line
+`UVR_PREPARE_AHEAD=true` in `.env` is enough.
+
+It takes up to 254 MB more memory and gives the processor more work. If your films take longer with it, on a
+weak processor or with little memory, take it out again. The measurements are in
+[docs/TUNING.md](docs/TUNING.md#faster-vocal-isolation-uvr_prepare_ahead).
+
 ## How it compares
 
 [subgen](https://github.com/McCloudS/subgen) is another self-hosted Whisper server that works with
