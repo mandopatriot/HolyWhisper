@@ -18,12 +18,10 @@ test.describe("Dashboard endpoint filters", () => {
 
     await expect(page.locator("#filter-asr")).toHaveText("/asr");
     await expect(page.locator("#filter-detectlang")).toHaveText("/detect-language");
-    await expect(page.locator("#filter-v1")).toHaveText("/v1/audio/...");
 
     await page.click("#tab-history");
     await expect(page.locator("#hist-filter-asr")).toHaveText("/asr");
     await expect(page.locator("#hist-filter-detectlang")).toHaveText("/detect-language");
-    await expect(page.locator("#hist-filter-v1")).toHaveText("/v1/audio/...");
   });
 
   test("filters active tasks by endpoint category", async ({ page }) => {
@@ -35,22 +33,16 @@ test.describe("Dashboard endpoint filters", () => {
     await expect(await visibleTaskCards(page)).toBe(3);
 
     await page.click("#filter-asr");
-    await expect.poll(() => visibleTaskCards(page)).toBe(1);
+    await expect.poll(() => visibleTaskCards(page)).toBe(2);
     await expect(page.locator("#task-list")).toContainText("movie-asr.mkv");
     await expect(page.locator("#task-list")).not.toContainText("movie-detect.mkv");
-    await expect(page.locator("#task-list")).not.toContainText("movie-v1.mkv");
+    await expect(page.locator("#task-list")).toContainText("movie-v1.mkv");
 
     await page.click("#filter-detectlang");
     await expect.poll(() => visibleTaskCards(page)).toBe(1);
     await expect(page.locator("#task-list")).toContainText("movie-detect.mkv");
     await expect(page.locator("#task-list")).not.toContainText("movie-asr.mkv");
     await expect(page.locator("#task-list")).not.toContainText("movie-v1.mkv");
-
-    await page.click("#filter-v1");
-    await expect.poll(() => visibleTaskCards(page)).toBe(1);
-    await expect(page.locator("#task-list")).toContainText("movie-v1.mkv");
-    await expect(page.locator("#task-list")).not.toContainText("movie-asr.mkv");
-    await expect(page.locator("#task-list")).not.toContainText("movie-detect.mkv");
 
     await page.click("#filter-all");
     await expect.poll(() => visibleTaskCards(page)).toBe(3);
@@ -66,22 +58,16 @@ test.describe("Dashboard endpoint filters", () => {
     await expect.poll(() => visibleHistoryCards(page)).toBe(3);
 
     await page.click("#hist-filter-asr");
-    await expect.poll(() => visibleHistoryCards(page)).toBe(1);
+    await expect.poll(() => visibleHistoryCards(page)).toBe(2);
     await expect(page.locator("#history-list")).toContainText("history-asr.mkv");
     await expect(page.locator("#history-list")).not.toContainText("history-detect.mkv");
-    await expect(page.locator("#history-list")).not.toContainText("history-v1.mkv");
+    await expect(page.locator("#history-list")).toContainText("history-v1.mkv");
 
     await page.click("#hist-filter-detectlang");
     await expect.poll(() => visibleHistoryCards(page)).toBe(1);
     await expect(page.locator("#history-list")).toContainText("history-detect.mkv");
     await expect(page.locator("#history-list")).not.toContainText("history-asr.mkv");
     await expect(page.locator("#history-list")).not.toContainText("history-v1.mkv");
-
-    await page.click("#hist-filter-v1");
-    await expect.poll(() => visibleHistoryCards(page)).toBe(1);
-    await expect(page.locator("#history-list")).toContainText("history-v1.mkv");
-    await expect(page.locator("#history-list")).not.toContainText("history-asr.mkv");
-    await expect(page.locator("#history-list")).not.toContainText("history-detect.mkv");
 
     await page.click("#hist-filter-all");
     await expect.poll(() => visibleHistoryCards(page)).toBe(3);

@@ -102,7 +102,8 @@ class TestFindBestOffset:
 @pytest.mark.parametrize(
     ("duration", "expected"),
     [
-        (300, 3),
+        (120, 1),
+        (300, 5),
         (700, 5),
         (1500, 9),
         (4000, 13),
@@ -155,7 +156,7 @@ def test_ld_find_best_offset_fallback():
 def test_ld_format_empty():
     """Cover empty voting details in _format_detection_result."""
     res = language_detection._format_detection_result({}, 5)
-    assert res["confidence"] == 0.0
+    assert (res["language_code"], res["confidence"]) == ("und", 0.0)
 
 
 def test_ld_lazy_load_sf():
@@ -269,10 +270,9 @@ class TestVotesDisagreeIgnoresLoneDissenters:
 class TestVoteCredibility:
     """`_vote_is_credible`: two votes, or a third of the evidence.
 
-    The share test is what makes disagreement detectable on short files at all. A clip under
-    ten minutes is sampled at only one to three offsets (`_get_sampling_target`), so a
-    two-vote minimum on its own would make code-switching undetectable there by construction
-    -- no language could ever reach a second vote.
+    The share test is what makes disagreement detectable on short files. A clip is sampled at
+    one or five offsets (`_get_sampling_target`) and those without speech don't vote, so with
+    a two-vote minimum on its own a second language would often go unseen.
     """
 
     @pytest.mark.parametrize("total", [2, 3, 9])

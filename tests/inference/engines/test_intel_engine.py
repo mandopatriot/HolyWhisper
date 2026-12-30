@@ -134,9 +134,10 @@ class TestIntelWhisperEngine:
         """Test early return when VAD finds no speech."""
         engine = intel_engine.IntelWhisperEngine("/path/to/model")
         with mock.patch("modules.inference.pipeline.vad.get_speech_timestamps", return_value=[]):
-            segments, info = engine.transcribe(np.zeros(16000), vad_filter=True)
+            segments, info = engine.transcribe(np.zeros(40000), vad_filter=True)
             assert not list(segments)
             assert info.language == "en"
+            assert info.duration == 2.5  # the file's length, not 0
 
     def test_transcribe_language_resolution(self):
         """Test language resolution."""
@@ -354,10 +355,10 @@ def test_intel_detect_language_branches():
         lang, _, _ = engine.detect_language(np.zeros(16000))
         assert lang == "fr"
 
-        # Failure
+        # A failure is the caller's to handle: a guessed language would be believed.
         engine.pipeline.generate.side_effect = RuntimeError("Detect Fail")
-        lang, _, _ = engine.detect_language(np.zeros(16000))
-        assert lang == "en"
+        with pytest.raises(RuntimeError, match="Detect Fail"):
+            engine.detect_language(np.zeros(16000))
 
 
 class TestDetectLanguageUsesOneWindow:
@@ -555,8 +556,8 @@ class TestIntelInitializationBranches:
         with pytest.raises(RuntimeError, match="cannot execute this model"):
             self._engine(monkeypatch, load=load)
 
-    def test_a_corrupted_model_is_purged_reprovisioned_and_retried(self, monkeypatch):
-        """Purging deletes the directory, so a retry without re-provisioning cannot succeed."""
+    def test_a_corrupted_model_is_reprovisioned_and_retried(self, monkeypatch):
+        """The download deletes the damaged one under its lock. The engine never does: another container could be writing it."""
         attempts = {"n": 0}
 
         def load(_model_path, dev):
@@ -577,8 +578,33 @@ class TestIntelInitializationBranches:
 
         assert engine.device == "GPU"
         assert attempts["n"] == 2
-        purge.assert_called_once()
+        purge.assert_not_called()
         provision.assert_called_once()
+
+    @pytest.mark.parametrize("comes", [True, False])
+    def test_a_model_that_never_arrived_is_fetched_by_the_next_job(self, monkeypatch, tmp_path, comes):
+        """The first start had no network and gave up. When it's back, a job mustn't need a restart; when it isn't, the job says why."""
+        folder = tmp_path / "whisper-turbo"
+
+        def provision(path):
+            assert path == str(folder)
+            if comes:
+                folder.mkdir()
+            return comes
+
+        def load(model_path, dev):
+            if not os.path.isdir(model_path):
+                raise RuntimeError("Could not open the model")
+            return mock.MagicMock(name=dev)
+
+        monkeypatch.setattr(intel_engine.model_provisioning, "ensure_openvino_whisper", mock.Mock(side_effect=provision))
+        monkeypatch.setattr(intel_engine, "_init_intel_pipeline", load)
+        if comes:
+            assert intel_engine.IntelWhisperEngine(str(folder), "GPU").pipeline is not None
+        else:
+            with pytest.raises(RuntimeError, match="Could not open the model"):
+                intel_engine.IntelWhisperEngine(str(folder), "GPU")
+        intel_engine.model_provisioning.ensure_openvino_whisper.assert_called_once()
 
     def test_a_failed_reprovision_preserves_the_original_failure(self, monkeypatch):
         """A bounded retry means one attempt, and no attempt at all when it cannot help."""

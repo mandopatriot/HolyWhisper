@@ -2,7 +2,7 @@
 
 The sung-lines rule (``sung_rule``) asks whose voice a sung run is in. The voice comes from
 the isolated vocals: with music under most lines of a musical, embeddings from the plain mix
-dropped the rule's accuracy on Encanto from 96% to 70%.
+dropped the rule's accuracy on film AI from 96% to 70%.
 
 The model is WeSpeaker's ResNet34 trained on VoxCeleb (Apache-2.0, ONNX, 26 MB,
 huggingface.co/Wespeaker/wespeaker-voxceleb-resnet34-LM), run on the CPU. Its input is

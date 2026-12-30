@@ -5,21 +5,26 @@ rest of the app -- ``preprocess_audio``, ``offload``, ``unload_model``, the ``se
 probe used by telemetry and metrics, and the unit/device properties -- so the runtime
 cannot tell the difference while UVR actually runs in its own process.
 
-Channels are keyed by **device type**, not unit: all CUDA units share one worker, all
-Intel units another. That keeps the resident UVR model count identical to the in-process
+Channels are keyed by **device type**, not unit: all Intel units share one worker. Only a
+second NVIDIA card has one of its own (``worker_runtime.worker_name``). That keeps the resident UVR model count identical to the in-process
 design while letting different vendors' execution providers live in different processes,
 which is the whole point -- an OpenVINO GPU context and a CUDA context cannot coexist in
-one interpreter, and neither can ROCm-torch and CUDA-torch.
+one interpreter.
 """
 
+import contextlib
 import logging
+import os
+import re
 import threading
+from collections.abc import Generator
 from typing import Any, Optional
 
 from modules.core import config, config_paths, job_temp, utils
 from modules.inference import scheduler
 from modules.inference.engines import worker_channel, worker_runtime
 from modules.inference.pipeline import preprocessing_worker
+from modules.inference.pipeline.preprocessing import helpers, stems
 
 logger = logging.getLogger(__name__)
 
@@ -39,6 +44,10 @@ _CHANNELS_LOCK = threading.Lock()
 #: 20-minute source separates for minutes of real work on a slow device, and killing a slow
 #: but healthy separation is worse than the hang it prevents.
 _CALL_TIMEOUT_SEC = config_paths.float_env("UVR_WORKER_CALL_TIMEOUT_SEC", 1800.0, minimum=0.0)
+
+
+#: The worker died, or the machine has no memory or no process left to start one.
+_LOST = (worker_channel.WorkerError, OSError)
 
 
 def channel_for(device_type: str) -> worker_channel.WorkerChannel:
@@ -84,6 +93,44 @@ def apply_worker_progress(event: dict) -> None:
         scheduler.update_task_progress(event.get("progress"), event.get("stage"))
 
 
+def _without_leftovers(stream: Generator[dict, None, None], audio_path: str) -> Generator[dict, None, None]:
+    """The worker's events. When it dies, the files it told of go: it removes them itself, but not when it's killed.
+    ``audio_path`` never goes, the job needs it again. A caller that gives the worker up throws its error in here.
+
+    Its copy of a two-hour film is 1.3 GB, in memory where the temp folder is a RAM disk, as in the shipped compose.
+    """
+    files: set[str] = set()
+    try:
+        for event in stream:
+            files.update(event.get("files", ()))
+            yield event
+    except worker_channel.WorkerError:
+        stream.close()  # one that hangs is ended here, and writes nothing after its files are gone
+        for path in files | {audio_path}:
+            _remove_half_voice(path)
+            if path != audio_path:
+                utils.secure_remove(path)
+        raise
+    finally:
+        stream.close()
+
+
+def _remove_half_voice(source: str) -> None:
+    """Remove the voice a killed worker was writing. Until it's whole, audio-separator gives it a hidden name: a dot, the
+    name of the file it reads, with one underscore for several, and the voice. No other job reads a file of that name.
+    """
+    hidden = _one_underscore(f".{os.path.splitext(os.path.basename(source))[0]}_(")
+    for folder in helpers.candidate_output_dirs():
+        with contextlib.suppress(OSError):
+            for name in os.listdir(folder):
+                if _one_underscore(name).startswith(hidden):
+                    utils.secure_remove(os.path.join(folder, name))
+
+
+def _one_underscore(name: str) -> str:
+    return re.sub("_+", "_", name)
+
+
 class _SeparatorProbe:
     """Stands in for the real ``Separator`` for the two things callers ask of it.
 
@@ -114,7 +161,7 @@ class IsolatedPreprocessor:
         self._unit = assigned_unit
         self._device_id = assigned_unit["id"] if assigned_unit else "CPU"
         self._device_type = assigned_unit["type"] if assigned_unit else "CPU"
-        self._channel = channel_for(self._device_type)
+        self._channel = channel_for(worker_runtime.worker_name(self._device_type, assigned_unit or {}))
         self._handle: Optional[str] = None
         #: Snapshot of the worker's model state; see the `separator` property for why
         #: this is cached rather than fetched on demand.
@@ -134,7 +181,7 @@ class IsolatedPreprocessor:
 
     @property
     def device_type(self):
-        """The unit's device family (CUDA, AMD, GPU, NPU, CPU)."""
+        """The unit's device family (CUDA, GPU, NPU, CPU)."""
         return self._device_type
 
     @property
@@ -144,7 +191,7 @@ class IsolatedPreprocessor:
         metrics_discovery calls ``pm.lock.locked()`` to decide whether an accelerator is
         busy with vocal separation. IsolatedPreprocessor had no ``lock`` at all, so that
         call raised AttributeError, was swallowed by the guard around it, and every
-        isolated UVR run reported the device as idle -- the Intel and AMD utilization
+        isolated UVR run reported the device as idle -- the Intel utilization
         charts sat at 0% for the whole of a separation, which reads as "the accelerator is
         not being used", the single most misleading thing this dashboard can say.
 
@@ -177,7 +224,7 @@ class IsolatedPreprocessor:
             return
         try:
             self._state_cache = self._channel.call("state", handle=self._handle)
-        except worker_channel.WorkerError:
+        except _LOST:
             self._state_cache = {"loaded": False, "providers": []}
 
     # --- work -------------------------------------------------------------------
@@ -201,12 +248,18 @@ class IsolatedPreprocessor:
 
     def _ensure_loaded(self) -> str:
         """Create the worker-side manager, reloading transparently after a crash."""
-        unit = self._unit or {"id": self._device_id, "type": self._device_type, "name": self._device_id}
-        self._handle = self._channel.call("load", unit=unit, env=self._worker_env())
+        try:
+            self._handle = self._channel.call("load", **self._load_request())
+        except worker_channel.WorkerTimeoutError as exc:  # no hanging separation: the worker may still wait for a dropped one
+            raise worker_channel.WorkerError(str(exc)) from exc
         return self._handle
 
+    def _load_request(self) -> dict[str, Any]:
+        unit = self._unit or {"id": self._device_id, "type": self._device_type, "name": self._device_id}
+        return worker_runtime.on_own_card(unit, self._worker_env())
+
     def preprocess_audio(self, audio_path, force=False, yield_cb=None, stage="Vocal Separation"):
-        """Separate vocals in the worker, retrying once if the worker dies.
+        """Separate vocals in the worker, retrying once if the worker dies, and giving ``audio_path`` back if that one dies too.
 
         Intel's OpenVINO GPU execution provider can take the worker down with a SIGSEGV
         during separation -- a native crash in the vendor runtime, not something Python
@@ -215,28 +268,53 @@ class IsolatedPreprocessor:
         isolation exists for: in-process, the same fault killed the whole service, which
         is why cross-vendor preprocessing used to be disabled outright.
 
+        A second loss is mostly Linux, which kills a big process when memory runs out. The original sound can still be
+        transcribed, so the job goes on with that, as after a separation that failed in the worker.
+
         Only worker death is retried. A failure the worker reports as an error is a real
         problem and propagates unchanged -- which is what WorkerReportedError, caught and
         re-raised first below, exists to express: previously both arrived as WorkerError
-        and a reported failure was silently run a second time.
+        and a reported failure was silently run a second time. A separation that hung would
+        only wait out the whole limit once more.
         """
         try:
             return self._separate_once(audio_path, force, yield_cb, stage)
         except worker_channel.WorkerReportedError:
             raise
-        except worker_channel.WorkerError as exc:
-            logger.warning("[Isolated] UVR %s worker died (%s); retrying once on a fresh worker.", self._device_type, exc)
-            self._handle = None
-            self._state_cache = {"loaded": False, "providers": []}
+        except _LOST as exc:
+            self._prepare_second_try(exc)
+        stems.clear_cpu_fallback(stage)
+        try:
             # The retry starts from the beginning; the bar holds where it was until the retry passes it.
             return self._separate_once(audio_path, force, yield_cb, stage)
+        except worker_channel.WorkerReportedError:
+            raise
+        except _LOST as exc:
+            self._forget_worker()  # else the offload after the job starts a worker only to ask it
+            scheduler.abandoned.check()  # a stop can end the worker too, and a job nobody waits for has no skip to report
+            stems.note_isolation_skipped(audio_path, f"separation failed twice: {exc}")
+            return audio_path
+
+    def _prepare_second_try(self, exc: Exception) -> None:
+        """After a separation that hung there is none, so its error goes on."""
+        self._forget_worker()
+        if isinstance(exc, worker_channel.WorkerTimeoutError):
+            raise exc
+        logger.warning("[Isolated] UVR %s worker died or didn't start (%s); retrying once on a fresh worker.", self._device_type, exc)
+
+    def _forget_worker(self) -> None:
+        """The worker died, and its models with it."""
+        self._handle = None
+        self._state_cache = {"loaded": False, "providers": []}
 
     def _separate_once(self, audio_path, force, yield_cb, stage):
         """One separation attempt against the current worker."""
         handle = self._ensure_loaded()
         result_path = audio_path
         job_dir = job_temp.task_dir(config.PERSISTENT_DIR)  # the worker has no task of its own to name one by
-        stream = self._channel.stream("separate", handle=handle, audio_path=audio_path, force=force, stage=stage, job_dir=job_dir)
+        request = {"handle": handle, "audio_path": audio_path, "force": force, "stage": stage, "job_dir": job_dir}
+        request["load"] = self._load_request()  # another unit's job can lose the worker that loaded it before this one's turn
+        stream = _without_leftovers(self._channel.stream("separate", **request), audio_path)
         try:
             for event in stream:
                 if event.get("event") == "result":
@@ -244,6 +322,7 @@ class IsolatedPreprocessor:
                     # The worker skipped isolation and logged why: carry the reason to this request's thread.
                     utils.THREAD_CONTEXT.isolation_skip_reason = event.get("skipped")
                     break
+                self._stop_if_stuck(stream, event)
                 apply_worker_progress(event)
                 if yield_cb:
                     yield_cb()
@@ -253,13 +332,24 @@ class IsolatedPreprocessor:
         self.refresh_state()
         return result_path
 
+    def _stop_if_stuck(self, stream: Generator[dict, None, None], event: dict) -> None:
+        """End the worker when the separation hasn't got further for the whole limit: its ticks only say that the process lives.
+
+        Held up by an earlier, dropped separation, this one is tried again on a fresh worker.
+        """
+        if not 0 < _CALL_TIMEOUT_SEC < event.get("idle", 0.0):
+            return
+        self._channel.retire_after_stream()
+        error = worker_channel.WorkerError if event["held_up"] else worker_channel.WorkerTimeoutError
+        stream.throw(error(f"UVR {self._device_type} worker got no further for {_CALL_TIMEOUT_SEC:.0f}s"))
+
     def offload(self) -> None:
         """Ask the worker to release the UVR model's device memory, keeping the process."""
         if self._handle is None:
             return
         try:
             self._channel.call("offload", handle=self._handle)
-        except worker_channel.WorkerError as exc:
+        except _LOST as exc:
             logger.info("[Isolated] UVR offload skipped for %s: %s", self._device_id, exc)
 
     def unload_model(self) -> None:
@@ -268,7 +358,7 @@ class IsolatedPreprocessor:
             return
         try:
             self._channel.call("unload", handle=self._handle)
-        except worker_channel.WorkerError as exc:
+        except _LOST as exc:
             # A dead worker already released everything this call would have freed.
             logger.info("[Isolated] UVR unload skipped for %s: %s", self._device_id, exc)
         finally:

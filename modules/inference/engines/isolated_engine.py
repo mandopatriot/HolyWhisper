@@ -4,11 +4,11 @@
 transcription pipeline treat it exactly like an in-process engine while the model
 actually lives in a worker owned by :mod:`worker_channel`.
 
-Channels are keyed by *engine type*, not hardware unit: one CUDA worker holds every CUDA
-unit's model, one Intel worker holds every Intel unit's. That keeps the resident-model
-count identical to the in-process design -- isolation moves the models, it does not
-copy them -- while still letting mutually exclusive runtimes (CUDA vs OpenVINO, CUDA
-torch vs ROCm torch) coexist in one deployment.
+Channels are keyed by *engine type*, not hardware unit: one Intel worker holds every Intel
+unit's model. Only a second NVIDIA card has a worker of its own (``worker_runtime.worker_name``).
+That keeps the resident-model count identical to the in-process design -- isolation moves
+the models, it does not copy them -- while still letting mutually exclusive runtimes (CUDA
+vs OpenVINO) coexist in one deployment.
 """
 
 import importlib
@@ -20,6 +20,7 @@ from typing import Any, Optional
 from modules.core import config_paths
 from modules.inference.engines import inference_worker, worker_channel, worker_recycle, worker_runtime
 from modules.inference.engines.base import BaseASREngine, InferenceInfo, SegmentWrapper
+from modules.inference.pipeline import speech_starts
 
 logger = logging.getLogger(__name__)
 
@@ -78,7 +79,7 @@ def shutdown_all() -> None:
     """Terminate every worker, reclaiming all device memory they hold.
 
     This is the reclamation the in-process path cannot achieve: killing the process
-    returns the CUDA/ROCm/OpenVINO context's device memory to the OS outright.
+    returns the CUDA/OpenVINO context's device memory to the OS outright.
     """
     # Snapshot (tuple) rather than live iteration: another thread may register a channel meanwhile.
     for engine_type, channel in tuple(_CHANNELS.items()):
@@ -103,7 +104,7 @@ class IsolatedEngine(BaseASREngine):
         # Through importlib for the reason _worker_env gives: a module-level import of
         # modules.core here closes an import cycle at load.
         registry = importlib.import_module("modules.core.engine_registry")
-        worker_key = registry.worker_key(engine_type, unit.get("type", ""))
+        worker_key = worker_runtime.worker_name(registry.worker_key(engine_type, unit.get("type", "")), unit)
         self._channel = channel_for(worker_key)
         self._recycle = worker_recycle.policy_for(worker_key, engine_type)
         self.handle, self._generation = self._load()
@@ -159,8 +160,7 @@ class IsolatedEngine(BaseASREngine):
             "load_model",
             engine_type=self.engine_type,
             model_id=self.model_id,
-            unit=self.unit,
-            env=self._worker_env(),
+            **worker_runtime.on_own_card(self.unit, self._worker_env()),
         )
 
     def _ensure_loaded(self) -> None:
@@ -178,6 +178,12 @@ class IsolatedEngine(BaseASREngine):
         # that failed warmup last time can succeed now, or the reverse -- and a stale value
         # would report the previous worker's answer as this one's.
         self.device = self._worker_device()
+
+    def load_again_if_ended(self) -> None:
+        """Reload before a job begins when the worker ended since. A worker that is busy with another unit's job hasn't,
+        and asking it would wait for that whole job."""
+        if not self._channel.lock.locked():
+            self._ensure_loaded()
 
     def transcribe(
         self,
@@ -288,6 +294,7 @@ class IsolatedEngine(BaseASREngine):
     def _read_leading_info(self, stream: Iterator[dict]) -> InferenceInfo:
         for event in stream:
             if event.get("event") == "info":
+                speech_starts.note(event.get("speech_starts"))
                 return _info_from_dict(event["info"])
             break
         stream.close()

@@ -2,10 +2,10 @@
 
 import logging
 
-from modules.core import config, config_uvr, utils
-from modules.inference.pipeline import openvino_provider_dispatch, openvino_resolver
+from modules.core import config, config_uvr, cpu_place, utils
+from modules.inference.pipeline import mdx_batching, onnx_session_watch, openvino_resolver
 
-from . import chunk_folder
+from . import chunk_folder, provider
 from .helpers import is_inside_any
 
 logger = logging.getLogger(__name__)
@@ -41,9 +41,6 @@ def enable_separator_acceleration_flag(separator, target_providers, unit_name: s
         in [
             "CUDAExecutionProvider",
             "OpenVINOExecutionProvider",
-            "DmlExecutionProvider",
-            "ROCMExecutionProvider",
-            "MIGraphXExecutionProvider",
         ]
         for provider in target_providers
     )
@@ -61,11 +58,9 @@ def try_openvino_candidate_load(separator, device_id: str, candidate: str, first
         )
         return False, first_error
 
-    providers, options = openvino_provider_dispatch.openvino_provider_config(candidate)
-    # The retry gets the same UVR_OPENVINO_PRECISION and UVR_OPENVINO_OPTIONS as the first
-    # attempt. Its base options (cache_dir, num_streams) still come from the dispatch config,
-    # as before this setting existed.
-    options = [config_uvr.with_openvino_options(options[0])] + list(options[1:])
+    # The first attempt's options, so no cache_dir: the retry can end on an Intel GPU, where loading
+    # the cache back crashed the process (provider.py). No device list, the candidate is a device name.
+    providers, options = provider.openvino_provider_config_for_preprocessing(candidate, "", [], config.PREPROCESS_THREADS)
     separator.onnx_execution_provider = providers
     openvino_resolver.set_openvino_context_options(options)
 
@@ -129,12 +124,14 @@ def separate_audio(
             new_sep.onnx_execution_provider = sep.onnx_execution_provider
             if getattr(sep, "hardware_acceleration_enabled", False):
                 new_sep.hardware_acceleration_enabled = True
+            seen_before = onnx_session_watch.sessions_seen()
             new_sep.load_model(config.VOCAL_SEPARATION_MODEL)
+            mdx_batching.finish_load(getattr(new_sep, "model_instance", None), seen_before)
             return new_sep
 
         try:
             if use_cpu_lock:
-                with utils.cpu_lock_ctx():
+                with cpu_place.cpu_lock_ctx():
                     return separate_with_fallback(sep, _make_separator, audio_path, yield_cb=active_yield_cb)
             return separate_with_fallback(sep, _make_separator, audio_path, yield_cb=active_yield_cb)
         finally:

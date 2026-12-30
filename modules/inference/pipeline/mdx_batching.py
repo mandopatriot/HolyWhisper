@@ -1,10 +1,16 @@
-"""Batched MDX demixing: several overlapping windows per model call.
+"""The server's own MDX demix loop: audio-separator's, without the work nobody uses, and with batches.
 
-audio-separator 0.48.0's ``MDXSeparator.demix`` sends one window per model call. Its
-``batch_size`` splits a tensor that only ever holds one window, so it never batches.
-HQ_3's ONNX graph has a dynamic batch axis, so stacking windows lets the GPU run them
-together. Window placement, Hann weights, overlap-add and trims are the same as
-``demix``'s, so the stem matches it up to float rounding.
+audio-separator 0.48.0's ``MDXSeparator.demix`` does two things a graphics card has to wait for:
+
+- It turns every window into a tensor through a Python list, and computes the Hann window again
+  each time. That's most of the processor's work around the transforms.
+- ``separate`` calls it a second time (``is_match_mix``) for a mix that is only used with
+  ``invert_using_spec``. The whole sound is transformed there and back for nothing.
+
+Its ``batch_size`` splits a tensor that only ever holds one window, so it never batches. HQ_3's
+ONNX graph has a dynamic batch axis, so stacking windows lets the GPU run them together. Window
+placement, Hann weights, overlap-add and trims are the same as ``demix``'s. With one window per
+call the stem is the library's byte for byte, with more it matches up to float rounding.
 """
 
 import contextlib
@@ -16,25 +22,39 @@ import types
 
 import numpy as np
 
-from modules.core import config_uvr
+from modules.core import config_uvr, utils
 from modules.inference.pipeline import onnx_session_watch
 
 logger = logging.getLogger(__name__)
 
 
 def finish_load(model_instance, seen_before: int, batch_size: int | None = None) -> None:
-    """After a separator model loads: warn about an unseen session, quiet its bars, then batch its demix."""
+    """After a separator model loads: warn about an unseen session, quiet its bars, then give it the server's loop."""
     _bars_only_on_a_terminal(model_instance)
     onnx_session_watch.warn_if_session_unseen(model_instance, seen_before)
     install(model_instance, config_uvr.UVR_MDX_BATCH_SIZE if batch_size is None else batch_size)
 
 
 def _bars_only_on_a_terminal(model_instance) -> None:
-    """Drop audio-separator's progress bars where nobody watches them live: docker logs keep every step as text."""
+    """Drop audio-separator's progress bars where nobody watches them live: docker logs keep every step as text.
+
+    MDX, MDXC and VR models all go through such a bar, so each step also tells the worker that the separation gets on. They
+    only loop over it, so a plain iterator will do. Demucs would call it another way, but our images can't load a Demucs
+    model (diffq is left out).
+    """
     module = sys.modules.get(type(model_instance).__module__)
     tqdm = getattr(module, "tqdm", None)
     if isinstance(tqdm, type):  # not yet wrapped
-        setattr(module, "tqdm", functools.partial(tqdm, disable=None))  # None: only when stderr isn't a terminal
+        quiet = functools.partial(tqdm, disable=None)  # None: only when stderr isn't a terminal
+        setattr(module, "tqdm", lambda *args, **options: map(_got_on, quiet(*args, **options)))
+
+
+def _got_on(step=None):
+    """Tell the isolated worker, if this is its separation thread, that a step begins. A card that hangs begins no other."""
+    sink = getattr(utils.THREAD_CONTEXT, "uvr_progress_sink", None)
+    if sink:
+        sink.beat()
+    return step
 
 
 def _is_mdx(model_instance) -> bool:
@@ -59,25 +79,34 @@ def _batch_axis_is_dynamic(model_path, loader=None) -> bool | None:
 
 
 def install(model_instance, batch_size: int, loader=None) -> bool:
-    """Replace the model's demix with the batched loop when the batch is above 1 and the model takes it."""
-    if batch_size <= 1 or not _is_mdx(model_instance):
+    """Replace the MDX model's demix with the server's loop. Any other architecture keeps its own."""
+    if not _is_mdx(model_instance):
         return False
+    windows = _windows_per_call(model_instance, batch_size, loader)
+    library_demix = model_instance.demix
+
+    def demix(self, mix, is_match_mix=False):
+        if not is_match_mix:
+            return batched_demix(self, mix, windows)
+        # Only invert_using_spec reads this mix. None and not the mix: a library that starts to use it fails in the open.
+        return library_demix(mix, is_match_mix=True) if getattr(self, "invert_using_spec", True) else None
+
+    model_instance.demix = types.MethodType(demix, model_instance)
+    return True
+
+
+def _windows_per_call(model_instance, batch_size: int, loader=None) -> int:
+    """The batch the settings ask for, or 1 when the model's file doesn't take it."""
+    if batch_size <= 1:
+        return 1
     model_path = getattr(model_instance, "model_path", None)
     dynamic = _batch_axis_is_dynamic(model_path, loader)
     if dynamic is False:
         logger.warning("[UVR] %s has a fixed batch axis; keeping one window per model call", model_path)
     if not dynamic:
-        return False
-    single_window_demix = model_instance.demix
-
-    def demix(self, mix, is_match_mix=False):
-        if is_match_mix:  # a different chunk size and overlap; left to the library
-            return single_window_demix(mix, is_match_mix=True)
-        return batched_demix(self, mix, batch_size)
-
-    model_instance.demix = types.MethodType(demix, model_instance)
+        return 1
     logger.info("[UVR] Demixing %d windows per model call", batch_size)
-    return True
+    return batch_size
 
 
 def _torch_tensor_and_context(model_instance):
@@ -108,6 +137,14 @@ def _window_batch(mixture: np.ndarray, starts: list[int], chunk: int, batch_size
     return batch
 
 
+@functools.lru_cache(maxsize=2)  # the whole window, and the last one of the piece at hand
+def _hann(size: int) -> np.ndarray:
+    """The overlap weights for both channels, in float64 as the library has them."""
+    window = np.tile(np.hanning(size)[None, :], (2, 1))
+    window.setflags(write=False)
+    return window
+
+
 def _accumulate(result, divider, outputs, starts, *, chunk: int, overlap: float) -> None:
     """Overlap-add each window's output with demix's Hann weighting."""
     length = result.shape[-1]
@@ -116,7 +153,7 @@ def _accumulate(result, divider, outputs, starts, *, chunk: int, overlap: float)
         size = end - start
         part = np.array(outputs[row][..., :size], dtype=np.float32)
         if overlap != 0:
-            window = np.tile(np.hanning(size)[None, :], (2, 1))
+            window = _hann(size)
             part *= window
             divider[..., start:end] += window
         else:
@@ -125,7 +162,7 @@ def _accumulate(result, divider, outputs, starts, *, chunk: int, overlap: float)
 
 
 def batched_demix(model_instance, mix: np.ndarray, batch_size: int, to_tensor=None) -> np.ndarray:
-    """demix with ``batch_size`` windows per model call. ``to_tensor`` is for tests without torch."""
+    """``demix`` with ``batch_size`` windows per model call. ``to_tensor`` is for tests without torch."""
     model_instance.initialize_model_settings()
     chunk, trim, overlap = model_instance.chunk_size, model_instance.trim, model_instance.overlap
     context = contextlib.nullcontext()
@@ -137,6 +174,7 @@ def batched_demix(model_instance, mix: np.ndarray, batch_size: int, to_tensor=No
     starts = list(range(0, mixture.shape[-1], int((1 - overlap) * chunk)))
     with context:
         for first in range(0, len(starts), batch_size):
+            _got_on()
             group = starts[first:][:batch_size]
             outputs = model_instance.run_model(to_tensor(_window_batch(mixture, group, chunk, batch_size)))
             _accumulate(result, divider, outputs, group, chunk=chunk, overlap=overlap)

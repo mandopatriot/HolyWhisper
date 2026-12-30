@@ -13,7 +13,7 @@ import typing
 from modules.core import config, logging_setup, model_provisioning, utils
 from modules.inference import scheduler, stopping
 from modules.inference.engines import engine_factory
-from modules.inference.pipeline import language_detection, post_processing, preprocessing, speech_check, sung_lines, vad
+from modules.inference.pipeline import language_detection, post_processing, preprocessing, speech_check, speech_starts, sung_lines, vad
 from modules.inference.pipeline.language_detection_core import (
     run_batch_language_detection,
     run_batch_language_detection_direct,
@@ -205,6 +205,18 @@ def init_unit(unit):
             init_failures.record_init_failure(engine_type, unit, e)
 
 
+def bring_back(unit):
+    """Load the unit's engine again when its worker ended since. If it can't, the pool drops it, as after a failed first load."""
+    engine = MODEL_POOL[unit["id"]]
+    if getattr(type(engine), "IS_ISOLATED_ENGINE", False) is not True:
+        return
+    try:
+        engine.load_again_if_ended()
+    except (RuntimeError, OSError) as e:  # OSError: the machine has no memory or no process left for the worker
+        MODEL_POOL.pop(unit["id"], None)
+        init_failures.record_init_failure(engine.engine_type, unit, e)
+
+
 @sung_lines.early_tags()
 def run_transcription(
     audio_path,
@@ -339,6 +351,8 @@ def _execute_transcription_pipeline(model, processed_path, *, params, unit_id, p
     # Regions -> per-region language -> runs of one language -> one decoder call per language, each told its language
     # (run_decoding). Detection runs before the decode because the runs are what make decoding by region safe on film that
     # is not code-switching at all: a decode window of one line is mislabelled one time in five, a run of several seconds is not.
+    # For the subtitle layout, from here on: the scan before the decode counts too.
+    speech_starts.begin(getattr(model, "engine_type", ""))
     regions = speech_clips.regions_for(processed_path, follows_switches)
     runs = language_runs.build(regions, segment_languages.for_clips(model, processed_path, regions, check_preemption), language)
     sung = sung_lines.prepare(params.get("mix_path"), processed_path, check_preemption, model)  # SUNG_LINES_RECOVER
@@ -488,7 +502,7 @@ def _cancel_idle_cleanup():
 def _shutdown_isolated_workers() -> None:
     """Terminate every engine worker, which is the only way device memory comes back.
 
-    In-process teardown reclaims none of a CUDA/ROCm/OpenVINO context's device memory --
+    In-process teardown reclaims none of a CUDA/OpenVINO context's device memory --
     an idle purge on this codebase logged ``CUDA VRAM=193 MB -> 193 MB (Delta: +0 MB)``.
     Killing the process returns it to the OS unconditionally; the next request respawns
     a worker and reloads on demand.

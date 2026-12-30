@@ -2,7 +2,6 @@
 Utility Helper Functions for HolyWhisper
 """
 
-import errno
 import importlib
 import json
 import logging
@@ -12,7 +11,8 @@ import time
 import unicodedata
 from typing import Optional
 
-from modules.core import center_channel, config, languages, process_exec, temp_sweep
+from modules.core import center_channel, config, languages, process_exec, source_read, temp_sweep
+from modules.core.source_read import SourceReadError, stop_on_read_error
 
 logger = logging.getLogger(__name__)
 
@@ -23,15 +23,9 @@ _ANY_EXCEPTION: tuple[type[Exception], ...] = (Exception,)
 #: delays smaller than 20ms (close to 1 frame at 60fps) to avoid unnecessary filtering.
 _STREAM_ALIGNMENT_SYNC_THRESHOLD_MS = 20
 
-#: The read errors of a folder or disk that fails. Damaged and cut-off films gave none of them, in any format tried.
-_FOLDER_ERRORS = "EIO ESTALE ETIMEDOUT ENOTCONN EHOSTDOWN EHOSTUNREACH ENETUNREACH ENETDOWN ECONNRESET ECONNABORTED EACCES ENODEV"
 
-
-class SourceReadError(RuntimeError):
-    """The film's folder gave a read error on the way, so the converted sound stops too early."""
-
-    #: What the client is told, and the status.
-    ANSWER = ("The film couldn't be read to its end: its folder gave a read error", 503)
+class NoTempSpaceError(RuntimeError):
+    """The temp folder and the disk are both full, so there's no converted sound. The film is fine."""
 
 
 def run_ffmpeg_standardization(
@@ -175,8 +169,8 @@ def _probe_streams_and_packets(source_path: str) -> dict:
     """Single ffprobe call returning audio-stream metadata (index, language and title
     tags, and the comment, visual_impaired and default dispositions), the first ~30s of audio
     packet PTS data and the container's start time, mirroring real Bazarr's own combined
-    ffprobe invocation. Returns {} on any failure -- callers must treat that as "no alignment
-    data available" and fall back to today's unmodified behavior."""
+    ffprobe invocation. Returns {} on any failure but a folder's (source_read) -- callers must treat
+    that as "no alignment data available" and fall back to today's unmodified behavior."""
     try:
         cmd = [
             "ffprobe",
@@ -193,7 +187,9 @@ def _probe_streams_and_packets(source_path: str) -> dict:
             "json",
             source_path,
         ]
-        return json.loads(process_exec.check_output_text(cmd, timeout=10))
+        return json.loads(source_read.look_patiently(lambda seconds: process_exec.check_output_text(cmd, timeout=seconds), source_path, 10))
+    except SourceReadError:
+        raise
     except _ANY_EXCEPTION as exc:
         logger.debug("[Stream] ffprobe failed for %s: %s", source_path, exc)
         return {}
@@ -209,24 +205,38 @@ def _stream_language_matches(stream: dict, target_language: str) -> bool:
     return target_language[:2].lower() in tag
 
 
+def _fold(text: str) -> str:
+    """Small letters without accents, and Korean letters and Japanese marks taken apart, so two spellings of a word are the same."""
+    return re.sub("[\u0300-\u036f]", "", unicodedata.normalize("NFKD", text.casefold()))
+
+
 #: Whole words in a track title that mark something other than the film's dialogue: commentary, audio
 #: description, an isolated score. Without accents ("й" is "и") or a leading "audio" (_title_is_dialogue drops both).
 _NOT_DIALOGUE = frozenset(
     "comment comments commentary commentaries comentary commentay commetary description descriptions descriptive described visually ad dvs "
-    "isolated commentaire commentaires comentario comentarios descripcion commento commenti descrizione descricao "
+    "isolated commentaire commentaires comentario comentarios descripcion descripcio commento commenti descrizione descricao "
     "kommentar kommentare kommentarer regiekommentar deskription horfilm horfilmfassung commentaar descriptie "
     "synstolkning synstolking synstolket syntolkning syntolkad kommentti kommentit kommenttiraita kuvailutulkkaus "
-    "komentarz komentarze deskrypcja komentar komentare popis комментарии тифлокомментарии коментар тифлокоментар".split()
+    "komentarz komentarze deskrypcja komentar komentare popis popisy opis descriere deskripsi perihalan betimleme περιγραφη "
+    "комментарии тифлокомментарии коментар тифлокоментар тифлокоментування аудиодескрипция аудіоопис "
+    "isolierte isolee isolata aislada isolada".split()
 )
-#: Japanese has no spaces between words, so these count anywhere in the title.
-_NOT_DIALOGUE_UNSPACED = ("コメンタリー", "音声解説")
+#: These count anywhere in the title: languages without spaces between words, names of two or three words, scripts whose vowel signs
+#: would cut a word apart, and two words that only say it together with their "audio".
+_NOT_DIALOGUE_ANYWHERE = tuple(
+    _fold(words)
+    for words in (
+        *"コメンタリー 音声解説 音声ガイド 코멘터리 음성해설 화면해설 评论 評論 导评 音频描述 口述影像 บรรยายภาพ audionarracio audiobook".split(),
+        *("음성 설명", "화면 해설", "ऑडियो जानकारी", "mô tả âm thanh", "תיאור קולי", "الوصف الصوتي"),
+    )
+)
 
 
 def _title_is_dialogue(title: str) -> bool:
     """Whether no word of the title is one of the above."""
-    plain = re.sub("[\u0300-\u036f]", "", unicodedata.normalize("NFKD", title.casefold()))
+    plain = _fold(title)
     words = {word.removeprefix("audio") for word in re.findall(r"[^\W\d_]+", plain)}
-    return words.isdisjoint(_NOT_DIALOGUE) and not any(word in plain for word in _NOT_DIALOGUE_UNSPACED)
+    return words.isdisjoint(_NOT_DIALOGUE) and not any(word in plain for word in _NOT_DIALOGUE_ANYWHERE)
 
 
 def _is_dialogue(stream: dict, only_default: bool) -> bool:
@@ -332,11 +342,10 @@ def build_stream_alignment_directives(source_path: str, target_language: str | N
 
     Returns (stream_index_to_map, delay_filter) -- either or both may be None, meaning
     "no adjustment", which produces a byte-for-byte identical ffmpeg command to today's.
-    Never raises: any probing failure degrades silently to (None, None)."""
+    A folder that fails raises SourceReadError: the job would take the wrong track. Any other
+    probing failure degrades silently to (None, None)."""
     try:
         probe_result = _probe_streams_and_packets(source_path)
-        if not probe_result:
-            return None, None
         streams = _extract_audio_streams(probe_result)
         stream_index = _select_audio_stream_index(streams, target_language)
         if _should_skip_delay_probe(stream_index, streams):
@@ -346,6 +355,8 @@ def build_stream_alignment_directives(source_path: str, target_language: str | N
             return stream_index, None
         delay_ms = int(_seconds_after_start(pts, probe_result) * 1000)
         return stream_index, _delay_filter_for_ms(delay_ms)
+    except SourceReadError:
+        raise
     except _ANY_EXCEPTION:
         return None, None
 
@@ -363,7 +374,7 @@ def _execute_ffmpeg_with_watchdog(command, duration, ffmpeg_timeout, format_dura
     }
 
     def _on_line(line: str):
-        progress_state["no_space"] = progress_state.get("no_space") or "No space left" in line
+        progress_state["no_space"] = progress_state.get("no_space") or line.rstrip().endswith(process_exec.FULL)
         stop_on_read_error(line)
         _update_ffmpeg_progress_state(line, duration, format_duration, progress_state, yield_cb=yield_cb)
 
@@ -380,13 +391,6 @@ def _execute_ffmpeg_with_watchdog(command, duration, ffmpeg_timeout, format_dura
         logger.log(level, "[Prep] FFmpeg failed execution: %s (stderr: %s)", exc, getattr(exc, "stderr", ""), exc_info=not no_space)
         space = " (No space left)" if no_space else ""
         raise RuntimeError(f"FFmpeg failed with return code {exc.returncode}{space}") from exc
-
-
-def stop_on_read_error(line: str):
-    """End the conversion when ffmpeg can't read on: it would take that for the end of the film and exit with 0."""
-    reason = line.partition("Error during demuxing: ")[2].strip()
-    if reason and reason in [os.strerror(getattr(errno, name)) for name in _FOLDER_ERRORS.split()]:
-        raise SourceReadError(f"The film couldn't be read to its end ({reason})")
 
 
 def _update_ffmpeg_progress_state(line, duration, format_duration, state: dict, yield_cb=None):
@@ -562,17 +566,19 @@ def validate_audio(file_path):
     return True
 
 
-def cleanup_old_files(directory, days=7):
-    """Deletes files older than specified days in a directory."""
-    if not os.path.exists(directory):
+def cleanup_old_logs(directory, days=7):
+    """Delete the rotated logs in ``directory`` older than ``days`` days, and nothing else: the job history is in the same folder."""
+    if not os.path.isdir(directory):
         return
-
-    now = time.time()
-    cutoff = now - (days * 86400)
-
-    for root, _, files in os.walk(directory):
-        for name in files:
-            _prune_file_if_old(root, name, cutoff)
+    try:
+        names = os.listdir(directory)
+    except OSError as e:
+        logger.warning("[System] Can't list the log folder, so old logs stay: %s", e)
+        return
+    cutoff = time.time() - (days * 86400)
+    for name in names:
+        if name.startswith("whisper_pro.log."):
+            _prune_file_if_old(directory, name, cutoff)
 
 
 def _prune_file_if_old(root: str, name: str, cutoff: float):
@@ -588,7 +594,7 @@ def _prune_file_if_old(root: str, name: str, cutoff: float):
 def purge_temporary_assets(longest_job_sec: float = 0.0):
     """Remove the app's leftover files from both temp folders, never one a running job may hold.
 
-    ``longest_job_sec`` is how long the oldest job has been in: a file 6 h older than that is no job's.
+    ``longest_job_sec`` is how long the oldest job or upload has been in: a file 6 h older than that is no job's.
     """
     folders = temp_sweep.with_stems(config.TEMP_DIR, config.PERSISTENT_TEMP_DIR)
     temp_sweep.sweep(folders, max_age_sec=temp_sweep.MAX_AGE_SEC + longest_job_sec)

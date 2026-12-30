@@ -12,10 +12,11 @@ import time
 import types
 from pathlib import Path
 
-from modules.core import config, model_integrity, utils
+from modules.core import config, download_lock, model_integrity, utils
 from modules.inference import scheduler
 from modules.inference.pipeline import onnx_session_watch, openvino_resolver
 
+from . import onnx_errors
 from .chunk_folder import raise_unless_out_dir_is_full, release_frames
 
 logger = logging.getLogger(__name__)
@@ -448,31 +449,24 @@ def _safe_load_model_data_using_hash(orig_load_hash, *args, **kwargs):
     return None
 
 
+#: The one isolation model whose checksum is known.
+_VERIFIED_MODEL = "UVR-MDX-NET-Inst_HQ_3.onnx"
+
+
 def _verified_local_uvr_model(model_filename, model_path):
     """The audio-separator model tuple for a verified local HQ_3 file, else None.
 
-    A downloaded file that fails verification is purged, so the caller falls through to a
-    fresh download instead of serving it.
+    One that fails verification may still be on its way, in another container.
     """
-    if not (os.path.exists(model_path) and model_filename == "UVR-MDX-NET-Inst_HQ_3.onnx"):
+    if not (os.path.exists(model_path) and model_filename == _VERIFIED_MODEL):
         return None
-    # The same digest model_provisioning._validate_uvr checks. A size-only
-    # check accepted any sufficiently large file, so a truncated-then-padded
-    # download, or a partially rewritten one, was served as valid here while
-    # the provisioning path would have rejected and re-fetched it.
+    # The digest model_provisioning._validate_uvr checks too. By its size alone, a file cut off and padded passed.
     if model_integrity.verify_onnx_model_file(model_path, min_bytes=10 * 1024 * 1024, expected_sha256=model_integrity.UVR_MDX_HQ3_SHA256):
-        return (
-            model_filename,
-            "MDX",
-            "UVR-MDX-NET-Inst_HQ_3",
-            model_path,
-            None,
-        )
+        return (model_filename, "MDX", "UVR-MDX-NET-Inst_HQ_3", model_path, None)
     logger.warning(
         "[UVR] Local model file %s failed integrity check.",
         model_path,
     )
-    model_integrity.purge_corrupted_path(model_path, description="UVR model file")
     return None
 
 
@@ -514,16 +508,28 @@ def _download_or_local(self, orig_download, model_filename, model_path):
         return local_model
 
 
+def _fetched_model(self, orig_download, model_filename, model_path):
+    """The model tuple: what another container has downloaded meanwhile, else a new download."""
+    local_model = _verified_local_uvr_model(model_filename, model_path)
+    if local_model is None:
+        if model_filename == _VERIFIED_MODEL:
+            model_integrity.purge_corrupted_path(model_path, description="UVR model file")
+        local_model = _download_or_local(self, orig_download, model_filename, model_path)
+    if local_model is None:
+        raise FileNotFoundError(f"Model file {model_filename} not found at {model_path}")
+    return local_model
+
+
 def _make_safe_download_model_files(orig_download):
     def safe_download_model_files(self, model_filename):
         model_path = os.path.join(self.model_file_dir, f"{model_filename}")
         local_model = _verified_local_uvr_model(model_filename, model_path)
         if local_model is not None:
             return local_model
-        local_model = _download_or_local(self, orig_download, model_filename, model_path)
-        if local_model is not None:
-            return local_model
-        raise FileNotFoundError(f"Model file {model_filename} not found at {model_path}")
+        if model_filename != _VERIFIED_MODEL and os.path.exists(model_path):  # taken as it is, so there's no download to wait for
+            return _fetched_model(self, orig_download, model_filename, model_path)
+        with download_lock.held(model_path):  # another container's download looks like a broken file until it's through
+            return _fetched_model(self, orig_download, model_filename, model_path)
 
     return safe_download_model_files
 
@@ -560,6 +566,7 @@ def _patch_separator_class(separator_cls) -> None:
     separator_cls.download_model_files = _make_safe_download_model_files(orig_download)
     separator_cls.load_model_data_using_hash = _make_safe_load_model_data_using_hash(orig_load_hash)
     separator_cls.separate = _make_safe_separate(orig_separate)
+    onnx_errors.rename_in(separator_cls)
     separator_cls.is_patched = True
 
 

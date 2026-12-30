@@ -136,14 +136,15 @@ class TestSpeechDurationResolution:
         """Skip vad assumes a full window without scanning."""
         assert ldc._resolve_speech("/clip.wav", skip_vad=True) == (None, 30.0, None)
 
-    def test_no_speech_returns_the_neutral_english_result(self, monkeypatch):
-        """A silent clip must not be reported as confidently English."""
+    def test_no_speech_names_no_language(self, monkeypatch):
+        """A silent clip isn't English, and the answer has every field a client reads."""
         monkeypatch.setattr(ldc, "_get_ld_speech_ts", lambda _a: [])
 
         speech_ts, speech_sec, result = ldc._resolve_speech("/clip.wav", skip_vad=False)
 
         assert speech_ts == []
         assert speech_sec == 0.0
+        assert {result["detected_language"], result["language"], result["language_code"]} == {"und"}
         assert result["confidence"] == 0.0
         assert result["speech_duration"] == 0.0
 
@@ -158,7 +159,7 @@ class TestSpeechDurationResolution:
     def test_a_path_is_scanned_from_disk_and_samples_in_memory(self, monkeypatch):
         """A path is scanned from disk and samples in memory."""
         calls = {}
-        monkeypatch.setattr(ldc.vad, "get_speech_timestamps_from_path", lambda p, threshold: calls.setdefault("path", p) or [])
+        monkeypatch.setattr(ldc.vad, "get_speech_timestamps_from_path", lambda p, threshold, strict: calls.setdefault("path", p) or [])
         monkeypatch.setattr(ldc.vad, "get_speech_timestamps", lambda a, threshold: calls.setdefault("samples", True) or [])
 
         ldc._get_ld_speech_ts("/clip.wav")

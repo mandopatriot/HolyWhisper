@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import logging
 import threading
 from types import SimpleNamespace
@@ -265,6 +266,24 @@ def test_without_flock_nothing_is_locked(folders, monkeypatch):
     job_temp._hold(T3, folders.persistent)
     assert job_temp._in_use(folders.persistent) is False
     assert T3 not in job_temp._HELD
+
+
+@pytest.mark.skipif(job_temp.fcntl is None, reason="no flock")
+@pytest.mark.parametrize("answer", [errno.ENOLCK, errno.EOPNOTSUPP])
+def test_a_mount_without_file_locks_does_not_stop_the_start(folders, monkeypatch, caplog, answer):
+    """The sweep can't tell there whether another instance uses a folder: it warns once and leaves them all. A job still gets its folder."""
+    monkeypatch.setattr(job_temp.fcntl, "flock", mock.Mock(side_effect=OSError(answer, "no locks here")))
+    leftovers = [f"{job_temp.parent_dir(folders.persistent)}/job_{task}" for task in (T1, T2)]
+    for leftover in leftovers:
+        job_temp.os.makedirs(leftover)
+    assert job_temp.sweep_job_dirs(folders.persistent) == 0
+    assert all(map(job_temp.os.path.isdir, leftovers))
+    assert [record.levelname for record in caplog.records] == ["WARNING"]
+    monkeypatch.setattr(utils.THREAD_CONTEXT, "task_id", T3, raising=False)
+    folder = job_temp.choose(folders.persistent_temp, folders.persistent_temp, folders.persistent)
+    assert job_temp.os.path.isdir(folder)
+    job_temp.remove_job_dir(folders.persistent, T3)
+    assert not job_temp.os.path.exists(folder)
 
 
 def test_a_lock_that_cannot_be_opened_is_skipped(tmp_path):

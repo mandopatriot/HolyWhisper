@@ -4,6 +4,8 @@ from pathlib import Path
 
 import yaml
 
+from modules.core import config_short_first
+
 COMPOSE_PATH = Path(__file__).parents[2] / "docker-compose.yml"
 
 
@@ -86,12 +88,22 @@ def test_model_settings_reach_the_container_from_the_environment():
 
 
 def test_the_settings_people_change_most_reach_the_container():
-    """README names CENTER_CHANNEL and VAD_SPEECH_PAD_MS, and a value for either in .env used to do nothing."""
+    """A value for CENTER_CHANNEL or VAD_SPEECH_PAD_MS in .env used to do nothing."""
     env = _env()
     assert env["CENTER_CHANNEL"] == "${CENTER_CHANNEL:-true}"
     # Empty, so each engine keeps its own default (400 or 500 ms).
     assert env["VAD_SPEECH_PAD_MS"] == "${VAD_SPEECH_PAD_MS:-}"
     assert env["MODEL_IDLE_TIMEOUT"] == "${MODEL_IDLE_TIMEOUT:-300}"
+
+
+def test_the_new_switches_reach_the_container():
+    """A value in .env for one of these does nothing without its line. The defaults are the code's."""
+    env = _env()
+    # Empty, so the code's default applies: all the rules.
+    assert env["SUBTITLE_READABILITY"] == "${SUBTITLE_READABILITY:-}"
+    assert env["SHORT_REQUESTS_FIRST"] == f"${{SHORT_REQUESTS_FIRST:-{config_short_first.SHORT_REQUESTS_FIRST}}}"
+    assert env["SHORT_REQUEST_MAX_SEC"] == f"${{SHORT_REQUEST_MAX_SEC:-{config_short_first.SHORT_REQUEST_MAX_SEC:.0f}}}"
+    assert env["OPEN_PORT_FIRST"] == "${OPEN_PORT_FIRST:-false}"
 
 
 def test_the_bundled_thread_counts_do_not_warn_at_startup():
@@ -139,6 +151,14 @@ def test_the_image_defaults_are_not_named_in_compose():
     env = _env()
     for name in ("ASR_ENGINE", "ASR_DEVICE", "INTEL_WORD_TIMESTAMPS", "ENABLE_VOCAL_SEPARATION"):
         assert name not in env, name
+
+
+def test_compose_keeps_the_images_libva_driver():
+    """An empty default replaced the driver the image sets with nothing."""
+    image = (COMPOSE_PATH.parent / "docker" / "base.Dockerfile").read_text(encoding="utf-8")
+    driver = _env()["LIBVA_DRIVER_NAME"].removeprefix("${LIBVA_DRIVER_NAME:-").removesuffix("}")
+    assert driver
+    assert f"LIBVA_DRIVER_NAME={driver} " in image
 
 
 def test_validation_runs_still_get_their_flags():

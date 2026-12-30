@@ -17,7 +17,9 @@ function _accumulateHistoricalSpeed(agg, item) {
         return;
     }
     _addPerfSpeed(agg, item.video_duration, perf.inference_sec, 'sumAsrSpeed', 'countAsr');
-    _addPerfSpeed(agg, item.video_duration, perf.isolation_sec, 'sumUvrSpeed', 'countUvr');
+    if (!['skipped', 'cpu'].includes(item.isolation)) { // its seconds went into an isolation that failed, or that the card didn't do
+        _addPerfSpeed(agg, item.video_duration, perf.isolation_sec, 'sumUvrSpeed', 'countUvr');
+    }
 }
 
 function _historyPerformance(item) {

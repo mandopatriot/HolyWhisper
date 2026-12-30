@@ -4,7 +4,7 @@ A unit sitting in the scheduler pool says where a task is *dispatched*, not wher
 lands. The two differ constantly, and always in the same direction -- the accelerator is
 named and the CPU does the work:
 
-- CTranslate2 has no OpenVINO or ROCm backend, so FASTER-WHISPER on an Intel or AMD unit
+- CTranslate2 has no OpenVINO backend, so FASTER-WHISPER on an Intel unit
   decodes on the CPU.
 - torch has no NPU backend, so an NPU unit handed a torch engine runs on the CPU.
 - The Intel NPU cannot execute Whisper's dynamic-shaped IR at all; IntelWhisperEngine warms
@@ -25,7 +25,7 @@ from modules.core import config, engine_registry
 
 #: Unit/device types that are not the CPU. Used to decide whether landing on the CPU counts
 #: as a fallback (it only does when the unit was an accelerator in the first place).
-_ACCELERATORS = ("CUDA", "GPU", "NPU", "AMD")
+_ACCELERATORS = ("CUDA", "GPU", "NPU")
 
 #: Short, unambiguous labels. "GPU" alone is the one that misleads -- OpenVINO calls an
 #: Intel iGPU "GPU", and a dashboard showing that next to an NVIDIA card is unreadable.
@@ -33,20 +33,16 @@ _DEVICE_LABELS = {
     "CUDA": "CUDA",
     "GPU": "Intel GPU",
     "NPU": "Intel NPU",
-    "AMD": "AMD GPU",
     "CPU": "CPU",
 }
 
 #: Device-string prefixes an engine may report, longest-first so "cuda" cannot shadow a
 #: longer match. Engines disagree on spelling: OpenVINO uses "GPU.0"/"NPU.0", torch uses
-#: "cuda"/"cpu", and ROCm torch reports "cuda" with torch.version.hip set.
+#: "cuda"/"cpu".
 _DEVICE_PREFIXES = (
     ("cuda", "CUDA"),
     ("gpu", "GPU"),
     ("npu", "NPU"),
-    ("amd", "AMD"),
-    ("hip", "AMD"),
-    ("rocm", "AMD"),
     ("cpu", "CPU"),
 )
 
@@ -56,9 +52,6 @@ _DEVICE_PREFIXES = (
 _PROVIDER_DEVICES = {
     "CUDAExecutionProvider": "CUDA",
     "TensorrtExecutionProvider": "CUDA",
-    "ROCMExecutionProvider": "AMD",
-    "MIGraphXExecutionProvider": "AMD",
-    "DmlExecutionProvider": "AMD",
     "CPUExecutionProvider": "CPU",
 }
 
@@ -95,23 +88,10 @@ def asr_execution(unit: dict, engine: Any = None) -> dict[str, Any]:
     rewrites ``self.device`` to CPU when its NPU warmup fails, which is the single case a
     configuration-only answer gets wrong.
     """
-    measured = _attribute_to_unit(normalize_device(getattr(engine, "device", None)), unit)
+    measured = normalize_device(getattr(engine, "device", None))
     if measured:
         return _describe(measured, unit, measured=True)
     return _describe(_resolved_asr_device(unit), unit, measured=False)
-
-
-def _attribute_to_unit(device: str, unit: dict) -> str:
-    """Correct a device string the engine cannot disambiguate on its own.
-
-    ROCm torch deliberately reports itself as "cuda" and sets ``torch.version.hip``, so an
-    AMD unit running the ROCm build reported CUDA -- naming the wrong vendor on the one
-    dashboard whose job is to say where the work landed. The unit knows which silicon it is;
-    the engine's device string does not.
-    """
-    if device == "CUDA" and str(unit.get("type") or "").upper() == "AMD":
-        return "AMD"
-    return device
 
 
 def _resolved_asr_device(unit: dict) -> str:

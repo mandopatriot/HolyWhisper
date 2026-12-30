@@ -89,8 +89,8 @@ def _should_return_empty_vad_result(kwargs, speech_ts) -> bool:
     return not speech_ts
 
 
-def _empty_vad_result(language):
-    return iter(()), Namespace(language=language or "en", language_probability=0.0, duration=0.0)
+def _empty_vad_result(language, duration):
+    return iter(()), Namespace(language=language or "en", language_probability=0.0, duration=duration)
 
 
 def _gap_midpoints_in_window(gaps: List[tuple], target_end: float, window_half: float) -> List[float]:
@@ -217,30 +217,27 @@ class IntelWhisperEngine:
         return True
 
     def _maybe_retry_pipeline(self, model_path: str, device: str) -> bool:
-        if not self._restore_corrupted_model(model_path):
+        if not self._restore_model(model_path):
             return False
         try:
             self._load_pipeline(model_path, device)
             return True
         except (RuntimeError, ValueError, ImportError, OSError) as retry_error:
-            logger.exception("[Intel] Retry after corrupted-model purge failed: %s", retry_error)
+            logger.exception("[Intel] Retry with the model fetched again failed: %s", retry_error)
         return False
 
     @staticmethod
-    def _restore_corrupted_model(model_path: str) -> bool:
-        """Purge a corrupted OpenVINO directory and fetch the IR again. False if it cannot.
+    def _restore_model(model_path: str) -> bool:
+        """Fetch the IR when its directory is missing or corrupted. False if it cannot.
 
-        Purging deletes the directory, so a retry that skipped the re-provision could only
-        fail with "path does not exist" -- a bounded retry guaranteed to spend an attempt and
-        bury the real initialization error under a less informative one.
+        It's missing when the downloads at the start failed, on a first start without network. The download deletes a
+        corrupted one itself, under the lock: here it could be the half model another container is downloading.
         """
-        if not os.path.isdir(model_path) or model_integrity.verify_openvino_model_dir(model_path):
-            return False
-        if not model_integrity.purge_corrupted_path(model_path, description=f"OpenVINO model ({model_path})"):
+        if model_integrity.verify_openvino_model_dir(model_path):
             return False
         if model_provisioning.ensure_openvino_whisper(model_path):
             return True
-        logger.error("[Intel] Could not re-provision the OpenVINO IR after purging %s.", model_path)
+        logger.error("[Intel] Could not provision the OpenVINO IR in %s.", model_path)
         return False
 
     def _load_pipeline(self, model_path: str, device: str):
@@ -266,7 +263,7 @@ class IntelWhisperEngine:
         extra = extra_speech.take_if_masked(kwargs)  # SUNG_LINES_RECOVER's sung seconds, joined to the VAD's speech
         unpadded, speech_ts = self._get_speech_ts_safe(audio_data, extra, **kwargs)
         speech_ts_for_split = [] if speech_ts is _VAD_FAILURE_SENTINEL else speech_ts
-        empty_result = self._empty_result_if_no_vad_speech(kwargs, speech_ts, language)
+        empty_result = self._empty_result_if_no_vad_speech(kwargs, speech_ts, language, total_duration)
         if empty_result is not None:
             return empty_result
         chunk_sec, vad_filter = float(config.INTEL_ASR_CHUNK_DURATION), kwargs.get("vad_filter", False)
@@ -289,10 +286,10 @@ class IntelWhisperEngine:
         )
         return intel_timing.corrected(decode.to_original(generator), unpadded, vad_filter=vad_filter, padded=speech_ts_for_split), info
 
-    def _empty_result_if_no_vad_speech(self, kwargs, speech_ts, language):
+    def _empty_result_if_no_vad_speech(self, kwargs, speech_ts, language, duration):
         if not _should_return_empty_vad_result(kwargs, speech_ts):
             return None
-        return _empty_vad_result(language)
+        return _empty_vad_result(language, duration)
 
     def _prepare_transcription_audio(self, audio_data: Any):
         if isinstance(audio_data, str):
@@ -553,16 +550,13 @@ class IntelWhisperEngine:
         gen_config.return_timestamps = False
         intel_words.apply_word_timestamps(gen_config, False)
 
-        try:
-            result = self.pipeline.generate(audio_data, gen_config)
-            lang_code = getattr(result, "language", "en")
-            # We don't get full probs from OV GenAI easily without full inference,
-            # so we return 1.0 for the detected one.
-            return lang_code, 1.0, [(lang_code, 1.0)]
-        except (RuntimeError, ValueError) as e:
-            logger.exception("[Intel] Language detection failed: %s", e)
-            # Fallback
-            return "en", 0.0, [("en", 0.0)]
+        # An error goes to the caller, as with the other engines: it tries a short transcription, and if that fails too the
+        # client hears of an error. A guessed language would be believed, and "no speech" would be kept as an answer.
+        result = self.pipeline.generate(audio_data, gen_config)
+        lang_code = getattr(result, "language", "en")
+        # We don't get full probs from OV GenAI easily without full inference,
+        # so we return 1.0 for the detected one.
+        return lang_code, 1.0, [(lang_code, 1.0)]
 
     def _parse_response(self, result: Any, requested_language: Optional[str]) -> Tuple[List[Namespace], Namespace]:
         """Convert OpenVINO GenAI result to standard (segments, info) tuple."""

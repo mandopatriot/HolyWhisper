@@ -8,6 +8,7 @@ import contextlib
 import logging
 import multiprocessing
 import os
+import socket
 import sys
 import threading
 
@@ -61,6 +62,12 @@ class _Server(uvicorn.Server):
         self.deadline = threading.Timer(_STOP_SEC, _end_now)
         self.deadline.daemon = True
 
+    async def startup(self, sockets=None) -> None:
+        """uvicorn doesn't say where it runs when it is handed an open port."""
+        await super().startup(sockets)
+        if sockets is not None:
+            self._log_started_message(sockets)
+
     async def shutdown(self, sockets=None) -> None:
         """Close the port, drop the jobs and close their connections, then let uvicorn finish.
 
@@ -76,10 +83,14 @@ class _Server(uvicorn.Server):
         await super().shutdown(sockets)
 
 
-def serve(app, host: str, port: int) -> None:
-    """Serve ``app`` until a stop signal, as uvicorn.run does."""
-    server = _Server(uvicorn.Config(app, host=host, port=port, log_config=None))
+def serve(app, host: str, port: int, sockets: list[socket.socket] | None = None) -> None:
+    """Serve ``app`` until a stop signal, as uvicorn.run does. ``sockets`` is the port if it is open already.
+
+    uvicorn's own request lines are off, since the app logs every request itself. So are WebSockets, which the app
+    doesn't have: an attempt is a plain request to it.
+    """
+    server = _Server(uvicorn.Config(app, host=host, port=port, log_config=None, access_log=False, ws="none"))
     with contextlib.suppress(KeyboardInterrupt):
-        server.run()
+        server.run(sockets)
     if not server.started:
         sys.exit(_STARTUP_FAILURE)

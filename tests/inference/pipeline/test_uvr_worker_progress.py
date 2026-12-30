@@ -57,6 +57,16 @@ def test_the_relay_coalesces_updates_and_empties_on_take():
     assert relay.take() is None
 
 
+def test_progress_counts_as_getting_further(monkeypatch):
+    """A separation that reports progress isn't a hanging one, whatever its model's bar does. Metadata alone isn't progress."""
+    now = iter([0.0, 100.0, 130.0, 140.0])
+    monkeypatch.setattr(preprocessing_worker.time, "monotonic", lambda: next(now))
+    relay = preprocessing_worker.ProgressRelay()
+    relay.update_task_progress(None, "Joining")
+    relay.update_task_metadata(current_position=1.0)
+    assert (relay.tick()["idle"], relay.tick()["idle"]) == (30.0, 40.0)
+
+
 def test_in_process_separation_still_reports_to_the_scheduler():
     """Without the worker's relay on the thread, progress goes to the scheduler as before."""
     assert helpers.progress_target() is scheduler
@@ -145,7 +155,7 @@ def test_the_ffmpeg_stage_goes_through_the_relay_in_the_worker():
 
 
 def test_a_crash_retry_keeps_the_task_progress(monkeypatch):
-    """The retry starts over, but clients see the percentage, so nothing sets it back."""
+    """The retry starts over, but clients see the percentage, so nothing sets it back. Only the mark for a run on the processor goes."""
     calls = []
     monkeypatch.setattr(isolated.scheduler, "update_task_metadata", lambda **kw: calls.append(("meta", kw)))
     prep = _preprocessor(FakeChannel())
@@ -160,4 +170,4 @@ def test_a_crash_retry_keeps_the_task_progress(monkeypatch):
 
     monkeypatch.setattr(prep, "_separate_once", _once)
     assert prep.preprocess_audio("/tmp/clip.wav") == "/tmp/clip.vocals.wav"
-    assert calls == [("attempt",), ("attempt",)]
+    assert calls == [("attempt",), ("meta", {"isolation": None, "isolation_cpu_reason": None}), ("attempt",)]

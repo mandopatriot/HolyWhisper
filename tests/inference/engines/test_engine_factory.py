@@ -34,8 +34,7 @@ def test_base_asr_engine():
 
 
 def test_ctranslate2_device_stays_narrow():
-    """CTranslate2 has no ROCm or OpenVINO backend, so it must not follow torch."""
-    assert engine_factory._resolve_device_str({"type": "AMD"}) == "cpu"
+    """CTranslate2 has no OpenVINO backend, so it must not follow torch."""
     assert engine_factory._resolve_device_str({"type": "GPU"}) == "cpu"
     assert engine_factory._resolve_device_str({"type": "CUDA"}) == "cuda"
 

@@ -63,6 +63,7 @@ function _renderActiveTaskCard(task, now, historicalSpeeds, domKey) {
                         <span class="meta-tag speed-tag" style="display:${vm.speedDisplay};"><span class="material-icons-sharp" style="font-size:12px">speed</span>Speed: <span class="speed-text">${vm.speedText}</span></span>
                         <span class="meta-tag eta-tag" style="display:${vm.etaDisplay};"><span class="material-icons-sharp" style="font-size:12px">schedule</span>ETA: <span class="eta-text">${vm.etaText}</span></span>
                         <span class="meta-tag hw-tag"><span class="material-icons-sharp hw-icon" style="font-size:12px;color:var(--md-sys-color-primary)">${vm.hw.icon}</span><span class="hw-text">${vm.hw.label}</span></span>
+                        ${isolationTag(task)}
                     </div>
                 </div>
                 <span class="badge badge-${vm.normalizedStatus}">${vm.statusBadgeLabel}</span>
@@ -75,10 +76,6 @@ function _renderActiveTaskCard(task, now, historicalSpeeds, domKey) {
             </div>
             ${renderAuditDetails(task)}
             ${vm.liveSectionHtml}
-            <details class="js-toggle" data-toggle-id="${domKey}_logs" ${expandedElements.has(`${domKey}_logs`) ? 'open' : ''}>
-                <summary><span class="material-icons-sharp">terminal</span> Real-time Logs</summary>
-                <div class="log-buffer">${escapeHtml(vm.logContent)}</div>
-            </details>
             <div class="hw-wait-msg" style="font-size:11px; color:var(--md-sys-color-warning); font-style:italic; margin-top:8px; display:${vm.queueHintDisplay}; align-items:center; gap:4px;">
                 <span class="material-icons-sharp" style="font-size:14px">hourglass_empty</span> ${vm.queueHint}
             </div>
@@ -119,8 +116,7 @@ function _activeTaskIdentity(task, normalizedStatus, stageText, now, domKey) {
         hw: getHwIconAndLabel(task.unit_id),
         queueHint: _queueHint(normalizedStatus, stageText),
         queueHintDisplay: _activeTaskQueueHintDisplay(normalizedStatus),
-        liveSectionHtml: _activeTaskLiveSection(isAsr, domKey, id, task.live_text),
-        logContent: (task.logs || []).join('\n')
+        liveSectionHtml: _activeTaskLiveSection(isAsr, domKey, id, task.live_text)
     };
 }
 
@@ -162,20 +158,29 @@ function _queueHint(status, stageText) {
     return pausedForPriority ? 'Paused for priority detect-language tasks...' : 'Waiting for available hardware unit...';
 }
 
+// Without the key the server doesn't send a job's text. That mustn't look like a job that has no text yet.
+function _liveTextHtml(text) {
+    const key = refusedKey();
+    if (text || !key) {
+        return escapeHtml(text || 'Waiting for first transcription segment...');
+    }
+    return `The server shows this only with the key. Type it in Settings, under ${key}.
+        <button type="button" onclick="showTab('settings')" class="btn-swagger">Open Settings</button>`;
+}
+
 function _activeTaskLiveSection(isAsr, domKey, id, liveText) {
     if (!isAsr) {
         return '';
     }
     const openAttr = expandedElements.has(`${domKey}_live`) ? 'open' : '';
     const safeTaskId = escapeHtml(id);
-    const text = liveText || 'Waiting for first transcription segment...';
     return `
                             <div style="margin-top:8px;">
                                 <details class="js-toggle" data-toggle-id="${domKey}_live" ${openAttr}>
                                     <summary style="font-size:11px; font-weight:700; color:var(--md-sys-color-primary); display:flex; align-items:center; gap:4px;">
                                         <span class="material-icons-sharp pulse" style="font-size:14px; color:var(--md-sys-color-error)">radio_button_checked</span> LIVE SRT STREAM
                                     </summary>
-                                    <div class="result-box live-text-box" data-task-id="${safeTaskId}" style="margin-top:4px; border: 1px dashed var(--md-sys-color-primary);">${escapeHtml(text)}</div>
+                                    <div class="result-box live-text-box" data-task-id="${safeTaskId}" style="margin-top:4px; border: 1px dashed var(--md-sys-color-primary);">${_liveTextHtml(liveText)}</div>
                                 </details>
                             </div>`;
 }

@@ -1,6 +1,7 @@
 """Comprehensive coverage for utility functions."""
 
 import importlib
+import os
 import sys
 import time
 from unittest import mock
@@ -141,25 +142,36 @@ def test_status_names_the_default_models(model, pretty):
     assert utils.get_pretty_model_name(model) == pretty
 
 
-def test_cleanup_old_files(tmp_path):
-    """Test cleaning up old files based on retention."""
-    test_dir = tmp_path / "cleanup_test"
-    test_dir.mkdir()
-    old_file = test_dir / "old.wav"
-    old_file.write_text("old")
+def test_only_old_rotated_logs_are_deleted(tmp_path):
+    """The logs share the folder with the job history and whatever else is kept there, so a restart deletes nothing but them."""
+    keep = ["whisper_pro.log", "whisper_pro.log.2026-12-20", "task_history.json", "analytics_stats.json", "telemetry_history.json"]
+    keep += ["models/whisper_pro.log.2020-01-01", "mine/notes.txt", "notes.txt"]
+    old = "whisper_pro.log.2026-12-01"
+    for folder in ("models", "mine"):
+        (tmp_path / folder).mkdir()
+    for name in [*keep, old]:
+        (tmp_path / name).write_text("x", encoding="utf-8")
+        written = time.time() - (1 if name.endswith("12-20") else 30) * 86400
+        os.utime(tmp_path / name, (written, written))
+    utils.cleanup_old_logs(str(tmp_path), days=7)
+    assert sorted(str(path.relative_to(tmp_path)) for path in tmp_path.rglob("*") if path.is_file()) == sorted(keep)
 
-    now = time.time()
-    with mock.patch("modules.core.utils.os.path.getmtime", return_value=now - (10 * 86400)):
-        # Test success
-        utils.cleanup_old_files(str(test_dir), days=5)
-        assert not old_file.exists()
 
-        # Test exception path
-        fail_file = test_dir / "fail.wav"
-        fail_file.write_text("fail")
-        with mock.patch("modules.core.utils.os.remove", side_effect=OSError("Cleanup Fail")):
-            utils.cleanup_old_files(str(test_dir), days=5)
-            assert fail_file.exists()  # Should still exist if remove fails
+def test_a_log_that_cant_be_deleted_stays(tmp_path):
+    """The start goes on when a file can't be removed."""
+    log = tmp_path / "whisper_pro.log.2026-12-01"
+    log.write_text("x", encoding="utf-8")
+    os.utime(log, (0, 0))
+    with mock.patch("modules.core.utils.os.remove", side_effect=OSError("Cleanup Fail")):
+        utils.cleanup_old_logs(str(tmp_path), days=5)
+    assert log.exists()
+
+
+def test_a_log_folder_that_cant_be_listed_stops_nothing(tmp_path, caplog):
+    """The server starts and says why old logs stay. A folder can allow writing without allowing a list."""
+    with mock.patch("modules.core.utils_helpers.os.listdir", side_effect=PermissionError("not allowed")):
+        utils.cleanup_old_logs(str(tmp_path))
+    assert "old logs stay" in caplog.text
 
 
 def test_validate_audio():
@@ -562,8 +574,6 @@ def test_parse_ffmpeg_progress_edge_cases():
     assert yield_calls == 1
 
 
-def test_cleanup_old_files_missing_directory():
-    """Verify cleanup_old_files returns early when directory is missing."""
-    with mock.patch("os.path.exists", return_value=False):
-        # Should return without exception
-        utils.cleanup_old_files("/nonexistent_dir_123")
+def test_cleanup_old_logs_missing_directory():
+    """A log folder that isn't there is no error."""
+    utils.cleanup_old_logs("/nonexistent_dir_123")

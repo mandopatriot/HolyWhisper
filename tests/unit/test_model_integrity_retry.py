@@ -72,7 +72,7 @@ class TestTheDownloadRetryLoop:
         """Without the purge the retry would revalidate the same bad bytes."""
         target = tmp_path / "model.bin"
         target.write_bytes(b"corrupt")
-        validator, _calls = self._valid_after(target, successes_from=2)
+        validator, _calls = self._valid_after(target, successes_from=3)  # it's looked at again under the download's lock
         with mock.patch.object(model_integrity, "purge_corrupted_path", wraps=model_integrity.purge_corrupted_path) as purge:
             result = model_integrity.download_with_integrity_retry(
                 download_fn=lambda: target.write_bytes(b"good"), validator_fn=validator, target_path=target

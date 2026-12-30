@@ -12,10 +12,10 @@ from modules.core import config_intel, config_loop_guards, subtitle_layout
 from modules.inference.engines import intel_beam
 from modules.inference.pipeline import post_processing
 
-#: The A380 shape (beam search, Bubble Guppies 14:06): a real start, then one token 220 times.
+#: The A380 shape (beam search, show U): a real start, then one token 220 times.
 _LOOP = "Oh, I have " + "a, " * 220
 #: The most repetitive real lines in the test set: a human caption (2.83) and a chant (2.65).
-_REAL = ["BING BING BING BING BING BING BING BING BING BING--", "McQueen! McQueen! McQueen! McQueen! McQueen! McQueen!"]
+_REAL = ["HONK HONK HONK HONK HONK HONK HONK HONK HONK HONK--", "Richard! Richard! Richard! Richard! Richard! Richard!"]
 
 
 @pytest.fixture(autouse=True)

@@ -69,12 +69,12 @@ class TestHelperFunctions:
         result = {"text": "Hello", "segments": [], "language": "en"}
         params = {"output_format": "srt"}
         stats = {"active_sessions": 0}
-        unicode_path = "/movies/Liceenii Extemporal la dirigenție (1987) DVD-R.mkv"
+        unicode_path = "/movies/Un Film Oarecare la stație (1987) DVD-R.mkv"
         response = build_response(result, params, stats, unicode_path, 100.0)
         assert "text/plain" in response.headers["content-type"]
         cd_header = response.headers["Content-Disposition"]
-        assert 'filename="Liceenii Extemporal la dirigenie (1987) DVD-R.en-ai.srt"' in cd_header
-        assert "filename*=UTF-8''Liceenii%20Extemporal%20la%20dirigen%C8%9Bie%20%281987%29%20DVD-R.en-ai.srt" in cd_header
+        assert 'filename="Un Film Oarecare la staie (1987) DVD-R.en-ai.srt"' in cd_header
+        assert "filename*=UTF-8''Un%20Film%20Oarecare%20la%20sta%C8%9Bie%20%281987%29%20DVD-R.en-ai.srt" in cd_header
 
 
 @pytest.mark.parametrize(
@@ -131,8 +131,16 @@ def test_routes_extract_new_params(query_params, expected):
         ({}, {"vad_filter": "yes"}, True),
         ({"vad_filter": "true"}, {}, True),
         ({}, {"vad_filter": "true"}, True),
+        ({"vad_filter": "on"}, {}, True),
+        ({}, {"vad_filter": "On"}, True),
     ],
 )
 def test_parse_bool_param_spellings(qp, fd, expected):
-    """Verify _parse_bool_param handles '1' and 'yes' from query_params and form_data."""
+    """Verify _parse_bool_param handles '1', 'yes' and 'on' from query_params and form_data."""
     assert _parse_bool_param(qp, fd, "vad_filter", False) is expected
+
+
+@pytest.mark.parametrize("value", ["false", "0", "no", "off", "2", "enabled"])
+def test_parse_bool_param_takes_any_other_value_as_off(value):
+    """A value nobody can read switches a parameter off, also one that is on by default."""
+    assert _parse_bool_param({"vad_filter": value}, {}, "vad_filter", True) is False

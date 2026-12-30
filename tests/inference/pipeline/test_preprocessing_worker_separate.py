@@ -12,8 +12,11 @@ either flakes on a loaded machine or passes without proving anything.
 
 from __future__ import annotations
 
+import gc
 import os
 import threading
+import types
+import weakref
 from unittest import mock
 
 import pytest
@@ -104,7 +107,7 @@ def test_ticks_are_emitted_while_the_separation_thread_is_alive(install_manager)
         # `assert manager.started.wait(...) or True` was a no-op (`or True` makes it
         # unconditionally true) that also paid a five-second wait for nothing.
         first = next(stream)
-        assert first == {"event": "tick"}
+        assert first["event"] == "tick"
         assert manager.started.is_set(), "a tick was emitted before the separation thread started"
     finally:
         release.set()
@@ -292,3 +295,50 @@ class TestStateReporting:
         manager.separator = type("S", (), {"onnx_execution_provider": None})()
         preprocessing_worker._MANAGERS["u"] = manager
         assert preprocessing_worker._state("u") == {"loaded": True, "providers": []}
+
+
+class _Separator:
+    """Stands in for audio-separator's, whose _separate_file the service replaces with a bound method."""
+
+    def __init__(self):
+        self.patched = types.MethodType(lambda self: self, self)
+
+
+class _LongFilmManager:
+    """Makes a separator for the one job, as a film too long for the RAM folder does. The patch makes it refer to itself."""
+
+    def __init__(self, ending: str):
+        self._ending = ending
+        self.left: weakref.ref | None = None
+
+    def preprocess_audio(self, audio_path, force=False, yield_cb=None, stage="Vocal Separation"):
+        """End the way the test asks for, with the job's separator still held by this frame."""
+        separator = _Separator()
+        self.left = weakref.ref(separator)
+        while self._ending == "cancelled":
+            threading.Event().wait(0.01)
+            yield_cb()
+        if self._ending == "failed":
+            raise ValueError("the card failed")
+        return audio_path
+
+
+@pytest.mark.parametrize("ending", ["finished", "failed", "cancelled"])
+def test_the_separator_of_a_long_film_is_gone_after_the_job(install_manager, ending):
+    """It held 2.3 GB on the card until the next film's first piece, so that one ran with three separators on it."""
+    manager = _LongFilmManager(ending)
+    install_manager("u9", manager)
+    gc.disable()  # an automatic collection would hide it
+    try:
+        stream = preprocessing_worker._separate("u9", "/tmp/clip.wav")
+        if ending == "cancelled":
+            next(stream)
+            stream.close()
+        elif ending == "failed":
+            with pytest.raises(RuntimeError, match="the card failed"):
+                list(stream)
+        else:
+            assert list(stream)[-1]["event"] == "result"
+        assert manager.left is not None and manager.left() is None
+    finally:
+        gc.enable()

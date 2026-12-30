@@ -63,7 +63,7 @@ class TestWhisperWordRules:
     """faster-whisper's adjustments after DTW, which OpenVINO GenAI leaves out."""
 
     def test_a_first_word_stretched_over_a_pause_is_cut_back(self):
-        """The Cars probe: "Okay," started at the 30 s segment start and ran 8.5 s to the speech."""
+        """As on film D: "Okay," started at the 30 s segment start and ran 8.5 s to the speech."""
         segments = [_seg(0.0, 0.62, " you"), _seg(30.0, 40.1, " Okay, here we go.")]
         buckets = [
             [_word(0.0, 0.2, " you")],

@@ -24,8 +24,8 @@ window one mel frame long), and on an Arc A380 (2026-12-16) it did so 13 minutes
 54-minute episode, every time, which returned HTTP 500 for the whole request. The isolated
 engine already retries a crash before the first segment without word timestamps; a crash
 after segments were returned is resumed here, from the last kept segment's end, with word
-timestamps off for phrases_span() and back on after it, so one bad window costs a
-film its word timings only around that window.
+timestamps off for phrases_span() and back on at the first pause after it, so one bad window
+costs a film its word timings only around that window.
 
 Clips are only for engines that decode them (engine_registry.CLIP_TIMESTAMP_ENGINES). A
 whole-file decode on any other engine resumes on a slice of the file from the same point,
@@ -39,7 +39,7 @@ import contextlib
 import logging
 import math
 
-from modules.core import config, temp_sweep
+from modules.core import config, temp_sweep, utils
 from modules.inference import scheduler
 from modules.inference.engines import extra_speech, worker_channel
 from modules.inference.pipeline import vad
@@ -52,6 +52,12 @@ logger = logging.getLogger(__name__)
 #: How far past its target an INTEL-WHISPER chunk can end: find_split_points looks for a silent gap up to
 #: 60 s either side of the target (intel_engine._resolve_next_split_point).
 CHUNK_SPLIT_SLACK_SEC = 60.0
+
+#: How far past phrases_span() the end of the words-off pass may move to reach a pause.
+PAUSE_SEARCH_SEC = 60.0
+
+#: How long before that end the speech scan begins, so it already hears a line that runs across it.
+PAUSE_SEARCH_LEAD_SEC = 2.0
 
 
 def phrases_span() -> float:
@@ -88,6 +94,22 @@ def _abandon_if_pause_pending() -> None:
         raise _PausePending
 
 
+def _isolate_to_the_end() -> None:
+    """The yield of a job that has given up its isolation once: a priority task waits for the unit now, or takes another.
+
+    Only a lost client or a stop still ends the isolation. The pause stays asked for, so the job pauses right after it.
+    """
+    if scheduler.abandoned.pending():
+        raise _PausePending
+    if not getattr(utils.THREAD_CONTEXT, "isolation_wait_logged", False) and preemption_pending():
+        utils.THREAD_CONTEXT.isolation_wait_logged = True
+        unit_id = _get_current_task_info()[2]
+        logger.info(
+            "[UVR] A language detection waits for %s: a film's vocal isolation is running there and won't be interrupted again",
+            unit_id,
+        )
+
+
 def separate(preprocessor, audio_path: str, *, force: bool, stage: str, preemption_check) -> str:
     """Run vocal isolation on ``preprocessor``, releasing its worker whenever a pause is pending.
 
@@ -96,29 +118,36 @@ def separate(preprocessor, audio_path: str, *, force: bool, stage: str, preempti
     worker-side separation and frees the channel. The pipeline's blocking check inside that
     stream is what deadlocked the NUC's second run (the priority task's own montage UVR needed
     the channel). So the yield only asks; when a pause is pending it abandons the stream, the
-    ordinary wait runs with the channel free, and the separation is started again. An
-    in-process manager has no channel and keeps the blocking yield it always had.
+    ordinary wait runs with the channel free, and the separation is started again. That
+    happens once for a job, however many separations it has: with a question every minute a
+    film never got through. An in-process manager has no channel and keeps the blocking
+    yield it always had, which costs nothing.
 
     Leftover stems go first, but none another job may still be decoding.
     """
     temp_sweep.sweep([config.PREPROCESSING_CACHE_DIR], temp_sweep.MAX_AGE_SEC + scheduler.longest_job_sec())
     if getattr(preprocessor, "yield_may_block", True):
-        return _record_skip(preprocessor.preprocess_audio(audio_path, force=force, yield_cb=preemption_check, stage=stage))
+        return _record_skip(preprocessor.preprocess_audio(audio_path, force=force, yield_cb=preemption_check, stage=stage), stage)
     while True:
+        given_up = getattr(utils.THREAD_CONTEXT, "isolation_given_up", False)  # the job's, new with every request
+        yield_cb = _isolate_to_the_end if given_up else _abandon_if_pause_pending
         try:
-            return _record_skip(preprocessor.preprocess_audio(audio_path, force=force, yield_cb=_abandon_if_pause_pending, stage=stage))
+            return _record_skip(preprocessor.preprocess_audio(audio_path, force=force, yield_cb=yield_cb, stage=stage), stage)
         except _PausePending:
             scheduler.abandoned.check()
+            utils.THREAD_CONTEXT.isolation_given_up = True
             logger.info("[UVR] Paused during %s; the preprocessing worker is released for the priority task", stage)
             preemption_check()
             logger.info("[UVR] Resuming %s from the start", stage)
+            stems.clear_cpu_fallback(stage)
 
 
-def _record_skip(path: str) -> str:
-    """Mark the task when isolation was skipped, so /history shows it rather than a silent quality drop."""
+def _record_skip(path: str, stage: str) -> str:
+    """Mark the task when the film's isolation was skipped, so /history shows it rather than a silent quality drop."""
     reason = stems.take_isolation_skip()
     if reason:
         logger.warning("[UVR] This job runs on the unseparated audio: isolation was skipped (%s).", reason)
+    if reason and stage == stems.FILM_STAGE:  # a language check's clip says nothing about the film
         scheduler.update_task_metadata(isolation="skipped", isolation_skip_reason=reason)
     return path
 
@@ -171,7 +200,7 @@ def _after_pass(segments, crash, paused: bool, carry: tuple, *, consume: dict, c
     """
     later, phrases_until = carry
     if crash is not None:
-        until = _after_crash(crash, context["results"], segments)
+        until = _after_crash(crash, segments, context)
         left = _left(context["spans"], context["results"], context["info"], context["path"], call=context["call"], tail=context["tail"])
         return left, until
     if paused:
@@ -224,11 +253,12 @@ def _crashed(exc: Exception) -> bool:
     return not isinstance(exc, (worker_channel.WorkerReportedError, worker_channel.WorkerTimeoutError))
 
 
-def _after_crash(exc: Exception, results: list, segments) -> float:
+def _after_crash(exc: Exception, segments, context: dict) -> float:
     """Log the crash and say until when word timestamps stay off."""
     _close(segments)
+    results = context["results"]
     resume_at = _last_end(results)
-    until = resume_at + phrases_span()
+    until = _at_a_pause(resume_at + phrases_span(), context)
     logger.warning(
         "[ASR] The worker died during a word-timestamp decode after %d segment(s) (%s); resuming from %.2fs "
         "with word timestamps off until %.2fs.",
@@ -238,6 +268,29 @@ def _after_crash(exc: Exception, results: list, segments) -> float:
         until,
     )
     return until
+
+
+def _at_a_pause(until: float, context: dict) -> float:
+    """``until``, or the end of the speech that runs across it: a cut inside a line gave its two halves as two lines.
+
+    Later and never earlier, so the crashed chunk stays covered. Unchanged when that speech goes on past
+    PAUSE_SEARCH_SEC, or when the scan fails.
+    """
+    duration = _duration(context["info"])
+    stop = min(until + PAUSE_SEARCH_SEC, duration or math.inf)
+    if stop <= until:
+        return until
+    end = _speech_end(until, stop, context)
+    if end < stop - resume_tail.END_TOLERANCE_SEC:
+        return end
+    return stop if stop == duration else until
+
+
+def _speech_end(at: float, stop: float, context: dict) -> float:
+    """Where the speech at ``at`` ends, heard up to ``stop``: the VAD's, or the call's extra speech. ``at`` itself in a pause."""
+    extra = _padded(context["call"].get(extra_speech.KEY) or [], stop)
+    speech = extra_speech.joined(_speech_after(context["path"], at - PAUSE_SEARCH_LEAD_SEC, stop), extra)
+    return next((region["end"] for region in speech if region["start"] <= at < region["end"]), at)
 
 
 def _next_pass(remaining: list | None, phrases_until: float | None) -> tuple:

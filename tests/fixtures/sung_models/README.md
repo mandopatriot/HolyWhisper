@@ -44,4 +44,4 @@ reference = np.stack([fbank.get_frame(i) for i in range(fbank.num_frames_ready)]
 np.savez_compressed("fbank_reference.npz", fbank=reference)
 ```
 
-With the real checkpoint and real audio, the numpy tagger matched the PyTorch model to 1e-6 on all 527 outputs (64 two-second windows of Bubble Guppies S01E01).
+With the real checkpoint and real audio, the numpy tagger matched the PyTorch model to 1e-6 on all 527 outputs (64 two-second windows of an episode of show U).

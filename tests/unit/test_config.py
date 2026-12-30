@@ -88,6 +88,13 @@ class TestConfigEnv:
 
             assert config_module.OV_CACHE_DIR == "./model_cache"
 
+    def test_a_cleared_environment_stays_out_of_the_real_data_folder(self):
+        """A test that clears the environment gets the suite's folder, not /app/data, whether that one exists or not."""
+        with mock.patch.dict(os.environ, {}, clear=True):
+            importlib.reload(config_module)
+
+            assert config_module.PERSISTENT_DIR not in conftest.REAL_LOG_DIRS
+
     def test_ov_cache_dir_from_env(self):
         """Test OV_CACHE_DIR can be set via env."""
         custom_cache = os.path.join(tempfile.gettempdir(), "custom_cache")
@@ -99,12 +106,12 @@ class TestConfigEnv:
     def test_app_constants(self):
         """Test app name and version constants."""
         assert "Whisper" in config_module.APP_NAME
-        assert config_module.VERSION == "2.1.0"
+        assert config_module.VERSION == "2.2.0"
 
     def test_device_constant_exists(self):
         """Test DEVICE constant exists."""
         assert hasattr(config_module, "DEVICE")
-        assert config_module.DEVICE in ["CPU", "CUDA", "GPU", "NPU", "AMD"]
+        assert config_module.DEVICE in ["CPU", "CUDA", "GPU", "NPU"]
 
     def test_asr_threads_default(self):
         """Test ASR_THREADS defaults to 4."""
@@ -201,8 +208,8 @@ class TestConfigHardware:
                     assert config_module.PREPROCESS_DEVICE == "NPU"
                     assert any(u.get("id") == "NPU" for u in config_module.HARDWARE_UNITS if u.get("type") == "NPU")
 
-    def test_hardware_detection_logic_gpu_amd(self):
-        """Test AMD/Intel GPU detection path (OpenVINO GPU)."""
+    def test_hardware_detection_logic_gpu(self):
+        """Test Intel GPU detection path (OpenVINO GPU)."""
         with mock.patch.dict(os.environ, {"ASR_DEVICE": "AUTO"}):
             with mock.patch("ctranslate2.get_cuda_device_count", return_value=0):
                 mock_core = mock.MagicMock()
@@ -449,9 +456,7 @@ def test_isolated_preprocessing_allows_cross_vendor_devices(preprocess_value: st
     """With UVR out-of-process the cross-vendor restriction no longer applies.
 
     The crash it guards against needs both contexts in one interpreter. Once preprocessing
-    has its own process, a CUDA ASR engine can coexist with Intel-GPU vocal separation --
-    and equally with a ROCm one, which is the only way an AMD host gets accelerated UVR
-    alongside a non-AMD ASR engine.
+    has its own process, a CUDA ASR engine can coexist with Intel-GPU vocal separation.
     """
     original_environ = dict(os.environ)
     try:

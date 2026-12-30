@@ -83,6 +83,18 @@ def test_get_analytics_data(frozen_today):
     }
 
 
+@pytest.mark.parametrize("status", ["failed", "cancelled"])
+def test_a_job_that_ended_early_is_not_counted(frozen_today, status):
+    """Its film wasn't worked through, so the hours, the number of jobs and the average leave it out, as a rebuild does."""
+    job = {"completed_at": f"{frozen_today} 12:00:00", "endpoint": "/asr"}
+    history_manager.log_completed_task(job | {"task_id": "whole", "status": "completed", "video_duration": 1200.0})
+    history_manager.log_completed_task(job | {"task_id": "early", "status": status, "video_duration": 7200.0})
+
+    cumulative = history_manager.get_analytics_data()["cumulative"]
+    assert (cumulative["all_time"], cumulative["count_all_time"], cumulative["asr"]) == (1200.0, 1, {"count": 1, "duration": 1200.0})
+    assert len(history_manager.get_history()) == 2
+
+
 def test_get_analytics_data_returns_daily_snapshot():
     """Returned analytics payload must not expose live ANALYTICS_CACHE object."""
     history_manager.log_completed_task(
@@ -162,6 +174,16 @@ def test_rebuild_analytics_from_history(monkeypatch):
         "detectlang": {"count": 0, "duration": 0.0},
         "audio": {"count": 0, "duration": 0.0},
     }
+
+
+def test_a_job_without_a_length_is_counted_in_the_rebuild(monkeypatch):
+    """A NaN in the history file is read as null, and it made /status and /analytics answer 500."""
+    job = {"status": "completed", "video_duration": None, "completed_at": "2026-06-20 12:00:00", "endpoint": "/asr"}
+    monkeypatch.setattr(history_manager, "HISTORY_CACHE", [job, {**job, "video_duration": 10.0}])
+
+    history_manager.rebuild_analytics_from_history()
+
+    assert _loaded_analytics()["2026-06-20"]["asr"] == {"count": 2, "duration": 10.0}
 
 
 def test_ensure_analytics_loaded_backfill(tmp_path, monkeypatch):
