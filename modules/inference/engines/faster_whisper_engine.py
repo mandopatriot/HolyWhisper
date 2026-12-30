@@ -132,6 +132,7 @@ class FasterWhisperEngine(BaseASREngine):
         self.device = self._loaded_device(options.device)
         self.model_id = model_id
         self.word_lead = fw_word_lead.lead_for(model_id)
+        fw_early_stop.switch(self.model, self.device, model_id)
         if config_sung.SUNG_LINES_RECOVER > 0 or config_sung.SUNG_LINES_RECOVER_SPEECH > 0:
             extra_speech.faster_whisper_reachable()  # warns at load when a faster-whisper update moved the VAD hook
 
@@ -277,7 +278,11 @@ class FasterWhisperEngine(BaseASREngine):
             result = self.model.transcribe(audio_path, language=language, task=task, **params)
         asked, device = {**params, "language": language, "task": task}, getattr(self, "device", "")
         asked[fw_flat_redecode.ONLY_SILENCE_BETWEEN] = only_silence
-        result = fw_added_lines.around(lambda lines: fw_flat_redecode.wrap(self.model, audio_path, lines, asked, device), result)
+
+        def repair(lines: tuple) -> tuple:
+            return fw_flat_redecode.wrap(self.model, audio_path, lines, asked, device)
+
+        result = fw_added_lines.around(repair, result) if fw_early_stop.searches(self.model) else repair(result)
         return fw_word_lead.corrected(result, self.word_lead) if params["word_timestamps"] else result
 
     def detect_language(self, audio: Any):

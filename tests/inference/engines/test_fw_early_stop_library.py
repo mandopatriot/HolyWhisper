@@ -93,6 +93,7 @@ def fixture_lines(monkeypatch):
         kind = type("Whisper", (library.WhisperModel,), {"__init__": lambda self: None, "__del__": lambda self: None})
         fw_early_stop.listen_on(kind)
         whisper = kind()
+        fw_early_stop.switch(whisper, "cuda", "large-v3")
         whisper.model, whisper.logger, whisper.max_length = _Model(), logging.getLogger("whisper"), 448
         whisper.feature_extractor = SimpleNamespace(nb_max_frames=3000, time_per_frame=0.01)
         whisper.input_stride, whisper.time_precision, whisper.frames_per_second, whisper.tokens_per_second = 2, 0.02, 100, 50

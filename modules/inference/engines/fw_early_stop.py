@@ -14,6 +14,7 @@ would reach into the first added one, or takes the times it has together with th
 The joined answer ends on a single stamp as well, so the next window begins where it would have begun, and it is handed the
 same end of the last word as before. The second search draws nothing by lot, so answers of a higher temperature further on
 stay the same too.
+By itself it's on for large-v3-turbo on the processor, where it was measured (switch).
 The added lines are marked, and fw_added_lines leads them around the lowercase repair. What that decodes isn't searched again.
 """
 
@@ -26,11 +27,11 @@ import itertools
 import logging
 import re
 import threading
-from typing import Any, Callable, Iterator, List, NamedTuple, Optional
+from typing import Any, Callable, Iterator, List, NamedTuple, Optional, Tuple
 
 import numpy as np
 
-from modules.core import config_intel
+from modules.core import config_intel, whisper_family
 from modules.inference.engines.fw_added_lines import AddedTokens, ShownTokens
 
 logger = logging.getLogger(__name__)
@@ -340,6 +341,31 @@ def _time_words(timed: Callable, window: List[dict], last_end: float, state: _Ad
     state.ends = _last_word_end(window), _last_word_end(today)
 
 
+def _wanted(device: str, model_id: str) -> Tuple[bool, str]:
+    """Whether a model searches such windows again, and why."""
+    if config_intel.FW_EARLY_STOP_SEARCH is not None:
+        return config_intel.FW_EARLY_STOP_SEARCH, "it's set so"
+    if str(device).upper() != "CPU":
+        return False, f"it isn't set, and by itself it's on only on the processor, not on {device}"
+    if not whisper_family.is_turbo(model_id):
+        return False, "it isn't set, and by itself it's on only for large-v3-turbo, which this model isn't known to be"
+    return True, "it isn't set, and this is large-v3-turbo on the processor"
+
+
+def switch(model: Any, device: str, model_id: str) -> None:
+    """Decide it for a loaded model, once, and tell the log. ``device`` is where the model really runs."""
+    wanted, why = _wanted(device, model_id)
+    if wanted and not hasattr(getattr(type(model), _METHODS[0], None), "__wrapped__"):
+        wanted, why = False, "this faster-whisper lacks a method it needs"
+    model.searches_early_stops = wanted
+    logger.info("[FasterWhisper] FW_EARLY_STOP_SEARCH is %s: %s.", "on" if wanted else "off", why)
+
+
+def searches(model: Any) -> bool:
+    """What :func:`switch` decided for this model."""
+    return getattr(model, "searches_early_stops", False) is True
+
+
 def listen_on(library_model: Any) -> None:
     """Have faster-whisper's model class search such windows again. On the class, and once, as fw_last_frame does it."""
     generate, encode, time_words = (getattr(library_model, name, None) for name in _METHODS)
@@ -359,7 +385,7 @@ def listen_on(library_model: Any) -> None:
         tokenizer.early_stop = _Added(ends=getattr(tokenizer, "early_stop", _Added()).ends)
         ask = functools.partial(generate, self, encoder_output, prompt, tokenizer)
         first = ask(options)
-        if not config_intel.FW_EARLY_STOP_SEARCH or getattr(_WINDOW, "resting", False) or not _can_gain(first, options):
+        if not searches(self) or getattr(_WINDOW, "resting", False) or not _can_gain(first, options):
             return first
         return _second_search(first, ask, options, tokenizer, self.time_precision)
 

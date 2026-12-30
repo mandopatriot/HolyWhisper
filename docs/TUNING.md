@@ -470,6 +470,25 @@ Five titles on dev01's CPU (large-v3-turbo, SRT), off against on:
 
   The cost is the re-decodes doing their job, about 3 s per stream, and they were the same in both rounds. The check's own overhead with nothing to re-decode is +1.5% (an earlier run with a trigger that never fires), under the 3% bar for a default.
 
+### Windows that end early (`FW_EARLY_STOP_SEARCH`)
+
+faster-whisper decodes 30 seconds at a time. Sometimes five versions of one short first line win over the longer text of the whole window, although that one has the better score. The window then ends on that line, and the rest of its 30 seconds is skipped as if it were silence. A scene can go missing that way.
+
+With this setting on, a window that ends 8 s or more before its sound does is searched again with more patience. When the longer text scores better and the model was sure of its words (0.70 or more on average), its lines behind the stop are added. The lines that are there stay as they are.
+
+**Where it's on.** Unset or empty, it's on for large-v3-turbo on the processor, where it was measured. It's off on a card and for other models until there are numbers for them. INTEL-WHISPER never does it, it has a repair of its own (`INTEL_HOLE_REDECODE`). `true` or `false` counts for every unit and model. The log says it once for each model that is loaded, with the reason, in a line that begins with `FW_EARLY_STOP_SEARCH is on` or `is off`.
+
+turbo is known by the layers in the model's `config.json`, or by "turbo" in the name of the model or its folder when the file doesn't state them. A model of your own that is turbo under another name needs `true`.
+
+**Measured** (large-v3-turbo on dev01's processor, 88 films and 16 episodes in English, the first 50 minutes of each, compared with human subtitles, cae47779, the searching code of 2.3):
+
+- 55 windows ended early, all in films. 15 of them, in 14 films, got lines back, 99 in all.
+- 93 of the 99 are really said or sung there (32 are sung). 3 were made up and 3 stood there twice.
+- No line that was there before was lost.
+- The second searches took 0.7% of the decoding time, and 7.4% in the film with the most of them.
+
+A word at the start of an added line could stand alone, long before the rest of its line, when a silence was cut out between them. 2.3 puts it back to its line. One of the 3 made-up lines was such a word.
+
 ### Decoder loops (`INTEL_LOOP_REDECODE`)
 
 OpenVINO GenAI sometimes loops inside a window: one short line written six or more times in a row ("I'm sorry." on show A, a misheard lyric over a song in film D). The repeat filter keeps one copy, so whatever was said under the loop is lost.

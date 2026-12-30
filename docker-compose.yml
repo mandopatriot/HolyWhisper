@@ -199,6 +199,7 @@ services:
       - INTEL_TOKEN_GUARD_LOOP_MB=${INTEL_TOKEN_GUARD_LOOP_MB:-1600}
       - INTEL_TOKEN_GUARD_SAFE_CAP=${INTEL_TOKEN_GUARD_SAFE_CAP:-224}
       # FASTER-WHISPER: true searches a 30-second window again when its text stops 8 s or more before its sound does.
+      # Empty: on for large-v3-turbo on the processor, off on a card. true or false counts everywhere (docs/TUNING.md).
       - FW_EARLY_STOP_SEARCH=${FW_EARLY_STOP_SEARCH:-}
       # Decode lowercase streams again as their own clip: 3+ segments in a row, each with 3+ words,
       # lowercase letters and no capitals or sentence punctuation.

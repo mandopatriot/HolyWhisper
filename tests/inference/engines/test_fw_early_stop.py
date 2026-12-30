@@ -1,7 +1,6 @@
 """A window that FASTER-WHISPER closed early is searched once more, and the longer answer is taken only when it's better."""
 
 import dataclasses
-import importlib
 import logging
 import sys
 import threading
@@ -265,17 +264,6 @@ def test_added_lines_that_cant_be_timed_stay_out(window, monkeypatch, caplog):
     tokens, _asked = window()
     lines = _time(window.library, window.tokenizer, _lines(tokens))
     assert [line["words"] for line in lines] == [[_word(0.0, 1.8)]] and "no room" in caplog.text
-
-
-def test_the_switch_is_off_when_nobody_sets_it(monkeypatch):
-    """Empty is what the Compose file hands on when it isn't set."""
-    for value, wanted in ((None, False), ("", False), ("false", False), ("true", True)):
-        with monkeypatch.context() as patch:
-            patch.delenv("FW_EARLY_STOP_SEARCH", raising=False)
-            if value is not None:
-                patch.setenv("FW_EARLY_STOP_SEARCH", value)
-            assert importlib.reload(config_intel).FW_EARLY_STOP_SEARCH is wanted
-    importlib.reload(config_intel)
 
 
 def test_nothing_is_searched_twice_without_the_switch(monkeypatch, window):

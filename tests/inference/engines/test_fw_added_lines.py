@@ -4,7 +4,6 @@ from dataclasses import dataclass, field, replace
 
 import pytest
 
-from modules.core import config_intel
 from modules.inference.engines import fw_added_lines
 from modules.inference.engines.fw_added_lines import AddedTokens, ShownTokens
 
@@ -27,12 +26,6 @@ class _Word:
     start: float
     end: float
     word: str
-
-
-@pytest.fixture(name="_switch", autouse=True)
-def fixture_switch(monkeypatch):
-    """On, as it has to be for a line to be added."""
-    monkeypatch.setattr(config_intel, "FW_EARLY_STOP_SEARCH", True)
 
 
 def _added(start, end, text):
@@ -200,12 +193,6 @@ def test_lines_dont_wait_for_the_added_ones_further_on():
     found, _info = fw_added_lines.around(one_back, (film(), None))
     assert next(found).text == "Line 0." and read[-1] <= 2
     assert [line.text for line in found][-2:] == ["Line 5.", "added 5"]
-
-
-def test_with_the_switch_off_the_repair_gets_the_answer_itself(monkeypatch):
-    """Whatever kind it is."""
-    monkeypatch.setattr(config_intel, "FW_EARLY_STOP_SEARCH", False)
-    assert fw_added_lines.around(lambda result: result, "the library's answer") == "the library's answer"
 
 
 def _spoken(*words, tokens=()):

@@ -241,9 +241,9 @@ INTEL_HOLE_REDECODE = os.environ.get("INTEL_HOLE_REDECODE", "true").strip().lowe
 #: Measured in docs/TUNING.md ("Lowercase streams on FASTER-WHISPER").
 FW_FLAT_REDECODE = os.environ.get("FW_FLAT_REDECODE", "true").strip().lower() not in ("0", "false", "no", "off")
 
-#: Search a window again that FASTER-WHISPER closed on a short line with 8 s or more of sound left (fw_early_stop). Off by
-#: default.
-FW_EARLY_STOP_SEARCH = config_paths.switch_word(os.environ.get("FW_EARLY_STOP_SEARCH", "")) is True
+#: Search a window again that FASTER-WHISPER closed on a short line with 8 s or more of sound left (fw_early_stop). None, when
+#: it's unset: on for large-v3-turbo on the processor, where it was measured.
+FW_EARLY_STOP_SEARCH = config_paths.switch_word(os.environ.get("FW_EARLY_STOP_SEARCH", ""))
 
 #: A lowercase stream whose second decode doesn't pass keeps its words and times and takes that decode's capitals
 #: and punctuation (flat_dress), instead of staying lowercase. On both engines. None, when it's unset: on where the
