@@ -476,7 +476,7 @@ faster-whisper decodes 30 seconds at a time. Sometimes five versions of one shor
 
 With this setting on, a window that ends 8 s or more before its sound does is searched again with more patience. When the longer text scores better and the model was sure of its words (0.70 or more on average), its lines behind the stop are added. The lines that are there stay as they are.
 
-**Where it's on.** Unset or empty, it's on for large-v3-turbo on the processor, where it was measured. It's off on a card and for other models until there are numbers for them. INTEL-WHISPER never does it, it has a repair of its own (`INTEL_HOLE_REDECODE`). `true` or `false` counts for every unit and model. The log says it once for each model that is loaded, with the reason, in a line with `FW_EARLY_STOP_SEARCH is on` or `is off`.
+**Where it's on.** Unset or empty, it's on for large-v3-turbo on the processor, where it was measured. It's off on a card and for other models until there are numbers for them. The second search always uses five candidates, also with `ASR_BEAM_SIZE=1`. INTEL-WHISPER never does it, it has a repair of its own (`INTEL_HOLE_REDECODE`). `true` or `false` counts for every unit and model. The log says it once for each model that is loaded, with the reason, in a line with `FW_EARLY_STOP_SEARCH is on` or `is off`.
 
 turbo is known by the layers in the model's `config.json`, or by "turbo" in the name of the model or its folder when the file doesn't state them. A model of your own that is turbo under another name needs `true`.
 
