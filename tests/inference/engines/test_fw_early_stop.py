@@ -2,6 +2,7 @@
 
 import dataclasses
 import logging
+import multiprocessing
 import sys
 import threading
 from types import SimpleNamespace
@@ -10,7 +11,7 @@ import numpy as np
 import pytest
 
 from modules.core import config_intel
-from modules.inference.engines import faster_whisper_engine, fw_early_stop
+from modules.inference.engines import faster_whisper_engine, fw_early_stop, worker_runtime
 from modules.inference.engines.fw_added_lines import AddedTokens, ShownTokens
 
 BEGIN = 1000
@@ -91,9 +92,9 @@ def fixture_window(monkeypatch, tmp_path):
         features = np.zeros((80, 3000), dtype=np.float32)
         features[:, :frames] = -0.5
         encoded = library.encode(features) if encode else "encoded elsewhere"
-        decode.tokenizer = _tokenizer()
+        decode.library, decode.tokenizer = library, _tokenizer()
         got = library.generate_with_fallback(encoded, ["prompt"], decode.tokenizer, options or _Options())
-        decode.library, decode.answer = library, got
+        decode.answer = got
         return got[0].sequences_ids[0], library.asked
 
     monkeypatch.setattr(fw_early_stop, "_WINDOW", threading.local())
@@ -504,6 +505,19 @@ def test_an_answer_that_cant_be_judged_keeps_the_first_one(window, caplog):
     unscored = _answer(LONG)
     unscored[0].scores = []
     assert window(second=unscored)[0] == SHORT and "IndexError" in caplog.text
+
+
+def test_a_worker_asked_to_stop_searches_no_window_again(window, monkeypatch):
+    """The parent waits 30 s for the end of the stream, then it ends the worker, and the model has to load again. A slow processor
+    can need longer for a window and its second search."""
+    parent, child = multiprocessing.Pipe()
+    monkeypatch.setitem(vars(worker_runtime)["_STREAM"], "conn", child)
+    asked = window()[1]
+    assert len(asked) == 2  # nobody has asked it to stop
+    parent.send({"control": "cancel"})
+    with pytest.raises(worker_runtime.CancelledByParent):
+        window()
+    assert len(window.library.asked) == 1
 
 
 def test_a_library_without_these_methods_still_loads(caplog):

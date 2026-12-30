@@ -33,6 +33,7 @@ import numpy as np
 
 from modules.core import config_intel, whisper_family
 from modules.inference.engines.fw_added_lines import AddedTokens, ShownTokens
+from modules.inference.engines.worker_runtime import before_next_piece
 
 logger = logging.getLogger(__name__)
 
@@ -240,6 +241,7 @@ def _second_search(first: tuple, ask: Callable[[Any], tuple], options: Any, toke
     left = _seconds_left(first, tokenizer.timestamp_begin, step)
     if left < LEFT_SEC:
         return first
+    before_next_piece(1, wait=0)  # ends a worker's stream here when its job was paused or cancelled: its parent waits 30 s for that
     try:
         second = ask(dataclasses.replace(options, beam_size=CANDIDATES, patience=PATIENCE, temperatures=[0.0]))
         if lines := _better_lines(first, second, options, tokenizer, step):
