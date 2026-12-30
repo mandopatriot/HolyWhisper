@@ -8,7 +8,8 @@ transcript, logs, caller details, request body and paths are behind the admin gu
 import os
 
 #: The task fields /status shows. The plugin finds its own task by filename and reads status and
-#: video_duration, so those names stay.
+#: video_duration, so those names stay. isolation_skipped is one of four fixed words; the reason behind it,
+#: which can name a folder, is isolation_skip_reason in /history only.
 PUBLIC_TASK_FIELDS = (
     "task_id",
     "type",
@@ -23,6 +24,7 @@ PUBLIC_TASK_FIELDS = (
     "start_active",
     "start_inference",
     "is_priority",
+    "isolation_skipped",
     "filename",
     "isolation",
     "isolation_cpu_reason",  # but not isolation_skip_reason, which can name a folder

@@ -14,6 +14,7 @@ import shutil
 import signal
 import sys
 import threading
+import wave
 from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 
@@ -43,7 +44,9 @@ def fixture_server(request, monkeypatch, tmp_path):
     """
     waiting, sound = tmp_path / "waiting", tmp_path / "sound.wav"
     waiting.mkdir()
-    sound.write_bytes(b"RIFF" + b"\x00" * 40)
+    with wave.Wave_write(str(sound)) as out:  # real sound: a film that paused goes on with a cut piece of it
+        out.setparams((1, 2, 16000, 0, "NONE", ""))
+        out.writeframes(bytes(2 * 2 * 16000))
     failing_separator.install(monkeypatch.setattr, lambda name, module: monkeypatch.setitem(sys.modules, name, module))
     monkeypatch.setenv(failing_separator.WAITING, str(waiting))
     monkeypatch.setenv(failing_separator.SETTING, "waits separation any")
@@ -288,9 +291,9 @@ def test_a_question_that_may_have_others_behind_it_goes_on(server):
 
 
 @pytest.mark.parametrize("server", [[FIRST, SECOND]], indirect=True)
-@pytest.mark.parametrize("free", ["before the question", "while it waits"])
-def test_a_question_takes_the_other_unit(server, free):
-    """It isolates its own piece of sound there, in that unit's worker, while the film isolates on the first one."""
+@pytest.mark.parametrize("other_film", ["is done", "pauses for it"])
+def test_a_question_takes_the_other_unit(server, other_film):
+    """It isolates its own piece of sound there, in that unit's worker. The film isolates on the first one and isn't asked to pause."""
     server.decode.clear()
     film = server.send("film", "/asr", **FILM)
     _in_separation(server)
@@ -303,17 +306,19 @@ def test_a_question_takes_the_other_unit(server, free):
         assert poll_until(lambda: not any(server.waiting.iterdir()), 20)
     assert first.result(20).status_code == 200
     films = _in_separation(server)
-    if free == "before the question":
+    if other_film == "is done":
         server.decode.set()
         _assert_subtitle(other)
     question = server.send("question")
-    if free == "while it waits":
-        _waits("question")
+    if other_film == "pauses for it":
+        assert poll_until(scheduler.STATE.unit_sync[SECOND]["pause_requested"].is_set, 20)
         server.decode.set()
-        _assert_subtitle(other)
     _go_on(server, SECOND)
+    assert not scheduler.STATE.unit_sync[FIRST]["pause_requested"].is_set()
     assert question.result(20).status_code == 200
+    _assert_subtitle(other)
     assert films.exists() and not film.done()
     _go_on(server)
     _assert_subtitle(film)
-    assert (_ran(server), _ran(server, SECOND)) == (["film", "question", "film", "lines"], ["lines", "question"])
+    went_on = ["lines"] if other_film == "pauses for it" else []
+    assert (_ran(server), _ran(server, SECOND)) == (["film", "question", "film", "lines"], ["lines", "question", *went_on])

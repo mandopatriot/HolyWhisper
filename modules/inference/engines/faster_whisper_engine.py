@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typing import Any, Optional
 
 from modules.core import config, config_fw_vad, config_sung, download_lock, engine_registry, model_integrity, model_provisioning
-from modules.inference.engines import extra_speech, fw_flat_redecode, fw_last_frame, fw_word_lead
+from modules.inference.engines import extra_speech, fw_added_lines, fw_early_stop, fw_flat_redecode, fw_last_frame, fw_word_lead
 from modules.inference.engines.base import BaseASREngine
 
 logger = logging.getLogger(__name__)
@@ -87,6 +87,7 @@ def _ensure_ct2_weights(model_id: str) -> str:
 def _init_whisper_model(model_id: str, options: LoadOptions):
     faster_whisper = importlib.import_module("faster_whisper")
     fw_last_frame.skip(faster_whisper.WhisperModel)
+    fw_early_stop.listen_on(faster_whisper.WhisperModel)
     return faster_whisper.WhisperModel(
         _ensure_ct2_weights(model_id),
         device=options.device,
@@ -131,6 +132,7 @@ class FasterWhisperEngine(BaseASREngine):
         self.device = self._loaded_device(options.device)
         self.model_id = model_id
         self.word_lead = fw_word_lead.lead_for(model_id)
+        fw_early_stop.switch(self.model, self.device, model_id)
         if config_sung.SUNG_LINES_RECOVER > 0 or config_sung.SUNG_LINES_RECOVER_SPEECH > 0:
             extra_speech.faster_whisper_reachable()  # warns at load when a faster-whisper update moved the VAD hook
 
@@ -267,14 +269,20 @@ class FasterWhisperEngine(BaseASREngine):
             # keeps the old single-language behaviour.
             "multilingual": language is None,
         }
-        extra = extra_speech.take(kwargs)
+        extra, only_silence = extra_speech.take(kwargs), kwargs.pop(fw_flat_redecode.ONLY_SILENCE_BETWEEN, False)
         params.update(kwargs)
         # SUNG_LINES_RECOVER's sung seconds join faster-whisper's own VAD regions. Only where that
         # VAD runs: a call decoding clips (vad_filter off) already says exactly what to decode.
         uses_vad = bool(params["vad_filter"]) and "clip_timestamps" not in params
         with extra_speech.faster_whisper_vad(extra if uses_vad else []):
             result = self.model.transcribe(audio_path, language=language, task=task, **params)
-        result = fw_flat_redecode.wrap(self.model, audio_path, result, {**params, "language": language, "task": task})
+        asked, device = {**params, "language": language, "task": task}, getattr(self, "device", "")
+        asked[fw_flat_redecode.ONLY_SILENCE_BETWEEN] = only_silence
+
+        def repair(lines: tuple) -> tuple:
+            return fw_flat_redecode.wrap(self.model, audio_path, lines, asked, device)
+
+        result = fw_added_lines.around(repair, result) if fw_early_stop.searches(self.model) else repair(result)
         return fw_word_lead.corrected(result, self.word_lead) if params["word_timestamps"] else result
 
     def detect_language(self, audio: Any):

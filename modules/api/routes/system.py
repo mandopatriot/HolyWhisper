@@ -204,7 +204,7 @@ def get_task_detail(request: Request, task_id: str):
     return detail
 
 
-@router.post("/system/history/clear")
+@router.post("/system/history/clear", responses={500: {"description": "Failed to clear the history"}})
 def clear_history(request: Request):
     """
     Purge all task history
@@ -216,7 +216,11 @@ def clear_history(request: Request):
         return JSONResponse(content={"error": auth_err[0]}, status_code=auth_err[1])
 
     security.audit_log_admin_action(request, "clear_history")
-    history_manager.clear_history()
+    try:
+        history_manager.clear_history()
+    except OSError as e:
+        logger.exception("[System] Failed to clear the history: %s", e)
+        raise HTTPException(status_code=500, detail="Failed to clear the history") from e
     return {"status": "success", "message": "History cleared"}
 
 

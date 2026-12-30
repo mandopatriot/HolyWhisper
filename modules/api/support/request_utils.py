@@ -16,7 +16,7 @@ from fastapi import Request
 from fastapi.responses import JSONResponse
 from starlette.datastructures import UploadFile as StarletteUploadFile
 
-from modules.api.support import temp_space
+from modules.api.support import limits, temp_space
 from modules.api.support.audio_standardization import get_clean_wav_or_error
 from modules.api.support.client_errors import ClientError
 from modules.api.support.local_path import ask_folder, extract_path_from_mapping_keys
@@ -504,20 +504,20 @@ async def _parse_json_body(request: Request) -> dict:
         body = await request.json()
         if isinstance(body, dict):
             return body
+    except limits.TooMuch as err:
+        raise ClientError(err.detail, err.status_code, err.reason) from err
     except _ANY_EXCEPTION:
         pass
     return {}
 
 
 async def _parse_multipart_form(request: Request) -> dict:
-    form_data = {}
     try:
         form = await request.form()
-        for k, v in form.items():
-            form_data[k] = v
     except _ANY_EXCEPTION:
-        pass
-    return form_data
+        return {}
+    limits.check_text(form.multi_items())
+    return dict(form)
 
 
 def extract_local_path(local_path: str | None, form_data: dict, request: Request) -> str | None:

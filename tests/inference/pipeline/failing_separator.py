@@ -1,14 +1,18 @@
 """A separator whose model load or separation raises, for the server's own process and for its worker process."""
 
+import contextlib
 import os
 import shutil
 import sys
 import tempfile
+import threading
 import time
 from types import ModuleType, SimpleNamespace
 
-from modules.core import config, utils
-from modules.inference.pipeline import preprocessing, preprocessing_worker
+import numpy as np
+
+from modules.core import config, config_uvr, utils
+from modules.inference.pipeline import mdx_batching, preprocessing, preprocessing_worker
 
 
 class Fail(Exception):
@@ -30,8 +34,41 @@ WAITING = "TEST_SEPARATION_WAITING"
 PROVIDERS = "TEST_SEPARATION_PROVIDERS"
 #: How long the worker process waits for the thread of a dropped separation, in seconds.
 GIVE_UP_AFTER = "TEST_SEPARATION_GIVE_UP_AFTER"
+#: Set, the separation goes through the server's loop with the next window prepared ahead, as on a card. The step
+#: "separation" is then a call of the model by the loop's other thread.
+AHEAD = "TEST_SEPARATION_AHEAD"
 #: The steps that ran in this process, each with its provider.
 RAN = []
+
+
+class _Model:
+    """An MDX model as far as the server's loop goes. ``step`` runs once a file, in the first call by the loop's other thread."""
+
+    chunk_size, trim, overlap = 64, 8, 0.25
+    invert_using_spec = False
+    model_path = "hq3.onnx"
+
+    def __init__(self, output_dir, step):
+        self.output_dir, self._step, self._waits_for_its_turn = output_dir, step, False
+
+    def initialize_model_settings(self):
+        """The loop calls it for every file. The sizes are there already."""
+        self._waits_for_its_turn = True
+
+    def demix(self, mix, is_match_mix=False):
+        """The library's loop, which the server replaces."""
+        raise AssertionError("the library's own loop ran")
+
+    def run_model(self, mix):
+        """The transform there, the model, the transform back."""
+        return self.model_run(mix * 2) / 2
+
+    def model_run(self, spectrum):
+        """The card's part."""
+        if self._waits_for_its_turn and threading.current_thread().name.startswith("uvr-ahead"):
+            self._waits_for_its_turn = False
+            self._step()
+        return spectrum
 
 
 class _Separator:
@@ -45,15 +82,23 @@ class _Separator:
         self.output_dir = output_dir
 
     def load_model(self, _name):
-        """Build the onnxruntime session."""
+        """Build the onnxruntime session. The model has the folder for its voices, as the library's have."""
         self._run("load")
+        self.model_instance = SimpleNamespace(output_dir=self.output_dir)
+        if os.environ.get(AHEAD):
+            self.model_instance = _Model(self.output_dir, lambda: self._run("separation"))
 
     def separate(self, path, _names=None):
         """Run the model on the file. The preprocessing wraps the inner step, where it asks for a pause or a cancel."""
         return self._separate_file(path)
 
     def _separate_file(self, _path, _names=None):
-        self._run("separation")
+        if isinstance(self.model_instance, _Model):
+            sound = np.ones((2, 300), dtype=np.float32)
+            np.testing.assert_allclose(self.model_instance.demix(sound), sound, rtol=1e-6)
+            assert not [thread.name for thread in threading.enumerate() if thread.name.startswith("uvr-ahead")]
+        else:
+            self._run("separation")
         stem = os.path.join(self.output_dir, "stem_(Vocals).wav")
         with open(stem, "wb") as handle:
             handle.write(b"RIFF")
@@ -90,6 +135,10 @@ def install(put=setattr, put_module=sys.modules.__setitem__, providers=("CPUExec
     put(preprocessing, "ort", ort)
     put(preprocessing, "Separator", None)
     put(utils, "prepare_for_uvr", lambda path, **_kwargs: path)
+    if os.environ.get(AHEAD):
+        put(config_uvr, "UVR_PREPARE_AHEAD", True)
+        put(mdx_batching, "_on_a_card", lambda _model: True)
+        put(mdx_batching, "_torch_tensor_and_context", lambda _model: (lambda batch: batch, contextlib.nullcontext))
 
 
 def fail_first(manager, error):

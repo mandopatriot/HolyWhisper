@@ -19,7 +19,7 @@ from typing import Any
 from modules.core import config_subtitles, engine_registry
 from modules.core.subtitle_layout import HEARD_START
 from modules.core.subtitle_times import span
-from modules.inference.pipeline import intel_first_words, speech_starts
+from modules.inference.pipeline import early_first_words, intel_first_words, speech_starts
 
 #: The mark: a first word at least this long and a second one of the same length, but for the rounding of four times.
 _SHORTEST_SEC, _ROUNDING_SEC = 0.3, 0.0121
@@ -34,12 +34,26 @@ _SAME_LENGTH_SEC = 0.1
 
 
 def for_layout(result: dict[str, Any]) -> dict[str, Any]:
-    """``result``, or a copy of it with the late starts of FASTER-WHISPER or INTEL-WHISPER corrected for the subtitle layout."""
-    correct = _CORRECTIONS.get(speech_starts.engine()) if config_subtitles.SUBTITLE_REPAIR_LATE_STARTS else None
+    """``result``, or a copy of it for the subtitle layout with FASTER-WHISPER's or INTEL-WHISPER's wrong starts corrected."""
     starts, voiced = _heard_in_all_of(result)
-    if correct is None or not (starts or voiced):
+    segments = result.get("segments", [])
+    placed = _early_placed(segments, voiced)
+    corrected = _late_corrected(placed, starts, voiced)
+    if corrected is segments:
         return result
-    return {**result, "segments": correct(result.get("segments", []), starts, voiced)}
+    return {**result, "segments": [new if new is not old else late for old, new, late in zip(segments, placed, corrected)]}
+
+
+def _early_placed(segments: list[dict[str, Any]], voiced: list[list[int]]) -> list[dict[str, Any]]:
+    """FASTER-WHISPER's segments with an early first word moved (``early_first_words``). The rule for late lines leaves those alone."""
+    if not (voiced and config_subtitles.SUBTITLE_REPAIR_EARLY_STARTS and speech_starts.engine() == engine_registry.ENGINE_FASTER_WHISPER):
+        return segments
+    return early_first_words.corrected(segments, voiced)
+
+
+def _late_corrected(segments: list[dict[str, Any]], starts: list[float], voiced: list[list[int]]) -> list[dict[str, Any]]:
+    correct = _CORRECTIONS.get(speech_starts.engine()) if config_subtitles.SUBTITLE_REPAIR_LATE_STARTS else None
+    return correct(segments, starts, voiced) if correct and (starts or voiced) else segments
 
 
 def _heard_in_all_of(result: dict[str, Any]) -> tuple[list[float], list[list[int]]]:

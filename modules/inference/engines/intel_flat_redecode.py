@@ -14,6 +14,10 @@ times, and repeats no three words in a row of the style text that the original d
 Otherwise the original stays, as it does when the re-decode fails, when the stream ends on a
 segment with no end time, or before an auto-detected language is fixed. Measured in
 docs/TUNING.md ("Lowercase streams").
+
+With ``FLAT_REDECODE_KEEP_WORDS`` (by itself on the processor) a stream whose re-decode doesn't pass keeps its own words and times,
+and takes nothing but the capitals and punctuation of the re-decode (flat_dress). A re-decode that is
+a single long segment, or has no word times, doesn't pass then.
 """
 
 import itertools
@@ -21,10 +25,10 @@ import logging
 import re
 from collections import Counter
 from types import SimpleNamespace
-from typing import Any, List, Optional
+from typing import Any, Callable, List, NamedTuple, Optional
 
 from modules.core import config_intel
-from modules.inference.engines import intel_beam
+from modules.inference.engines import flat_dress, intel_beam, intel_words
 
 logger = logging.getLogger(__name__)
 
@@ -36,6 +40,10 @@ MIN_WORDS = 3
 MAX_SPAN_SEC = 45.0
 MIN_OVERLAP = 0.8
 MAX_REPEATS = 2
+#: A re-decode that is one segment this long, where the original had several, doesn't replace it.
+ONE_SEGMENT_SEC = 10.0
+#: A re-decode with fewer of the stream's words than this, in their order, gives no capitals either.
+MIN_SHARED = 0.5
 _WORD = re.compile(r"[^\W_]+(?:'[^\W_]+)*")
 _SENTENCE = re.compile(r"[.,!?;:]")
 
@@ -75,11 +83,15 @@ def _has_lower(text: str) -> bool:
     return any(ch.islower() for ch in text)
 
 
+def _is_lowercase(item: Any) -> bool:
+    """Lower-case letters, no capital and no sentence punctuation, however short."""
+    text = str(item.text or "")
+    return _has_lower(text) and not _has_upper(text) and not _SENTENCE.search(text)
+
+
 def is_flat(item: Any) -> bool:
     """Lower-case letters, no capital, no sentence punctuation, and at least MIN_WORDS words."""
-    text = str(item.text or "")
-    has_case = _has_lower(text) and not _has_upper(text)
-    return has_case and not _SENTENCE.search(text) and len(words(text)) >= MIN_WORDS
+    return _is_lowercase(item) and len(words(item.text)) >= MIN_WORDS
 
 
 def _closes(chunks: List[Any], first: int, stop: int) -> bool:
@@ -141,6 +153,25 @@ def accepted(new: List[Any], old: List[Any]) -> bool:
     return not refusals(new, old)
 
 
+def lost_its_lines(new: List[Any], length: float, old: List[Any]) -> bool:
+    """One segment of ``length`` seconds came back for several: seen on a card as a line of 47 s for 27."""
+    return bool(len(new) == 1 < len(old) and length >= ONE_SEGMENT_SEC)  # faster-whisper's times are numpy's, and so was the answer
+
+
+def gives_look(new: List[Any], old: List[Any]) -> bool:
+    """Whether a re-decode that may not replace the stream can still give its words capitals and punctuation."""
+    text, old_text = joined_text(new), joined_text(old)
+    written = _has_upper(text) and bool(_SENTENCE.search(text))
+    sound = most_repeats(new) <= MAX_REPEATS and not echoes_style(text, old_text)
+    return written and sound and flat_dress.shared(old_text, text) >= MIN_SHARED
+
+
+def dressed_texts(old: List[Any], new: List[Any]) -> List[str]:
+    """The old segments' texts with the look of the new ones; a good segment before the stream stays as it is."""
+    texts = flat_dress.dress([str(item.text) for item in old], joined_text(new))
+    return texts if _is_lowercase(old[0]) else [str(old[0].text), *texts[1:]]
+
+
 def _shift(item: Any, offset: float) -> Any:
     """A chunk or word moved ``offset`` seconds later (an open end, -1, stays open)."""
     fields = {name: getattr(item, name) for name in ("text", "word", "token_ids") if hasattr(item, name)}
@@ -188,31 +219,84 @@ def _replace(state: dict, span: tuple, new_result: Any, bounds: tuple, lead: flo
     state["words"] = _swap_words(state["words"], _shifted(getattr(new_result, "words", None), bounds[0]), *bounds, lead)
 
 
-def _repair_one(context: tuple, state: dict, span: tuple, kind: tuple) -> None:
-    """Decode one span again and swap it in if ``kind``'s test accepts the re-decode."""
-    engine, audio, gen_config = context
-    label, accept = kind
+def _with(item: Any, name: str, text: str) -> Any:
+    copy = _shift(item, 0.0)
+    setattr(copy, name, text)
+    return copy
+
+
+def _dress(state: dict, span: tuple, new: List[Any]) -> None:
+    """The stream keeps its segments, words and times, and takes the look of ``new``. A good segment before it stays untouched."""
     first, stop = span[:2]
-    start, end = span[2:] or (start_of(state["chunks"][first]), end_of(state["chunks"][stop - 1]))
-    new_result = _decode(engine, audio, gen_config, start, end)
-    new, old = _shifted(getattr(new_result, "chunks", None), start), state["chunks"][first:stop]
-    if not accept(new, old):
-        logger.info("[Intel] Kept a %s at %.1f-%.1f s (the re-decode didn't pass).", label, start, end)
-        return
-    logger.info("[Intel] Re-decoded a %s at %.1f-%.1f s: %d segments -> %d.", label, start, end, len(old), len(new))
-    _replace(state, span, new_result, (start, end), getattr(engine, "word_lead", 0.0))
+    old, homes = state["chunks"][first:stop], intel_words.places(state["chunks"], state["words"])
+    for place, (item, text) in enumerate(zip(old, dressed_texts(old, new)), first):
+        if text != item.text:
+            state["chunks"][place] = _with(item, "text", text)
+            _write_words(state["words"], [index for index, home in enumerate(homes) if home == place], text)
 
 
-def _repair_safely(context: tuple, state: dict, span: tuple, kind: tuple) -> None:
+def _spoken_in(items: List[Any], bounds: tuple, lead: float) -> List[int]:
+    """The places of the words spoken within ``bounds``."""
+    return [index for index, word in enumerate(items) if bounds[0] <= start_of(word) + lead < bounds[1]]
+
+
+def _write_words(items: List[Any], mine: List[int], text: str) -> None:
+    """The words at ``mine``, those of one segment, written as in its ``text``. By its times alone a word at an edge would be missed."""
+    looks = flat_dress.copied([str(items[index].word) for index in mine], text)
+    for index, look in zip(mine, looks):
+        items[index] = _with(items[index], "word", look)
+
+
+def _lost_shape(new_result: Any, old: List[Any], old_words: List[int]) -> bool:
+    """One long segment for several, or no word times where the original had them (``old_words``)."""
+    untimed = bool(old_words) and not getattr(new_result, "words", None)
+    return untimed or lost_its_lines(new_result.chunks or [], end_of(old[-1]) - start_of(old[0]), old)
+
+
+class Kind(NamedTuple):
+    """What a second decode is for. ``accept(new, old)``: it may replace the segments. ``look(new, old)``: if it doesn't,
+    the old words may take its capitals and punctuation."""
+
+    label: str
+    accept: Callable[[List[Any], List[Any]], bool]
+    look: Optional[Callable[[List[Any], List[Any]], bool]] = None
+
+    def replaces(self, new: List[Any], old: List[Any], lost_shape: Callable[[], bool]) -> bool:
+        """Whether the re-decode takes the segments' place; one that lost their shape doesn't where there is another way."""
+        return self.accept(new, old) and not (self.look and lost_shape())
+
+    def dresses(self, new: List[Any], old: List[Any]) -> bool:
+        """Whether the old words take its capitals and punctuation."""
+        return bool(self.look and self.look(new, old))
+
+
+def _repair_one(context: tuple, state: dict, span: tuple, kind: Kind) -> None:
+    """Decode one span again and swap it in, or its capitals and punctuation, if ``kind`` allows it."""
+    engine, audio, gen_config = context
+    first, stop = span[:2]
+    bounds = span[2:] or (start_of(state["chunks"][first]), end_of(state["chunks"][stop - 1]))
+    new_result, lead = _decode(engine, audio, gen_config, *bounds), getattr(engine, "word_lead", 0.0)
+    new, old = _shifted(getattr(new_result, "chunks", None), bounds[0]), state["chunks"][first:stop]
+    if kind.replaces(new, old, lambda: _lost_shape(new_result, old, _spoken_in(state["words"], bounds, lead))):
+        logger.info("[Intel] Re-decoded a %s at %.1f-%.1f s: %d segments -> %d.", kind.label, *bounds, len(old), len(new))
+        _replace(state, span, new_result, bounds, lead)
+    elif kind.dresses(new, old):
+        logger.info("[Intel] Kept the words of a %s at %.1f-%.1f s, with the re-decode's capitals and punctuation.", kind.label, *bounds)
+        _dress(state, span, new)
+    else:
+        logger.info("[Intel] Kept a %s at %.1f-%.1f s (the re-decode didn't pass).", kind.label, *bounds)
+
+
+def _repair_safely(context: tuple, state: dict, span: tuple, kind: Kind) -> None:
     """:func:`_repair_one`, keeping the original segments when the extra decode fails: it's a quality pass only."""
     try:
         _repair_one(context, state, span, kind)
     except (RuntimeError, ValueError) as exc:
-        logger.warning("[Intel] Kept a %s (the re-decode failed: %s).", kind[0], exc)
+        logger.warning("[Intel] Kept a %s (the re-decode failed: %s).", kind.label, exc)
 
 
 def repair_spans(context: tuple, result: Any, spans: List[tuple], kind: tuple) -> Any:
-    """``result`` with each ``(first, stop)`` span decoded again; ``kind`` is ``(label, accept(new, old))``.
+    """``result`` with each ``(first, stop)`` span decoded again; ``kind`` is a :class:`Kind`, or its parts in a tuple.
 
     A span may carry its own ``(start, end)`` seconds after ``stop``; an empty one (a gap) inserts the re-decode.
 
@@ -222,7 +306,7 @@ def repair_spans(context: tuple, result: Any, spans: List[tuple], kind: tuple) -
         return result
     state = {"chunks": list(getattr(result, "chunks", None) or []), "words": list(getattr(result, "words", None) or [])}
     for span in reversed(spans):
-        _repair_safely(context, state, span, kind)
+        _repair_safely(context, state, span, Kind(*kind))
     return _repaired(result, state)
 
 
@@ -241,5 +325,7 @@ def _repaired(result: Any, state: dict) -> Any:
 
 def repair(engine: Any, audio: Any, gen_config: Any, result: Any) -> Any:
     """``result`` with each lowercase stream decoded again where the re-decode is accepted."""
-    spans = _to_repair(list(getattr(result, "chunks", None) or []), gen_config)
-    return repair_spans((engine, audio, gen_config), result, spans, ("lowercase stream", accepted))
+    chunks, context = list(getattr(result, "chunks", None) or []), (engine, audio, gen_config)
+    spans = _to_repair(chunks, gen_config)
+    look = gives_look if config_intel.flat_redecode_keeps_words(getattr(engine, "device", "")) else None
+    return repair_spans(context, result, spans, Kind("lowercase stream", accepted, look))

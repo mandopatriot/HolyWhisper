@@ -62,6 +62,80 @@ def test_three_lowercase_segments_in_a_row_are_a_stream_from_the_segment_before(
     assert not flat.streams(STREAM[:3])
 
 
+def _keep_words(monkeypatch, new, words=None, old_words=None, chunks=None):
+    """The result with FLAT_REDECODE_KEEP_WORDS on, for ``new`` as the second decode."""
+    monkeypatch.setattr(config_intel, "FLAT_REDECODE_KEEP_WORDS", True)
+    _engine(monkeypatch, new, words)
+    result = SimpleNamespace(chunks=list(chunks or STREAM), words=old_words, language="en")
+    return flat.repair(SimpleNamespace(word_lead=0.0), np.zeros(16000 * 80, dtype=np.float32), _config(), result)
+
+
+def test_a_refused_second_decode_gives_the_old_words_its_capitals(monkeypatch, caplog):
+    """It misheard "cup" and stopped before the last line: every word and time stays, and only capitals and marks come from it."""
+    new = [_chunk(0.0, 5.0, "Municipal harbour. Every old boat needs paint."), _chunk(5.0, 8.0, "You lent me that, cap.")]
+    spoken = " ".join(c.text for c in STREAM).split()
+    old_words = [_word(k * 0.6, k * 0.6 + 0.5, f" {word}") for k, word in enumerate(spoken[:-1])] + [_word(11.0, 11.4, " Why?")]
+    with caplog.at_level("INFO"):
+        out = _keep_words(monkeypatch, new, [_word(2.0, 2.4, " Every")], old_words)
+    assert [c.text for c in out.chunks[1:]] == [
+        "Every old boat needs paint.",
+        "You lent me that, cup",
+        "marta why have you stopped",
+        "Why?",
+    ]
+    assert [(c.start_ts, c.end_ts) for c in out.chunks] == [(c.start_ts, c.end_ts) for c in STREAM]
+    assert [w.start_ts for w in out.words] == [w.start_ts for w in old_words]
+    assert "".join(w.word for w in out.words).split() == " ".join(c.text for c in out.chunks).split()
+    assert caplog.messages == ["[Intel] Kept the words of a lowercase stream at 0.0-11.0 s, with the re-decode's capitals and punctuation."]
+
+
+def test_a_second_decode_that_says_something_else_gives_nothing(monkeypatch):
+    """Under half of the words, in their order: it's of something else."""
+    out = _keep_words(monkeypatch, [_chunk(0.0, 8.5, "Municipal harbour. Every old boat, he said.")])
+    assert [c.text for c in out.chunks] == [c.text for c in STREAM]
+
+
+LONG_ONE = [_chunk(0.0, 11.0, "Municipal harbour. Every old boat needs paint. You lent me that, cup. Marta, why have you stopped?")]
+
+
+@pytest.mark.parametrize(
+    ("new", "new_words"),
+    [(LONG_ONE, [_word(2.0, 2.4, " Every")]), (REDECODED, None)],
+    ids=["one-segment-for-the-stretch", "no-word-times"],
+)
+def test_a_second_decode_without_the_lines_or_the_word_times_does_not_replace_them(monkeypatch, new, new_words):
+    """It passes today's tests, and with the setting on the stream still keeps its lines and word times."""
+    old_words = [_word(3.0, 3.2, " every"), _word(5.0, 5.2, " you")]
+    out = _keep_words(monkeypatch, new, new_words, old_words)
+    assert [c.text for c in out.chunks[1:4]] == ["Every old boat needs paint.", "You lent me that, cup.", "Marta, why have you stopped?"]
+    assert [(c.start_ts, c.end_ts) for c in out.chunks] == [(c.start_ts, c.end_ts) for c in STREAM]
+    assert [w.start_ts for w in out.words] == [3.0, 5.0]
+
+
+def test_word_times_elsewhere_in_the_chunk_do_not_count_for_a_stream_without_them(monkeypatch):
+    """The stream had no word times to lose, so a second decode without them replaces it."""
+    out = _keep_words(monkeypatch, REDECODED, None, [_word(11.2, 11.5, " Why?")])
+    assert [c.end_ts for c in out.chunks] == [c.end_ts for c in REDECODED] + [12.0]
+    assert [w.word for w in out.words] == [" Why?"]
+
+
+@pytest.mark.parametrize("keep_words, lines", [(False, 1), (True, 5)])
+def test_a_second_decode_without_the_lines_is_let_in_as_before_without_keep_words(monkeypatch, keep_words, lines):
+    """Only FLAT_REDECODE_KEEP_WORDS refuses one long segment; without it nothing changes for streams found today."""
+    monkeypatch.setattr(config_intel, "FLAT_REDECODE_KEEP_WORDS", keep_words)
+    _engine(monkeypatch, LONG_ONE)
+    result = SimpleNamespace(chunks=list(STREAM[:4]), words=None, language="en")
+    out = flat.repair(None, np.zeros(16000 * 20, dtype=np.float32), _config(), result)
+    assert len(out.chunks) == min(lines, 4)
+
+
+def test_an_accepted_second_decode_still_replaces_the_stream(monkeypatch):
+    """The setting only helps where the second decode is refused."""
+    out = _keep_words(monkeypatch, REDECODED, [_word(2.0, 2.4, " Every")], [_word(3.0, 3.2, " every")])
+    assert [c.end_ts for c in out.chunks] == [c.end_ts for c in REDECODED] + [12.0]
+    assert [w.start_ts for w in out.words] == [2.0]
+
+
 def test_a_short_or_punctuated_line_is_not_lowercase():
     """Under three words, a capital or sentence punctuation each rule a line out."""
     assert not flat.is_flat(_chunk(0, 1, "oh no"))
@@ -160,7 +234,7 @@ def test_the_words_around_a_stream_stay_with_their_own_lines(monkeypatch):
     _engine(monkeypatch, REDECODED, [_word(2.0, 2.4, " Every")])
     words = [_word(1.9, 2.2, " every"), _word(10.4, 10.7, " stopped"), _word(10.9, 11.4, " Why?")]
     result = SimpleNamespace(chunks=[_chunk(0.0, 2.0, "Hm."), *STREAM[1:]], words=words, language="en")
-    monkeypatch.setattr(flat, "streams", lambda chunks: [(1, 4)])
+    monkeypatch.setattr(flat, "streams", lambda *_: [(1, 4)])
     out = flat.repair(SimpleNamespace(word_lead=0.17), np.zeros(16000 * 12, dtype=np.float32), _config(), result)
     assert [w.word for w in out.words] == [" Every", " Why?"]
 
@@ -182,7 +256,7 @@ def test_an_abandoned_try_that_runs_into_the_stream_does_not_pull_the_new_words_
     words = [_word(39.0, 39.4, " We"), _word(42.5, 42.9, " leave"), _word(39.1, 39.5, " We"), _word(39.8, 40.2, " leave")]
     later = [_chunk(39.0, 40.0, "We leave."), *(_chunk(c.start_ts + 40.0, c.end_ts + 40.0, c.text) for c in STREAM)]
     result = SimpleNamespace(chunks=later, words=words, language="en")
-    monkeypatch.setattr(flat, "streams", lambda chunks: [(1, 5)])
+    monkeypatch.setattr(flat, "streams", lambda *_: [(1, 5)])
     out = flat.repair(SimpleNamespace(word_lead=0.0), np.zeros(16000 * 60, dtype=np.float32), _config(), result)
     assert [w.start_ts for w in out.words] == [39.0, 39.1, 39.8, 42.0]
 
@@ -215,9 +289,10 @@ def test_a_failed_redecode_keeps_the_original(monkeypatch, caplog):
 
 
 def test_compose_forwards_the_switch_with_the_codes_default():
-    """docker-compose.yml passes INTEL_FLAT_REDECODE through, on by default like the code."""
+    """docker-compose.yml passes the switch through, with the same default as the code."""
     compose = yaml.safe_load((Path(__file__).resolve().parents[3] / "docker-compose.yml").read_text(encoding="utf-8"))
-    assert "INTEL_FLAT_REDECODE=${INTEL_FLAT_REDECODE:-true}" in compose["services"]["whisper-pro-asr"]["environment"]
+    passed = compose["services"]["whisper-pro-asr"]["environment"]
+    assert "INTEL_FLAT_REDECODE=${INTEL_FLAT_REDECODE:-true}" in passed
 
 
 def test_an_auto_language_request_is_repaired_from_its_second_chunk_on():

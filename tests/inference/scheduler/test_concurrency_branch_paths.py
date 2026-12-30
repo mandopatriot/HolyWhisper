@@ -182,13 +182,7 @@ def test_try_borrow_preemptible_unit_fallback_skips_locked_candidate_and_uses_ne
     assert "GPU.1" not in isolated_state.preemptible_units
 
 
-def test_try_take_idle_unit_handles_missing_qsize():
-    """Cover qsize AttributeError fallback path."""
-    with mock.patch.object(scheduler.STATE, "hw_pool", object()):
-        assert concurrency._try_take_idle_unit() is None
-
-
-def test_try_take_idle_unit_lock_not_acquired_returns_none():
+def test_try_acquire_unit_now_lock_not_acquired_returns_none():
     """Cover idle path when non-blocking lock acquisition fails."""
     mock_pool = mock.MagicMock()
     mock_pool.qsize.return_value = 1
@@ -196,10 +190,10 @@ def test_try_take_idle_unit_lock_not_acquired_returns_none():
         mock.patch.object(scheduler.STATE, "hw_pool", mock_pool),
         mock.patch.object(scheduler.STATE.model_lock, "acquire", return_value=False),
     ):
-        assert concurrency._try_take_idle_unit() is None
+        assert concurrency._try_acquire_unit_now() is None
 
 
-def test_try_take_idle_unit_queue_empty_releases_permit():
+def test_try_acquire_unit_now_queue_empty_releases_permit():
     """Cover queue.Empty path and ensure semaphore release is called."""
     mock_pool = mock.MagicMock()
     mock_pool.qsize.return_value = 1
@@ -209,7 +203,7 @@ def test_try_take_idle_unit_queue_empty_releases_permit():
         mock.patch.object(scheduler.STATE.model_lock, "acquire", return_value=True),
         mock.patch.object(scheduler.STATE.model_lock, "release") as mock_release,
     ):
-        assert concurrency._try_take_idle_unit() is None
+        assert concurrency._try_acquire_unit_now() is None
         mock_release.assert_called_once()
 
 
@@ -224,7 +218,7 @@ def _pool_with(*units):
     return pool
 
 
-@pytest.mark.parametrize("take", [concurrency._try_take_idle_unit, concurrency._try_acquire_unit_now])
+@pytest.mark.parametrize("take", [lambda: concurrency._priority_acquire_unit()[0], concurrency._try_acquire_unit_now])
 def test_both_callers_take_the_drivable_unit_over_the_head_of_the_pool(take):
     """The rotation trap on a hybrid host: detection returned the CUDA unit to the tail, so the
     head is the Intel unit FASTER-WHISPER cannot drive. Both acquisition paths go through
@@ -246,7 +240,7 @@ def test_priority_acquire_unit_fallback_marks_borrowed(monkeypatch):
     """Cover fallback borrow path when no targeted unit is set."""
     monkeypatch.setattr(utils.THREAD_CONTEXT, "target_unit_id", None, raising=False)
     with (
-        mock.patch("modules.inference.runtime.concurrency._try_take_idle_unit", return_value=None),
+        mock.patch("modules.inference.runtime.concurrency._try_acquire_unit_now", return_value=None),
         mock.patch("modules.inference.runtime.concurrency._try_borrow_preemptible_unit", return_value={"id": "CPU"}),
     ):
         unit, borrowed = concurrency._priority_acquire_unit()

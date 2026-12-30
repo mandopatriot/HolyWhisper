@@ -33,13 +33,14 @@ def _workers():
     return [process.pid for process in multiprocessing.active_children() if process.name.startswith("uvr-")]
 
 
-@pytest.fixture(name="separator")
-def fixture_separator(monkeypatch, tmp_path):
+@pytest.fixture(name="separator", params=["", "1"], ids=["one thread", "next window ahead"])
+def fixture_separator(request, monkeypatch, tmp_path):
     """The CPU unit's separator in a real worker process, which waits in the ``step`` that ``on_wait`` names.
 
     ``on_wait(step, *actions)`` calls each action with the process id of the next worker that waits there. A worker that starts
     after the last action's turn doesn't wait.
     """
+    monkeypatch.setenv(failing_separator.AHEAD, request.param)
     failing_separator.install(monkeypatch.setattr, lambda name, module: monkeypatch.setitem(sys.modules, name, module))
     monkeypatch.setattr(preprocessing_worker, "worker_main", failing_separator.worker_main)
     monkeypatch.setattr(preprocessing.config, "ISOLATE_PREPROCESSING", True)
@@ -258,7 +259,7 @@ def test_nor_does_one_whose_client_left(separator, hang):
     with pytest.raises(stopping.JobAbandoned):
         separator.manager.preprocess_audio(hang.film, force=True, yield_cb=_leave)
     (worker,) = _workers()
-    assert hang.copies() == 1
+    assert hang.copies() == 0  # the server removes it as soon as nobody waits for this film
     path = separator.manager.preprocess_audio(hang.film, force=True)
     assert (os.path.basename(path), hang.copies(), worker in _workers()) == ("stem_(Vocals).wav", 0, False)
 
@@ -316,6 +317,20 @@ def test_a_pause_leaves_the_half_written_voice(tmp_path, monkeypatch):
     next(events)
     events.close()
     assert half.exists()
+
+
+@pytest.mark.parametrize("read", [1, 2])
+def test_a_voice_that_nobody_takes_is_removed(tmp_path, read):
+    """A pause can end the stream after the worker has handed its voice over, and before the server has read that."""
+    film, voice = tmp_path / "film.wav", tmp_path / "voice.wav"
+    film.write_bytes(b"RIFF")
+    voice.write_bytes(b"RIFF")
+    worker = ({"event": "progress", "files": [str(voice)]}, {"event": "result", "path": str(voice)})
+    events = vars(isolated)["_without_leftovers"]((event for event in worker), str(film))
+    for _event in range(read):
+        next(events)
+    events.close()
+    assert (film.exists(), voice.exists()) == (True, read == 2)
 
 
 def test_a_job_of_another_unit_goes_on_after_the_worker_was_killed(separator, monkeypatch, tmp_path):

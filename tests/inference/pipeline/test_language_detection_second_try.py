@@ -100,6 +100,18 @@ def test_all_fields_of_an_answer_name_the_same_language(monkeypatch, speech, det
     assert (answer["confidence"], answer["all_probabilities"]) == (confidence, probabilities)
 
 
+def test_the_transcription_in_its_place_hears_what_the_scan_found(monkeypatch):
+    """faster-whisper's own filter is stricter than the scan. Where it drops all of it, the library names silence's language."""
+
+    def _filtered(_audio, vad_filter=True, **_options):
+        language = "nn" if vad_filter else "de"
+        return None, SimpleNamespace(language=language, language_probability=0.8, all_language_probs=[(language, 0.8)])
+
+    monkeypatch.setattr(core, "_get_ld_speech_ts", lambda _audio: [{"start": 0.0, "end": 3.0}])
+    engine = SimpleNamespace(detect_language=_not_detected, transcribe=_filtered)
+    assert core.run_language_detection_core(engine, np.zeros(48000, dtype=np.float32))["language_code"] == "de"
+
+
 @pytest.mark.parametrize(("heard", "written"), [("und", "en"), ("fr", "fr")])
 def test_a_transcription_never_gets_und_as_its_language(monkeypatch, heard, written):
     """No speech heard: English as before, since "und" is no language to write in."""

@@ -89,11 +89,13 @@ def isolate(audio_path: str, unit_id: Any, run_isolation: Callable, pause: Optio
     spans = stretches(steps[:, 2], level, config_sung.SUNG_LINES_TAGGER_STEP_SEC, len(mix) / _RATE)
     share = _report(spans, level, len(mix) / _RATE, time.monotonic() - started)
     _record(threshold=level, total_sec=round(len(mix) / _RATE, 1), tag_sec=round(time.monotonic() - started, 1))
-    return _isolate_by_share(audio_path, mix, spans, share, (unit_id, run_isolation))
+    path = _isolate_by_share(audio_path, mix, spans, share, (unit_id, run_isolation))
+    del mix  # the whole file needs that memory
+    return path or _whole(audio_path, unit_id, run_isolation)
 
 
-def _isolate_by_share(audio_path: str, mix: np.ndarray, spans: list, share: float, isolation: tuple) -> str:
-    """No music: the mix as it is. Music nearly throughout: the whole file. Otherwise the stretches alone."""
+def _isolate_by_share(audio_path: str, mix: np.ndarray, spans: list, share: float, isolation: tuple) -> Optional[str]:
+    """No music: the mix as it is. Music nearly throughout: None, for the whole file. Otherwise the stretches alone."""
     _record(stretches=len(spans), isolated_sec=round(sum(e - s for s, e in spans), 1), share=round(share, 3))
     if not spans:
         logger.info("[SelectiveIso] No music: vocal isolation skipped.")
@@ -102,23 +104,24 @@ def _isolate_by_share(audio_path: str, mix: np.ndarray, spans: list, share: floa
     if share >= WHOLE_FILE_SHARE:
         logger.info("[SelectiveIso] Music over %.0f%% of the file: isolating it whole.", 100 * share)
         _record(outcome="whole file")
-        return _whole(audio_path, *isolation)
+        return None
     try:
         path = _isolate_stretches(audio_path, mix, spans, *isolation)
     except _LOAD_ERRORS as exc:
         exc.__traceback__ = None  # as above
-        return _after_failure(audio_path, exc, isolation)
+        return _after_failure(audio_path, exc)
     _record(outcome="stretches")
     return path
 
 
-def _after_failure(audio_path: str, error: Exception, isolation: tuple) -> str:
-    """The stretches failed: the whole file isolated, or the mix as it is when the disk is full, as that needs more room."""
+def _after_failure(audio_path: str, error: Exception) -> Optional[str]:
+    """The stretches failed: None, for the whole file, or the mix as it is when the disk is full, as that needs more room."""
     if isinstance(error, WorkerTimeoutError):
         raise error  # the card hangs, and the whole file would only wait for it as long again
     if stems.full_disk_code(error) is not None:
         logger.warning("[SelectiveIso] The disk is too full for the music stretches; decoding the unseparated audio.")
         _record(outcome="skipped: the disk is full")
+        stems.note_disk_full_for_client()
         if not isinstance(error, stems.SeparationDiskFullError):  # that one told the job already, and named the folder
             scheduler.update_task_metadata(isolation="skipped", isolation_skip_reason=f"the disk is full: {error}")
         return audio_path
@@ -126,7 +129,7 @@ def _after_failure(audio_path: str, error: Exception, isolation: tuple) -> str:
     _record(outcome=f"fallback: {type(error).__name__}")
     # The stretches' mark goes, the whole file's counts.
     scheduler.update_task_metadata(isolation=None, isolation_skip_reason=None, isolation_cpu_reason=None)
-    return _whole(audio_path, *isolation)
+    return None
 
 
 #: This request's record, also written to its task (``selective_isolation`` in /history).

@@ -20,6 +20,7 @@ from modules.inference.pipeline.language_detection_core import (
     run_language_detection,
     run_language_detection_core,
 )
+from modules.inference.pipeline.preprocessing import stems
 from modules.inference.pipeline.selective_isolation import isolate as isolate_vocals
 from modules.inference.runtime import (
     decode_options,
@@ -330,8 +331,12 @@ def _isolate_vocals_if_needed(audio_path, unit_id, perf, model=None):
         sung_lines.tag_early(audio_path, model, _resolve_preprocessor_for_unit(unit_id), resumable_decode.preemption_pending)
         # force: the request asked for it (clean_audio=true). Without it the preprocessor checks
         # ENABLE_VOCAL_SEPARATION again (off by default) and returned the original audio.
+        stems.forget_client_note()
         processed_path = isolate_vocals(audio_path, unit_id, run_vocal_isolation_direct, check_preemption)
         perf["dur_iso"] = time.time() - perf["start_iso"]
+        perf["client_note"] = stems.client_note()
+        if perf["client_note"]:
+            scheduler.update_task_metadata(**perf["client_note"])
     return processed_path
 
 
@@ -409,7 +414,7 @@ def _execute_transcription_pipeline(model, processed_path, *, params, unit_id, p
             "isolation_sec": round(perf["dur_iso"], 2),
             "inference_sec": round(perf["dur_inf"], 2),
         },
-    }
+    } | perf.get("client_note", {})
 
     res = post_processing.post_process_results(res)
     res.update(word_timing.markers(getattr(model, "engine_type", ""), res["segments"], getattr(model, "model_id", None)))
@@ -449,7 +454,8 @@ def run_vocal_isolation_direct(audio_path, unit_id, force=False, stage="Vocal Se
     """Direct isolation without re-acquiring the lock."""
     preprocessor = _resolve_preprocessor_for_unit(unit_id)
     if not preprocessor:
-        return audio_path
+        stems.note_isolation_skipped(audio_path, stems.NO_SEPARATOR)
+        return resumable_decode.record_skip(audio_path, stage)
 
     result_path = resumable_decode.separate(preprocessor, audio_path, force=force, stage=stage, preemption_check=check_preemption)
     if preprocessor.separator:

@@ -75,6 +75,17 @@ def _clean_channels():
     isolated._CHANNELS.clear()
 
 
+def test_a_finished_isolation_doesnt_wait_for_the_next_films(monkeypatch):
+    """On the worker both units share, the other film's isolation has the line as soon as this one's stream is over."""
+    told = {"loaded": True, "providers": ["OpenVINOExecutionProvider"]}
+    channel = FakeChannel(stream_events=[{"event": "result", "path": "/tmp/voice.wav", "state": told}])
+    monkeypatch.setattr(isolated, "channel_for", lambda *_: channel)
+    prep = isolated.IsolatedPreprocessor({"id": "GPU.1", "type": "GPU"})
+    assert prep.preprocess_audio("/tmp/film.wav") == "/tmp/voice.wav"
+    assert [cmd for cmd, _ in channel.calls] == ["load", "separate"]
+    assert prep.separator.onnx_execution_provider == ["OpenVINOExecutionProvider"]
+
+
 class TestChannelForDeviceType:
     """One channel per device type -- two means two workers holding two UVR models."""
 

@@ -302,7 +302,7 @@ graph TD
 │   │   ├── config_subtitles.py # SUBTITLE_DEFAULT_LAYOUT and its limits
 │   │   ├── config_sung.py      # SUNG_LINES, its thresholds and tagger step; SUNG_LINES_MARKS
 │   │   ├── config_loop_guards.py # HALLUCINATION_COMPRESSION_RATIO
-│   │   ├── config_uvr.py    # UVR_MDX_BATCH_SIZE, UVR_MDX_OVERLAP, UVR_OPENVINO_PRECISION/OPTIONS
+│   │   ├── config_uvr.py    # UVR_MDX_BATCH_SIZE, UVR_MDX_OVERLAP, UVR_PREPARE_AHEAD, UVR_OPENVINO_PRECISION/OPTIONS
 │   │   ├── utils.py         # System & audio utilities
 │   │   └── utils_helpers.py # Low-level utility helpers
 │   ├── api/                 # API Layer
@@ -341,6 +341,7 @@ graph TD
 │   │   │   ├── speech_check.py
 │   │   │   ├── speech_starts.py # When speech starts again, for the subtitle layout
 │   │   │   ├── late_first_words.py # Lines that faster-whisper's rule for the word after a pause starts late
+│   │   │   ├── early_first_words.py # A first word that faster-whisper left before a long pause
 │   │   │   ├── intel_first_words.py # INTEL-WHISPER's lines that start after their first word was said
 │   │   │   ├── sung_lines.py    # SUNG_LINES: flags sung segments, drops background songs on isolated requests
 │   │   │   ├── sung_rule.py     # The rule: sung by tagger ratio, runs matched to the file's dialogue speakers

@@ -9,6 +9,7 @@ chunk, and the dashboard showed no separation progress. The worker now relays th
 from __future__ import annotations
 
 import types
+from unittest import mock
 
 import pytest
 
@@ -67,6 +68,18 @@ def test_progress_counts_as_getting_further(monkeypatch):
     assert (relay.tick()["idle"], relay.tick()["idle"]) == (30.0, 40.0)
 
 
+def test_the_relay_tells_of_the_voice_at_the_end():
+    """The copy it told of is gone by then. A voice that nobody takes is the parent's to remove."""
+    relay = preprocessing_worker.ProgressRelay()
+    relay.files.append("copy.wav")
+    assert relay.take() == {"event": "progress", "files": ["copy.wav"]}
+    relay.files.append("voice.wav")
+    relay.only_file_left("voice.wav")
+    assert relay.take() == {"event": "progress", "files": ["voice.wav"]}
+    relay.only_file_left(None)
+    assert relay.take() is None
+
+
 def test_in_process_separation_still_reports_to_the_scheduler():
     """Without the worker's relay on the thread, progress goes to the scheduler as before."""
     assert helpers.progress_target() is scheduler
@@ -84,7 +97,7 @@ def test_the_worker_stream_carries_chunk_progress_before_the_result(registered, 
     assert progress[0]["metadata"] == {"current_position": 50.0}
     assert progress[0]["stage"].startswith("Vocal Separation (1/2 segments")
     assert isinstance(progress[0]["progress"], int)
-    assert events[-1] == {"event": "result", "path": "/tmp/clip.wav.vocals.wav"}
+    assert events[-1] == {"event": "result", "path": "/tmp/clip.wav.vocals.wav", "state": mock.ANY}
     assert events.index(progress[0]) < len(events) - 1
 
 

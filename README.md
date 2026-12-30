@@ -146,7 +146,7 @@ send a key work with it set.
 | NVIDIA GPU and Intel iGPU | `nvidia-intel` | either GPU | Not yet tested on HolyWhisper. Its CUDA part is built like the one in `nvidia` |
 | AMD GPU | `cpu` | CPU | AMD GPUs aren't supported for now |
 
-Each tag above follows releases, so it moves to a new release's image when one comes out. `ghcr.io/mandopatriot/holywhisper:2.2.0-intel` and the like pin one release. `:latest` is the latest release's `full` image, with every engine in one and the largest download. Builds of `main` between releases are `main-intel` and the like.
+Each tag above follows releases, so it moves to a new release's image when one comes out. `ghcr.io/mandopatriot/holywhisper:2.3.0-intel` and the like pin one release. `:latest` is the latest release's `full` image, with every engine in one and the largest download. Builds of `main` between releases are `main-intel` and the like.
 
 ## Check that an image is genuine
 
@@ -178,6 +178,22 @@ docker buildx imagetools inspect ghcr.io/mandopatriot/holywhisper:intel --format
 
 Everything else already has a good default for your image, so you can leave it alone. Every option is in
 [docs/SETTINGS.md](docs/SETTINGS.md) and [docs/REFERENCE.md](docs/REFERENCE.md#configuration-reference).
+
+### Worth trying on a slower card: faster vocal isolation
+
+`UVR_PREPARE_AHEAD=true` lets the processor prepare the next piece of the vocal isolation while the graphics
+card works on this one, so the card waits less. It's worth trying when vocal isolation runs on a slower card.
+On an Arc A380 a film took 8.6% less time and an episode 14.5%. On an RTX 5080 it made no real difference.
+The voice is the same with and without it.
+It does nothing when the isolation runs on the processor, as with the `cpu` image.
+
+It's off by default. Put `- UVR_PREPARE_AHEAD=true` under `environment:` in the Compose file above, or
+`-e UVR_PREPARE_AHEAD=true` into `docker run`. With this repository's own `docker-compose.yml`, the line
+`UVR_PREPARE_AHEAD=true` in `.env` is enough.
+
+It takes up to 254 MB more memory and gives the processor more work. If your films take longer with it, on a
+weak processor or with little memory, take it out again. The measurements are in
+[docs/TUNING.md](docs/TUNING.md#faster-vocal-isolation-uvr_prepare_ahead).
 
 ## How it compares
 

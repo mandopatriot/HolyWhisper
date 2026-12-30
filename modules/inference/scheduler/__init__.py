@@ -47,6 +47,11 @@ def _select_preemption_target_unit():
     return scheduler_state_helpers.select_preemption_target_unit(STATE)
 
 
+def staying(unit_id):
+    """The film on this unit doesn't give way while this is open. A question prefers one that does."""
+    return scheduler_state_helpers.staying(STATE, unit_id)
+
+
 def _get_standard_task_state(task_id, thread_id):
     """Return whether another standard task is active/initializing."""
     return scheduler_state_helpers.get_standard_task_state(STATE, task_id, thread_id)
@@ -330,7 +335,7 @@ def early_task_registration(task_type="ASR/LD", stage="Initializing", filename=N
             raise
         except Exception as exc:
             if not scheduler_task_helpers.task_has_failure_metadata(STATE, task_id):
-                record_task_failure(str(exc), 500, context=task_type)
+                record_task_failure(str(exc), getattr(exc, "status_code", 500), context=task_type)
             raise
     finally:
         # Always release priority if this task entered priority flow.

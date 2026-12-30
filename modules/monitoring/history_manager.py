@@ -23,6 +23,7 @@ from modules.monitoring.history_helpers import (
     backfill_single_task_filename,
     backfill_single_task_request_json,
     backfill_task_filenames,
+    empty_history_file,
     iter_unique_legacy_paths,
     merge_legacy_analytics,
     new_stats_payload,
@@ -582,19 +583,12 @@ def get_analytics_data() -> Dict[str, Any]:
 
 
 def clear_history() -> None:
-    """
-    Purges all history from RAM cache and SSD.
-    """
+    """Empty the history, in memory and on the disk. The analytics stay. Raises OSError, with nothing cleared, if it can't write."""
     module = sys.modules[__name__]
     with HISTORY_LOCK:
+        empty_history_file(HISTORY_FILE, LEGACY_HISTORY_FILES)
         module.HISTORY_CACHE = []
         module.STATS_CACHE = None
         module.STATS_CACHE_DATE = None
         module.UNSAVED_COUNT = 0
         stopped_jobs.remove(HISTORY_FILE)
-        if os.path.exists(HISTORY_FILE):
-            try:
-                os.remove(HISTORY_FILE)
-                logger.info("[History] History file purged on disk.")
-            except OSError as e:
-                logger.exception("[History] Failed to purge history file: %s", e)

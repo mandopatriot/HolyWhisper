@@ -158,6 +158,13 @@ def test_clear_history(client):
         mock_clear.assert_called_once()
 
 
+def test_a_history_that_cannot_be_cleared(client):
+    """The answer says so, without the path the error names."""
+    with mock.patch("modules.monitoring.history_manager.clear_history", side_effect=OSError("/app/state/secret")):
+        response = client.post("/system/history/clear", headers=_admin_headers())
+    assert (response.status_code, response.json()) == (500, {"detail": "Failed to clear the history"})
+
+
 def test_cleanup_trigger(client):
     """Test manual cleanup trigger."""
     with (

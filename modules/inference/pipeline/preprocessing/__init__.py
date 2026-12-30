@@ -225,11 +225,10 @@ def _candidate_output_dirs() -> list[str]:
     return unique_candidates
 
 
-def _separate_with_fallback(sep, sep_factory, audio_path, yield_cb=None):
+def _separate_with_fallback(sep, audio_path, yield_cb=None):
     """Run UVR separation with ENOSPC fallback using module-local candidate rules."""
     return _separate_with_fallback_impl(
         sep,
-        sep_factory,
         audio_path,
         yield_cb=yield_cb,
         hooks={"candidate_dirs_fn": _candidate_output_dirs, "disk_usage_fn": shutil.disk_usage},
@@ -480,7 +479,6 @@ class PreprocessingManager:
             use_cpu_lock=use_cpu_lock,
             target_options=target_options,
             active_yield_cb=active_yield_cb,
-            lazy_import_separator=_lazy_import_separator,
             separate_with_fallback=_separate_with_fallback,
         )
 
@@ -494,7 +492,7 @@ class PreprocessingManager:
         audio_path = utils.prepare_for_uvr(audio_path, yield_cb=yield_cb)
         if not audio_path:
             _run_optional_yield_impl(yield_cb)  # a pause or a cancelled job can end the conversion too, that is no skip
-            preprocessing_stems.note_isolation_skipped(original_path, "converting the audio for separation failed")
+            preprocessing_stems.note_isolation_skipped(original_path, preprocessing_stems.CONVERSION_FAILED)
             return original_path
         _progress_target().update_task_progress(5, stage)
         _run_optional_yield_impl(yield_cb)

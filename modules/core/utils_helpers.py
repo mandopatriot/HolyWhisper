@@ -1,6 +1,4 @@
-"""
-Utility Helper Functions for HolyWhisper
-"""
+"""Utility helper functions for HolyWhisper."""
 
 import importlib
 import json
@@ -313,17 +311,17 @@ def _seconds_after_start(pts: float, probe_result: dict) -> float:
 
 
 def _delay_filter_for_ms(delay_ms: int) -> str | None:
-    """Mirrors Bazarr's encode_audio_stream(): positive delay (audio starts late) inserts
-    silence via adelay; negative delay (audio starts early) trims the leading offset via
-    atrim. Delays within the sync threshold are left uncorrected."""
+    """Audio that starts late gets silence via adelay, as in Bazarr's encode_audio_stream().
+    Delays within the sync threshold are left uncorrected.
+
+    Audio that starts early isn't trimmed, unlike there: ffmpeg has already left out what the
+    file marks as not played, and it moves any other early start to zero. Trimming after that
+    cut off sound that is heard, and every subtitle came early by as much."""
     if delay_ms > _STREAM_ALIGNMENT_SYNC_THRESHOLD_MS:
         # all=1 applies the delay to every channel regardless of channel count --
         # a hardcoded two-value "delay|delay" form only covers stereo and silently
         # leaves extra channels on a multi-channel source (e.g. 5.1) undelayed.
         return f"adelay={delay_ms}:all=1"
-    if delay_ms < -_STREAM_ALIGNMENT_SYNC_THRESHOLD_MS:
-        trim_start = abs(delay_ms) / 1000.0
-        return f"atrim=start={trim_start},asetpts=PTS-STARTPTS"
     return None
 
 
@@ -523,13 +521,15 @@ def get_pretty_model_name(model_path):
 
     # Common mappings (Sorted by specificity to avoid partial matches). Turbo comes first:
     # its ids contain "large-v3", and its OpenVINO and CTranslate2 cache folders
-    # (whisper-openvino-turbo, whisper-turbo) would otherwise fall through to "whisper".
+    # (whisper-openvino-turbo, whisper-turbo) would otherwise fall through to "whisper". Medium's
+    # OpenVINO folder comes before large-v3's for the same reason.
     mappings = {
         "large-v3-turbo": "Whisper Large v3 Turbo",
         "whisper-openvino-turbo": "Whisper Large v3 Turbo",
         "whisper-turbo": "Whisper Large v3 Turbo",
         "faster-whisper-large-v3": "Whisper Large v3",
         "whisper-large-v3": "Whisper Large v3",
+        "whisper-openvino-medium": "Whisper Medium",
         "whisper-openvino": "Whisper Large v3",
         "faster-whisper-medium": "Whisper Medium",
         "faster-whisper-small": "Whisper Small",

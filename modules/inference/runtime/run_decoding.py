@@ -30,6 +30,7 @@ import logging
 
 from modules.core import whisper_family
 from modules.inference import scheduler
+from modules.inference.engines import fw_flat_redecode
 from modules.inference.runtime import gap_recheck, resumable_decode, speech_clips
 
 logger = logging.getLogger(__name__)
@@ -87,6 +88,8 @@ def _single_call(model, processed_path: str, groups: list, *, options: dict, con
     """
     call = _call_options(options, *groups[0]) if groups else _engine_options(options)
     clips = groups[0][1] if groups else None
+    if groups and groups[0][0]:  # one language in the whole file: no clip of another one was taken out between these
+        call[fw_flat_redecode.ONLY_SILENCE_BETWEEN] = True
     return resumable_decode.decode(model, processed_path, call, clips, consume=consume)
 
 

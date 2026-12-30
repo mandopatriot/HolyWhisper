@@ -32,7 +32,7 @@ HOST = os.environ.get("HOST") or ".".join(["0", "0", "0", "0"])
 
 # --- [CORE SERVICE CONFIG] ---
 APP_NAME = "HolyWhisper"
-VERSION = "2.2.0"
+VERSION = "2.3.0"
 #: Which image this container was built from (cpu, intel, nvidia, nvidia-intel,
 #: full), stamped per target in the Dockerfile. Two containers can run the same VERSION
 #: with very different accelerator support, so the dashboard shows both. Empty when the
@@ -174,7 +174,7 @@ if DEVICE != _ASR_DEVICE_REQUESTED and DEVICE in ("CUDA", "GPU", "NPU", "CPU"):
     os.environ["ASR_DEVICE"] = DEVICE
 
 # Redirect MODEL_ID if using Intel engine and local OpenVINO model exists
-if ASR_ENGINE == "INTEL-WHISPER" and ASR_ENV == DEFAULT_MODEL:
+if ASR_ENGINE == "INTEL-WHISPER" and ASR_ENV in config_model_paths.OV_EXPORTED_REPOS:
     if os.path.exists(OV_MODEL_PATH) and not config_model_paths.model_is_set(os.environ):
         MODEL_ID = OV_MODEL_PATH
     else:

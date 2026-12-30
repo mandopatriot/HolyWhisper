@@ -48,9 +48,10 @@ def _free(lock):
     return taken
 
 
-@pytest.fixture(name="manager")
-def fixture_manager(monkeypatch):
+@pytest.fixture(name="manager", params=["", "1"], ids=["one thread", "next window ahead"])
+def fixture_manager(request, monkeypatch):
     """The unit's real separator manager with a stand-in for the library, in the server's process."""
+    monkeypatch.setenv(failing_separator.AHEAD, request.param)
     failing_separator.install(monkeypatch.setattr, lambda name, module: monkeypatch.setitem(sys.modules, name, module))
     monkeypatch.setattr(preprocessing.config, "ISOLATE_PREPROCESSING", False)
     return preprocessing.create_manager(HOST)

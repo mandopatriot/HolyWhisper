@@ -199,6 +199,7 @@ def test_uvr_chunking_exact_segment_count_for_44min_video():
 
     class _Sep:
         chunk_duration = 600
+        model_instance = mock.MagicMock()
 
     sep = _Sep()
     sep._separate_file = mock.MagicMock(return_value=["vocal.wav"])
@@ -222,7 +223,7 @@ def test_uvr_chunking_exact_segment_count_for_44min_video():
             mock.patch("modules.inference.scheduler.update_task_metadata"),
             mock.patch("modules.inference.scheduler.update_task_progress") as mock_prog,
         ):
-            preprocessing._separate_with_fallback(sep, mock.MagicMock(), "video_44m.wav")
+            preprocessing._separate_with_fallback(sep, "video_44m.wav")
 
         assert sep._chunk_paths_len == 5
         assert preprocessing_helpers.utils.THREAD_CONTEXT.uvr_chunk_paths_len == 5

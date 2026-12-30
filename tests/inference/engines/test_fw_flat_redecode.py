@@ -1,6 +1,8 @@
 """fw_flat_redecode: FASTER-WHISPER's lowercase streams decoded again, segments streamed one at a time."""
 
+import contextlib
 import importlib
+import re
 from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import List, Optional
@@ -94,6 +96,57 @@ def test_the_log_names_the_test_that_refused_a_redecode(new, reason, caplog):
     with caplog.at_level("INFO"):
         list(fw.repaired(iter(STREAM), _redecoder([Segment(0.0, 1.0, text) for text in new], [])))
     assert caplog.messages == [f"[FW] Kept a lowercase stream at 0.0-11.0 s (the re-decode didn't pass: {reason})."]
+
+
+TIMED = [
+    STREAM[0],
+    Segment(2.0, 5.0, " every old boat needs paint", [Word(2.0, 2.5, " every"), Word(2.5, 5.0, " old")]),
+    Segment(5.0, 8.0, " you lent me that cup", [Word(5.0, 6.0, " you")]),
+    Segment(8.0, 11.0, " marta why have you stopped", [Word(8.0, 9.0, " marta")]),
+    STREAM[4],
+]
+
+
+@pytest.mark.parametrize(
+    ("new", "reason"),
+    [
+        ([*(s.text for s in GOOD), "And then a whole lot more."], "35.3% more words, no word times"),
+        ([" ".join(s.text for s in GOOD).replace("cup", "cap")], "one segment for the whole stretch, no word times"),
+        ([s.text for s in GOOD], "no word times"),
+    ],
+)
+def test_with_keep_words_a_refused_redecode_gives_its_capitals(caplog, new, reason):
+    """The words and times of the first decode stay, misheard and added words don't come in, and the log says why."""
+    with caplog.at_level("INFO"):
+        out = list(fw.repaired(iter(TIMED), _redecoder([Segment(0.0, 11.0, text) for text in new], []), keep_words=True))
+    assert [re.findall("[a-z]+", s.text.lower()) for s in out] == [re.findall("[a-z]+", s.text.lower()) for s in TIMED]
+    assert [(s.start, s.end) for s in out] == [(s.start, s.end) for s in TIMED]
+    assert out[1].text == " Every old boat needs paint." and out[3].text.endswith("why have you stopped?")
+    assert out[1].words == [Word(2.0, 2.5, " Every"), Word(2.5, 5.0, " old")]
+    assert caplog.messages == [
+        f"[FW] Kept the words of a lowercase stream at 0.0-11.0 s, with the re-decode's capitals and punctuation ({reason})."
+    ]
+
+
+@pytest.mark.parametrize(
+    "new",
+    [
+        [s.text.lower() for s in GOOD],
+        ["Completely different. Nothing said here, really."],
+        [*(s.text for s in GOOD), "Why?", "Why?", "Why?"],
+        [*(s.text for s in GOOD), "What's that? I don't know, sir!"],
+        [],
+    ],
+    ids=["still-lowercase", "other-words", "a-loop", "the-style-text", "nothing"],
+)
+def test_with_keep_words_a_useless_redecode_still_changes_nothing(new):
+    """Without capitals, with other words, a loop or the style text, there's nothing to take from it."""
+    assert list(fw.repaired(iter(TIMED), _redecoder([Segment(0.0, 11.0, text) for text in new], []), keep_words=True)) == TIMED
+
+
+def test_with_keep_words_an_accepted_redecode_replaces_the_stream_as_before():
+    """The setting only changes what happens to a re-decode that doesn't pass."""
+    assert [s.text for s in fw.repaired(iter(STREAM), _redecoder(GOOD, []), keep_words=True)] == [s.text for s in GOOD] + ["Why?"]
 
 
 def test_a_failed_redecode_keeps_the_original(caplog):
@@ -248,6 +301,27 @@ def test_the_callers_prompt_is_kept_with_the_style_text(monkeypatch):
     assert seen["initial_prompt"] == "Anna Marta. " + fw.flat.STYLE_TEXT
 
 
+def test_a_stream_is_decoded_again_without_the_longer_search(monkeypatch):
+    """FW_EARLY_STOP_SEARCH adds lines to today's. Here they would replace some, so it rests until the last line is read."""
+    monkeypatch.setattr(config_intel, "FW_FLAT_REDECODE", True)
+    steps = []
+
+    @contextlib.contextmanager
+    def rests():
+        steps.append("rests")
+        yield
+        steps.append("goes on")
+
+    def lines(_clip, **_params):
+        return (steps.append(line.text) or line for line in GOOD), None
+
+    monkeypatch.setattr(fw.fw_early_stop, "nothing_searched_again", rests)
+    monkeypatch.setattr(fw, "_decode_audio", lambda _path, _start, duration: np.zeros(int(16000 * duration), dtype=np.float32))
+    info = SimpleNamespace(language="en", language_probability=0.95)
+    list(fw.wrap(SimpleNamespace(transcribe=lines), "/a.wav", (iter(STREAM), info), {"language": "en"})[0])
+    assert steps == ["rests", *(line.text for line in GOOD), "goes on"]
+
+
 def test_the_engine_repairs_a_stream_with_the_default_configuration(monkeypatch):
     """FW_FLAT_REDECODE unset: the default is on, and FasterWhisperEngine.transcribe returns the stream repaired.
 
@@ -273,3 +347,25 @@ def test_the_engine_repairs_a_stream_with_the_default_configuration(monkeypatch)
     segments, _ = engine.transcribe("/a.wav", language="en")
     assert [s.text for s in segments] == [s.text for s in GOOD] + ["Why?"]
     assert calls[0] == "/a.wav" and len(calls) == 2
+
+
+def test_the_engine_keeps_the_mark_of_the_clips_to_itself(monkeypatch):
+    """faster-whisper takes no unknown option, neither for the call nor for the second decode."""
+    monkeypatch.setattr(config_intel, "FW_FLAT_REDECODE", True)
+    monkeypatch.setattr(fw, "_decode_audio", lambda path, start, duration: np.zeros(16, dtype=np.float32))
+    told = []
+
+    class Model:
+        """Notes the options of each decode."""
+
+        def transcribe(self, _audio, **params):
+            """First the file, then the span."""
+            told.append(params)
+            return iter(STREAM if len(told) == 1 else GOOD), SimpleNamespace(language="en", language_probability=0.99, duration=60.0)
+
+    engine = FasterWhisperEngine.__new__(FasterWhisperEngine)
+    engine.model = Model()
+    call = {"language": "en", "vad_filter": False, "clip_timestamps": [0.0, 12.0]}
+    segments, _ = engine.transcribe("/a.wav", **call, **{fw.ONLY_SILENCE_BETWEEN: True})
+    assert [s.text for s in segments] == [s.text for s in GOOD] + ["Why?"]
+    assert len(told) == 2 and not any(fw.ONLY_SILENCE_BETWEEN in params for params in told)

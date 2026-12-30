@@ -16,6 +16,7 @@ from typing import Optional
 
 from modules.api.support.client_errors import ClientError
 from modules.api.support.local_path import (
+    approved_folder,
     get_approved_roots,
     is_path_approved,
     log_local_path_optimization,
@@ -44,9 +45,9 @@ def _ensure_non_empty_file(tmp_path: str) -> int:
     return file_size
 
 
-def _refusal(path: str, approved_roots) -> Optional[str]:
+def _refusal(path: str, approved_roots, folder) -> Optional[str]:
     """Why a job may not read this real path, for the log. None when it may."""
-    if not is_path_approved(path, approved_roots):
+    if not is_path_approved(path, approved_roots, folder):
         return "Path not in approved roots (volume not mounted?)"
     return "Playlists aren't read, only the media files in them" if path.lower().endswith(_PLAYLIST_EXTENSIONS) else None
 
@@ -62,7 +63,7 @@ def resolve_local_path(raw_path):
         if not p:
             continue
         normalized_p = os.path.realpath(p)
-        if refused := _refusal(normalized_p, approved_roots):
+        if refused := _refusal(normalized_p, approved_roots, approved_folder(p)):
             logger.warning("[System] %s: %s", refused, p)
             return None
 

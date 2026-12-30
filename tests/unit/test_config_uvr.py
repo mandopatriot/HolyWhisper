@@ -113,18 +113,20 @@ def test_compose_forwards_each_setting_with_the_code_default(name, default):
     ("raw", "expected"),
     [(None, False), ("", False), ("false", False), ("0", False), ("true", True), ("ON", True), ("1", True), ("yes", True)],
 )
-def test_full_band_is_off_unless_turned_on(monkeypatch, raw, expected):
-    """UVR_FULL_BAND defaults to off; only an explicit yes turns it on."""
+@pytest.mark.parametrize("name", ["UVR_FULL_BAND", "UVR_PREPARE_AHEAD"])
+def test_a_switch_is_off_unless_turned_on(monkeypatch, name, raw, expected):
+    """Both default to off; only an explicit yes turns one on."""
     if raw is None:
-        monkeypatch.delenv("UVR_FULL_BAND", raising=False)
+        monkeypatch.delenv(name, raising=False)
     else:
-        monkeypatch.setenv("UVR_FULL_BAND", raw)
-    assert importlib.reload(config_uvr).UVR_FULL_BAND is expected
+        monkeypatch.setenv(name, raw)
+    assert getattr(importlib.reload(config_uvr), name) is expected
 
 
-def test_compose_forwards_full_band_off():
-    """docker-compose.yml forwards UVR_FULL_BAND with the code's default, off."""
+@pytest.mark.parametrize("name", ["UVR_FULL_BAND", "UVR_PREPARE_AHEAD"])
+def test_compose_forwards_a_switch_as_off(name):
+    """docker-compose.yml forwards it with the code's default."""
     text = (Path(__file__).resolve().parents[2] / "docker-compose.yml").read_text(encoding="utf-8")
     defaults = {match["name"]: match["default"] for match in _COMPOSE_DEFAULT.finditer(text)}
-    assert defaults.get("UVR_FULL_BAND") == "false"
-    assert _load().UVR_FULL_BAND is False
+    assert defaults.get(name) == "false"
+    assert getattr(_load(), name) is False

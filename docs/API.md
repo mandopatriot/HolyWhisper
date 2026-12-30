@@ -58,10 +58,10 @@ record this block.
 
 **What `/status` shows of a task**: `task_id`, `type`, `status`, `stage`, `progress`, `unit_id`,
 `unit_name`, `video_duration`, `current_position`, `start_time`, `start_active`,
-`start_inference`, `is_priority` and `filename`, the upload's base name only. A task's transcript
-and live text, logs, caller details, request body and paths aren't in `/status`; they're in
-`GET /history` and `GET /system/tasks/{task_id}`, behind the admin check. `/status` has no
-`history` list either.
+`start_inference`, `is_priority`, `isolation_skipped` (only when [vocal isolation](#post-asr) was
+skipped) and `filename`, the upload's base name only. A task's transcript and live text, logs,
+caller details, request body and paths aren't in `/status`; they're in `GET /history` and
+`GET /system/tasks/{task_id}`, behind the admin check. `/status` has no `history` list either.
 
 ### `GET /metrics`
 
@@ -208,7 +208,7 @@ When using vocal isolation (UVR), the request parameter precedence is:
 
 This precedence only controls whether the vocal isolation/prep stage runs; it does not change the `encode` raw-PCM behavior.
 
-When the isolation itself fails, the request goes on with the original sound. The answer is still a `200` and doesn't say so. `GET /history` does, with `"isolation": "skipped"` and the reason in `isolation_skip_reason`. That includes a disk that fills up during the isolation. In the other steps a full disk is a [`503`](#error-responses).
+**Skipped isolation (`isolation_skipped`)**: When a request asks for isolation and it's skipped or fails, the original sound is transcribed, and the answer is still a `200`. The JSON answer, and the task in `/status` while it's transcribed, then have `isolation_skipped` with the reason: `disk_full`, `conversion_failed` (FFmpeg couldn't prepare the sound), `no_separator` (the unit has none) or `separation_failed` (anything else, the server's log says more). The field is missing when isolation ran, wasn't asked for, or `selective_isolation` found no music. `GET /history` has `"isolation": "skipped"` and the full reason in `isolation_skip_reason`. In the other steps a full disk is a [`503`](#error-responses).
 
 When the card fails, or its memory is full, the isolation can start over on the processor. The voice is as good, but a film can take hours. `GET /history` then has `"isolation": "cpu"` and the reason in `isolation_cpu_reason`, and so has a job that still runs in `GET /system/tasks/{task_id}`. The dashboard shows both cases on the job's row.
 
@@ -231,7 +231,7 @@ When a request sets no `max_line_width` and doesn't ask for word highlighting (B
 - **Cues:** a segment that doesn't fit is split into more cues at word boundaries, never cut.
   - Breaks are chosen over the whole segment: evenly filled cues, broken at a sentence end, else a clause end, else before a conjunction or preposition. Abbreviations such as "U.S." don't count as sentence ends.
   - When word timings are available, each cue is timed from its words, and a segment whose speech runs past `SUBTITLE_MAX_DURATION` (5 s) is split by time too. A long pause inside a segment counts there, so the words around it can be cut into very short cues. A cue of one or two words, or one said in under `SUBTITLE_MIN_DURATION` (1 s), is then joined with its neighbour where both fit one cue, but never over a pause of more than 0.5 s or a sentence end. In a language written without spaces, a word there is what stands between two possible breaks, in Japanese mostly one to three characters. Otherwise cues are timed by their share of the characters.
-  - With `SUBTITLE_LAYOUT_WORDS` on (`auto`, the default, means `ASR_ENGINE=INTEL-WHISPER` with `INTEL_WORD_TIMESTAMPS=true`, or `FASTER-WHISPER` outside hybrid mode; `true` means every engine), `/asr` asks the engine for word timings itself for a request it lays out, unless the request sets `word_timestamps=false`. The first cue then starts at its first word, never before the decoder's segment, and the last keeps the segment's end. On `FASTER-WHISPER` a first word said before a pause can come late, because faster-whisper puts it after the pause; its cue then starts 0.3 s before the place where the speech scan last heard somebody start to speak, because the scan hears a start that much late. It doesn't run into the cue before or last longer than `SUBTITLE_MAX_DURATION`. A place more than 1.5 s before the first word doesn't count, since it belongs to another sound. On `INTEL-WHISPER` two kinds of late lines are put right in the same way: one whose first word was put after a pause, and one whose segment starts after its first word was said. Such a line goes back by at most 1.5 s, and never to before the last word of the line ahead of it. Now and then it takes another speaker's voice for its own and comes up too early. `SUBTITLE_REPAIR_LATE_STARTS=false` switches this off for both engines. The word times in a JSON answer stay the engine's own. A request without that scan (`vad_filter=false` with a named language) and lines from `PARAKEET`'s Whisper companion keep the late start. The word pass costs about 7% on an Arc A380. Engines without word timings fall back to the character share. A request that asks for word timings itself gets word-timed cues either way.
+  - With `SUBTITLE_LAYOUT_WORDS` on (`auto`, the default, means `ASR_ENGINE=INTEL-WHISPER` with `INTEL_WORD_TIMESTAMPS=true`, or `FASTER-WHISPER` outside hybrid mode; `true` means every engine), `/asr` asks the engine for word timings itself for a request it lays out, unless the request sets `word_timestamps=false`. The first cue then starts at its first word, never before the decoder's segment, and the last keeps the segment's end. On `FASTER-WHISPER` a first word said before a pause can come late, because faster-whisper puts it after the pause; its cue then starts 0.3 s before the place where the speech scan last heard somebody start to speak, because the scan hears a start that much late. It doesn't run into the cue before or last longer than `SUBTITLE_MAX_DURATION`. A place more than 1.5 s before the first word doesn't count, since it belongs to another sound. On `INTEL-WHISPER` two kinds of late lines are put right in the same way: one whose first word was put after a pause, and one whose segment starts after its first word was said. Such a line goes back by at most 1.5 s, and never to before the last word of the line ahead of it. Now and then it takes another speaker's voice for its own and comes up too early. `SUBTITLE_REPAIR_LATE_STARTS=false` switches this off for both engines. The other way round, `FASTER-WHISPER` sometimes leaves the first word of a line before a long pause, so the word stands alone long before the rest, or the whole line comes too early. That word goes to right before the second one. It has to start with a capital letter and stand at least 2 s before the next word. With a mark after it, a comma too, the word stays, except a title such as Mr. The speech scan must have heard nobody where it stands, and somebody where the line goes on. `SUBTITLE_REPAIR_EARLY_STARTS=false` switches that off. The word times in a JSON answer stay the engine's own. A request without that scan (`vad_filter=false` with a named language) and lines from `PARAKEET`'s Whisper companion keep the late start. The word pass costs about 7% on an Arc A380. Engines without word timings fall back to the character share. A request that asks for word timings itself gets word-timed cues either way.
 - **Times:** cues are sorted by start.
   - A cue targets 1–5 s (`SUBTITLE_MIN_DURATION`, `SUBTITLE_MAX_DURATION`) and at most `SUBTITLE_MAX_CPS` (20) characters per second. It is held longer only as far as the next cue allows, so a cue followed closely by another can stay under 1 s.
   - A cue ends `SUBTITLE_MIN_GAP` (84 ms, two frames at 24 fps) before the next one starts. The only exception is a cue whose successor starts at the same moment.
@@ -241,7 +241,7 @@ When a request sets no `max_line_width` and doesn't ask for word highlighting (B
   - `hold`: with room, a short cue is held to 1.2 times `SUBTITLE_MIN_DURATION`, not just to the minimum. Every cue stays up 0.3 s after its last word, because word times often end before the word does. Without word times that counts from the segment's end.
   - `fragments`: a cue the next one leaves under 0.4 s is joined with it also when that one has two lines, if the two fit two lines together. The next one's text then comes up to half a second early.
   - What `pauses` and `hold` add stops `SUBTITLE_MIN_GAP` before somebody starts to speak again, also when that speech has no line of its own. The times come from the speech scan of the decode, so a request without one goes without this stop (`vad_filter=false` with a named language, except on `INTEL-WHISPER`, which scans anyway). The next cue's start, `SUBTITLE_MAX_DURATION` and the time a line needs to be read come first, as always.
-  - Before 2.2 there were no such rules. After an upgrade the same film's lines stay up a little longer and go off in the middle of a word less often, there are fewer short blinks between them, and a few very short lines share a cue with the next one. No words change. `off` takes only these three rules away. The joining of short cues around a long pause (see **Cues**) is new in 2.2 as well and has no switch. The earlier start of a line that its engine timed late is new too, and `SUBTITLE_REPAIR_LATE_STARTS=false` switches it off. Both only happen where cues are timed from words. On an NVIDIA GPU the server asks for word timings itself since 2.2, so there it takes `SUBTITLE_LAYOUT_WORDS=false` as well to get the layout of 2.1.
+  - Before 2.2 there were no such rules. After an upgrade the same film's lines stay up a little longer and go off in the middle of a word less often, there are fewer short blinks between them, and a few very short lines share a cue with the next one. No words change. `off` takes only these three rules away. The joining of short cues around a long pause (see **Cues**) is new in 2.2 as well and has no switch. The earlier start of a line that its engine timed late is new too, and `SUBTITLE_REPAIR_LATE_STARTS=false` switches it off. Since 2.3 a line whose first word was left before a pause starts later, and `SUBTITLE_REPAIR_EARLY_STARTS=false` switches that off. All three only happen where cues are timed from words. On an NVIDIA GPU the server asks for word timings itself since 2.2, so there it takes `SUBTITLE_LAYOUT_WORDS=false` as well to get the layout of 2.1.
 - **Promo card:** it lasts `SUBTITLE_PROMO_DURATION` (3 s) but ends no later than the first cue's start, and is left out if that leaves it less than the minimum duration.
 
 A request that sets `max_line_width` gets the old behaviour: one cue per segment, wrapped as asked. Since 2.2 text in the languages without spaces is wrapped as well, where it used to be one long line. Word highlighting (`subtitle_highlight_words`) is never laid out.
@@ -260,6 +260,12 @@ All subtitle responses are returned with a structured filename of the form `<sou
 **Error Codes**:
 
 - `400`: Something in the request to fix, such as no audio, an empty upload, a path the server can't read, or a file FFmpeg can't read.
+- `413`: Too much was sent, with `"reason": "too_large"`. The message names the limit and the way out.
+  - An upload over `MAX_UPLOAD_GB` (50 GB) is refused before it's read when the request says its size, and otherwise as soon as it's over. A client that is still sending may only see the connection end. The server's log has the message too.
+  - Audio over `MAX_AUDIO_HOURS` (72 hours) is refused whole, also for a file the server reads itself. The server measures the converted sound, because the length a file says it has can be wrong. So the answer comes after the conversion. `/detect-language` has no such limit. It listens to samples first, and to the whole file when they give no answer.
+  - All the text of one request, a JSON body or the fields of a form without the file, may be 1 MB.
+  - A form may have 10 files and 100 fields. With more of them the answer is a `400`.
+- `507`: The server's disk surely has no room for the upload, with `"reason": "no_disk_space"` and the size that fits now.
 - `503`: The engine isn't initialised. `/asr` says so in JSON, `/detect-language` in plain text. During the first model download, requests wait in the queue instead.
   Also when the server opened the film by its path and the film's folder gave a read error on the way. The film is fine, so try again later.
   The same goes for a folder that hasn't answered for 30 seconds, when the request has no upload to use instead.
@@ -346,8 +352,10 @@ The transcription and language-detection routes (`/asr`, `/v1/audio/*`, `/detect
 | --- | --- | --- |
 | `400` | something the caller can fix, such as an empty upload, a path the server can't read, or `task=translate` on a server that can't translate; transcription and language detection only | what to fix |
 | `404` | a file the server needs is missing (`FileNotFoundError`). A path in the request that isn't there, with no upload beside it, answers `400` | `Not found (error id 1a2b3c4d)` |
+| `413` | an upload, its audio or its text over the server's limit, with `"reason": "too_large"`, see [`/asr`](#post-asr). The limits on an upload's size and on text count for every route | the limit and the way out |
 | `500` | anything else | `Service error (error id 1a2b3c4d)` |
 | `503` | the engine isn't initialised, the film's folder gave a read error or didn't answer for 30 seconds, or the server's temp folder and its disk are full (mostly with `"reason": "no_temp_space"`, see [`/asr`](#post-asr)); transcription and language detection only | what happened; in plain text from language detection when the engine isn't initialised |
+| `507` | the server's disk has no room for the upload, with `"reason": "no_disk_space"` | the upload's size and the largest that fits now |
 
 Since 2026-12-15, `404` and `500` bodies carry no exception text: it could name internal paths. The 8-character error id appears in the service log: a `500` at ERROR with the full exception and traceback; a `404`, a client-side condition, at WARNING with the exception (its traceback at DEBUG). Quote it when reporting a problem. Before that change, those bodies were `Service Error: <exception>` and the bare exception text.
 
@@ -464,7 +472,9 @@ One active task's `live_text`, which the dashboard's live section shows, and its
 
 ### `POST /system/history/clear`
 
-Purges all task records from the history manager.
+Purges all task records from the history manager. The analytics stay. If the history file can't be written, the answer is a `500` and
+nothing is cleared. A history that an older release left in another folder isn't imported again afterwards. It stays there, and the log
+names its path.
 
 ```bash
 curl -X POST -H "X-API-Key: <ADMIN_KEY>" http://localhost:9000/system/history/clear

@@ -1,11 +1,14 @@
 """Helper functions for history and analytics processing."""
 
+import logging
 import math
 import ntpath
 import os
 from typing import Any, Dict, Optional
 
 from modules.api.support.local_path import extract_path_from_mapping_keys, normalize_bazarr_request_params
+
+logger = logging.getLogger(__name__)
 
 
 def backfill_task_filenames(data: Any) -> None:
@@ -288,6 +291,19 @@ def iter_unique_legacy_paths(candidates: list[str], current_file: str):
             continue
         seen.add(candidate_abs)
         yield candidate_abs
+
+
+def empty_history_file(path: str, legacy_files: list[str]) -> None:
+    """Make the history an empty list. It isn't deleted, since without it the next start would import an older release's file again.
+
+    Written in place, which a full disk can do too. An older file may be somebody's backup, so it stays and the log names it.
+    """
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8") as file:
+        file.write("[]")
+    logger.info("[History] The history was cleared.")
+    for old in filter(os.path.exists, iter_unique_legacy_paths(legacy_files, path)):
+        logger.info("[History] An older release's history is still in %s. It isn't read any more, so you can delete it.", old)
 
 
 def normalize_legacy_candidate(candidate: str) -> Optional[str]:

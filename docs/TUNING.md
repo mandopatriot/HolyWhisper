@@ -208,7 +208,9 @@ Known limit: an outro such as "Thanks for watching." that lasts 10 seconds or mo
 - **The cap:** at 448 and at 224 turbo returned the same text on film D (byte-identical SRT) and on all 20 plugin windows. The windows took 90.9 s at 448 against 105.6 s at 224, and film D 224.7 s against 226.0 s. So turbo's English default is 448 on a GPU (`ENGLISH_CAP_GPU_TURBO`), large-v3's stays 224, and the CPU stays 224. Which model it is comes from the IR's `config.json` (4 decoder layers).
 - **Show D:** the worker died with SIGSEGV in chunk 3 of 8, at the same point on a second try, in GenAI's word-timestamp pass ([Intel window padding](#intel-window-padding-intel_window_pad_sec)). The decode now resumes from the last kept segment instead of failing.
 
-Turbo is fetched into `whisper-openvino-turbo` on first start (about 1.6 GB). `ASR_MODEL=Systran/faster-whisper-large-v3` keeps INTEL-WHISPER on the earlier default, large-v3 (`OpenVINO/whisper-large-v3-fp16-ov` @ `220761e6`, in `whisper-openvino`).
+Turbo is fetched into `whisper-openvino-turbo` on first start (about 1.6 GB). `ASR_MODEL=Systran/faster-whisper-large-v3` keeps INTEL-WHISPER on the earlier default, large-v3 (`OpenVINO/whisper-large-v3-fp16-ov` @ `220761e6`, in `whisper-openvino`). `ASR_MODEL=Systran/faster-whisper-medium` loads medium (`OpenVINO/whisper-medium-fp16-ov` @ `eddc8397`, in `whisper-openvino-medium`). It isn't measured on a card yet, so it runs with large-v3's token cap (224 for English) and word lead (0.17 s).
+
+These three folders belong to the server. When a model in one of them is damaged and a download made the folder (Hugging Face's records are in its `.cache/huggingface`), it's deleted and fetched again. That includes a copy you downloaded there yourself, so keep your own exports in a folder with another name and point `ASR_MODEL` at it.
 
 **Turbo can't translate.** It was trained to transcribe only; asked to translate, it returns the source language. So a translate request (`task=translate`, `/v1/audio/translations`) on a unit running turbo, here or the faster-whisper CPU default, runs on large-v3: the unit's engine is unloaded, large-v3 is loaded for the request (fetched once into its own cache directory: the OpenVINO export pinned to a revision, the CTranslate2 weights from `Systran/faster-whisper-large-v3`), and turbo is loaded back afterwards (`TRANSLATE_WITH_LARGE_V3`, on by default; `modules/inference/runtime/translation_swap.py`). It costs two model loads around a large-v3 decode. With the swap off, or on an engine without one (the NeMo engines' companion), the request gets HTTP 400 with a message saying so.
 
@@ -407,7 +409,9 @@ The re-decode replaces the stream only when all of these hold:
 - it repeats no line three times;
 - it repeats no three words in a row of the style text that the original didn't have, since Whisper can echo its prompt.
 
-Otherwise the original stays. It also stays when the re-decode fails, when the stream's last segment has no end time (the clip would stop short), and on a request whose language is still being detected (its first chunk), since a short clip could detect another language. Words are matched with Unicode case and counted per occurrence.
+Otherwise the original stays. With `FLAT_REDECODE_KEEP_WORDS` on, for both engines, the stream then keeps its words and times but takes the capitals and punctuation of the second decode, at the words both have in the same order. That includes an apostrophe the stream left out ("dont" becomes "don't"), and in rare cases a word that was right without one gets it too ("were" becomes "we're": at most one word in the 70,130 of twelve films). At least half of the stream's words have to be there, and the second decode needs capitals and punctuation, no line three times and no echo of the style text. With the setting on, a second decode also doesn't pass when it is a single segment for a stretch of 10 s or more that had several, or has no word times where the first had them. Unset or empty, the setting is on for a unit whose model runs on the processor and off on a card, also when one server has both. `true` or `false` counts everywhere.
+
+The original also stays when the re-decode fails, when the stream's last segment has no end time (the clip would stop short), and on a request whose language is still being detected (its first chunk), since a short clip could detect another language. Words are matched with Unicode case and counted per occurrence.
 
 **Measured on the A380** (window 6, the defaults with and without the switch, show A, show C and film D):
 
@@ -426,7 +430,23 @@ Otherwise the original stays. It also stays when the re-decode fails, when the s
 
 ### Lowercase streams on FASTER-WHISPER (`FW_FLAT_REDECODE`)
 
-faster-whisper on the CPU writes the same failure, less often: a run of segments in one lowercase stream. With `FW_FLAT_REDECODE` on (the default), three or more such segments in a row are decoded again as their own clip, as above. Each must have at least three words containing letters, at least one lowercase letter, no capitals, and none of `. , ! ? ; :`. The re-decode reads only that span of the audio, keeps the request's own prompt (the style text goes after it), and replaces the run only when it passes `INTEL_FLAT_REDECODE`'s tests and adds no more than 20% words. A run longer than 45 s stays as it is, and from that point it is passed on as it comes rather than held. A run that crosses a gap between the clips a call decoded (`clip_timestamps`) also stays as it is; that's known only when the run ends, so its segments are held until then, up to the same 45 s. An auto-language request uses faster-whisper's detected language when its probability is at least 0.5; below that the streams are left alone.
+faster-whisper on the CPU writes the same failure, less often: a run of segments in one lowercase stream. With `FW_FLAT_REDECODE` on (the default), three or more such segments in a row are decoded again as their own clip, as above. Each must have at least three words containing letters, at least one lowercase letter, no capitals, and none of `. , ! ? ; :`. The re-decode reads only that span of the audio, keeps the request's own prompt (the style text goes after it), and replaces the run only when it passes `INTEL_FLAT_REDECODE`'s tests and adds no more than 20% words. A run longer than 45 s stays as it is, except with `FLAT_REDECODE_KEEP_WORDS` (below), and from that point it is passed on as it comes rather than held. In a file with several languages, where each is decoded by its own clips, a run that crosses a gap between two of them also stays as it is: another language may have been taken out there. That's known only when the run ends, so its segments are held until then, up to the same 45 s. No run in any other decode by clips is replaced across such a gap either, so none in a request without a language or in the rest after a pause: a second decode over several clips could lose a line. An auto-language request uses faster-whisper's detected language when its probability is at least 0.5; below that the streams are left alone.
+
+With `FLAT_REDECODE_KEEP_WORDS` on, as it is by itself on the processor, a run whose second decode doesn't pass takes its capitals and punctuation, as described above.
+
+Most lowercase lines are in runs longer than 45 s. With the setting on, an English one is decoded again too, in pieces of whole segments with at most 45 s of speech each, and so are one or two lowercase segments with 10 s of speech or more, because one segment can hold a whole 30 s window, and a short run across clips with only silence between them. A piece never replaces words, it only gives them its capitals and punctuation. The pauses in a piece are left out, as they are for the whole file. A word and the pause after it count as 1.5 s of speech at most; without word times a segment counts whole. A piece with fewer than 1.8 words in a second of speech stays as it is (songs and slow single lines cost the most for the fewest lines), and all pieces of one file have at most 15% of its length in speech. One full piece of 45 s is let through in any file, because 15% of two minutes is 18 s, less than any such piece has. So a two-minute file in lowercase can have 45 s decoded again, over a third of it. After each pause for a priority request what is left gets a limit of its own, so with several pauses it can be more than 15% in all. In other languages, in a file with several languages, and with `vad_filter=false` in a request that names its language, a long run stays as it is: the style text is English, long runs weren't measured in other languages, and without the VAD a piece would hold every pause. So does a short run across clips there, and one with fewer than 1.8 words in a second. On a card, or with the setting off, all of these stay as they are.
+
+What that gives and costs (large-v3-turbo on dev01's CPU, `FLAT_REDECODE_KEEP_WORDS` off against on, 2.3's code at 38fd31c5):
+
+- **Twelve films, 15.6 hours**, laid out by that code over saved decodes: 267 lines in lowercase stretches of three lines and more instead of 915. A line whose only capital is the word "I", or whose only point is the one after "mr", counts as lowercase here. The repair itself takes a segment with either of them for a normal one, and 194 of the 267 are in stretches with such a line. 1,589 of the reference's lines leave the screen more than 0.5 s before they should instead of 1,560, because a sentence that now ends with a full stop can end its line. 76 pieces were decoded again.
+- **Time, two episodes through the server** (cores 4–7, other work on the other cores, off and on twice each). The files that decide this are the same at 2e8b7f84, where it was measured:
+
+  | episode | off | on | pieces | cost |
+  | --- | --- | --- | --- | --- |
+  | show A (36.8 min) | 146.1 / 136.3 s | 157.6 / 157.4 s | 4 | +11.5% |
+  | show S (30.9 min) | 199.0 / 198.7 s | 227.0 / 227.3 s | 4 | +14.2% |
+
+  Both have more pieces in an hour than the twelve films (6.5 and 7.8, the films 4.9). In the films the second decodes took 8.9% of the first pass, from nothing to 23.3% by film. The server's subtitles were the same as the ones laid out from saved decodes, both times.
 
 Five titles on dev01's CPU (large-v3-turbo, SRT), off against on:
 
@@ -449,6 +469,27 @@ Five titles on dev01's CPU (large-v3-turbo, SRT), off against on:
   | Show R (23.1 min) | 170.9 / 165.1 s | 177.6 / 178.1 s | 3 | +5.9% |
 
   The cost is the re-decodes doing their job, about 3 s per stream, and they were the same in both rounds. The check's own overhead with nothing to re-decode is +1.5% (an earlier run with a trigger that never fires), under the 3% bar for a default.
+
+### Windows that end early (`FW_EARLY_STOP_SEARCH`)
+
+faster-whisper decodes 30 seconds at a time. Sometimes five versions of one short first line win over the longer text of the whole window, although that one has the better score. The window then ends on that line, and the rest of its 30 seconds is skipped as if it were silence. A scene can go missing that way.
+
+With this setting on, a window that ends 8 s or more before its sound does is searched again with more patience. When the longer text scores better and the model was sure of its words (0.70 or more on average), its lines behind the stop are added. The lines that are there stay as they are.
+
+**Where it's on.** Unset or empty, it's on for large-v3-turbo on the processor, where it was measured. It's off on a card and for other models until there are numbers for them. The second search always uses five candidates, also with `ASR_BEAM_SIZE=1`. INTEL-WHISPER never does it, it has a repair of its own (`INTEL_HOLE_REDECODE`). `true` or `false` counts for every unit and model. The log says it once for each model that is loaded, with the reason, in a line with `FW_EARLY_STOP_SEARCH is on` or `is off`.
+
+turbo is known by the layers in the model's `config.json`, or by "turbo" in the name of the model or its folder when the file doesn't state them. A model of your own that is turbo under another name needs `true`.
+
+**Measured** (large-v3-turbo on dev01's processor, 88 films and 16 episodes in English, the first 50 minutes of each, compared with human subtitles, cae47779, the searching code of 2.3):
+
+- 55 windows ended early, all in films. 15 of them, in 14 films, got lines back, 99 in all.
+- 93 of the 99 are really said or sung there (32 are sung). 3 were made up and 3 stood there twice.
+- No line that was there before was lost.
+- The second searches took 1.0% of the time of the first ones, and 10.4% in the film with the most of them.
+
+A word at the start of an added line could stand alone, long before the rest of its line, when a silence was cut out between them. 2.3 puts it back to its line. One of the 3 made-up lines was such a word.
+
+**On an RTX 5080** (30 December 2026, large-v3, e21ef491, an episode of 54 minutes and the first 57 minutes of a film): 3 windows were searched again, and one of them gave 2 lines. One is really said there. The other is a single word 38 s before it that isn't said there. No other line changed. The decode took 3.7% and 1.6% longer. Two titles are too few for a default on cards.
 
 ### Decoder loops (`INTEL_LOOP_REDECODE`)
 
@@ -636,6 +677,24 @@ The tagger hears a shout over music as singing often enough that spoken lines go
 | --- | --- | --- |
 | shows U, T, R and D, films AI and D | 114 → 37 | 537 → 525 |
 | films AJ, AK and AL | 85 → 19 | 117 → 107 |
+
+### Faster vocal isolation (`UVR_PREPARE_AHEAD`)
+
+Vocal isolation works through a film in stretches of about 6 seconds. For each one the processor does some work before and after the card's part, and the card waits meanwhile. With `UVR_PREPARE_AHEAD=true` one more thread on the processor prepares the next stretch and finishes the last one while the card works on this one. The card still has only one stretch at a time. It has no effect when the isolation runs on the processor.
+
+Measured on 30 December 2026 with 2.3's code (e21ef491), the whole job with vocal isolation, large-v3-turbo on the A380 and large-v3 on the RTX 5080:
+
+| | off | on | less time |
+| --- | --- | --- | --- |
+| Arc A380, an episode of 22 minutes | 147 and 146 s | 125 s | 14.5% |
+| Arc A380, 50 minutes of a film | 261 and 257 s | 237 s | 8.6% |
+| RTX 5080, three titles, each twice | 502 s in all | 499 s in all | no real difference |
+
+- The voice is the same byte for byte in every run.
+- The server took up to 254 MB more memory on the A380, and up to 38 MB more on the RTX 5080.
+- The card took up to 64 MB more on the RTX 5080. On the A380 that wasn't measured.
+
+It's off by default and worth trying on a slower card. The RTX 5080 isolates so fast that there's little left to gain. A weak processor and a computer with little memory haven't been measured. If your films take longer with it there, take it out again.
 
 ### Selective isolation (`SELECTIVE_ISOLATION_MUSIC`)
 

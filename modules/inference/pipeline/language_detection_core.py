@@ -358,9 +358,11 @@ def _detect_language_fallback(model, audio_input, speech_sec, e) -> dict:
     """The language a short transcription hears. ``e``, the check's own error, stays the answer when that hears nothing either.
 
     An engine that names no probabilities has only a placeholder in ``info`` until its first segment is decoded: English, 1.0.
+    Speech was looked for already. The engine's own filter is stricter, and where it drops everything, faster-whisper names the
+    language of plain silence.
     """
     logger.info("[Engine] detect_language fallback: %s", e)
-    segments, info = model.transcribe(audio_input, beam_size=1, task="transcribe")
+    segments, info = model.transcribe(audio_input, beam_size=1, task="transcribe", vad_filter=False)
     all_probs = getattr(info, "all_language_probs", None)
     if not all_probs and not _has_text(segments):
         raise e

@@ -31,6 +31,8 @@ Write switches as `true` or `false`. An empty value turns most of them off, even
 | `FFMPEG_FILTER` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `FFMPEG_HWACCEL` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `FFMPEG_THREADS` | `1` | Threads each ffmpeg audio decode may use (request audio, the VAD's decode and language-detection clips). |
+| `FLAT_REDECODE_KEEP_WORDS` | unset or empty: on where the model runs on the processor, off on a card | Lowercase lines whose second decode isn't good enough keep their words and still get its capitals and punctuation, and so do long English runs, which are decoded again in pieces for it (FASTER-WHISPER). `true` or `false` counts for every unit. Described in [TUNING.md, Lowercase streams (`INTEL_FLAT_REDECODE`)](TUNING.md#lowercase-streams-intel_flat_redecode). |
+| `FW_EARLY_STOP_SEARCH` | unset or empty: on for large-v3-turbo on the processor, off on a card and for other models | On FASTER-WHISPER, search a 30-second window again when its text stops 8 s or more before its sound does, and add the lines behind that stop when the longer text scores better and the model was sure of the added words, 0.70 or more on average. This second search always uses five candidates, also with `ASR_BEAM_SIZE=1`. A scene can go missing without it. The lines that are there stay as they are, only the last one before the added lines ends earlier when it would reach into them, or takes other times when its last word was found too late. Only for requests with word times, which `SUBTITLE_LAYOUT_WORDS` asks for by itself for SRT and VTT, but not when the request sets `max_line_width` or `word_timestamps=false`. Plain text and JSON without word times don't get the lines. An added line in lowercase stays lowercase. `true` or `false` counts for every unit and model. INTEL-WHISPER never does it. Described in [TUNING.md, Windows that end early (`FW_EARLY_STOP_SEARCH`)](TUNING.md#windows-that-end-early-fw_early_stop_search). |
 | `FW_FLAT_REDECODE` | `true` | On FASTER-WHISPER, decode a lowercase stream again as its own clip; `false` turns it off. Described in [TUNING.md, Lowercase streams on FASTER-WHISPER](TUNING.md#lowercase-streams-on-faster-whisper-fw_flat_redecode). |
 | `FW_WORD_LEAD_SEC` | unset: `0.15` for large-v3, `0.08` for large-v3-turbo | Seconds added to every FASTER-WHISPER word time, never past the end of the audio. `0` turns it off; values outside 0–0.5 fall back to `0.15`. Set, one value applies to every model. Described in [TUNING.md, Word lead on FASTER-WHISPER](TUNING.md#word-lead-on-faster-whisper-fw_word_lead_sec). |
 | `HALLUCINATION_REPETITION_THRESHOLD` | — | Described in [ARCHITECTURE.md, Transcription Flow (/asr)](ARCHITECTURE.md#transcription-flow-asr). |
@@ -44,9 +46,11 @@ Write switches as `true` or `false`. An empty value turns most of them off, even
 | `LOG_RETENTION_DAYS` | `7` | Days of rotated log files kept. Also shown and changeable on the dashboard (`/system/settings`, 1–90). A change there lasts until the container restarts. |
 | `MAX_AMD_UNITS` | unset | Removed in 2.2, because the server doesn't use AMD cards. Setting it only logs a warning. |
 | `MAX_CPU_UNITS` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `MAX_AUDIO_HOURS` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `MAX_CUDA_UNITS` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `MAX_GPU_UNITS` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `MAX_NPU_UNITS` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `MAX_UPLOAD_GB` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `MODEL_IDLE_TIMEOUT` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `OPEN_PORT_FIRST` | `false` | Open port 9000 as the first step of a start, before the libraries load. A client that asks meanwhile waits for its answer. With `false` it is refused, and Bazarr drops a film after three tries in 12 seconds, until its next search. On a slow machine, or after an update, a start can take longer than that. With `true` Bazarr gets through a start of up to about 20 seconds, because it stops an upload that makes no progress for 5 seconds. |
 | `SHORT_REQUESTS_FIRST` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
@@ -153,6 +157,7 @@ Write switches as `true` or `false`. An empty value turns most of them off, even
 | `SUBTITLE_MIN_DURATION` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `SUBTITLE_MIN_GAP` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `SUBTITLE_READABILITY` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `SUBTITLE_REPAIR_EARLY_STARTS` | `true` | `FASTER-WHISPER` sometimes leaves the first word of a line before a long pause, so the word stands alone long before the rest, or the whole line comes too early. This puts the word back to the rest of its line, where the server lays the subtitle out from word timings. Only a word with a capital letter moves, over a pause of at least 2 s and with no mark after it (a title such as Mr. may have its full stop), and only if the speech detector heard nobody say it there. JSON answers don't change. |
 | `SUBTITLE_REPAIR_LATE_STARTS` | `true` | Some lines are timed late by the engine. This starts them where the speech detector heard the voice, at most 1.5 s earlier. It covers both `FASTER-WHISPER` and `INTEL-WHISPER`, where the server lays the subtitle out from word timings. JSON answers don't change. |
 | `TRANSLATE_WITH_LARGE_V3` | `true` | A translate request on a unit running large-v3-turbo, which can't translate, runs on large-v3 instead: the unit's engine is swapped for the request and back afterwards, and large-v3's weights are fetched once, pinned. `false` refuses such requests with HTTP 400. |
 
@@ -181,10 +186,12 @@ Write switches as `true` or `false`. An empty value turns most of them off, even
 | --- | --- | --- |
 | `SELECTIVE_ISOLATION_MUSIC` | `0` (off) | Isolate only the stretches where the sound tagger hears music at or above this probability (0–1), and decode the rest from the mix. A request's `selective_isolation` overrides it. Described in [TUNING.md, Selective isolation](TUNING.md#selective-isolation-selective_isolation_music). |
 | `UVR_FULL_BAND` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `UVR_KEEP_PIECES` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `UVR_MDX_BATCH_SIZE` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `UVR_MDX_OVERLAP` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `UVR_OPENVINO_OPTIONS` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `UVR_OPENVINO_PRECISION` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `UVR_PREPARE_AHEAD` | `false` | Faster vocal isolation on a graphics card, worth trying on a slower one: on an Arc A380 a film took 8.6% less time and an episode 14.5%, on an RTX 5080 it made no real difference. The voice is the same. It takes up to 254 MB more memory and gives the processor more work. Described in [TUNING.md, Faster vocal isolation](TUNING.md#faster-vocal-isolation-uvr_prepare_ahead). |
 | `UVR_WORKER_CALL_TIMEOUT_SEC` | `1800` | Deadline for one call into the vocal-separation worker, and how long a separation may go without getting further. A slow one that gets on may take longer. On expiry the worker restarts, so a wedged separation doesn't hold the device for every later request. `0` turns the deadline off. |
 
 ## Worker processes

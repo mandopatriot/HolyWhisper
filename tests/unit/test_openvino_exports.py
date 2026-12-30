@@ -33,6 +33,7 @@ CONFIG = SimpleNamespace(
             ("OpenVINO/whisper-large-v3-turbo-fp16-ov", "0250c28d68c7c10d6b5cb39707e876c0c66ab6f8"),
         ),
         ("/app/model_cache/whisper-openvino", ("OpenVINO/whisper-large-v3-fp16-ov", "220761e60602a5ca694c409d5f424563b75d6820")),
+        ("/app/model_cache/whisper-openvino-medium", ("OpenVINO/whisper-medium-fp16-ov", "eddc8397f55af66a5c4e411893e1b21caf187f0b")),
         ("/models/whisper-openvino", ("OpenVINO/whisper-large-v3-fp16-ov", "220761e60602a5ca694c409d5f424563b75d6820")),
         (
             "/app/system_models/whisper-openvino-turbo",
@@ -41,7 +42,7 @@ CONFIG = SimpleNamespace(
         ("/data/my-own-ir", None),
         ("/data/whisper-openvino", None),
     ],
-    ids=["turbo", "large-v3-cache", "legacy-large-v3", "baked-turbo", "custom", "custom-named-like-the-cache"],
+    ids=["turbo", "large-v3-cache", "medium-cache", "legacy-large-v3", "baked-turbo", "custom", "custom-named-like-the-cache"],
 )
 def test_each_openvino_directory_gets_its_own_export(directory, export):
     """By full path: a purged large-v3 directory gets large-v3, never turbo; a custom one, whatever its name, gets nothing."""
@@ -61,8 +62,9 @@ def test_a_custom_openvino_directory_is_not_downloaded_into(monkeypatch):
     [
         ("whisper-openvino-turbo", "OpenVINO/whisper-large-v3-turbo-fp16-ov", "0250c28d68c7c10d6b5cb39707e876c0c66ab6f8"),
         ("whisper-openvino", "OpenVINO/whisper-large-v3-fp16-ov", "220761e60602a5ca694c409d5f424563b75d6820"),
+        ("whisper-openvino-medium", "OpenVINO/whisper-medium-fp16-ov", "eddc8397f55af66a5c4e411893e1b21caf187f0b"),
     ],
-    ids=["turbo", "large-v3"],
+    ids=["turbo", "large-v3", "medium"],
 )
 def test_each_directory_downloads_its_export_at_its_revision(monkeypatch, tmp_path, subdir, repo, revision):
     """The download asks for the directory's export at its pinned revision, the default's included."""

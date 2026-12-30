@@ -54,6 +54,9 @@ def _option(item: str) -> tuple | None:
 #: models without MDX's demix/run_model, ONNX models with a fixed batch axis, and the
 #: match-mix demix pass (its own chunk size).
 UVR_MDX_BATCH_SIZE = config_paths.int_env("UVR_MDX_BATCH_SIZE", 1, minimum=1, maximum=16)
+#: On a graphics card or an NPU, the processor transforms the next window and the last one back while the card works on this
+#: one (mdx_batching). The voice is the same. Off by default, and worth trying on a slower card (docs/TUNING.md).
+UVR_PREPARE_AHEAD = config_paths.bool_env("UVR_PREPARE_AHEAD", False)
 #: Overlap between neighbouring segments. 0.1, against audio-separator's 0.25: on an Arc A380
 #: it cut isolation of a 10-minute clip from 47.9 s to 40.5 s, with whole-file accuracy equal or
 #: better on the three test titles. Raise it if seams are heard.
@@ -72,6 +75,10 @@ UVR_OPENVINO_OPTIONS = _options()
 #: elsewhere, with dialogue accuracy about equal. To be re-judged once sung and
 #: non-English lines are filtered. Raw-PCM uploads have no full band and keep the 16 kHz path.
 UVR_FULL_BAND = os.environ.get("UVR_FULL_BAND", "false").strip().lower() in ("1", "true", "yes", "on")
+
+#: Keep the finished pieces of a film's isolation, so that a language detection in between costs none of them
+#: (preprocessing/finished_pieces.py). Off by default: tried on a processor and an RTX 5080, not yet on an Intel card.
+UVR_KEEP_PIECES = config_paths.bool_env("UVR_KEEP_PIECES", False)
 
 
 def mdx_params() -> dict:

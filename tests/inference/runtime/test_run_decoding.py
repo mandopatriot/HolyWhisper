@@ -10,6 +10,7 @@ from unittest import mock
 
 import pytest
 
+from modules.inference.engines.fw_flat_redecode import ONLY_SILENCE_BETWEEN
 from modules.inference.runtime import run_decoding
 
 
@@ -94,6 +95,7 @@ class TestOneLanguage:
         assert [seg["text"] for seg in results] == ["hello"]
         assert info.language == "en"
         assert clips == [{"start": 0.0, "end": 4.2}, {"start": 9.8, "end": 14.2}]
+        assert kwargs[ONLY_SILENCE_BETWEEN] is True, "nothing in another language was taken out between two clips"
 
     def test_a_run_of_several_lines_is_decoded_line_by_line(self, consume):
         """The run decides the language; the decoder gets one clip per region, never the run.
@@ -137,6 +139,7 @@ class TestSeveralLanguages:
         assert [(c["language"], c["multilingual"]) for c in calls] == [("en", False), ("es", False)]
         assert calls[0]["clip_timestamps"] == [0.0, 4.2, 12.8, 16.2]
         assert calls[1]["clip_timestamps"] == [4.8, 12.2]
+        assert not any(ONLY_SILENCE_BETWEEN in call for call in calls), "between two clips of one language lies another one"
         assert [seg["text"] for seg in results] == ["hello", "hola", "bye"]
         assert info.language == "en"
         assert len(clips) == 3
@@ -216,6 +219,7 @@ class TestWithoutRuns:
         assert kwargs["multilingual"] is True
         assert kwargs["clip_timestamps"] == [0.0, 4.2, 4.8, 9.2]
         assert kwargs["initial_prompt"] == "Notes from the meeting."
+        assert ONLY_SILENCE_BETWEEN not in kwargs
 
 
 @pytest.mark.parametrize(("turbo", "task"), [(None, "translate"), ("/m/whisper-openvino-turbo", "transcribe")])

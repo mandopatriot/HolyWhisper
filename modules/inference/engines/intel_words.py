@@ -212,6 +212,10 @@ def _warn_unavailable_once() -> None:
 # --- shaping the result -------------------------------------------------------------------
 
 
+def _spoken(raw: Any) -> list[IntelWord]:
+    return [IntelWord(start=float(w.start_ts), end=float(w.end_ts), word=str(w.word)) for w in raw]
+
+
 def words_from_result(result: Any, ends: tuple[float, ...] = (math.inf,), lead: Optional[float] = None) -> list[IntelWord]:
     """The result's words, in order, with any window's abandoned tail removed, then moved later.
 
@@ -226,7 +230,7 @@ def words_from_result(result: Any, ends: tuple[float, ...] = (math.inf,), lead: 
     raw = getattr(result, "words", None)
     if not isinstance(raw, (list, tuple)):
         return []
-    words = drop_redecoded_tails([IntelWord(start=float(w.start_ts), end=float(w.end_ts), word=str(w.word)) for w in raw])
+    words = drop_redecoded_tails(_spoken(raw))
     lead = _or_configured(lead)
     shifts = _ordered_shifts(words, [_capped_shift(word, lead, ends) for word in words])
     return [replace(word, start=word.start + shift, end=word.end + shift) for word, shift in zip(words, shifts)]
@@ -326,11 +330,24 @@ def attach_words(segments: list[Any], words: list[IntelWord]) -> list[list[Intel
     """
     if not segments:
         return []
-    targets = [_target_segment(segments, w, v) for w, v in zip(words, _letter_votes(segments, words))]
+    targets = _targets(segments, words)
     dropped = targets.count(None)
     if dropped:
         logger.debug("[Intel] Dropped %d word(s) whose text is in no segment.", dropped)
     return _fill(len(segments), words, targets)
+
+
+def _targets(segments: list[Any], words: list[IntelWord]) -> list[Optional[int]]:
+    return [_target_segment(segments, w, v) for w, v in zip(words, _letter_votes(segments, words))]
+
+
+def places(chunks: list[Any], raw: list[Any]) -> list[Optional[int]]:
+    """For each word of a result the place of its chunk, as :func:`attach_words` will find it; None for a window's abandoned tail."""
+    spoken = _spoken(raw)
+    kept = drop_redecoded_tails(spoken)
+    segments = [SegmentWrapper(start=float(c.start_ts), end=float(c.end_ts), text=str(c.text or "")) for c in chunks]
+    found = {id(word): place for word, place in zip(kept, _targets(segments, kept))}
+    return [found.get(id(word)) for word in spoken]
 
 
 def _fill(count: int, words: list[IntelWord], targets: list[Optional[int]]) -> list[list[IntelWord]]:

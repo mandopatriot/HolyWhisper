@@ -48,6 +48,28 @@ def test_history_imports_legacy_state_folder(reset_history_cache: Path, tmp_path
     assert persisted_data[0]["task_id"] == "legacy-1"
 
 
+@pytest.mark.parametrize("read_only", [False, True])
+def test_a_cleared_history_stays_empty_beside_an_older_one(reset_history_cache, tmp_path, monkeypatch, caplog, read_only):
+    """The older release's file stays as it is, and the log names it. The next start doesn't import it again."""
+    caplog.set_level("INFO")
+    legacy_file = tmp_path / "former" / "task_history.json"
+    legacy_file.parent.mkdir()
+    legacy_file.write_text(json.dumps([{"task_id": "old", "status": "completed"}]), encoding="utf-8")
+    before = legacy_file.read_bytes()
+    legacy_file.parent.chmod(0o555 if read_only else 0o755)
+    monkeypatch.setattr(history_manager, "LEGACY_HISTORY_FILES", [str(legacy_file), str(tmp_path / "none.json")])
+    assert [task["task_id"] for task in history_manager.get_history()] == ["old"]
+
+    history_manager.clear_history()
+    named = [record.getMessage() for record in caplog.records if "you can delete it" in record.getMessage()]
+    for _start in range(2):
+        history_manager.HISTORY_CACHE = []
+        assert not history_manager.get_history()
+    assert (reset_history_cache.read_text(encoding="utf-8"), legacy_file.read_bytes()) == ("[]", before)
+    assert len(named) == 1 and str(legacy_file) in named[0]
+    legacy_file.parent.chmod(0o755)
+
+
 def test_load_legacy_history_entries_returns_none_for_unreadable_legacy_data(tmp_path: Path) -> None:
     """Unreadable legacy JSON should be treated as no legacy history available."""
     legacy_file = tmp_path / "legacy_task_history.json"

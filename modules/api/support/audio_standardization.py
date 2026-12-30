@@ -11,7 +11,7 @@ import os
 import time
 from typing import Optional
 
-from modules.api.support import temp_space
+from modules.api.support import limits, temp_space
 from modules.core import utils, utils_helpers
 from modules.inference.pipeline import full_band_isolation
 from modules.inference.runtime import model_manager
@@ -68,10 +68,9 @@ def _positive_audio_duration(path: str) -> float | None:
     return duration
 
 
-def _warn_on_truncated_standardization(source_path: str, clean_wav: str) -> None:
+def _warn_on_truncated_standardization(source_path: str, wav_duration: float | None) -> None:
     """Warn if standardized WAV duration looks suspiciously smaller."""
     source_duration = _positive_audio_duration(source_path)
-    wav_duration = _positive_audio_duration(clean_wav)
     if source_duration is None or wav_duration is None:
         return
     diff = source_duration - wav_duration
@@ -129,7 +128,7 @@ def _log_stream_alignment_probe_start(source_path: str, language: Optional[str])
     logger.debug("[Prep] Stream-alignment probe source: %s", source_path)
     logger.info(
         "[Prep] Server-side Bazarr replication: probing the input for audio-track selection "
-        "(target language=%s) and playback-delay correction, same as Bazarr's own "
+        "(target language=%s) and playback-delay correction, like Bazarr's own "
         "client-side get_audio_delay/encode_audio_stream would do before uploading.",
         language or "none",
     )
@@ -219,8 +218,10 @@ def get_clean_wav_or_error(
         if err:
             return None, err
 
+        wav_duration = _positive_audio_duration(clean_wav)
+        limits.check_length(wav_duration)
         full_band_isolation.remember_source(source_path, flags, stream_index, delay_filter)
-        _warn_on_truncated_standardization(source_path, clean_wav)
+        _warn_on_truncated_standardization(source_path, wav_duration)
         logger.info(
             "[Prep] Standardization completed in %s",
             utils.format_duration(time.time() - start),

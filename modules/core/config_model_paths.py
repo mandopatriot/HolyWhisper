@@ -25,13 +25,19 @@ CPU_DEFAULT_REPO = "dropbox-dash/faster-whisper-large-v3-turbo"
 OV_CACHE_SUBDIR = "whisper-openvino-turbo"
 #: The earlier default's directory: where an explicit large-v3 ASR_MODEL resolves on INTEL-WHISPER.
 OV_LARGE_V3_SUBDIR = "whisper-openvino"
+#: Where medium's export lives, for an ASR_MODEL that names MEDIUM_REPO on INTEL-WHISPER.
+OV_MEDIUM_SUBDIR = "whisper-openvino-medium"
 CPU_DEFAULT_CACHE_SUBDIR = "whisper-turbo"
 #: The default (non-CPU) weights' directory.
 CT2_CACHE_SUBDIR = "whisper"
 #: Every directory in the cache that built-in Whisper weights are downloaded into.
-WHISPER_CACHE_SUBDIRS = (CT2_CACHE_SUBDIR, CPU_DEFAULT_CACHE_SUBDIR, OV_CACHE_SUBDIR, OV_LARGE_V3_SUBDIR)
+WHISPER_CACHE_SUBDIRS = (CT2_CACHE_SUBDIR, CPU_DEFAULT_CACHE_SUBDIR, OV_CACHE_SUBDIR, OV_LARGE_V3_SUBDIR, OV_MEDIUM_SUBDIR)
 #: The default (non-CPU) weights' repository, downloaded into the default cache directory.
 DEFAULT_REPO = "Systran/faster-whisper-large-v3"
+#: The other repository that INTEL-WHISPER has a built-in export for.
+MEDIUM_REPO = "Systran/faster-whisper-medium"
+#: What ASR_MODEL can be for INTEL-WHISPER to load a built-in export. Anything else is the operator's own folder.
+OV_EXPORTED_REPOS = (DEFAULT_REPO, MEDIUM_REPO)
 #: The revision each built-in repository is downloaded at (each one's latest on 2026-12-21).
 CT2_REVISIONS = {
     DEFAULT_REPO: "edaa852ec7e145841d8ffdb056a99866b5f0a478",
@@ -66,7 +72,7 @@ def resolve_model_paths(
     or the default HuggingFace id) are turned into real directories here.
     """
     ct2_cache_dir = os.path.join(ov_cache_dir, CPU_DEFAULT_CACHE_SUBDIR if turbo else CT2_CACHE_SUBDIR)
-    ov_cache_model_dir, resolved_ov_model_path = _openvino_dirs(ov_cache_dir, ov_model_path, ov_turbo)
+    ov_cache_model_dir, resolved_ov_model_path = _openvino_dirs(ov_cache_dir, ov_model_path, ov_turbo, asr_env)
 
     model_id = _resolve_model_id(
         model_id,
@@ -99,14 +105,15 @@ def resolve_model_paths(
     }
 
 
-def _openvino_dirs(ov_cache_dir: str, ov_model_path: str, ov_turbo: bool) -> tuple[str, str]:
+def _openvino_dirs(ov_cache_dir: str, ov_model_path: str, ov_turbo: bool, asr_env: str) -> tuple[str, str]:
     """``(the OpenVINO cache directory, the directory INTEL-WHISPER loads)``.
 
-    ``ov_turbo`` is False when ASR_MODEL names large-v3 explicitly: INTEL-WHISPER then keeps
-    large-v3's export in its own directory. A baked or legacy directory (OV_MODEL_LEGACY,
+    ``ov_turbo`` is False when ASR_MODEL names a model: INTEL-WHISPER then loads large-v3's or
+    medium's export from its own directory. A baked or legacy directory (OV_MODEL_LEGACY,
     "/models/whisper-openvino", is never mounted by compose) serves only the default.
     """
-    cache_dir = os.path.join(ov_cache_dir, OV_CACHE_SUBDIR if ov_turbo else OV_LARGE_V3_SUBDIR)
+    named = OV_MEDIUM_SUBDIR if asr_env == MEDIUM_REPO else OV_LARGE_V3_SUBDIR
+    cache_dir = os.path.join(ov_cache_dir, OV_CACHE_SUBDIR if ov_turbo else named)
     if ov_turbo and os.path.exists(ov_model_path):
         return cache_dir, ov_model_path
     return cache_dir, cache_dir

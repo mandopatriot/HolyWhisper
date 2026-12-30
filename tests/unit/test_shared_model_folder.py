@@ -94,6 +94,7 @@ def test_a_job_doesn_t_delete_what_another_container_is_downloading(tmp_path, mo
     """Both started without network. Then one's job downloads the model, and the other's finds half of it."""
     folder = tmp_path / "whisper"
     first, second = _Container(folder).start(), _Container(folder)
+    model = SimpleNamespace()
     for check in ("verify_ct2_model_dir", "verify_openvino_model_dir"):
         monkeypatch.setattr(model_integrity, check, _is_whole)
     monkeypatch.setattr(
@@ -105,7 +106,7 @@ def test_a_job_doesn_t_delete_what_another_container_is_downloading(tmp_path, mo
     def _load(path, *_args):
         if not _is_whole(path):
             raise RuntimeError("Unable to open file 'model.bin'")
-        return "the model"
+        return model
 
     monkeypatch.setattr(faster_whisper_engine, "_init_whisper_model", _load)
     monkeypatch.setattr(intel_engine, "_init_intel_pipeline", _load)
@@ -120,7 +121,7 @@ def test_a_job_doesn_t_delete_what_another_container_is_downloading(tmp_path, mo
         assert not wait([job], 0.5).done
         assert (folder / "model.bin.incomplete").exists()
         assert first.finish() is True
-        assert job.result(20) == "the model"
+        assert job.result(20) is model
     assert (first.downloads, second.downloads) == (1, 0)
 
 

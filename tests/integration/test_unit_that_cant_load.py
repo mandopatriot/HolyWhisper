@@ -1,6 +1,7 @@
 """Two units, and one of them can't load its engine: a card without free memory, or one whose driver is gone."""
 
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 
@@ -135,6 +136,26 @@ def test_a_card_that_comes_back_is_used_again(server, monkeypatch):
     assert server.ran == ["GPU", "GPU", "cuda:0"]
 
 
+def test_a_job_tries_the_unit_that_rests_before_it_fails(server):
+    """The card works again while it rests, and then the other unit breaks. The job failed with the other one's error."""
+    assert server.send().status_code == 200
+    server.broken.clear()
+    server.broken.add("GPU")
+    model_manager.MODEL_POOL.clear()
+    assert server.send().status_code == 200
+    assert (server.loads, server.ran) == (["cuda:0", "GPU", "GPU", "cuda:0"], ["GPU", "cuda:0"])
+    assert list(scheduler.STATE.resting_units) == ["GPU"]
+
+
+def test_a_job_that_rests_every_unit_ends(server):
+    """The card is still broken when the job comes back to it."""
+    assert server.send().status_code == 200
+    server.broken.add("GPU")
+    model_manager.MODEL_POOL.clear()
+    assert server.send().status_code == 500
+    assert server.loads == ["cuda:0", "GPU", "GPU", "cuda:0"]
+
+
 def test_with_no_unit_that_works_each_job_tries_them_all(server, caplog):
     """And says why it failed. The first one that works again takes the next job, without a wait."""
     server.broken.add("GPU")
@@ -146,6 +167,86 @@ def test_with_no_unit_that_works_each_job_tries_them_all(server, caplog):
     server.broken.remove("cuda:0")
     assert server.send().status_code == 200
     assert server.ran == ["cuda:0"]
+
+
+@pytest.mark.parametrize("priority", [False, True])
+def test_with_three_broken_units_each_job_loads_once_on_each(server, monkeypatch, priority):
+    """While other jobs brought units back, a job went round and round: up to 19 loads before its client got the error.
+    None waits for a rest to end either, which is 5 minutes."""
+    began = time.monotonic()
+    monkeypatch.setattr("modules.core.config.HARDWARE_UNITS", [_CARD, _INTEL, {"type": "GPU", "id": "GPU.1", "name": "Intel card"}])
+    monkeypatch.setattr(scheduler, "STATE", scheduler.SchedulerState())
+    scheduler.STATE.engine_initialized = True
+    loads = {}
+
+    def _broken(_engine, _model, unit):
+        loads.setdefault(threading.get_ident(), []).append(unit["id"])
+        time.sleep(0.01 * len(unit["id"]))  # the units take different times to fail
+        raise RuntimeError("CUDA failed with error out of memory")
+
+    def _job(_number):
+        utils.THREAD_CONTEXT.reset()
+        utils.THREAD_CONTEXT.is_priority = priority
+        with pytest.raises(unit_rest.EngineNotLoadedError), scheduler.early_task_registration(filename="film.mkv"):
+            with concurrency.model_lock_ctx(priority=priority):
+                pass
+        return loads.pop(threading.get_ident())
+
+    monkeypatch.setattr(model_manager, "_build_engine", _broken)
+    with ThreadPoolExecutor(6) as pool:
+        each = list(pool.map(_job, range(12)))
+    assert [sorted(units) for units in each] == [["GPU", "GPU.1", "cuda:0"]] * 12
+    assert time.monotonic() - began < 60
+
+
+def test_a_job_that_passes_over_a_unit_holds_up_the_jobs_behind_it_only_shortly(server, monkeypatch):
+    """A film works on one unit, a job failed on both others, and one of those came back early. The job is first in line and doesn't
+    want that one so soon again. A younger film behind it, which never tried it, waited for as long as the unit was passed over."""
+    monkeypatch.setattr("modules.core.config.HARDWARE_UNITS", [_CARD, _INTEL, {"type": "GPU", "id": "GPU.1", "name": "Intel card"}])
+    monkeypatch.setattr(scheduler, "STATE", scheduler.SchedulerState())
+    monkeypatch.setattr(unit_rest, "PASS_OVER_SEC", 0.5, raising=False)
+    scheduler.STATE.engine_initialized = True
+    server.broken = {"cuda:0", "GPU.1"}
+    build, film_ends, ran = model_manager._build_engine, threading.Event(), []
+
+    def _build(engine, model, unit):
+        try:
+            return build(engine, model, unit)
+        finally:
+            if unit["id"] == "GPU.1":  # another job has tried all units and ends now, so they come back, and they work again
+                server.broken = set()
+                unit_rest.end_all(scheduler.STATE)
+
+    def _job(name, until=None):
+        utils.THREAD_CONTEXT.reset()
+        with scheduler.early_task_registration(filename=name), concurrency.model_lock_ctx(priority=False) as (_, unit_id):
+            ran.append((name, unit_id))
+            if until:
+                until.wait(20)
+
+    monkeypatch.setattr(model_manager, "_build_engine", _build)
+    with ThreadPoolExecutor(3) as pool:
+        jobs = [pool.submit(_job, "film", film_ends)]
+        poll_until(lambda: ran)
+        unit_rest.end_all(scheduler.STATE)
+        jobs.append(pool.submit(_job, "failed on two"))
+        poll_until(lambda: "GPU.1" in server.loads)
+        jobs.append(pool.submit(_job, "younger"))
+        all_ran = poll_until(lambda: len(ran) == 3)
+        film_ends.set()
+        for job in jobs:
+            job.result(20)
+    assert all_ran and ran[0] == ("film", "GPU") and {name for name, _ in ran[1:]} == {"failed on two", "younger"}
+
+
+def test_a_job_that_has_a_unit_left_to_try_takes_that_one_however_long_ago_it_tried_the_others(server, monkeypatch):
+    """Loading can take minutes on each unit."""
+    monkeypatch.setattr(unit_rest, "PASS_OVER_SEC", 0.0)
+    utils.THREAD_CONTEXT.units_tried = {"cuda:0": time.monotonic() - 100}
+    assert unit_rest.passed_over(scheduler.STATE) == {"cuda:0"}
+    scheduler.STATE.hw_pool.queue.remove(_INTEL)
+    assert unit_rest.passed_over(scheduler.STATE) == set()
+    scheduler.STATE.hw_pool.put(_INTEL)
 
 
 def test_a_language_detection_pauses_the_film_on_the_other_unit(server, monkeypatch):

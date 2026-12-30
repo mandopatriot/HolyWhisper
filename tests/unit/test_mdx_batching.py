@@ -1,6 +1,8 @@
 """The server's MDX loop gives the library's result, with less work and with several windows per call."""
 
 import logging
+import threading
+import time
 import types
 from unittest import mock
 
@@ -82,7 +84,7 @@ def library_demix(sep, mix):
 
 def _no_torch(_model):
     """Windows go to the fake model as they are."""
-    return (lambda batch: batch), mdx_batching.contextlib.nullcontext()
+    return (lambda batch: batch), mdx_batching.contextlib.nullcontext
 
 
 def _mix(length, seed=0):
@@ -156,6 +158,160 @@ def test_the_mix_nobody_reads_is_not_made():
     assert mdx_batching.install(sep, 1) is True
     assert sep.demix("mix", is_match_mix=True) is None
     assert not sep.calls
+
+
+class CardMdx(FakeMdx):
+    """A FakeMdx with the library's three steps: a transform, the card (``model_run``), and a transform back."""
+
+    def __init__(self, on_card=lambda number: None, **sizes):
+        super().__init__(**sizes)
+        self.on_card, self.at_the_card, self.threads = on_card, 0, set()
+
+    def run_model(self, mix, is_match_mix=False):
+        """The same result as FakeMdx's. What it needs from before the card comes back from after it."""
+        batch = np.asarray(mix, dtype=np.float32)
+        return self.model_run(batch) + 0.1 * batch[..., ::-1]
+
+    def model_run(self, spectrum):
+        """Raises when a second call comes before the first is done."""
+        self.at_the_card += 1
+        assert self.at_the_card == 1
+        self.calls.append(spectrum.shape[0])
+        self.threads.add(threading.current_thread().name)
+        try:
+            self.on_card(len(self.calls))
+            return np.tanh(3 * spectrum)
+        finally:
+            self.at_the_card -= 1
+
+
+def _ahead(monkeypatch, sep, batch_size=1):
+    monkeypatch.setattr(mdx_batching, "_torch_tensor_and_context", _no_torch)
+    assert mdx_batching.install(sep, batch_size, ahead=True) is True
+    return sep
+
+
+def _helpers():
+    return [thread for thread in threading.enumerate() if thread.name.startswith("uvr-ahead")]
+
+
+@pytest.mark.parametrize("batch_size", [1, 3])
+@pytest.mark.parametrize("overlap", [0.0, 0.1, 0.75])
+@pytest.mark.parametrize("length", [3, 40, 48, 49, 300, 1001])
+def test_preparing_ahead_changes_no_byte(monkeypatch, batch_size, overlap, length):
+    """One window or many, an odd or an even number of them. The other thread is gone after each piece."""
+    mix = _mix(length)
+    now = mdx_batching.batched_demix(FakeMdx(overlap=overlap), mix, batch_size, to_tensor=lambda batch: batch)
+    sep = _ahead(monkeypatch, CardMdx(overlap=overlap), batch_size)
+    for _piece in range(2):
+        assert sep.demix(mix).tobytes() == now.tobytes()
+        assert not _helpers()
+
+
+def test_the_next_window_is_ready_while_the_card_works(monkeypatch):
+    """Every call but the last ends only when the next one's window has been transformed, in the other thread."""
+    ready, whole = threading.Semaphore(0), len(range(0, 1001 + 48 + 8 - 1001 % 48 + 8, 48))
+
+    class _Mdx(CardMdx):
+        def run_model(self, mix, is_match_mix=False):
+            ready.release()
+            return super().run_model(mix)
+
+    def _wait_for_the_next(number):
+        assert ready.acquire(timeout=20)  # its own
+        if number < whole:
+            assert ready.acquire(timeout=20)
+            ready.release()
+            time.sleep(0.02)  # until it waits for the card
+
+    sep = _ahead(monkeypatch, _Mdx(_wait_for_the_next))
+    sep.demix(_mix(1001))
+    assert (len(sep.calls), len(sep.threads)) == (whole, 2)
+
+
+def test_the_windows_come_to_the_card_in_their_order(monkeypatch):
+    """However slowly this thread cuts its own. The other way round nobody would prepare one during every second call."""
+    order, this_thread, cut = [], threading.current_thread(), vars(mdx_batching)["_window_batch"]
+
+    def _slow_cut(mixture, starts, *sizes):
+        if threading.current_thread() is this_thread:
+            time.sleep(0.02)
+        return cut(mixture, starts, *sizes) * 0 + starts[0]
+
+    class _Mdx(CardMdx):
+        def model_run(self, spectrum):
+            order.append(int(spectrum[0, 0, 0]))
+            return super().model_run(spectrum)
+
+    monkeypatch.setattr(mdx_batching, "_window_batch", _slow_cut)
+    _ahead(monkeypatch, _Mdx(lambda _number: time.sleep(0.05))).demix(_mix(500))
+    assert order == list(range(0, 48 * len(order), 48))
+
+
+@pytest.mark.parametrize("length", [300, 1001])
+def test_no_window_is_lost_when_the_model_is_not_called(monkeypatch, length):
+    """A library whose run_model goes past model_run."""
+    sep, mix = CardMdx(), _mix(length)
+    sep.run_model = types.MethodType(FakeMdx.run_model, sep)
+    assert _ahead(monkeypatch, sep).demix(mix).tobytes() == library_demix(FakeMdx(), mix).tobytes()
+
+
+def test_few_windows_are_in_memory(monkeypatch):
+    """However long the piece and however slow this thread: three windows at most are begun and not yet added up."""
+    begun, most, cut, add_up = [], [], vars(mdx_batching)["_window_batch"], vars(mdx_batching)["_accumulate"]
+    monkeypatch.setattr(mdx_batching, "_window_batch", lambda *args: begun.append(1) or most.append(len(begun)) or cut(*args))
+    monkeypatch.setattr(mdx_batching, "_accumulate", lambda *args, **sizes: add_up(*args, **sizes) or begun.pop())
+    _ahead(monkeypatch, CardMdx()).demix(_mix(5000))
+    assert (max(most) <= 3, begun) == (True, [])
+
+
+@pytest.mark.parametrize("failing", range(1, 8))
+def test_a_failing_call_ends_the_piece_and_not_the_separator(monkeypatch, failing):
+    """Whichever thread made it: the error comes out as it is, the other thread is gone, and the next piece works."""
+
+    def _fail(number):
+        if number == failing:
+            raise MemoryError("the card is full")
+
+    sep, mix = _ahead(monkeypatch, CardMdx(_fail)), _mix(300)
+    with pytest.raises(MemoryError, match="the card is full"):
+        sep.demix(mix)
+    assert not _helpers()
+    assert sep.demix(mix).tobytes() == library_demix(FakeMdx(), mix).tobytes()
+
+
+def test_an_error_before_the_card_leaves_nothing_behind(monkeypatch):
+    """The transform fails for lack of memory. The model can be called after it, also from outside the loop."""
+    sep = _ahead(monkeypatch, CardMdx())
+    monkeypatch.setattr(sep, "run_model", mock.Mock(side_effect=MemoryError("no memory for the transform")))
+    with pytest.raises(MemoryError, match="no memory for the transform"):
+        sep.demix(_mix(300))
+    assert not _helpers()
+    assert sep.model_run(np.ones((1, 2, 64), dtype=np.float32)).shape == (1, 2, 64)
+
+
+@pytest.mark.parametrize(
+    ("setting", "provider", "threads"),
+    [(True, "OpenVINO", 2), (True, "CUDA", 2), (True, "CPU", 1), (True, None, 1), (False, "OpenVINO", 1)],
+)
+def test_the_setting_is_for_a_card(monkeypatch, setting, provider, threads):
+    """On the processor the model needs all of its cores itself."""
+    monkeypatch.setattr(mdx_batching, "_torch_tensor_and_context", _no_torch)
+    monkeypatch.setattr(mdx_batching.config_uvr, "UVR_PREPARE_AHEAD", setting)
+    sep = CardMdx()
+    if provider:
+        sep.onnx_execution_provider = [f"{provider}ExecutionProvider", "CPUExecutionProvider"]
+    mdx_batching.finish_load(sep, 0)
+    sep.demix(_mix(300))
+    assert len(sep.threads) == threads
+
+
+def test_a_library_without_the_cards_step_goes_on_in_one_thread(monkeypatch, caplog):
+    """Without model_run there's nothing that could keep two threads from the card."""
+    sep, mix = FakeMdx(), _mix(300)
+    with caplog.at_level(logging.WARNING):
+        assert _ahead(monkeypatch, sep).demix(mix).tobytes() == library_demix(FakeMdx(), mix).tobytes()
+    assert "UVR_PREPARE_AHEAD is off" in caplog.text
 
 
 @pytest.mark.parametrize("known", [True, False])

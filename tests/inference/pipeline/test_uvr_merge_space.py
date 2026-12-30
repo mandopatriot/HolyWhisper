@@ -51,32 +51,19 @@ def test_with_only_the_cache_and_no_room_nothing_is_left(tmp_path):
         assert not helpers.__dict__["_with_room"]([CACHE], str(tmp_path / "missing.wav"))
 
 
-def test_a_separator_writing_to_the_cache_is_rebuilt_for_the_disk_folder():
-    """The first candidate can now be the disk folder, so a separator still pointed at the cache is rebuilt."""
-    sep = mock.MagicMock(output_dir=CACHE)
-    rebuilt = mock.MagicMock()
-    factory = mock.MagicMock(return_value=rebuilt)
-    assert helpers.__dict__["_maybe_recreate_separator"](sep, factory, "/disk", 0) is rebuilt
-    factory.assert_called_once_with("/disk")
-    assert helpers.__dict__["_maybe_recreate_separator"](sep, factory, CACHE, 0) is sep
-
-
 def test_a_wrapped_enospc_retries_on_the_next_folder():
     """AudioExportError's ENOSPC cause counts as out of space: the next folder is tried."""
     sep = mock.MagicMock(output_dir=CACHE)
-    sep.separate.side_effect = _wrapped_no_space()
-    fallback = mock.MagicMock()
-    fallback.separate.return_value = ["/disk/vocals.wav"]
-    factory = mock.MagicMock(return_value=fallback)
+    sep.separate.side_effect = [_wrapped_no_space(), ["/disk/vocals.wav"]]
     with (
         mock.patch("os.makedirs"),
         mock.patch.object(helpers, "_with_room", side_effect=lambda dirs, _path: dirs),
         mock.patch.object(helpers, "_initialize_chunk_tracking_context"),
         mock.patch.object(helpers, "_ensure_separator_permanent_patch"),
     ):
-        result, used = helpers.separate_with_fallback(sep, factory, "in.wav", hooks={"candidate_dirs_fn": lambda: [CACHE, "/disk"]})
+        result, used = helpers.separate_with_fallback(sep, "in.wav", hooks={"candidate_dirs_fn": lambda: [CACHE, "/disk"]})
     assert result == ["/disk/vocals.wav"]
-    assert used is fallback
+    assert used.output_dir == "/disk"
 
 
 def test_another_runtime_error_still_propagates():
@@ -90,7 +77,7 @@ def test_another_runtime_error_still_propagates():
         mock.patch.object(helpers, "_ensure_separator_permanent_patch"),
         pytest.raises(RuntimeError, match="model failed"),
     ):
-        helpers.separate_with_fallback(sep, mock.MagicMock(), "in.wav", hooks={"candidate_dirs_fn": lambda: [CACHE, "/disk"]})
+        helpers.separate_with_fallback(sep, "in.wav", hooks={"candidate_dirs_fn": lambda: [CACHE, "/disk"]})
 
 
 def _open_paths():
@@ -144,13 +131,13 @@ def test_a_failed_separation_marks_the_skip_and_releases_its_frames(caplog):
 
 
 def test_the_job_logs_that_it_runs_unseparated(caplog):
-    """_record_skip adds a job-tagged WARNING next to the task's isolation=skipped."""
+    """record_skip adds a job-tagged WARNING next to the task's isolation=skipped."""
     with (
         mock.patch.object(stems, "take_isolation_skip", return_value="separation failed (RuntimeError)"),
         mock.patch.object(resumable_decode.scheduler, "update_task_metadata") as update,
         caplog.at_level("WARNING"),
     ):
-        assert resumable_decode.__dict__["_record_skip"]("/in.wav", stems.FILM_STAGE) == "/in.wav"
+        assert resumable_decode.record_skip("/in.wav", stems.FILM_STAGE) == "/in.wav"
     update.assert_called_once_with(isolation="skipped", isolation_skip_reason="separation failed (RuntimeError)")
     assert "runs on the unseparated audio" in caplog.text
 
@@ -162,6 +149,6 @@ def test_a_language_check_without_isolation_says_nothing_about_the_film(caplog):
         mock.patch.object(resumable_decode.scheduler, "update_task_metadata") as update,
         caplog.at_level("WARNING"),
     ):
-        assert resumable_decode.__dict__["_record_skip"]("/clip.wav", "Vocal Isolation") == "/clip.wav"
+        assert resumable_decode.record_skip("/clip.wav", "Vocal Isolation") == "/clip.wav"
     update.assert_not_called()
     assert "isolation was skipped (separation failed (RuntimeError))" in caplog.text
