@@ -3,17 +3,24 @@
 The lowercase repair looks at neighbours: an added line could make or break a run of lowercase lines, and today's lines would
 be decoded again, or no longer. So it gets the lines as they are without the added ones, and those come back in their places.
 Where today's last line had to end earlier for the first added one, or to take other times, the repair still gets it as it is.
+
+A word that starts a sentence can fall across a place where the VAD took a silence out. The library puts it on the side its middle
+is on, and in the film "This" can then stand 71 s before "is the end." In an added line it goes right before the word it was heard with.
 """
 
 from __future__ import annotations
 
 import dataclasses
+import itertools
 import re
 from typing import Any, Callable, Dict, Generator, Iterable, Iterator, List, NamedTuple
 
 from modules.core import config_intel
 
 _WORD_CHARS = re.compile(r"[^\w\s]")
+#: Words of one line follow each other without a pause in what the decoder hears. In the film they're this far apart only where the VAD cut.
+_CUT_SEC = 2.0
+_SENTENCE_ENDS = (".", "!", "?", "…")
 
 
 class AddedTokens(list):
@@ -57,7 +64,23 @@ def _set_aside(segments: Iterable[Any], aside: _Aside) -> Iterator[Any]:
         elif isinstance(segment.tokens, ShownTokens):
             aside.shown[id(segment.tokens.today)] = segment
         else:
-            aside.added.append(segment)
+            aside.added.append(_with_its_words(segment))
+
+
+def _with_its_words(line: Any) -> Any:
+    """The added line, each word that starts a sentence before a cut right before the next word. It keeps its length."""
+    words = list(line.words or [])
+    for at, (word, following) in enumerate(itertools.pairwise(words)):
+        before = words[at - 1].word if at else "."
+        if _starts_sentence(before, word.word) and following.start - word.end > _CUT_SEC:
+            words[at] = dataclasses.replace(word, start=max(word.end, following.start - (word.end - word.start)), end=following.start)
+    return dataclasses.replace(line, start=words[0].start, words=words) if words else line
+
+
+def _starts_sentence(before: str, word: str) -> bool:
+    """Whether the word starts a sentence and goes on without a mark. After one the pause can be real: "Marta, ... is that you?"."""
+    said = word.strip()
+    return before.strip().endswith(_SENTENCE_ENDS) and said[:1].isupper() and said[-1:].isalnum()
 
 
 def _put_back(lines: Iterable[Any], aside: _Aside) -> Iterator[Any]:

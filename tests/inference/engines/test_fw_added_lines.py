@@ -206,3 +206,56 @@ def test_with_the_switch_off_the_repair_gets_the_answer_itself(monkeypatch):
     """Whatever kind it is."""
     monkeypatch.setattr(config_intel, "FW_EARLY_STOP_SEARCH", False)
     assert fw_added_lines.around(lambda result: result, "the library's answer") == "the library's answer"
+
+
+def _spoken(*words, tokens=()):
+    """A line of ``(word, start, end)``."""
+    said = [_Word(start, end, word) for word, start, end in words]
+    return _Line(said[0].start, said[-1].end, "".join(word.word for word in said), tokens, said)
+
+
+def _times(line):
+    return [(word.start, word.end) for word in line.words]
+
+
+@pytest.mark.parametrize(
+    ("words", "times"),
+    [
+        ([(" Bring", 10.0, 10.5), (" the", 80.0, 80.2), (" lamp.", 80.2, 80.8)], [(79.5, 80.0), (80.0, 80.2), (80.2, 80.8)]),
+        ([(" No.", 10, 10.5), (" We", 10.5, 11), (" can", 14, 14.5)], [(10, 10.5), (13.5, 14), (14, 14.5)]),  # a sentence inside the line
+        ([(" I'm", 10, 13), (" here.", 15.5, 16)], [(13, 15.5), (15.5, 16)]),  # a long word: no further back than its own end
+    ],
+)
+def test_a_word_before_a_cut_goes_to_the_one_it_was_heard_with(words, times):
+    """Only times change, and the line starts at its first word."""
+    line = _spoken(*words, tokens=AddedTokens())
+    found, _ = fw_added_lines.around(lambda result: result, (iter([line]), "info"))
+    (moved,) = found
+    assert _times(moved) == times
+    assert (moved.start, moved.end, moved.text) == (times[0][0], line.end, line.text)
+    assert _times(line) == [(start, end) for _, start, end in words]  # the library's own line isn't touched
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        [(" Bring", 10.0, 10.5), (" the", 12.5, 13.0)],  # a pause of 2 s
+        [(" Marta,", 10.0, 10.5), (" listen.", 80.0, 80.5)],  # said before the pause
+        [(" bring", 10.0, 10.5), (" the", 80.0, 80.5)],  # lowercase text has no marks, so a missing one says nothing
+        [(" Bring", 10.0, 10.5), (" the", 10.5, 11.0), (" lamp.", 80.0, 80.5)],  # not the word that starts the sentence
+        [(" Ask", 10.0, 10.5), (" Marta", 10.5, 11.0), (" again.", 80.0, 80.5)],  # a capital, but the sentence began before it
+        [(" Bring.", 10.0, 10.5)],
+    ],
+)
+def test_other_words_stay_where_they_are(words):
+    """Nothing tells that they belong behind the pause."""
+    line = _spoken(*words, tokens=AddedTokens())
+    found, _ = fw_added_lines.around(lambda result: result, (iter([line]), "info"))
+    assert list(found) == [line]
+
+
+def test_todays_lines_keep_their_words_before_a_cut():
+    """The layout sees to those, with what the speech detector heard."""
+    line = _spoken((" Bring", 10.0, 10.5), (" the", 80.0, 80.5), tokens=[1])
+    found, _ = fw_added_lines.around(lambda result: result, (iter([line]), "info"))
+    assert next(iter(found)) is line
