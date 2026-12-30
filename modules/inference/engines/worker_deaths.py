@@ -1,14 +1,15 @@
 """How a worker process died, for an error or a line in the log."""
 
 import logging
-import signal
 from typing import Any
 
 logger = logging.getLogger(__name__)
 
+_SIGKILL = 9  # by its number: Python has no name for it on Windows
+
 #: What a signal that ended the worker mostly means.
 _SIGNAL_NOTES = {
-    9: " (SIGKILL -- most likely the system, out of memory)",
+    _SIGKILL: " (SIGKILL -- most likely the system, out of memory)",
     11: " (SIGSEGV -- native crash in the vendor runtime)",
 }
 
@@ -37,11 +38,15 @@ def detail(process: Any) -> str:
     return f"exit code {code}"
 
 
-def warn_if_killed(log_tag: str, process: Any) -> None:
-    """One warning for a worker that something outside ended. A job that waited for it has its error, an idle one ended unseen."""
-    if getattr(process, "exitcode", None) == -signal.SIGKILL:
+def warn_if_killed(log_tag: str, process: Any, other_way: str) -> None:
+    """One warning for a worker that something outside ended. A job that waited for it has its error, an idle one ended unseen.
+
+    ``other_way`` is what helps beside more memory, for a worker that can be switched off.
+    """
+    if getattr(process, "exitcode", None) == -_SIGKILL:
         logger.warning(
-            "[%s] The worker process was killed from outside. The likely cause is that the memory ran out: give the container more, "
-            "or turn vocal isolation off.",
+            "[%s] The worker process was killed from outside. The likely cause is that the memory ran out: "
+            "give the container more memory%s.",
             log_tag,
+            other_way,
         )

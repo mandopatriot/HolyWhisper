@@ -334,6 +334,7 @@ def _isolate_vocals_if_needed(audio_path, unit_id, perf, model=None):
         stems.forget_client_note()
         with isolated.film_isolates():
             processed_path = isolate_vocals(audio_path, unit_id, run_vocal_isolation_direct, check_preemption)
+        isolated.make_room_for(model)  # the film is read and scanned before its decode begins
         perf["dur_iso"] = time.time() - perf["start_iso"]
         perf["client_note"] = stems.client_note()
         if perf["client_note"]:

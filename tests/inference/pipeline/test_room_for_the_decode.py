@@ -10,6 +10,7 @@ import pytest
 
 from modules.core import utils
 from modules.inference.engines import worker_channel
+from modules.inference.pipeline import vad
 from modules.inference.pipeline.preprocessing import isolated
 from modules.inference.runtime import model_manager, resumable_decode
 from tests.inference.engines import prep_worker_fixtures
@@ -66,6 +67,34 @@ def test_the_worker_is_gone_when_a_film_begins_and_when_it_goes_on_after_a_quest
     resumable_decode.decode(decoder, "film.wav", {"language": "en"}, clips, consume=consume)
     assert isolations == ["/tmp/question.wav.vocals.wav"]
     assert decoder.seen == [False, False]
+
+
+def test_the_worker_is_gone_before_the_rest_of_the_film_is_read(channel, prep, monkeypatch):
+    """After a question the server reads and scans the rest first. That takes memory as well, more for a longer film."""
+    monkeypatch.setattr(resumable_decode.config, "ASR_ENGINE", "FASTER-WHISPER")
+    asked, there = iter([True]), []
+
+    def _scan(*_, **__):
+        there.append(channel.is_running())
+        return [{"start": 2.0, "end": 4.0}]
+
+    monkeypatch.setattr(vad, "get_speech_timestamps_from_path", _scan)
+    question = {"pause_pending": lambda: next(asked, False), "preemption_check": lambda: prep.preprocess_audio("/tmp/question.wav")}
+    resumable_decode.decode(
+        _Decoder(channel), "film.wav", {"language": "en", "vad_filter": True}, None, consume={"task": "transcribe", **question}
+    )
+    assert there == [False]
+
+
+@pytest.mark.usefixtures("prep")
+def test_the_worker_is_gone_once_the_films_own_isolation_is_through(channel, monkeypatch):
+    """The film's language, its speech and its songs are looked for next, before the decode."""
+    prep = isolated.IsolatedPreprocessor(UNIT)
+    monkeypatch.setattr(utils.THREAD_CONTEXT, "clean_audio", True, raising=False)
+    monkeypatch.setattr(model_manager, "isolate_vocals", lambda path, *_: prep.preprocess_audio(path))
+    monkeypatch.setattr(model_manager, "check_preemption", lambda: None)
+    vocals = getattr(model_manager, "_isolate_vocals_if_needed")("/tmp/film.wav", "CPU", {}, ON_CPU)
+    assert vocals == "/tmp/film.wav.vocals.wav" and not channel.is_running()
 
 
 def test_nothing_starts_a_worker_only_to_free_it(channel, prep):
@@ -147,15 +176,48 @@ def test_a_cards_worker_stays(channel, monkeypatch):
     assert channel.is_running()
 
 
-def test_a_worker_killed_while_idle_leaves_a_line(channel, caplog):
-    """Linux ends a big process when the memory runs out. An idle worker has no job to tell of it."""
-    os.kill(channel.call("pid"), signal.SIGKILL)
+def _killed(channel, how=signal.SIGKILL):
+    """The system ends the idle worker."""
+    os.kill(channel.call("pid"), how)
     deadline = time.monotonic() + 10
     while channel.is_running() and time.monotonic() < deadline:
         time.sleep(0.05)
+
+
+def _warnings(caplog):
+    return [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
+
+
+def test_a_worker_killed_while_idle_leaves_a_line_when_it_is_found(channel, caplog):
+    """Linux ends a big process when the memory runs out. An idle worker has no job to tell of it, so the next decode does."""
+    _killed(channel)
+    isolated.make_room_for(ON_CPU)
+    assert len(_warnings(caplog)) == 1 and "give the container more memory." in _warnings(caplog)[0]
+    isolated.make_room_for(ON_CPU)
     channel.call("pid")
-    said = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
-    assert len(said) == 1 and "give the container more" in said[0] and "turn vocal isolation off" in said[0]
+    assert len(_warnings(caplog)) == 1
+
+
+def test_only_the_isolation_worker_names_the_settings_that_switch_it_off(monkeypatch, caplog):
+    """A language question starts it too, with the isolation of films off. A decode worker isn't helped by either."""
+    monkeypatch.setattr(isolated.preprocessing_worker, "worker_main", prep_worker_fixtures.worker_main)
+    monkeypatch.delitem(getattr(isolated, "_CHANNELS"), "CPU", raising=False)
+    channel = isolated.channel_for("CPU")
+    try:
+        _killed(channel)
+        isolated.make_room_for(ON_CPU)
+    finally:
+        channel.shutdown()
+        monkeypatch.delitem(getattr(isolated, "_CHANNELS"), "CPU", raising=False)
+    assert "ENABLE_VOCAL_SEPARATION" in _warnings(caplog)[0] and "ENABLE_LD_PREPROCESSING" in _warnings(caplog)[0]
+
+
+@pytest.mark.parametrize("how", [signal.SIGTERM, signal.SIGSEGV])
+def test_another_signal_says_nothing_of_memory(channel, caplog, how):
+    """A crash in a library has other causes."""
+    _killed(channel, how)
+    isolated.make_room_for(ON_CPU)
+    assert not channel.is_running() and not _warnings(caplog)
 
 
 def test_a_worker_the_server_ends_leaves_none(channel, caplog):
@@ -164,4 +226,32 @@ def test_a_worker_the_server_ends_leaves_none(channel, caplog):
     channel.end_if_free()
     channel.end_if_free()
     channel.call("pid")
-    assert not [r for r in caplog.records if r.levelname == "WARNING"]
+    assert not _warnings(caplog)
+
+
+class _Stubborn:
+    """A process that hangs in a library and doesn't hear the server's first signal, only the kill."""
+
+    exitcode = None
+
+    def is_alive(self):
+        """Until it's killed."""
+        return self.exitcode is None
+
+    def terminate(self):
+        """Not heard."""
+
+    def join(self, timeout=None):
+        """Nothing to wait for."""
+
+    def kill(self):
+        """This one works."""
+        self.exitcode = -9
+
+
+def test_a_worker_the_server_has_to_kill_leaves_none(channel, caplog):
+    """It ends by the same signal as one that the system kills."""
+    process = _Stubborn()
+    getattr(channel, "_state")["process"] = process
+    channel.end_if_free()
+    assert process.exitcode == -9 and not channel.is_running() and not _warnings(caplog)

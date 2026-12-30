@@ -103,7 +103,7 @@ class TestChannelForDeviceType:
             built.update(name=name, log_tag=log_tag, call_timeout_sec=call_timeout_sec)
             return FakeChannel()
 
-        monkeypatch.setattr(isolated.worker_channel, "WorkerChannel", fake_channel)
+        monkeypatch.setattr(isolated, "_Channel", fake_channel)
         isolated.channel_for("GPU.0")
 
         assert built["name"] == "uvr-gpu_0-worker", "the dot would make an odd process name"
@@ -115,12 +115,12 @@ class TestChannelForDeviceType:
 
     def test_a_second_call_for_the_same_device_reuses_the_channel(self, monkeypatch):
         """A second call for the same device reuses the channel."""
-        monkeypatch.setattr(isolated.worker_channel, "WorkerChannel", lambda *a, **k: FakeChannel())
+        monkeypatch.setattr(isolated, "_Channel", lambda *a, **k: FakeChannel())
         assert isolated.channel_for("NPU") is isolated.channel_for("NPU")
 
     def test_different_device_types_get_different_channels(self, monkeypatch):
         """Different device types get different channels."""
-        monkeypatch.setattr(isolated.worker_channel, "WorkerChannel", lambda *a, **k: FakeChannel())
+        monkeypatch.setattr(isolated, "_Channel", lambda *a, **k: FakeChannel())
         assert isolated.channel_for("GPU") is not isolated.channel_for("NPU")
 
     def test_concurrent_first_calls_build_exactly_one_channel(self, monkeypatch):
@@ -135,7 +135,7 @@ class TestChannelForDeviceType:
             built.append(channel)
             return channel
 
-        monkeypatch.setattr(isolated.worker_channel, "WorkerChannel", fake_channel)
+        monkeypatch.setattr(isolated, "_Channel", fake_channel)
         results: list[object] = []
 
         def arrive():
@@ -163,7 +163,7 @@ class TestChannelForDeviceType:
             channel.shutdown = lambda: shut.append(name)
             return channel
 
-        monkeypatch.setattr(isolated.worker_channel, "WorkerChannel", fake_channel)
+        monkeypatch.setattr(isolated, "_Channel", fake_channel)
         isolated.channel_for("GPU")
         isolated.channel_for("NPU")
 

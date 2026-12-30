@@ -211,6 +211,7 @@ def decode(model, processed_path: str, call: dict, clips: list | None, *, consum
     remaining = None
     phrases_until = None
     tail = resume_tail.applies(clips, model)
+    consume = _with_room_after_a_wait(consume, model)
     while True:
         isolated.make_room_for(model)
         now, later, words = _next_pass(remaining, phrases_until)
@@ -233,6 +234,16 @@ def decode(model, processed_path: str, call: dict, clips: list | None, *, consum
         remaining, phrases_until = _after_pass(segments, watched.crash, asked, (later, phrases_until), consume=consume, context=context)
         if not remaining:
             return results, info
+
+
+def _with_room_after_a_wait(consume: dict, model) -> dict:
+    """The wait for a question also ends the worker it isolated in: the rest of the film is read next, and that takes memory too."""
+
+    def _wait() -> None:
+        consume["preemption_check"]()
+        isolated.make_room_for(model)
+
+    return {**consume, "preemption_check": _wait}
 
 
 def _with_words(call: dict, words: bool) -> dict:

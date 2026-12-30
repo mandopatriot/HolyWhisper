@@ -163,6 +163,9 @@ class WorkerChannel:
     taking a single :class:`Connection`.
     """
 
+    #: What helps beside more memory when the system killed the worker, for one that can be switched off.
+    out_of_memory_tip = ""
+
     def __init__(
         self,
         worker_main: Callable[[Connection], None],
@@ -303,7 +306,7 @@ class WorkerChannel:
         (shutdown, RPC timeout/error, dead-process reap) invalidates cached handles.
         """
         self._close_connection(self._state["conn"])
-        worker_deaths.warn_if_killed(self._log_tag, self._state["process"])
+        worker_deaths.warn_if_killed(self._log_tag, self._state["process"], self.out_of_memory_tip)
         self._terminate_process(self._state["process"])
         self._state["process"] = None
         self._state["conn"] = None
@@ -543,9 +546,9 @@ class WorkerChannel:
                 self._lock.release()
 
     def end_if_free(self) -> None:
-        """End the worker unless a call has it. Never waits for one."""
+        """End the worker unless a call has it. Never waits for one. One that died unseen leaves its warning here."""
         with self._if_free() as free:
-            if free:
+            if free and self._state["process"] is not None:
                 self._teardown_worker()
 
     def _begin_shutdown(self) -> None:

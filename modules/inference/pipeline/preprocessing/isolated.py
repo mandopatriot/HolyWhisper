@@ -50,6 +50,12 @@ _CALL_TIMEOUT_SEC = config_paths.float_env("UVR_WORKER_CALL_TIMEOUT_SEC", 1800.0
 _LOST = (worker_channel.WorkerError, OSError)
 
 
+class _Channel(worker_channel.WorkerChannel):
+    """An isolation worker's channel. A language question isolates too, also when the films' isolation is off."""
+
+    out_of_memory_tip = ", or turn vocal isolation off (ENABLE_VOCAL_SEPARATION for films, ENABLE_LD_PREPROCESSING for language detection)"
+
+
 def channel_for(device_type: str) -> worker_channel.WorkerChannel:
     """Return (creating on first use) the single channel for ``device_type``."""
     channel = _CHANNELS.get(device_type)
@@ -62,7 +68,7 @@ def channel_for(device_type: str) -> worker_channel.WorkerChannel:
         channel = _CHANNELS.get(device_type)
         if channel is None:
             slug = str(device_type).lower().replace(".", "_")
-            channel = worker_channel.WorkerChannel(
+            channel = _Channel(
                 preprocessing_worker.worker_main,
                 name=f"uvr-{slug}-worker",
                 log_tag=f"UVR {device_type} worker",
@@ -90,7 +96,7 @@ def film_isolates() -> Generator[None, None, None]:
 
 
 def make_room_for(decoder: Any) -> None:
-    """Before a decode on the processor: end the isolation worker that runs there too, if nobody uses it.
+    """Before the film is read and decoded on the processor: end the isolation worker that runs there too, if nobody uses it.
 
     It keeps about 3 GB until the server is idle, also after the 30 seconds of a language question, and the decode needs up to
     3.7 GB when it goes on after one. Both didn't fit into 6 GB, and the system killed one of them. The next isolation starts a
@@ -104,10 +110,11 @@ def make_room_for(decoder: Any) -> None:
 
 
 def _end_if_free(channel: Optional[worker_channel.WorkerChannel]) -> None:
-    if channel is None or not channel.is_running():
+    if channel is None:
         return
-    channel.end_if_free()
-    if not channel.is_running():
+    ran = channel.is_running()
+    channel.end_if_free()  # also one that has died, for its warning
+    if ran and not channel.is_running():
         logger.info("[Isolated] Ended the UVR CPU worker: the decode needs the memory")
 
 
