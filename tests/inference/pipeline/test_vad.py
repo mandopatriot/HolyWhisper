@@ -247,9 +247,9 @@ class TestAStrictScan:
         assert vad.get_speech_timestamps(np.zeros(16000), strict=True) == []
 
 
-def test_language_detection_and_gap_filling_read_a_failed_scan_as_before(mock_vad_components):
-    """Neither asks for a strict scan: a failure stays "no regions" for them."""
+def test_language_detection_and_gap_filling_go_on_after_a_failed_scan(mock_vad_components):
+    """The one takes it for "no regions", the other fills nothing."""
     mock_vad_components[0].side_effect = RuntimeError("detector down")
     mock_vad_components[2].return_value = np.zeros(16000)
     assert language_detection_core._get_ld_speech_ts(np.zeros(16000)) == []
-    assert gap_filling._scan_speech("f.wav") == []
+    assert gap_filling._scan_speech("f.wav") is None

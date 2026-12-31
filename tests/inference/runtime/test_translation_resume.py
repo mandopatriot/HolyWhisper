@@ -84,7 +84,7 @@ def _translate(monkeypatch, answers, *, during=lambda: None, before=lambda: None
     """
     detection = threading.Thread(target=_detect, args=(answers, during), daemon=True)
 
-    def _samples(path):
+    def _samples(path, **_how):
         detection.start()
         assert poll_until(resumable_decode.preemption_pending), "the detection never asked for the unit"
         before()
@@ -92,7 +92,7 @@ def _translate(monkeypatch, answers, *, during=lambda: None, before=lambda: None
 
     speech = [{"start": 0.0, "end": 10.0}, {"start": 30.0, "end": 40.0}, {"start": 50.0, "end": 60.0}]
     monkeypatch.setattr(gap_filling.vad, "decode_audio", _samples)
-    monkeypatch.setattr(gap_filling.vad, "get_speech_timestamps", lambda samples, **options: speech)
+    monkeypatch.setattr(gap_filling.vad, "get_speech_timestamps", lambda *_samples, **_options: speech)
     monkeypatch.setattr(gap_filling.vad, "extract_slice_to_file", cut)
     model_manager.increment_active_session()
     try:
