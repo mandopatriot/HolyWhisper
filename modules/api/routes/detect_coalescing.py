@@ -101,7 +101,8 @@ def build_dedupe_key(resolved_local_path: Optional[str], uploaded_file: Optional
 async def _await_shared_result(shared_future: concurrent.futures.Future[CoalescedDetectResult]) -> DetectResponsePayload:
     """Wait for a leader request and return the same response payload."""
     try:
-        result, err = await asyncio.wrap_future(shared_future)
+        # Shielded: a wait that is cancelled would cancel the answer for everybody else who waits for it.
+        result, err = await asyncio.shield(asyncio.wrap_future(shared_future))
     except _ANY_EXCEPTION as e:
         msg, code = routes_utils.handle_error(e, "LD")
         return JSONResponse(content={"error": msg}, status_code=code)
@@ -125,11 +126,18 @@ async def _await_shared_result_with_dashboard_task(
     synchronous model_manager APIs). The shared-future wait itself runs on the
     event loop via asyncio.wrap_future so no worker thread is blocked for the
     duration of the leader's execution. A contextlib.ExitStack carries the
-    early_task_registration context manager across the two thread calls.
+    early_task_registration context manager across the two thread calls. When the request is
+    cancelled meanwhile, its entry still leaves the task list.
     """
     exit_stack = contextlib.ExitStack()
-    await anyio.to_thread.run_sync(lambda: _register_coalesced_follower(exit_stack, dedupe_key, filename, worker_context))
-    result_payload = await _await_shared_result(shared_future)
+    try:
+        await anyio.to_thread.run_sync(lambda: _register_coalesced_follower(exit_stack, dedupe_key, filename, worker_context))
+        result_payload = await _await_shared_result(shared_future)
+    except BaseException as e:
+        error = e if isinstance(e, _ANY_EXCEPTION) else None
+        with anyio.CancelScope(shield=True):
+            await anyio.to_thread.run_sync(lambda: _drop_coalesced_follower(exit_stack, error))
+        raise
     await anyio.to_thread.run_sync(lambda: _finalize_coalesced_follower(exit_stack, result_payload))
     return result_payload
 
@@ -180,6 +188,18 @@ def _register_coalesced_follower(
         coalesced=True,
         coalesced_key=dedupe_key,
     )
+
+
+def _drop_coalesced_follower(exit_stack: contextlib.ExitStack, error: Exception | None) -> None:
+    """End a follower that gets no answer, as a failed job, or as a cancelled one without an error.
+
+    Runs in a worker thread, as :func:`_finalize_coalesced_follower`.
+    """
+    with exit_stack:
+        if error is None:
+            model_manager.update_task_metadata(**abandoned.outcome())
+        else:
+            _record_ld_failure(str(error), 500)
 
 
 def _finalize_coalesced_follower(
