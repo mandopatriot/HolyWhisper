@@ -14,6 +14,7 @@ from modules.inference.engines import (
     fw_features,
     fw_flat_redecode,
     fw_last_frame,
+    fw_no_word_times,
     fw_word_lead,
 )
 from modules.inference.engines.base import BaseASREngine
@@ -95,6 +96,7 @@ def _ensure_ct2_weights(model_id: str) -> str:
 def _init_whisper_model(model_id: str, options: LoadOptions):
     faster_whisper = importlib.import_module("faster_whisper")
     fw_last_frame.skip(faster_whisper.WhisperModel)
+    fw_no_word_times.bear(faster_whisper.WhisperModel)
     fw_early_stop.listen_on(faster_whisper.WhisperModel)
     fw_features.in_pieces(faster_whisper.WhisperModel)
     return faster_whisper.WhisperModel(
