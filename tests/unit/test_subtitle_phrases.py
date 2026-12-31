@@ -25,7 +25,7 @@ def _segment(start, text, step=0.4, **more):
 def _cues(*segments, max_lines=2):
     cues = subtitle_layout.lay_out([dict(segment) for segment in segments], max_line_width=42, max_lines=max_lines)
     assert not [key for cue in cues for key in cue if key.startswith("layout_") or key in (HEARD_START, "last_word_end")]
-    return cues
+    return tuple(cues)
 
 
 def _texts(*segments, **more):
@@ -83,6 +83,8 @@ def _untouched(*segments):
         [_segment(10.0, _BOAT), _segment(13.2, "Marta said so yesterday to him.")],  # a capital: a new sentence, or a name
         [_segment(10.0, "Listen to me"), _segment(11.2, "I must go home now.")],  # "I" can start one too, so a whole cue stays
         [_segment(10.0, _BOAT, sung=True), _segment(13.2, _REST)],
+        [_segment(10.0, _BOAT, language="en"), _segment(13.2, _REST, language="de")],  # a film in two languages
+        [_segment(10.0, _BOAT), _segment(13.2, _REST, language="de")],
         [_segment(10.0, _BOAT), _segment(13.2, _REST, heard_start=13.0)],  # its start was put right already
         [_segment(10.0, "We went and painted"), _segment(11.6, "boats and then houses.")],  # no place is much better
         [_segment(10.0, _BOAT) | {"words": []}, _segment(13.2, _REST)],  # nothing says when a word is said
@@ -93,6 +95,13 @@ def _untouched(*segments):
 def test_other_ends_stay(segments):
     """The cues are the same as without the rule."""
     assert _untouched(*segments)
+
+
+def test_lines_that_name_the_same_language_go_together():
+    """Each line of an answer names its language when that's asked for."""
+    both = [_segment(10.0, _BOAT, language="en"), _segment(13.2, _REST, language="en")]
+    assert _texts(*both)[1] == "the old boat tomorrow with him."
+    assert [cue["language"] for cue in _cues(*both)] == ["en", "en"]
 
 
 def test_the_cue_that_is_left_goes_off_after_its_own_last_word():

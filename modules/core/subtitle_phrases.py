@@ -5,9 +5,9 @@ Up to three words then move from the last cue of the one to the first cue of the
 when the break is clearly better there by the layout's own costs (``subtitle_breaks``). A whole cue of up to three words can go.
 They're shown from the time they're said, so no word comes late, and the cue they leave ends with its own last word.
 
-Both cues need word times, less than a second between them, and the same kind of speech, sung or spoken. No word moves before a
-capital other than "I": there the phrase was often complete, and only its mark is missing. A cue that starts where it was heard to
-(``HEARD_START``) stays as it is.
+Both cues need word times, less than a second between them, the same language, and the same kind of speech, sung or spoken. No word
+moves before a capital other than "I": there the phrase was often complete, and only its mark is missing. A cue that starts where it
+was heard to (``HEARD_START``) stays as it is.
 """
 
 from __future__ import annotations
@@ -64,8 +64,9 @@ def _go_together(first: dict, second: dict) -> bool:
 
 
 def _is_same_kind(first: dict, second: dict) -> bool:
-    """Both sung or both spoken, and the second's start isn't one that was put right."""
-    return bool(first.get("sung")) == bool(second.get("sung")) and HEARD_START not in second
+    """Both sung or both spoken, in one language, and the second's start isn't one that was put right."""
+    same_speech = bool(first.get("sung")) == bool(second.get("sung")) and first.get("language") == second.get("language")
+    return same_speech and HEARD_START not in second
 
 
 def _may_go_on(following: str) -> bool:
