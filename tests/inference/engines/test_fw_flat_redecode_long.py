@@ -59,7 +59,7 @@ def _good(text):
     return text if text.endswith((".", "?")) else f"{text.capitalize()}."
 
 
-def _wrapped(monkeypatch, source, *, refused=(), missing=(), device="cpu", **params):
+def _wrapped(monkeypatch, source, *, refused=(), missing=(), **params):
     """The engine's segments over ``source``, its info, and the ``(start, end, vad_filter)`` of each clip as they are decoded.
 
     A clip that starts at a time in ``refused`` comes back with other words. The others mishear one word in each line, and have one
@@ -84,7 +84,7 @@ def _wrapped(monkeypatch, source, *, refused=(), missing=(), device="cpu", **par
         return (Segment(a, b, text, [Word(a, b, f" {text}")]) for a, b, text in spoken), None
 
     monkeypatch.setattr("modules.inference.pipeline.vad.decode_audio", read)
-    out, info = fw.wrap(SimpleNamespace(transcribe=transcribe), "/a.wav", (iter(source), info), params, device)
+    out, info = fw.wrap(SimpleNamespace(transcribe=transcribe), "/a.wav", (iter(source), info), params)
     return out, info, clips
 
 
@@ -110,12 +110,11 @@ def test_a_long_run_is_decoded_again_in_pieces_and_each_passes_alone(monkeypatch
     _only_the_look_changed(out[1:5] + out[9:-1], LONG[1:5] + LONG[9:-1])
 
 
-@pytest.mark.parametrize("switch, device", [(None, "cuda"), (False, "cpu")], ids=["on-a-card", "switched-off"])
-def test_without_the_kept_words_a_long_run_is_let_through_as_before(monkeypatch, switch, device):
-    """On a card, or with FLAT_REDECODE_KEEP_WORDS=false, no clip more is decoded."""
-    monkeypatch.setattr(config_intel, "FLAT_REDECODE_KEEP_WORDS", switch)
+def test_without_the_kept_words_a_long_run_is_let_through_as_before(monkeypatch):
+    """With FLAT_REDECODE_KEEP_WORDS=false, no clip more is decoded."""
+    monkeypatch.setattr(config_intel, "FLAT_REDECODE_KEEP_WORDS", False)
     for source in (LONG, [LONG[0], _talk(2.0), LONG[-1]]):
-        out, _, clips = _wrapped(monkeypatch, source, device=device)
+        out, _, clips = _wrapped(monkeypatch, source)
         assert _same(list(out), source) and not clips
 
 
@@ -213,11 +212,11 @@ def test_a_short_run_over_several_such_clips_only_takes_the_look(monkeypatch):
 
 @pytest.mark.parametrize(
     ("rate", "params"),
-    [(2.0, {fw.ONLY_SILENCE_BETWEEN: False}), (2.0, {"device": "cuda"}), (2.0, {"language": "de"}), (1.5, {})],
-    ids=["another-language-between", "card", "german", "slow"],
+    [(2.0, {fw.ONLY_SILENCE_BETWEEN: False}), (2.0, {"language": "de"}), (1.5, {})],
+    ids=["another-language-between", "german", "slow"],
 )
 def test_other_short_runs_over_several_clips_stay_as_they_are(monkeypatch, rate, params):
-    """Another language may have been taken out between two clips. On a card only a run inside one clip is decoded again."""
+    """Another language may have been taken out between two clips, and the style text is English."""
     source, call = _by_clips(rate)
     out, _, clips = _wrapped(monkeypatch, source, **{**call, **params})
     assert _same(list(out), source) and not clips
@@ -275,7 +274,7 @@ def test_a_worker_asked_to_stop_while_the_lines_gather_stops_at_the_next_one(mon
 
     monkeypatch.setattr(config_intel, "FW_FLAT_REDECODE", True)
     info = SimpleNamespace(language="en", language_probability=0.99, duration=2000.0)
-    segments, _ = fw.wrap(None, "/a.wav", (lines(), info), {"language": "en", "vad_filter": True}, "cpu")
+    segments, _ = fw.wrap(None, "/a.wav", (lines(), info), {"language": "en", "vad_filter": True})
     with pytest.raises(worker_runtime.CancelledByParent):
         list(segments)
     assert decoded == LONG[:3]

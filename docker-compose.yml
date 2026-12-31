@@ -207,7 +207,7 @@ services:
       # The same for FASTER-WHISPER (docs/TUNING.md, "Lowercase streams on FASTER-WHISPER").
       - FW_FLAT_REDECODE=${FW_FLAT_REDECODE:-true}
       # On either engine, when the second decode isn't good enough: keep the old words, take its capitals and punctuation.
-      # Empty: on where the model runs on the processor, off on a card. true or false counts everywhere.
+      # Empty: on for FASTER-WHISPER, and for INTEL-WHISPER on the processor, off for INTEL-WHISPER on a card. true or false counts everywhere.
       - FLAT_REDECODE_KEEP_WORDS=${FLAT_REDECODE_KEEP_WORDS:-}
       - FW_WORD_LEAD_SEC=${FW_WORD_LEAD_SEC:-}  # empty: each model its own lead (large-v3 0.15 s, turbo 0.08 s)
       # Zeros (s) added after a chunk that doesn't end on a 30 s multiple, never past the next one, so

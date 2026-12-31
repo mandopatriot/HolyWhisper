@@ -15,7 +15,7 @@ Otherwise the original stays, as it does when the re-decode fails, when the stre
 segment with no end time, or before an auto-detected language is fixed. Measured in
 docs/TUNING.md ("Lowercase streams").
 
-With ``FLAT_REDECODE_KEEP_WORDS`` (by itself on the processor) a stream whose re-decode doesn't pass keeps its own words and times,
+With ``FLAT_REDECODE_KEEP_WORDS`` (here by itself on the processor) a stream whose re-decode doesn't pass keeps its own words and times,
 and takes nothing but the capitals and punctuation of the re-decode (flat_dress). A re-decode that is
 a single long segment, or has no word times, doesn't pass then.
 """
@@ -327,5 +327,5 @@ def repair(engine: Any, audio: Any, gen_config: Any, result: Any) -> Any:
     """``result`` with each lowercase stream decoded again where the re-decode is accepted."""
     chunks, context = list(getattr(result, "chunks", None) or []), (engine, audio, gen_config)
     spans = _to_repair(chunks, gen_config)
-    look = gives_look if config_intel.flat_redecode_keeps_words(getattr(engine, "device", "")) else None
+    look = gives_look if config_intel.intel_flat_redecode_keeps_words(getattr(engine, "device", "")) else None
     return repair_spans(context, result, spans, Kind("lowercase stream", accepted, look))

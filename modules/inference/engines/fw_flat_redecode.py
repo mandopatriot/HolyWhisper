@@ -8,7 +8,7 @@ when the re-decode passes the same tests as INTEL-WHISPER's (capitals and punctu
 least 80% of the words kept, no line three times, no echo of the style text) and adds no more
 than 20% words. Otherwise the original stays.
 
-With ``FLAT_REDECODE_KEEP_WORDS`` (by itself on the processor), a run whose re-decode doesn't pass keeps its
+With ``FLAT_REDECODE_KEEP_WORDS`` (here on unless it's ``false``), a run whose re-decode doesn't pass keeps its
 words and times, and takes the capitals and punctuation of the re-decode where both have the same
 words (flat_dress). A re-decode that is one long segment, or has no word times, doesn't pass then.
 
@@ -374,11 +374,8 @@ def _without_pauses(params: dict) -> bool:
     return bool(params.get(ONLY_SILENCE_BETWEEN) or (params.get("vad_filter") and not params.get("clip_timestamps")))
 
 
-def wrap(model: Any, audio_path: Any, result: tuple, params: dict, device: str = "") -> tuple:
-    """The engine's ``(segments, info)``, with the segments repaired when FW_FLAT_REDECODE is on and a language is known.
-
-    ``device`` is where the model runs, which decides on FLAT_REDECODE_KEEP_WORDS when that isn't set.
-    """
+def wrap(model: Any, audio_path: Any, result: tuple, params: dict) -> tuple:
+    """The engine's ``(segments, info)``, with the segments repaired when FW_FLAT_REDECODE is on and a language is known."""
     if not config_intel.FW_FLAT_REDECODE or not isinstance(audio_path, str):
         return result
     segments, info = result
@@ -386,6 +383,6 @@ def wrap(model: Any, audio_path: Any, result: tuple, params: dict, device: str =
     if not language:
         return result
     redecode = _redecoder(model, audio_path, {**params, "language": language, "multilingual": False})
-    keep_words = config_intel.flat_redecode_keeps_words(device)
+    keep_words = config_intel.FLAT_REDECODE_KEEP_WORDS is not False
     limit = _limit(params, language, info) if keep_words else None
     return repaired(segments, redecode, clip_spans(params), keep_words, limit), info
