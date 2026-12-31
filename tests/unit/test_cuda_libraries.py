@@ -78,10 +78,11 @@ def test_the_pool_has_only_a_card_that_works(libraries, allowed, units):
 
 
 @pytest.mark.usefixtures("restore_config_after_reload")
-@pytest.mark.parametrize("device", ["AUTO", "CUDA", "cuda:0"])
+@pytest.mark.parametrize("device", ["AUTO", "CUDA", "cuda:0", "NVIDIA"])
 def test_a_card_left_out_counts_nowhere(device):
     """Named or not: device, precision and isolation are the processor's, or it would get the card's bigger default model too."""
-    env = {"ASR_ENGINE": "", "ASR_DEVICE": device, "ASR_PREPROCESS_DEVICE": device, "ASR_ISOLATE_PREPROCESSING": "0"}
+    isolation = device.replace("NVIDIA", "AUTO")  # only ASR_DEVICE takes any other word as AUTO
+    env = {"ASR_ENGINE": "", "ASR_DEVICE": device, "ASR_PREPROCESS_DEVICE": isolation, "ASR_ISOLATE_PREPROCESSING": "0"}
     with mock.patch("modules.core.cuda_libraries.missing", return_value=True), reloaded_config(env, cuda_count=1) as config:
         assert [unit["id"] for unit in config.HARDWARE_UNITS] == ["CPU"]
         assert (config.DEVICE, config.PREPROCESS_DEVICE, config.COMPUTE_TYPE) == ("CPU", "CPU", "int8")
