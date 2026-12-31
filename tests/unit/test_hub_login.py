@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from modules.core import hub_login
+from modules.core import bootstrap, hub_login
 
 _SETTINGS = ("HF_TOKEN", "HF_TOKEN_PATH", "HF_HOME", "XDG_CACHE_HOME")
 
@@ -33,14 +33,14 @@ def fixture_skip(caplog):
 
 def _unreadable(monkeypatch, login):
     """The file is there, and only its owner may open it. The tests can run as root, who may open anything."""
-    read = Path.read_bytes
+    read = Path.read_text
 
-    def read_bytes(path):
+    def read_text(path, *args, **kwargs):
         if path == login:
             raise PermissionError(13, "Permission denied", str(path))
-        return read(path)
+        return read(path, *args, **kwargs)
 
-    monkeypatch.setattr(Path, "read_bytes", read_bytes)
+    monkeypatch.setattr(Path, "read_text", read_text)
 
 
 @pytest.mark.parametrize(
@@ -67,6 +67,27 @@ def test_a_folder_in_its_place_is_passed_over_too(monkeypatch, tmp_path, skip):
     (tmp_path / "token").mkdir()
     assert len(skip()) == 1
     assert os.environ["HF_TOKEN_PATH"] == os.devnull
+
+
+def test_a_damaged_login_is_passed_over_too(monkeypatch, tmp_path, skip):
+    """The library reads it as text. Its bytes don't get into the log. A blank HF_TOKEN is none."""
+    monkeypatch.setenv("HF_HOME", str(tmp_path))
+    monkeypatch.setenv("HF_TOKEN", " ")
+    (tmp_path / "token").write_bytes(b"hf_made_up\xff")
+    [line] = skip()
+    assert "hf_made_up" not in line
+    assert os.environ["HF_TOKEN_PATH"] == os.devnull
+
+
+def test_the_server_looks_before_it_loads_anything(monkeypatch):
+    """The library reads the settings when it's first imported, and the hardware check imports others that may bring it."""
+    done = []
+    monkeypatch.setattr(hub_login, "skip_unreadable", lambda _logger: done.append("login"))
+    for name in ("_detect_intel_hardware", "_detect_nvidia_hardware"):
+        monkeypatch.setattr(bootstrap, name, lambda *_args: done.append("hardware"))
+    monkeypatch.setattr(bootstrap, "_activate_target_library", lambda *_args: None)
+    bootstrap.initialize_hardware_path()
+    assert done == ["login", "hardware", "hardware"]
 
 
 @pytest.mark.parametrize("there", [True, False])

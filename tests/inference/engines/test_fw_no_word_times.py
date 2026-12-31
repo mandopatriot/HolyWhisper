@@ -1,12 +1,13 @@
 """A window whose words can't be timed keeps its text, and the film its subtitle."""
 
 import logging
+import sys
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
-from modules.inference.engines import fw_no_word_times
+from modules.inference.engines import faster_whisper_engine, fw_no_word_times
 
 
 class _Request:
@@ -39,7 +40,7 @@ def test_words_that_can_be_timed_are_the_librarys(library, caplog):
 
 
 def test_a_window_without_word_times_goes_on(library, caplog):
-    """Each text of the window gets an empty list of words. The log says it once for each request, not for each window."""
+    """Each text of the window gets an empty list of words. The log says it once for each decode, not for each window."""
     first, second = _Request(), _Request()
     with caplog.at_level(logging.WARNING):
         answers = [library.find_alignment(request, ["a", "b"], None, 3000) for request in (first, first, second)]
@@ -60,6 +61,28 @@ def test_any_other_error_is_still_one():
     fw_no_word_times.bear(Library)
     with pytest.raises(RuntimeError):
         Library().find_alignment(_Request(), ["a"], None, 3000)
+
+
+def test_the_engine_puts_it_on(monkeypatch, tmp_path):
+    """A loaded engine's model goes on without word times."""
+
+    class Library:
+        """Never has any."""
+
+        def __init__(self, *_args, **_kwargs):
+            self.model = SimpleNamespace(device="cpu")
+
+        def find_alignment(self, *_args):
+            """As the library fails."""
+            return [][0]
+
+        def add_word_timestamps(self, *_args, **_kwargs):
+            """Not asked here, but the engine puts something on it as well."""
+
+    monkeypatch.setitem(sys.modules, "faster_whisper", SimpleNamespace(WhisperModel=Library))
+    monkeypatch.setattr(faster_whisper_engine, "_ensure_ct2_weights", str)
+    engine = faster_whisper_engine.FasterWhisperEngine(str(tmp_path), device="cpu")
+    assert engine.model.find_alignment(_Request(), ["a"], None, 3000) == [[]]
 
 
 def test_a_library_without_that_method_is_left_alone():

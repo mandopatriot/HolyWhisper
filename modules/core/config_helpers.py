@@ -64,7 +64,9 @@ def _detect_cuda_hardware(max_cuda: int, hardware_units: list[dict[str, str]], s
     try:
         ct2 = importlib.import_module("ctranslate2")
         cuda_count = min(ct2.get_cuda_device_count(), max_cuda)
-        if cuda_count <= 0 or cuda_libraries.missing():
+        left_out = cuda_count > 0 and cuda_libraries.missing()
+        intel_gpu.mark("CUDA", left_out)
+        if cuda_count <= 0 or left_out:
             return
         logger.debug("Using %d NVIDIA GPU(s).", cuda_count)
         _append_cuda_units(cuda_count, hardware_units)

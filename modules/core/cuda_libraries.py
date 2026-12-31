@@ -10,9 +10,9 @@ import os
 
 logger = logging.getLogger(__name__)
 
-#: CTranslate2 opens one of them by its name, the one it was built with.
+#: CTranslate2 opens one of them by its name, the one it was built with. A later CUDA goes in here with it, or every card stays out.
 _NAMES = ("libcublas.so.12", "libcublas.so.13")
-_ADVICE = "Use the nvidia, nvidia-intel or latest image for the card, or set MAX_CUDA_UNITS=0."
+_ADVICE = "Use the nvidia, nvidia-intel or latest image for the card, or"
 
 
 def missing() -> bool:
@@ -20,9 +20,12 @@ def missing() -> bool:
 
     Only a library that isn't there counts. If it can't be opened for another reason, the card stays, as it always did.
     """
-    problems = [_problem(name) for name in _NAMES]
-    if None in problems:
-        return False
+    problems = []
+    for name in _NAMES:
+        problem = _problem(name)
+        if problem is None:
+            return False  # the others stay closed: torch would take an open one for its own
+        problems.append(problem)
     if not all(_not_there(*asked) for asked in zip(_NAMES, problems)):
         logger.warning("[Config] Looking for the NVIDIA card's libraries failed, the card is used all the same: %s", "; ".join(problems))
         return False
@@ -47,6 +50,7 @@ def _not_there(name: str, problem: str) -> bool:
 def _tell() -> None:
     asked = (os.environ.get("ASR_DEVICE") or "").strip()
     if asked.upper().startswith(("CUDA", "NVIDIA")):
-        logger.error("[Config] ASR_DEVICE=%s doesn't work here: this image can't use an NVIDIA card (no %s). %s", asked, _NAMES[0], _ADVICE)
+        told = "[Config] ASR_DEVICE=%s counts as unset, because this image can't use an NVIDIA card (no %s). %s remove ASR_DEVICE."
+        logger.error(told, asked, _NAMES[0], _ADVICE)
         return
-    logger.warning("[Config] There is an NVIDIA card, but this image can't use one (no %s). %s", _NAMES[0], _ADVICE)
+    logger.warning("[Config] There is an NVIDIA card, but this image can't use one (no %s). %s set MAX_CUDA_UNITS=0.", _NAMES[0], _ADVICE)
