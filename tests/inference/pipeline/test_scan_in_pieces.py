@@ -1,6 +1,8 @@
 """The speech scan in pieces gives what faster-whisper's own scan gives in one go, and that one stays for everything else."""
 
+import gc
 import logging
+import weakref
 from types import SimpleNamespace
 from unittest import mock
 
@@ -16,12 +18,12 @@ class _Session:
     """A detector whose values depend on every sample it gets, their place, and all it heard before."""
 
     def run(self, _names, given):
-        """As ONNX Runtime's: the values, and what it remembers."""
-        values, memory = [], float(given["h"][0, 0, 0])
+        """As ONNX Runtime's: the values, and the two things it remembers."""
+        values, h, c = [], float(given["h"][0, 0, 0]), float(given["c"][0, 0, 0])
         for window in given["input"]:
-            memory = memory * 0.5 + float(window @ np.arange(1, len(window) + 1))
-            values.append([memory])
-        return np.array(values), np.full_like(given["h"], memory, dtype=np.float64), given["c"] + 1
+            h, c = h * 0.5 + float(window @ np.arange(1, len(window) + 1)), c * 0.9 + h
+            values.append([h + c])
+        return np.array(values), np.full((1, 1, 128), h), np.full((1, 1, 128), c)
 
 
 def _library():
@@ -38,9 +40,9 @@ def _library():
             windows = audio.copy().reshape(-1, 512)
             windows[-1, -64:] = 0
             heard = np.concatenate([np.roll(windows[:, -64:], 1, 0), windows], 1)
-            memory, found = np.zeros((1, 1, 128)), []
+            h, c, found = np.zeros((1, 1, 128)), np.zeros((1, 1, 128)), []
             for part in np.split(heard, range(at_once, len(heard), at_once)):
-                values, memory, _ = self.session.run(None, {"input": part, "h": memory, "c": memory})
+                values, h, c = self.session.run(None, {"input": part, "h": h, "c": c})
                 found.append(values)
             return np.concatenate(found)
 
@@ -49,16 +51,18 @@ def _library():
 
 
 def _reader(sound, block):
-    """faster-whisper's reading of a file, which gives blocks of ``block`` samples."""
+    """faster-whisper's reading of a file, which gives blocks of ``block`` samples. A broken frame is None until it's left out."""
     parts = np.split(sound, range(block, len(sound), block))
     frames = [SimpleNamespace(to_ndarray=lambda part=part: part[None]) for part in parts]
     container = mock.MagicMock()
-    container.__enter__.return_value.decode.return_value = frames
+    container.__enter__.return_value.decode.return_value = [None, *frames]
+    av = mock.Mock(open=mock.Mock(return_value=container))
+    resampler = av.audio.resampler.AudioResampler.return_value
     return SimpleNamespace(
-        av=mock.Mock(open=mock.Mock(return_value=container)),
-        _ignore_invalid_frames=iter,
-        _group_frames=lambda grouped, _samples: grouped,
-        _resample_frames=lambda resampled, _resampler: resampled,
+        av=av,
+        _ignore_invalid_frames=lambda found: (frame for frame in found if frame is not None),
+        _group_frames=lambda valid, samples: (frame for frame in valid if samples == 500000),
+        _resample_frames=lambda grouped, by: (frame for frame in grouped if by is resampler),
     )
 
 
@@ -102,6 +106,15 @@ def test_a_sound_in_memory_goes_the_old_way():
     assert library.SileroVADModel.whole == 1
 
 
+def test_the_file_is_read_as_the_library_reads_it():
+    """Its first track, at 16 kHz in mono, and broken labels in it don't matter."""
+    reader = _reader(np.ones(600, np.int16), 600)
+    scan_in_pieces.hear(_library(), reader, "/film.wav")
+    reader.av.open.assert_called_once_with("/film.wav", mode="r", metadata_errors="ignore")
+    reader.av.open.return_value.__enter__.return_value.decode.assert_called_once_with(audio=0)
+    reader.av.audio.resampler.AudioResampler.assert_called_once_with(format="s16", layout="mono", rate=16000)
+
+
 def _scan(monkeypatch, detector, reader, whole):
     monkeypatch.setattr(vad, "fw_vad", detector)
     monkeypatch.setattr(vad, "fw_audio", reader)
@@ -117,6 +130,49 @@ def test_the_servers_scan_never_holds_the_film(monkeypatch):
     assert vad.get_speech_timestamps_from_path("/film.wav") == [{"start": 1.0, "end": 2.0}]
     assert isinstance(rules.call_args.args[0], scan_in_pieces.Film)
     whole.assert_not_called()
+
+
+def test_a_scan_from_a_pause_on_is_in_pieces_too(monkeypatch, tmp_path):
+    """ffmpeg cuts the rest of the film into a file of its own, and that one is read in blocks."""
+    whole = mock.Mock()
+    rules = _scan(monkeypatch, _library(), _reader(np.ones(40000, np.int16), 5000), whole)
+    monkeypatch.setattr(vad.config, "get_temp_dir", lambda **_: str(tmp_path))
+    monkeypatch.setattr(vad.process_exec, "run_capture", mock.Mock())
+    assert vad.get_speech_timestamps_from_path("/film.wav", start_offset=100.0, duration=50.0) == [{"start": 101.0, "end": 102.0}]
+    assert isinstance(rules.call_args.args[0], scan_in_pieces.Film)
+    whole.assert_not_called()
+
+
+def test_whoever_needs_the_samples_still_gets_them(monkeypatch):
+    """The language check and the engines cut their pieces out of them."""
+    samples = [0.5]
+    _scan(monkeypatch, _library(), _reader(np.ones(600, np.int16), 600), mock.Mock(return_value=samples))
+    assert vad.decode_audio("/film.wav") is samples
+
+
+class _Samples(list):
+    """A list that can be watched until it's gone."""
+
+
+def test_the_old_way_leaves_nothing_behind(monkeypatch):
+    """The error of the first try held on to the film's sound, until the garbage collector came by."""
+    seen = []
+
+    def _whole(*_args, **_options):
+        samples = _Samples([0.0])
+        seen.append(weakref.ref(samples))
+        return samples
+
+    monkeypatch.setattr(vad, "fw_vad", _library())
+    monkeypatch.setattr(vad, "fw_audio", SimpleNamespace())
+    monkeypatch.setattr(vad, "lazy_import_vad", lambda: (lambda _audio, vad_options: [], mock.Mock(), _whole))
+    gc.collect()
+    gc.disable()
+    try:
+        vad.get_speech_timestamps_from_path("/film.wav")
+        assert [film() for film in seen] == [None]
+    finally:
+        gc.enable()
 
 
 @pytest.mark.parametrize("sound", [np.empty(0, np.int16), None])

@@ -152,9 +152,9 @@ def _heard_in_pieces(fw_decode_audio: DecodeAudioCallable, audio_path: str, samp
     try:
         return scan_in_pieces.hear(fw_vad, fw_audio, audio_path)
     except _ANY_EXCEPTION as exc:
-        failure = exc
+        failure = f"{type(exc).__name__}: {exc}"  # only its text: the error itself would keep the film in memory
     audio = fw_decode_audio(audio_path, sampling_rate=sampling_rate)
-    logger.warning("[VAD] The speech scan needs more memory this time: it didn't work in pieces (%s: %s)", type(failure).__name__, failure)
+    logger.warning("[VAD] The speech scan didn't work in pieces and had the whole sound in memory for a while: %s", failure)
     return audio
 
 
