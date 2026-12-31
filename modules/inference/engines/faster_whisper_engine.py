@@ -7,7 +7,15 @@ from dataclasses import dataclass
 from typing import Any, Optional
 
 from modules.core import config, config_fw_vad, config_sung, download_lock, engine_registry, model_integrity, model_provisioning
-from modules.inference.engines import extra_speech, fw_added_lines, fw_early_stop, fw_flat_redecode, fw_last_frame, fw_word_lead
+from modules.inference.engines import (
+    extra_speech,
+    fw_added_lines,
+    fw_early_stop,
+    fw_features,
+    fw_flat_redecode,
+    fw_last_frame,
+    fw_word_lead,
+)
 from modules.inference.engines.base import BaseASREngine
 
 logger = logging.getLogger(__name__)
@@ -88,6 +96,7 @@ def _init_whisper_model(model_id: str, options: LoadOptions):
     faster_whisper = importlib.import_module("faster_whisper")
     fw_last_frame.skip(faster_whisper.WhisperModel)
     fw_early_stop.listen_on(faster_whisper.WhisperModel)
+    fw_features.in_pieces(faster_whisper.WhisperModel)
     return faster_whisper.WhisperModel(
         _ensure_ct2_weights(model_id),
         device=options.device,

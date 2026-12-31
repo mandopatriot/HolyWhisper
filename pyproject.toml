@@ -1,6 +1,6 @@
 [tool.poetry]
 name = "holywhisper"
-version = "2.3.0"
+version = "2.3.1"
 description = "Enterprise-grade Whisper Automatic Speech Recognition web service"
 authors = ["DeepMind Team"]
 license = "AGPL-3.0-only"
@@ -28,6 +28,8 @@ numpy = "2.5.5"
 optional = true
 
 [tool.poetry.group.ml.dependencies]
+# fw_features.py stands in for one step of this library. At every update run
+# tests/inference/engines/test_fw_features_library.py where the new version is installed.
 faster-whisper = "1.2.1"
 # Here for its upper limit only: faster-whisper takes any av, but its decode_audio passes
 # metadata_errors to av.open(), which av 19 no longer has, so it can't decode a file with it.

@@ -43,6 +43,7 @@ The scheduler uses queued waiting and cooperative yielding under contention. Tun
 - **UVR Preprocessing Chunking**: Set `UVR_CHUNK_DURATION` (default `600` seconds / 10 minutes) to segment vocal separation. This caps peak RAM utilization and enables periodic chunk-level progress updates on the dashboard.
 - **Bazarr's transcription/translation timeout**: Set to `54000` (15 hours) for high reliability.
 - **RAM**: 32GB recommended for language detection on extremely large libraries.
+- **`FASTER-WHISPER` on a processor with little memory**: two hours of film with two language questions went through with a limit of 6 GB. The most the server took was 4.6 GB. With 2.3.0 a film of 90 minutes failed there with a `500` after the first question. This was measured with large-v3-turbo and without vocal isolation of the film. With it on, more is needed.
 
 ## Troubleshooting
 
@@ -686,8 +687,8 @@ Measured on 30 December 2026 with 2.3's code (e21ef491), the whole job with voca
 
 | | off | on | less time |
 | --- | --- | --- | --- |
-| Arc A380, an episode of 22 minutes | 147 and 146 s | 125 s | 14.5% |
-| Arc A380, 50 minutes of a film | 261 and 257 s | 237 s | 8.6% |
+| Arc A380, an episode of 22 minutes | 147, 146 and 132 s | 125 s | 5 to 15% |
+| Arc A380, 50 minutes of a film | 261, 257 and 244 s | 237 s | 3 to 9% |
 | RTX 5080, three titles, each twice | 502 s in all | 499 s in all | no real difference |
 
 - The voice is the same byte for byte in every run.
