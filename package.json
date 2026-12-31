@@ -7,7 +7,7 @@
   "scripts": {
     "fix:md": "markdownlint-cli2 --config .config/.markdownlint-cli2.jsonc --fix",
     "lint:md": "markdownlint-cli2 --config .config/.markdownlint-cli2.jsonc",
-    "lint:html": "htmlhint --config .config/.htmlhintrc \"modules/monitoring/templates/*.html\" && html-validate --config .config/.htmlvalidate.json --max-warnings 0 \"modules/monitoring/templates/*.html\"",
+    "lint:html": "for page in modules/monitoring/templates/*.html; do htmlhint --config .config/.htmlhintrc stdin < \"$page\" || exit 1; done && html-validate --config .config/.htmlvalidate.json --max-warnings 0 \"modules/monitoring/templates/*.html\"",
     "lint:js": "eslint --config .config/eslint.config.cjs --cache --cache-location /var/cache/whisper-pro-asr-tools/eslint/lint-js.cache --max-warnings 0 --no-inline-config --report-unused-disable-directives modules/monitoring/templates/**/*.js tests/js/**/*.js",
     "lint:js:complexity": "eslint --config .config/eslint.config.cjs --cache --cache-location /var/cache/whisper-pro-asr-tools/eslint/lint-js-complexity.cache --max-warnings 0 --no-inline-config --report-unused-disable-directives modules/monitoring/templates/dashboard/**/*.js modules/monitoring/templates/analytics/**/*.js",
     "lint:css": "stylelint --config .config/.stylelintrc.json --cache --cache-location /var/cache/whisper-pro-asr-tools/stylelint/cache --max-warnings 0 --report-needless-disables --report-invalid-scope-disables --report-descriptionless-disables --ignore-pattern static/swagger-ui.css \"static/**/*.css\" \"modules/monitoring/templates/**/*.css\"",
@@ -37,12 +37,12 @@
   "overrides": {
     "esbuild": "0.28.2",
     "fast-uri": "4.2.3",
-    "glob": "14.0.6",
+    "glob": "15.0.14",
     "markdown-it": "15.0.3",
     "minimatch": "11.0.25",
     "undici": "8.12.4",
     "cosmiconfig": {
-      "js-yaml": "^4.3.2"
+      "js-yaml": "^4.3.3"
     },
     "smol-toml": "^1.9.1",
     "katex": "0.19.1",
