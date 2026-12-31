@@ -90,7 +90,7 @@ def _untouched(*segments):
         [_segment(10.0, _BOAT), _segment(13.2, "\u201cMarta said so\u201d yesterday to him.")],
         [_segment(10.0, _BOAT), _segment(13.2, "- Marta said so yesterday to him.")],  # the sign is a word of its own
         [_segment(10.0, _BOAT), _segment(13.2, "\u266a")],
-        [_segment(10.0, "Come back to me. \u266a"), _segment(12.1, "and stay with me tonight.")],  # a note belongs to its line
+        [_segment(10.0, "Come back to me. \u266a"), _segment(12.1, "stay close to me tonight.")],  # a note belongs to its line
         [_segment(10.0, _BOAT), _segment(13.2, _REST) | {"start": 14.0, "end": 16.0}],  # put later than its words on purpose
         [_segment(10.0, _BOAT), _segment(13.2, _REST, language="de")],
         [_segment(10.0, _BOAT), _segment(13.2, _REST, heard_start=13.0)],  # its start was put right already
@@ -147,14 +147,15 @@ def test_a_whole_cue_stays_when_it_would_lose_its_heard_start():
 
 
 def test_what_is_left_stays_up_long_enough():
-    """ "Yes." alone would be a flash of 0.1 s, so the whole cue goes."""
-    assert _texts(_segment(10.0, "Yes. But", step=0.2), _segment(10.5, "you never listen to me at all."))[0].startswith("Yes. But you")
+    """ "Yes." alone would be a flash of 0.1 s, and the whole cue doesn't fit into the next one."""
+    after = "you never listen to me when we have to talk about the money that we have lost."
+    assert _untouched(_segment(10.0, "Yes. But", step=0.2), _segment(10.5, after, step=0.27))
 
 
 def test_a_word_timed_too_early_cuts_nothing_off():
-    """The line before would go off with "the" at 10.5, while it's still said. Together with "paint" it can go."""
+    """The line before would go off with "the" at 11.5, while it's still said. Together with "paint" it can go."""
     before = _segment(10.0, _BOAT)
-    before["words"][-1] |= {"start": 10.5, "end": 12.9}
+    before["words"][-1] |= {"start": 11.5, "end": 12.9}
     first, second = _cues(before, _segment(13.2, _REST))
     assert (first["text"], first["end"], second["start"]) == ("I told him that we would", 12.316, 12.4)
 
@@ -181,8 +182,8 @@ def test_a_cue_that_took_words_can_give_some():
 def test_three_words_go_and_four_stay():
     """Further back it isn't the end of a phrase any more."""
     after = _segment(13.0, "painted boats all day.")
-    three, four = (_texts(_segment(10.0, f"They came home. {end}"), after) for end in ("She and my", "She and my old"))
-    assert three[1].startswith("She and my") and not four[1].startswith("She")
+    three, four = (_texts(_segment(10.0, f"They came home. {end}"), after) for end in ("She and my", "She and by the"))
+    assert three[1].startswith("She and my") and four[1].startswith("and by the")
 
 
 def test_a_sung_line_leaves_room_for_its_notes():
@@ -190,6 +191,8 @@ def test_a_sung_line_leaves_room_for_its_notes():
     before, after = "We looked at it and we will paint the", "old so comes away all and red again winter know sail tomorrow morning"
     assert _texts(_segment(10.0, before, step=0.3), _segment(12.8, after, step=0.3))[1].startswith("the old")
     assert _untouched(_segment(10.0, before, step=0.3, sung=True), _segment(12.8, after, step=0.3, sung=True))
+    short = _segment(12.8, "old boats harbour well in winter again", step=0.3, sung=True)
+    assert _cues(_segment(10.0, before, step=0.3, sung=True), short)[1]["text"] == "the old boats harbour well\nin winter again"
 
 
 def test_the_rule_can_be_left_out(monkeypatch):

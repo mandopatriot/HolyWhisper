@@ -31,7 +31,7 @@ _GAIN, _WORD_PRICE = 2.5, 0.5
 _PAUSE_SEC, _OVERLAP_SEC = 1.0, 0.05
 #: A cue that starts later than this after its first word was put there on purpose.
 _LATE_CUE_SEC = 0.2
-#: The cue that is left can stay up this long, or as long as it did before.
+#: The cue that is left can stay up this long.
 _READ_SEC = 0.8
 _WORD = re.compile(r"\w+")
 
@@ -95,7 +95,7 @@ def _next_word(tokens: list[str]) -> str:
 def _moved(first: dict, second: dict, page: Page) -> list[dict]:
     """The two cues with the break where it's best, one cue when all of the first moved, or the same two."""
     tokens, times, count = first[TOKENS] + second[TOKENS], first[TIMES] + second[TIMES], len(first[TOKENS])
-    room = _room_left(first, second, times)
+    room = _room_left(first, times)
     fitting = filter(lambda at: room(at) and _fits(at, tokens, times, first, page), _places(count, _next_word(tokens[count:])))
     best = min(fitting, key=lambda at: _price(tokens, at, count), default=count)
     if _price(tokens, count, count) - _price(tokens, best, count) < _GAIN:
@@ -115,18 +115,17 @@ def _places(count: int, following: str) -> range:
     return range(max(count - _MOST_WORDS, first), count)
 
 
-def _room_left(first: dict, second: dict, times: list[tuple[float, float]]) -> Callable[[int], bool]:
+def _room_left(first: dict, times: list[tuple[float, float]]) -> Callable[[int], bool]:
     """Whether the cue that is left before a break stays up long enough, and isn't cut off by a word that was timed too early.
 
     When all of the first goes, the one cue has to keep the start that was put right.
     """
     begins = first.get(HEARD_START, start_of(first))
-    enough = min(_READ_SEC, start_of(second) - begins)
 
     def room(at: int) -> bool:
         if not at:
             return times[-1][1] - begins <= config_subtitles.SUBTITLE_MAX_DURATION
-        return times[at][0] - begins >= enough and times[at][0] - times[at - 1][1] >= -_OVERLAP_SEC
+        return times[at][0] - begins >= _READ_SEC and times[at][0] - times[at - 1][1] >= -_OVERLAP_SEC
 
     return room
 
