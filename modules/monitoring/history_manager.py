@@ -59,6 +59,8 @@ ANALYTICS_LOCK = threading.RLock()
 HISTORY_LOCK = threading.Lock()
 ANALYTICS_SCHEMA_VERSION = 2
 ANALYTICS_SCHEMA_KEY = "__schema_version__"
+#: What an entry with an odd time or length raises when it's counted, for example one that somebody edited.
+_CANNOT_COUNT = (TypeError, ValueError, AttributeError, OverflowError, OSError)
 
 
 def ensure_loaded() -> None:
@@ -280,7 +282,8 @@ def rebuild_analytics_from_history() -> None:
     with ANALYTICS_LOCK:
         new_cache = {ANALYTICS_SCHEMA_KEY: ANALYTICS_SCHEMA_VERSION}
         for task in module.HISTORY_CACHE:
-            _accumulate_task_into_daily_cache(new_cache, task)
+            with contextlib.suppress(*_CANNOT_COUNT):  # one odd entry leaves the others counted, and costs no job its place
+                _accumulate_task_into_daily_cache(new_cache, task)
 
         module.ANALYTICS_CACHE = new_cache
         module.STATS_CACHE = None

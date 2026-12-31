@@ -1,6 +1,7 @@
 """Tests for modules/monitoring/history_manager.py."""
 
 import datetime
+import errno
 import json
 import os
 import threading
@@ -579,3 +580,13 @@ def test_a_job_counts_once_when_the_statistics_were_broken(reset_history_cache):
     reset_history_cache.with_name("analytics_stats.json").write_text("{")
     history_manager.log_completed_task({"task_id": "1", "status": "completed", "endpoint": "/asr", "video_duration": 60.0})
     assert history_manager.get_history_stats()[1]["all_time"] == 60.0
+
+
+def test_a_share_without_fsync_still_keeps_the_history(reset_history_cache):
+    """Some shares answer that they can't do that. A full disk is another matter: there the old file stays."""
+    with mock.patch.object(io_utils.os, "fsync", side_effect=OSError(errno.EINVAL, "Invalid argument")):
+        history_manager.log_completed_task({"task_id": "1"})
+    assert [job["task_id"] for job in json.loads(reset_history_cache.read_text())] == ["1"]
+    with mock.patch.object(io_utils.os, "fsync", side_effect=OSError(errno.ENOSPC, "No space left on device")):
+        history_manager.log_completed_task({"task_id": "2"})
+    assert [job["task_id"] for job in json.loads(reset_history_cache.read_text())] == ["1"]

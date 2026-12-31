@@ -381,3 +381,28 @@ def test_history_manager_stats_aggregation(frozen_today, monkeypatch):
         "detectlang": {"count": 1, "duration": 20.0},
         "audio": {"count": 0, "duration": 0.0},
     }
+
+
+@pytest.mark.parametrize(
+    "odd",
+    [{"start_time": None}, {"completed_at": 17}, {"completed_at": "2026-12-01 10:00:00", "video_duration": "1:20"}, {"start_time": 1e30}],
+)
+def test_an_entry_that_cant_be_counted_costs_no_job(reset_history_cache, odd):
+    """The statistics were broken and are counted again. That failed at the entry, and the job that ended then was in no history."""
+    old = {"task_id": "old", "status": "completed", "completed_at": "2026-12-01 10:00:00", "video_duration": 30.0}
+    reset_history_cache.write_text(json.dumps([{"task_id": "odd", "status": "completed", **odd}, old]))
+    reset_history_cache.with_name("analytics_stats.json").write_text("{")
+    history_manager.log_completed_task({"task_id": "new", "status": "completed", "video_duration": 60.0})
+    assert [job["task_id"] for job in json.loads(reset_history_cache.read_text())] == ["new", "odd", "old"]
+    assert history_manager.get_history_stats()[1]["all_time"] == 90.0
+
+
+def test_the_first_statistics_that_were_kept_aside_stay(reset_history_cache):
+    """They have the years before. A second broken file took their place, and then they were gone."""
+    statistics = reset_history_cache.with_name("analytics_stats.json")
+    for broken in ("{years", "{", "{{"):
+        statistics.write_text(broken)
+        history_manager.ANALYTICS_CACHE = None
+        history_manager.ensure_analytics_loaded()
+    kept = [statistics.with_name(f"analytics_stats.json.{name}").read_text() for name in ("bad", "bad2")]
+    assert kept == ["{years", "{{"]

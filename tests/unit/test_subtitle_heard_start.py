@@ -133,3 +133,8 @@ def test_the_line_before_can_take_that_room():
     """Heard long before, but the line before is still up then."""
     line, after = _segment(14.5, 15.3, "Oh, no.", heard=11.0), _segment(15.4, 16.3, "He's behind you.")
     assert _cues(_segment(13.0, 14.3, "What's up with you?"), line, after) == [(13.0, 14.3), (14.384, 16.6)]
+
+
+def test_a_next_line_written_at_the_same_time_leaves_no_overlap():
+    """Both segments begin when the first one's words are over. It starts where it was heard, so it can end before the next one."""
+    assert _cues(_segment(11.4, 11.4, "Come home.", heard=10.0), _segment(11.45, 13.0, "The boat is gone."))[0] == (10.0, 11.366)

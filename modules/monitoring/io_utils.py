@@ -1,6 +1,7 @@
 """Shared monitoring I/O helpers."""
 
 import contextlib
+import errno
 import json
 import logging
 import os
@@ -11,6 +12,8 @@ logger = logging.getLogger(__name__)
 
 #: The files whose trouble is in the log already. The dashboard asks every two seconds.
 _TOLD: set[str] = set()
+#: What a share answers that can't be asked to write its bytes out. The file is good, so it's saved all the same.
+_NO_FSYNC = (errno.EINVAL, errno.EOPNOTSUPP, errno.ENOSYS)
 
 
 def load_json_list_file(path: str) -> Optional[list[Any]]:
@@ -44,15 +47,28 @@ def write_json_file(path: str, data: Any) -> None:
     with open(tmp_file, "w", encoding="utf-8") as f:
         json.dump(data, f, indent=2)
         f.flush()
-        os.fsync(f.fileno())
+        _write_out(f.fileno())
     os.replace(tmp_file, path)
 
 
+def _write_out(number: int) -> None:
+    """Have an open file's bytes put on the disk, where the disk can do that. A full or broken one still raises."""
+    try:
+        os.fsync(number)
+    except OSError as error:
+        if error.errno not in _NO_FSYNC:
+            raise
+
+
 def put_aside(path: str) -> None:
-    """Rename a file whose content can't be used to ``.bad``, so that the next save doesn't write over it. Nothing happens without one."""
+    """Rename a file whose content can't be used to ``.bad``, so that the next save doesn't write over it. Nothing happens without one.
+
+    The first ``.bad`` stays, as it goes back the furthest. A later file becomes ``.bad2``.
+    """
+    aside = f"{path}.bad2" if os.path.exists(f"{path}.bad") else f"{path}.bad"
     with contextlib.suppress(FileNotFoundError):
-        os.replace(path, f"{path}.bad")
-        logger.error("[Storage] %s couldn't be read. It's kept as %s.bad, and a new one begins.", path, os.path.basename(path))
+        os.replace(path, aside)
+        logger.error("[Storage] %s couldn't be read. It's kept as %s, and a new one begins.", path, os.path.basename(aside))
 
 
 def was_here(path: str) -> bool:

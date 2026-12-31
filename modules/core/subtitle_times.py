@@ -47,7 +47,8 @@ def settle(cues: list[dict], speech_starts: Sequence[float] = ()) -> None:
         spoken = cue.pop(LAST_WORD_END, span(cue)[1])
         limit = math.inf if following is None else _will_start(following, max(spoken, start + _LEFT_BY_HEARD_START_SEC) + gap) - gap
         quiet = _next_start(speech_starts, spoken) - gap
-        cue["end"] = round(_settled_end(cue, spoken, quiet, limit), 3)
+        timed = {**cue, "start": start} if limit <= start_of(cue) else cue  # the next one starts with it, but it starts earlier itself
+        cue["end"] = round(_settled_end(timed, spoken, quiet, limit), 3)
         start = cue["end"] + gap
 
 

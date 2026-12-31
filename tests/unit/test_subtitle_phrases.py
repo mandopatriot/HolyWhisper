@@ -89,6 +89,10 @@ def _untouched(*segments):
         [_segment(10.0, _BOAT), _segment(13.2, "-Marta said so yesterday to him.")],
         [_segment(10.0, _BOAT), _segment(13.2, "\u201cMarta said so\u201d yesterday to him.")],
         [_segment(10.0, _BOAT), _segment(13.2, "- Marta said so yesterday to him.")],  # the sign is a word of its own
+        [_segment(10.0, _BOAT), _segment(13.2, "- what did you say to him?")],  # somebody else speaks
+        [_segment(10.0, _BOAT), _segment(13.2, "-what did you say to him?")],
+        [_segment(10.0, _BOAT), _segment(13.2, "\u266a stay close to me tonight \u266a")],
+        [_segment(10.0, _BOAT), _segment(13.2, "(laughs) old boat tomorrow with him.")],
         [_segment(10.0, _BOAT), _segment(13.2, "\u266a")],
         [_segment(10.0, "Come back to me. \u266a"), _segment(12.1, "stay close to me tonight.")],  # a note belongs to its line
         [_segment(10.0, _BOAT), _segment(13.2, _REST) | {"start": 14.0, "end": 16.0}],  # put later than its words on purpose
@@ -233,3 +237,11 @@ def test_nothing_is_lost_over_many_segments():
     texts = _texts(*segments)
     assert " ".join(texts) == " ".join(lines)
     assert texts[-1] == "It was very old."
+
+
+def test_a_word_said_before_its_line_was_to_start_stays():
+    """The line starts at its first word at 10.0, its segment at 11.2. "But" can't show at 11.0 with the next one, only at 11.2."""
+    before = _segment(10.0, "Come home. But", heard_start=10.0) | {"start": 11.2, "end": 11.5}
+    before["words"][-1] |= {"start": 11.0, "end": 11.4}
+    after = _segment(12.35, "the boat is gone.", step=0.8)
+    assert _untouched(before, after)

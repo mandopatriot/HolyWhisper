@@ -6,9 +6,10 @@ when the break is clearly better there by the layout's own costs (``subtitle_bre
 They're shown from the time they're said, so no word comes late, and the cue they leave ends with its own last word.
 
 Both cues need word times, less than a second between them, and the same kind of speech, sung or spoken. No word moves before a
-capital other than "I": there the phrase was often complete, and only its mark is missing. A cue that starts where it was heard to
-(``HEARD_START``) stays as it is, and so does one that starts after its own first word: that word's time is wrong. The cue that is
-left stays up long enough to be read. Only English lines change, because the costs know English words.
+capital other than "I": there the phrase was often complete, and only its mark is missing. Nor before a dash, a note or a
+bracket. A cue that starts where it was heard to (``HEARD_START``) stays as it is, and so does one that starts after its own
+first word: that word's time is wrong. The cue that is left stays up long enough to be read. Only English lines change, because
+the costs know English words.
 """
 
 from __future__ import annotations
@@ -34,6 +35,8 @@ _LATE_CUE_SEC = 0.2
 #: The cue that is left can stay up this long.
 _READ_SEC = 0.8
 _WORD = re.compile(r"\w+")
+#: A line that begins with one of these begins something new: another speaker, a song, or a sound in brackets.
+_NEW = tuple("-–—♪♫♬([")
 
 
 class Page(NamedTuple):
@@ -87,8 +90,8 @@ def _may_go_on(last: str, following: str) -> bool:
 
 
 def _next_word(tokens: list[str]) -> str:
-    """The first word without the signs before it, "" when there are only signs. "I'm" gives "I"."""
-    word = _WORD.search(" ".join(tokens))
+    """The first word without the signs before it, "" when there are only signs or one that begins something new. "I'm" gives "I"."""
+    word = None if tokens[0].startswith(_NEW) else _WORD.search(" ".join(tokens))
     return word[0] if word else ""
 
 
@@ -118,14 +121,15 @@ def _places(count: int, following: str) -> range:
 def _room_left(first: dict, times: list[tuple[float, float]]) -> Callable[[int], bool]:
     """Whether the cue that is left before a break stays up long enough, and isn't cut off by a word that was timed too early.
 
-    When all of the first goes, the one cue has to keep the start that was put right.
+    When all of the first goes, the one cue has to keep the start that was put right. A word that was said before the cue's written
+    start stays: the next cue can't start before that, and the word would come late.
     """
-    begins = first.get(HEARD_START, start_of(first))
+    begins, written = first.get(HEARD_START, start_of(first)), start_of(first) + config_subtitles.SUBTITLE_MIN_GAP
 
     def room(at: int) -> bool:
         if not at:
             return times[-1][1] - begins <= config_subtitles.SUBTITLE_MAX_DURATION
-        return times[at][0] - begins >= _READ_SEC and times[at][0] - times[at - 1][1] >= -_OVERLAP_SEC
+        return times[at][0] > written and times[at][0] - begins >= _READ_SEC and times[at][0] - times[at - 1][1] >= -_OVERLAP_SEC
 
     return room
 
