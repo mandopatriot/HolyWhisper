@@ -368,6 +368,7 @@ def log_completed_task(task_data: Dict[str, Any]) -> None:
     try:
         if not stopping.REQUESTED.is_set():
             ensure_loaded()
+            ensure_analytics_loaded()  # before the job is in the history, or a recount from there has it already
         _ensure_completion_timestamp(task_data)
         _compute_elapsed_fields(task_data)
         backfill_single_task_filename(task_data)

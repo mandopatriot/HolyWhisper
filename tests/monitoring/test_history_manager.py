@@ -549,7 +549,7 @@ def test_a_broken_history_brings_no_older_release_back(reset_history_cache, tmp_
     reset_history_cache.write_text("[{")
     with mock.patch.object(history_manager, "LEGACY_HISTORY_FILES", [str(tmp_path / "legacy.json")]):
         assert history_manager.get_history() == history_manager.get_history() == []
-    assert len([line for line in caplog.messages if "is broken" in line]) == 1
+    assert len([line for line in caplog.messages if "couldn't be read" in line]) == 1
 
 
 def test_a_page_that_loads_waits_for_a_save(reset_history_cache):
@@ -572,3 +572,10 @@ def test_broken_statistics_are_kept_aside(reset_history_cache, broken):
     statistics.write_text(broken)
     history_manager.ensure_analytics_loaded()
     assert statistics.with_name("analytics_stats.json.bad").read_text() == broken and statistics.exists()
+
+
+def test_a_job_counts_once_when_the_statistics_were_broken(reset_history_cache):
+    """It ended before anybody looked at the page. The recount from the history had it, and then it was added again."""
+    reset_history_cache.with_name("analytics_stats.json").write_text("{")
+    history_manager.log_completed_task({"task_id": "1", "status": "completed", "endpoint": "/asr", "video_duration": 60.0})
+    assert history_manager.get_history_stats()[1]["all_time"] == 60.0

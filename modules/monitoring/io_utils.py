@@ -49,10 +49,10 @@ def write_json_file(path: str, data: Any) -> None:
 
 
 def put_aside(path: str) -> None:
-    """Rename a file whose content is broken to ``.bad``, so that the next save doesn't write over it. Without a file nothing happens."""
+    """Rename a file whose content can't be used to ``.bad``, so that the next save doesn't write over it. Nothing happens without one."""
     with contextlib.suppress(FileNotFoundError):
         os.replace(path, f"{path}.bad")
-        logger.error("[Storage] %s is broken. It's kept as %s.bad, and a new one begins.", path, os.path.basename(path))
+        logger.error("[Storage] %s couldn't be read. It's kept as %s.bad, and a new one begins.", path, os.path.basename(path))
 
 
 def was_here(path: str) -> bool:
