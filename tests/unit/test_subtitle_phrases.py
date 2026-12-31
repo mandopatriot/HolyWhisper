@@ -25,7 +25,7 @@ def _segment(start, text, step=0.4, **more):
 def _cues(*segments, max_lines=2):
     cues = subtitle_layout.lay_out([dict(segment) for segment in segments], max_line_width=42, max_lines=max_lines)
     assert not [key for cue in cues for key in cue if key.startswith("layout_") or key in (HEARD_START, "last_word_end")]
-    return tuple(cues)
+    return [dict(cue) for cue in cues]
 
 
 def _texts(*segments, **more):
@@ -120,6 +120,15 @@ def test_the_cue_that_is_left_never_ends_before_it_starts():
         word |= {"start": 9.0 + at / 10, "end": 9.1 + at / 10}
     first, second = _cues(before, _segment(12.8, "was already asleep by then."))
     assert first["start"] == 10.0 and first["end"] > 11.0 and second["start"] == 12.4
+
+
+def test_the_two_cues_never_change_places():
+    """All words of a segment can be timed before it begins, also the one that moves."""
+    before = _segment(10.0, "They came home late last night. She")
+    for at, word in enumerate(before["words"]):
+        word |= {"start": 9.0 + at / 10, "end": 9.1 + at / 10}
+    texts = _texts(before, _segment(10.2, "was already asleep by then."))
+    assert " ".join(texts).split() == "They came home late last night. She was already asleep by then.".split()
 
 
 def test_the_rule_can_be_left_out(monkeypatch):

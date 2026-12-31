@@ -85,7 +85,8 @@ def _moved(first: dict, second: dict, page: Page) -> list[dict]:
     best = min(fitting, key=lambda at: _price(tokens, at, count), default=count)
     if _price(tokens, count, count) - _price(tokens, best, count) < _GAIN:
         return [first, second]
-    rest = {**second, **page.written(second, tokens[best:]), TIMES: times[best:], "start": round(min(times[best][0], span(second)[1]), 3)}
+    start = min(max(times[best][0], start_of(first)), span(second)[1])
+    rest = {**second, **page.written(second, tokens[best:]), TIMES: times[best:], "start": round(start, 3)}
     if best == 0:
         return [_in_place_of(first, rest)]
     end = times[best - 1][1]
