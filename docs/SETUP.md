@@ -113,6 +113,8 @@ ASR Runtime                   : CUDA (Compute: float16)
 Resource Pool                 : cuda:0
 ```
 
+The `cpu` and `intel` images can't use an NVIDIA card. They leave it out, and the log says so. Up to 2.3.1 every request can fail there with `libcublas.so.12 is not found`. Then set `MAX_CUDA_UNITS=0`, or use an image that supports the card, `nvidia` or `latest`.
+
 ### Check that the Intel GPU is used
 
 The `intel` image's driver supports Arc cards and the integrated graphics of 11th-generation Core processors (Tiger Lake, Rocket Lake) and newer, the N100 family included. Older integrated graphics, such as the UHD 630, don't work with it, so use the `cpu` image there.

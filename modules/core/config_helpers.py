@@ -7,7 +7,7 @@ import logging
 import os
 from typing import Any
 
-from modules.core import intel_gpu
+from modules.core import cuda_libraries, intel_gpu
 
 logger = logging.getLogger(__name__)
 
@@ -63,15 +63,14 @@ def _worker_stand_in(hardware_units: list[dict[str, str]]) -> tuple[str, str, st
 def _detect_cuda_hardware(max_cuda: int, hardware_units: list[dict[str, str]], state: dict[str, str]) -> None:
     try:
         ct2 = importlib.import_module("ctranslate2")
-        cuda_count = ct2.get_cuda_device_count()
-        if cuda_count <= 0:
+        cuda_count = min(ct2.get_cuda_device_count(), max_cuda)
+        if cuda_count <= 0 or cuda_libraries.missing():
             return
-        logger.debug("Auto-detected %d NVIDIA GPU(s).", cuda_count)
-        _append_cuda_units(min(cuda_count, max_cuda), hardware_units)
-        if min(cuda_count, max_cuda) > 0:
-            state["device"] = "CUDA"
-            state["prep_device"] = "CUDA"
-            state["compute"] = "float16"
+        logger.debug("Using %d NVIDIA GPU(s).", cuda_count)
+        _append_cuda_units(cuda_count, hardware_units)
+        state["device"] = "CUDA"
+        state["prep_device"] = "CUDA"
+        state["compute"] = "float16"
     except (ImportError, AttributeError, ValueError, TypeError, RuntimeError, OSError) as e:
         logger.debug("CUDA detection skipped: %s", e)
 
