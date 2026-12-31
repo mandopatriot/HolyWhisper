@@ -74,6 +74,12 @@ def test_two_late_lines_in_a_row_both_start_when_heard():
     assert _cues(first, second) == [(10.0, 11.316), (11.4, 15.3)]
 
 
+def test_a_late_line_held_by_the_one_before_keeps_its_own_time():
+    """The middle line was heard while the first one is up, so it starts after that. Its 0.8 s count from there, not from 11.0."""
+    middle, last = _segment(12.5, 12.6, "Good.", heard=11.0), _segment(15.0, 17.0, "Uh, that's the train.", heard=12.65)
+    assert _cues(_segment(10.0, 12.0, "What's up with you?"), middle, last) == [(10.0, 12.0), (12.084, 12.884), (12.968, 17.3)]
+
+
 def test_a_line_that_cannot_start_as_early_as_it_was_heard_takes_no_time_from_the_one_before():
     """With its 5 s it starts at 13.3 s at the earliest, so the line before keeps its reading time of 2.75 s."""
     before = _segment(10.0, 11.0, "I told you we were never going to make it to the station")

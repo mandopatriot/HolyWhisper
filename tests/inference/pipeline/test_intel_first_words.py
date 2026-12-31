@@ -245,6 +245,13 @@ def test_a_line_stays_over_silence(voiced):
     assert _heard(_segment(11.0, ("So", 10.2, 10.3), ("you're", 11.0, 11.4)), voiced=voiced) == [None]
 
 
+def test_a_line_doesnt_start_at_a_word_before_the_last_one_ahead_of_it():
+    """Somebody was heard before the segment, but its first word is timed into the line before."""
+    ahead = _segment(9.0, ("Go", 9.0, 9.5), ("on.", 9.5, 10.6))
+    line = _segment(11.0, ("So", 10.2, 10.3), ("you're", 11.0, 11.4))
+    assert _heard(ahead, line, voiced=[(10.7, 10.9)]) == [None, None]
+
+
 def test_a_line_starts_at_its_word_when_the_speech_before_isnt_its_own():
     """The sound without a word lies before the last word ahead. The line's own first word doesn't."""
     ahead = _segment(9.0, ("Go", 9.0, 9.5), ("on.", 9.5, 10.3))
