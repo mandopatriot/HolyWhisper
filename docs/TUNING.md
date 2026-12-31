@@ -687,8 +687,8 @@ Measured on 30 December 2026 with 2.3's code (e21ef491), the whole job with voca
 
 | | off | on | less time |
 | --- | --- | --- | --- |
-| Arc A380, an episode of 22 minutes | 147 and 146 s | 125 s | 14.5% |
-| Arc A380, 50 minutes of a film | 261 and 257 s | 237 s | 8.6% |
+| Arc A380, an episode of 22 minutes | 147, 146 and 132 s | 125 s | 5 to 15% |
+| Arc A380, 50 minutes of a film | 261, 257 and 244 s | 237 s | 3 to 9% |
 | RTX 5080, three titles, each twice | 502 s in all | 499 s in all | no real difference |
 
 - The voice is the same byte for byte in every run.

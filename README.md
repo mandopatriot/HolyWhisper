@@ -183,7 +183,7 @@ Everything else already has a good default for your image, so you can leave it a
 
 `UVR_PREPARE_AHEAD=true` lets the processor prepare the next piece of the vocal isolation while the graphics
 card works on this one, so the card waits less. It's worth trying when vocal isolation runs on a slower card.
-On an Arc A380 a film took 8.6% less time and an episode 14.5%. On an RTX 5080 it made no real difference.
+On an Arc A380 a film took 3 to 9% less time and an episode 5 to 15%. On an RTX 5080 it made no real difference.
 The voice is the same with and without it.
 It does nothing when the isolation runs on the processor, as with the `cpu` image.
 
