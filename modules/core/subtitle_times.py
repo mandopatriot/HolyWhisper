@@ -21,7 +21,7 @@ from modules.core import config_subtitles, unspaced_text
 MIN_CUE_SEC = 0.1
 #: A cue's key for the end of its last word, where that isn't the cue's own end. :func:`settle` removes it.
 LAST_WORD_END = "last_word_end"
-#: A segment's and a cue's key for where it was heard to start (``pipeline/late_first_words.py``, FASTER-WHISPER only). Never in an answer.
+#: A segment's and a cue's key for where it was heard to start (``pipeline/late_first_words.py``). Never in an answer.
 HEARD_START = "heard_start"
 #: The next cue's heard start leaves a cue at least this long, so it can still be read. On eleven saved answers 30 such cues
 #: got shorter, none before its last word ended, and 30 late starts came earlier, by 0.3 s as a rule. Without it six were
@@ -41,20 +41,22 @@ _TAIL_SEC = 0.3
 def settle(cues: list[dict], speech_starts: Sequence[float] = ()) -> None:
     """Set every cue's end. ``speech_starts`` are the seconds, in order, at which speech starts after a silence."""
     gap = config_subtitles.SUBTITLE_MIN_GAP
-    for index, cue in enumerate(cues):
+    start = 0.0
+    for cue, following in zip(cues, [*cues[1:], None]):
+        start = _will_start(cue, start)  # by now it still says when it was timed
         spoken = cue.pop(LAST_WORD_END, span(cue)[1])
-        limit = _next_cue_starts(cues[index + 1], start_of(cue), spoken + gap) - gap if index + 1 < len(cues) else math.inf
+        limit = math.inf if following is None else _will_start(following, max(spoken, start + _LEFT_BY_HEARD_START_SEC) + gap) - gap
         quiet = _next_start(speech_starts, spoken) - gap
         cue["end"] = round(_settled_end(cue, spoken, quiet, limit), 3)
+        start = cue["end"] + gap
 
 
-def _next_cue_starts(cue: dict, start: float, spoken: float) -> float:
-    """Where ``cue`` will start: where it was heard to, but not before ``spoken`` nor too soon after ``start``, those of the one before."""
+def _will_start(cue: dict, earliest: float) -> float:
+    """Where ``cue`` will start: where it was heard to, but not before ``earliest``."""
     written, end = span(cue)
     if HEARD_START not in cue:
         return written
-    heard = max(cue[HEARD_START], end - config_subtitles.SUBTITLE_MAX_DURATION)  # further back it can't go
-    return min(written, max(heard, spoken, start + _LEFT_BY_HEARD_START_SEC + config_subtitles.SUBTITLE_MIN_GAP))
+    return min(written, max(cue[HEARD_START], end - config_subtitles.SUBTITLE_MAX_DURATION, earliest))  # further back it can't go
 
 
 def _next_start(speech_starts: Sequence[float], after: float) -> float:
