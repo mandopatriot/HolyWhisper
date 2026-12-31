@@ -28,54 +28,6 @@ def _task_orderings(count: int) -> list[list[str | None]]:
     return orderings
 
 
-@pytest.mark.parametrize(
-    "value",
-    [float("nan"), float("inf"), float("-inf"), 60.0, 0, None, "not-a-number"],
-    ids=["nan", "inf", "-inf", "relative-offset", "zero", "none", "non-numeric"],
-)
-def test_resolve_epoch_timestamp_rejects_invalid_values(value: Any) -> None:
-    """`_resolve_epoch_timestamp` underpins the stale-active-task reaper's timestamp
-    handling; a bad value here would either wrongly reap a live task or wrongly hide
-    a genuinely stale one. NaN/infinite values, missing values, non-numeric values, and
-    values below `_EPOCH_TIMESTAMP_THRESHOLD` (relative/synthetic offsets, not real
-    wall-clock epochs) must all resolve to None."""
-    assert telemetry._resolve_epoch_timestamp(value) is None
-
-
-def test_resolve_epoch_timestamp_accepts_valid_epoch_value() -> None:
-    """A value at/above `_EPOCH_TIMESTAMP_THRESHOLD` is a real wall-clock epoch and
-    must pass through unchanged."""
-    assert telemetry._resolve_epoch_timestamp(200_000_000.0) == 200_000_000.0
-
-
-def test_resolve_epoch_start_active_falls_back_to_start_time_when_start_active_invalid() -> None:
-    """An invalid/relative `start_active` (e.g. a relative offset from a test fixture,
-    or NaN) must not mask an otherwise-valid `start_time` -- the two are resolved
-    independently, not via `or`, so this fallback is exercised directly."""
-    now = 300_000_000.0
-
-    task = {"start_active": 60.0, "start_time": 200_000_000.0}
-    assert telemetry._resolve_epoch_start_active(task, now) == 200_000_000.0
-
-    task_with_nan_start_active = {"start_active": float("nan"), "start_time": 200_000_000.0}
-    assert telemetry._resolve_epoch_start_active(task_with_nan_start_active, now) == 200_000_000.0
-
-    task_with_no_valid_timestamps = {"start_active": 60.0, "start_time": 60.0}
-    assert telemetry._resolve_epoch_start_active(task_with_no_valid_timestamps, now) is None
-
-
-def test_resolve_epoch_start_active_rejects_future_start_active_falls_back_to_start_time() -> None:
-    """A `start_active` later than `now` (clock skew, a bad write) must be rejected
-    -- not trusted -- since it would otherwise make `now - last_signal` negative
-    and permanently hide staleness. A valid (non-future) `start_time` is used instead."""
-    now = 300_000_000.0
-    task = {"start_active": 400_000_000.0, "start_time": 200_000_000.0}
-    assert telemetry._resolve_epoch_start_active(task, now) == 200_000_000.0
-
-    task_both_future = {"start_active": 400_000_000.0, "start_time": 500_000_000.0}
-    assert telemetry._resolve_epoch_start_active(task_both_future, now) is None
-
-
 def test_telemetry_worker_unit(clean_telemetry: None):
     """Test a single execution of the telemetry worker logic."""
     with mock.patch("modules.core.config.TELEMETRY_RETENTION_HOURS", 0):

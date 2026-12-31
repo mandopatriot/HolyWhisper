@@ -68,6 +68,18 @@ def test_the_line_before_makes_room_once_it_is_said(before, heard, expected):
     assert _cues(_segment(*before), _segment(13.0, 15.0, "Uh, that's the train.", heard=heard)) == expected
 
 
+def test_two_late_lines_in_a_row_both_start_when_heard():
+    """The first one's 0.8 s count from where it starts now. From its old start the second would come 0.88 s later than it could."""
+    first, second = _segment(11.0, 11.3, "Good.", heard=10.0), _segment(13.0, 15.0, "Uh, that's the train.", heard=11.4)
+    assert _cues(first, second) == [(10.0, 11.316), (11.4, 15.3)]
+
+
+def test_a_late_line_held_by_the_one_before_keeps_its_own_time():
+    """The middle line was heard while the first one is up, so it starts after that. Its 0.8 s count from there, not from 11.0."""
+    middle, last = _segment(12.5, 12.6, "Good.", heard=11.0), _segment(15.0, 17.0, "Uh, that's the train.", heard=12.65)
+    assert _cues(_segment(10.0, 12.0, "What's up with you?"), middle, last) == [(10.0, 12.0), (12.084, 12.884), (12.968, 17.3)]
+
+
 def test_a_line_that_cannot_start_as_early_as_it_was_heard_takes_no_time_from_the_one_before():
     """With its 5 s it starts at 13.3 s at the earliest, so the line before keeps its reading time of 2.75 s."""
     before = _segment(10.0, 11.0, "I told you we were never going to make it to the station")
@@ -121,3 +133,8 @@ def test_the_line_before_can_take_that_room():
     """Heard long before, but the line before is still up then."""
     line, after = _segment(14.5, 15.3, "Oh, no.", heard=11.0), _segment(15.4, 16.3, "He's behind you.")
     assert _cues(_segment(13.0, 14.3, "What's up with you?"), line, after) == [(13.0, 14.3), (14.384, 16.6)]
+
+
+def test_a_next_line_written_at_the_same_time_leaves_no_overlap():
+    """Both segments begin when the first one's words are over. It starts where it was heard, so it can end before the next one."""
+    assert _cues(_segment(11.4, 11.4, "Come home.", heard=10.0), _segment(11.45, 13.0, "The boat is gone."))[0] == (10.0, 11.366)

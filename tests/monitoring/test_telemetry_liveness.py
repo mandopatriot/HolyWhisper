@@ -8,7 +8,12 @@ import time
 from typing import Any
 from unittest import mock
 
-from modules.monitoring import telemetry
+import pytest
+
+from modules.core import utils
+from modules.inference import scheduler
+from modules.inference.scheduler import silence
+from modules.monitoring import history_manager, telemetry
 from tests.monitoring._telemetry_test_helpers import get_service_stats_with_common_patches
 
 
@@ -16,8 +21,6 @@ def _seed_ghost_and_fresh_active_tasks(now: float) -> None:
     """Seed the registry with a stale crashed-worker ghost task ('crashed_ghost',
     marked active hours ago) and a genuinely fresh active task ('fresh_active'),
     for the ghost-reaping test below."""
-    from modules.inference import scheduler
-
     with scheduler.STATE.task_registry_lock:
         scheduler.STATE.task_registry.clear()
         # Simulated crash: task was marked active hours ago and the owning worker
@@ -29,6 +32,7 @@ def _seed_ghost_and_fresh_active_tasks(now: float) -> None:
             "stage": "Inference",
             "start_time": now - 999999,
             "start_active": now - 999999,
+            silence.HEARD_AT: time.monotonic() - 999999,
             "is_priority": False,
             "type": "Transcription",
             "unit_id": "NPU.0",
@@ -40,6 +44,7 @@ def _seed_ghost_and_fresh_active_tasks(now: float) -> None:
             "stage": "Inference",
             "start_time": now,
             "start_active": now,
+            silence.HEARD_AT: time.monotonic(),
             "is_priority": False,
             "type": "Transcription",
             "unit_id": "GPU.0",
@@ -68,8 +73,6 @@ def test_get_service_stats_reaps_stale_ghost_task_after_simulated_crash(clean_te
     stuck at status='active' forever, since nothing else ever removes it. Verify
     get_service_stats() does not report such a ghost as perpetually 'active'/'running'.
     """
-    from modules.inference import scheduler
-
     _seed_ghost_and_fresh_active_tasks(time.time())
     try:
         stats = get_service_stats_with_common_patches()
@@ -88,8 +91,6 @@ def test_get_service_stats_removes_stale_ghost_from_live_registry_not_just_displ
     `get_minimal_stats()`, which never goes through `get_service_stats()`'s
     display-normalization logic) would keep counting the ghost as active forever.
     """
-    from modules.inference import scheduler
-
     _seed_ghost_and_fresh_active_tasks(time.time())
     try:
         stats = get_service_stats_with_common_patches()
@@ -123,8 +124,6 @@ def test_get_service_stats_persists_reaped_ghost_to_history_as_failed(clean_tele
     'active'), the history record would wrongly say the crashed task completed
     successfully, hiding the real failure the reaper just detected.
     """
-    from modules.inference import scheduler
-
     _seed_ghost_and_fresh_active_tasks(time.time())
     logged_tasks: list[dict[str, Any]] = []
     try:
@@ -150,10 +149,8 @@ def test_finalize_one_stale_task_skips_when_heartbeat_arrived_since_snapshot(cle
     actually runs -- the window between the initial staleness decision and finalization.
     `_finalize_one_stale_task` revalidates staleness fresh, under task_registry_lock,
     immediately before marking failed and finalizing, so a task that is current live
-    (recent `last_progress_at`) at that moment must be left completely untouched.
+    (recently heard) at that moment must be left completely untouched.
     """
-    from modules.inference import scheduler
-
     now = time.time()
     task_id = "recovered-before-finalize"
     with scheduler.STATE.task_registry_lock:
@@ -164,7 +161,7 @@ def test_finalize_one_stale_task_skips_when_heartbeat_arrived_since_snapshot(cle
             "stage": "Inference",
             "start_time": now,
             "start_active": now,
-            "last_progress_at": now,  # fresh -- not stale by the time finalize runs
+            silence.HEARD_AT: time.monotonic(),  # fresh -- not stale by the time finalize runs
             "is_priority": False,
             "type": "Transcription",
             "unit_id": "NPU.0",
@@ -184,9 +181,7 @@ def test_finalize_one_stale_task_skips_when_heartbeat_arrived_since_snapshot(cle
 def _seed_old_but_alive_task(now: float) -> None:
     """Seed a task that started long ago (past _STALE_ACTIVE_TASK_TIMEOUT_SEC) but
     whose worker is still alive and progressing, evidenced by a recent
-    `last_progress_at` heartbeat -- the counterpart to the crashed-ghost case."""
-    from modules.inference import scheduler
-
+    heartbeat -- the counterpart to the crashed-ghost case."""
     with scheduler.STATE.task_registry_lock:
         scheduler.STATE.task_registry.clear()
         scheduler.STATE.task_registry["long_running_alive"] = {
@@ -195,7 +190,7 @@ def _seed_old_but_alive_task(now: float) -> None:
             "stage": "Inference",
             "start_time": now - 999999,
             "start_active": now - 999999,
-            "last_progress_at": now,
+            silence.HEARD_AT: time.monotonic(),
             "is_priority": False,
             "type": "Transcription",
             "unit_id": "NPU.0",
@@ -204,13 +199,11 @@ def _seed_old_but_alive_task(now: float) -> None:
 
 def test_get_service_stats_keeps_long_running_task_with_recent_progress_active(clean_telemetry: None) -> None:
     """Gap 7.6 (counterpart): age alone must not reap a task. A task started well
-    past _STALE_ACTIVE_TASK_TIMEOUT_SEC ago but with a recent `last_progress_at`
+    past _STALE_ACTIVE_TASK_TIMEOUT_SEC ago but with a recent
     heartbeat (proving its worker is still alive and making progress, e.g. a very
     large media file that legitimately takes many hours) must stay 'active' and be
     counted in active_sessions, not be reaped solely for being old.
     """
-    from modules.inference import scheduler
-
     _seed_old_but_alive_task(time.time())
     try:
         stats = get_service_stats_with_common_patches()
@@ -224,13 +217,9 @@ def test_get_service_stats_keeps_long_running_task_with_recent_progress_active(c
 
 def _seed_recently_started_task_with_stale_progress(now: float) -> None:
     """Seed a task whose `start_active` is recent (well inside
-    _STALE_ACTIVE_TASK_TIMEOUT_SEC) but whose `last_progress_at` heartbeat is
+    _STALE_ACTIVE_TASK_TIMEOUT_SEC) but whose heartbeat is
     itself older than _STALE_ACTIVE_TASK_TIMEOUT_SEC -- simulating a worker
-    that reported one early heartbeat then hung/stopped reporting. Exercises
-    the branch in `_resolve_last_liveness_signal` where a present-but-stale
-    `last_progress_at` is used directly (not masked by a recent start time)."""
-    from modules.inference import scheduler
-
+    that reported one early heartbeat then hung/stopped reporting."""
     with scheduler.STATE.task_registry_lock:
         scheduler.STATE.task_registry.clear()
         scheduler.STATE.task_registry["stale_progress_recent_start"] = {
@@ -239,7 +228,7 @@ def _seed_recently_started_task_with_stale_progress(now: float) -> None:
             "stage": "Inference",
             "start_time": now - 60,
             "start_active": now - 60,
-            "last_progress_at": now - 999999,
+            silence.HEARD_AT: time.monotonic() - 999999,
             "is_priority": False,
             "type": "Transcription",
             "unit_id": "NPU.0",
@@ -248,14 +237,12 @@ def _seed_recently_started_task_with_stale_progress(now: float) -> None:
 
 def test_get_service_stats_reaps_task_with_stale_progress_despite_recent_start(clean_telemetry: None) -> None:
     """Gap 7.6 (further counterpart): a recent `start_active` must not mask a
-    stale `last_progress_at`. A task that started recently but whose last
+    stale heartbeat. A task that started recently but whose last
     reported progress heartbeat is far older than
     _STALE_ACTIVE_TASK_TIMEOUT_SEC (worker reported once, then hung) must
     still be reaped -- the reaping logic keys off the age of the most recent
     liveness signal, not the age of the task's start time.
     """
-    from modules.inference import scheduler
-
     _seed_recently_started_task_with_stale_progress(time.time())
     try:
         stats = get_service_stats_with_common_patches()
@@ -272,8 +259,6 @@ def _register_bare_task_for_current_thread(task_id: str) -> int:
     fallback key `update_task_metadata`/`update_task_progress` use when
     `THREAD_CONTEXT.task_id` is unset), and clear the registry first. Returns
     the thread id used as the registry key."""
-    from modules.inference import scheduler
-
     thread_id = threading.get_ident()
     with scheduler.STATE.task_registry_lock:
         scheduler.STATE.task_registry.clear()
@@ -282,22 +267,17 @@ def _register_bare_task_for_current_thread(task_id: str) -> int:
 
 
 def _assert_recent_heartbeat_stamped(entry: dict[str, Any], before: float, after: float) -> None:
-    """Assert `entry['last_progress_at']` was stamped within [before, after] and is
-    the exact value `_resolve_last_liveness_signal` consumes as the liveness signal."""
+    """Assert `entry['last_progress_at']` was stamped within [before, after], and the time the reaper reads with it."""
     assert entry.get("last_progress_at") is not None
     assert before <= entry["last_progress_at"] <= after
-    assert telemetry._resolve_last_liveness_signal(entry, after) == entry["last_progress_at"]
+    assert 0 <= time.monotonic() - entry[silence.HEARD_AT] < 60
 
 
 def test_update_task_metadata_stamps_last_progress_at_heartbeat() -> None:
     """`update_task_metadata()` (e.g. called with `current_position=...` during
     transcription/preprocessing) must itself stamp `last_progress_at`, not only
     `update_task_progress()` -- otherwise a real progress signal reported purely
-    through metadata would never refresh liveness and could be wrongly reaped by
-    `_resolve_last_liveness_signal` after `_STALE_ACTIVE_TASK_TIMEOUT_SEC`."""
-    from modules.core import utils
-    from modules.inference import scheduler
-
+    through metadata would never refresh liveness and could be wrongly reaped after `_STALE_ACTIVE_TASK_TIMEOUT_SEC`."""
     thread_id = _register_bare_task_for_current_thread("meta-heartbeat-task")
     # Save the prior THREAD_CONTEXT dict so it can be restored even if assertions fail.
     prior_context = utils.THREAD_CONTEXT._cv.get()
@@ -321,11 +301,7 @@ def test_update_task_metadata_stamps_last_progress_at_heartbeat() -> None:
 
 def test_update_task_progress_stamps_last_progress_at_heartbeat() -> None:
     """`update_task_progress()` must stamp `last_progress_at` on a genuine
-    progress/stage update, the same heartbeat `_resolve_last_liveness_signal`
-    consumes to decide whether an 'active' task is stale."""
-    from modules.core import utils
-    from modules.inference import scheduler
-
+    progress/stage update, the heartbeat that decides whether an 'active' task is stale."""
     thread_id = _register_bare_task_for_current_thread("progress-heartbeat-task")
     # Save the prior THREAD_CONTEXT dict so it can be restored even if assertions fail.
     prior_context = utils.THREAD_CONTEXT._cv.get()
@@ -346,3 +322,31 @@ def test_update_task_progress_stamps_last_progress_at_heartbeat() -> None:
         utils.THREAD_CONTEXT._cv.set(prior_context)
         with scheduler.STATE.task_registry_lock:
             scheduler.STATE.task_registry.clear()
+
+
+@pytest.mark.parametrize("jump_hours", [7, 24 * 365 * 50, -7])
+def test_a_change_of_the_clock_writes_no_job_off(clean_telemetry: None, jump_hours: int) -> None:
+    """A computer that got its time after the start, or slept, wrote off a job that ran well. Between two reports its clock may jump."""
+    prior_context, now, saved = utils.THREAD_CONTEXT._cv.get(), time.time(), []
+    try:
+        with mock.patch.object(history_manager, "log_completed_task", side_effect=saved.append):
+            with scheduler.early_task_registration(filename="film.mkv"):
+                scheduler.update_task_metadata(status="active", stage="Inference")
+                with mock.patch.object(telemetry.time, "time", return_value=now + jump_hours * 3600):
+                    (task,) = get_service_stats_with_common_patches()["tasks"]
+                assert (task["status"], task["stage"], saved) == ("active", "Inference", [])
+                assert silence.HEARD_AT not in task and "last_progress_at" in task
+        assert [job["status"] for job in saved] == ["completed"] and silence.HEARD_AT not in saved[0]
+    finally:
+        utils.THREAD_CONTEXT._cv.set(prior_context)
+
+
+def test_a_job_that_never_reported_counts_from_its_registration(clean_telemetry: None) -> None:
+    """Its entry has the time from the start on, by the clock nobody can change."""
+    prior_context = utils.THREAD_CONTEXT._cv.get()
+    try:
+        with mock.patch.object(history_manager, "log_completed_task"), scheduler.early_task_registration(filename="film.mkv"):
+            (entry,) = scheduler.STATE.task_registry.values()
+            assert 0 <= time.monotonic() - entry[silence.HEARD_AT] < 60
+    finally:
+        utils.THREAD_CONTEXT._cv.set(prior_context)

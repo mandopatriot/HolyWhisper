@@ -1,13 +1,16 @@
 """Tests for modules/monitoring/history_manager.py."""
 
 import datetime
+import errno
 import json
+import os
+import threading
 import time
 from unittest import mock
 
 import pytest
 
-from modules.monitoring import history_helpers, history_manager
+from modules.monitoring import history_helpers, history_manager, io_utils
 
 # Every test here mutates history_manager's module-level caches and writes files.
 pytestmark = pytest.mark.usefixtures("reset_history_cache")
@@ -457,3 +460,133 @@ class TestHistoryEntryTruncationIsolation:
         entry = history_manager.HISTORY_CACHE[0]
         assert len(entry["result"]["segments"]) == 100
         assert "segments_truncated" not in entry["result"]
+
+
+@pytest.mark.parametrize("broken", [b"", b'[{"task_id": "old"}, {"task', b"\x00" * 4096, b'{"no": "list"}'])
+def test_a_history_that_cant_be_read_is_kept_aside(reset_history_cache, broken):
+    """After a power cut the file can be empty or cut. The next job doesn't write over it."""
+    reset_history_cache.write_bytes(broken)
+    history_manager.log_completed_task({"task_id": "new"})
+    history_manager.flush_history()
+    assert reset_history_cache.with_name("task_history.json.bad").read_bytes() == broken
+    assert [job["task_id"] for job in json.loads(reset_history_cache.read_text())] == ["new"]
+
+
+def test_a_disk_that_doesnt_answer_costs_no_history(reset_history_cache):
+    """The file may well be good. It stays, nothing is written over it, and the next save has both jobs."""
+    reset_history_cache.write_text('[{"task_id": "old"}]')
+    with mock.patch("modules.monitoring.io_utils.open", create=True, side_effect=OSError(5, "Input/output error")):
+        assert history_manager.get_history() == []
+        history_manager.log_completed_task({"task_id": "new"})
+        history_manager.flush_history()
+    assert json.loads(reset_history_cache.read_text()) == [{"task_id": "old"}]
+    history_manager.flush_history()
+    assert [job["task_id"] for job in json.loads(reset_history_cache.read_text())] == ["new", "old"]
+    assert not list(reset_history_cache.parent.glob("*.bad"))
+
+
+@pytest.mark.parametrize("write", [lambda path: io_utils.write_json_file(path, [1]), lambda path: _save_statistics(path)])
+def test_the_bytes_are_on_the_disk_before_the_file_gets_its_name(tmp_path, write):
+    """Else a power cut can leave an empty file under the right name."""
+    steps, real = [], os.replace
+    with (
+        mock.patch.object(io_utils.os, "fsync", side_effect=lambda file: steps.append(os.fstat(file).st_size)),
+        mock.patch.object(io_utils.os, "replace", side_effect=lambda *names: steps.append("named") or real(*names)),
+    ):
+        write(str(tmp_path / "a.json"))
+    assert steps == [(tmp_path / "a.json").stat().st_size, "named"] and steps[0]
+
+
+def _save_statistics(path):
+    with mock.patch.object(history_manager, "ANALYTICS_FILE", path):
+        getattr(history_manager, "_persist_analytics_cache")({"2026-01-01": {"asr": 1}})
+
+
+def _fails(times):
+    """An open that fails that often with a disk error, then works."""
+    left = [OSError(5, "Input/output error")] * times
+
+    def _open(*args, **kwargs):
+        if left:
+            raise left.pop()
+        return open(*args, **kwargs)
+
+    return mock.patch("modules.monitoring.io_utils.open", _open, create=True)
+
+
+def test_one_failed_read_leaves_a_good_history_alone(reset_history_cache):
+    """The next look at the page has it."""
+    reset_history_cache.write_text('[{"task_id": "old"}]')
+    with _fails(1):
+        assert (history_manager.get_history(), [job["task_id"] for job in history_manager.get_history()]) == ([], ["old"])
+    assert not list(reset_history_cache.parent.glob("*.bad"))
+
+
+def test_the_page_gets_the_old_jobs_back_with_the_next_save(reset_history_cache):
+    """A job ended while the disk didn't answer, so the list isn't empty and the page doesn't read the file any more."""
+    reset_history_cache.write_text('[{"task_id": "old"}]')
+    with _fails(9):
+        history_manager.log_completed_task({"task_id": "new"})
+        assert [job["task_id"] for job in history_manager.get_history()] == ["new"]
+    history_manager.log_completed_task({"task_id": "newer"})
+    assert [job["task_id"] for job in history_manager.get_history()] == ["newer", "new", "old"]
+
+
+def test_an_unreadable_history_is_in_the_log_once(reset_history_cache, caplog):
+    """The page asks every two seconds. After a good read the next trouble is news again."""
+    reset_history_cache.write_text('[{"task_id": "old"}]')
+    for expected in (1, 2):
+        with _fails(9):
+            for _ in range(9):
+                history_manager.ensure_loaded()
+        assert len([line for line in caplog.messages if "can't be used now" in line]) == expected
+        history_manager.ensure_loaded()
+        history_manager.HISTORY_CACHE = []
+
+
+def test_a_broken_history_brings_no_older_release_back(reset_history_cache, tmp_path, caplog):
+    """Jobs that somebody cleared long ago came back with it."""
+    (tmp_path / "legacy.json").write_text('[{"task_id": "cleared"}]')
+    reset_history_cache.write_text("[{")
+    with mock.patch.object(history_manager, "LEGACY_HISTORY_FILES", [str(tmp_path / "legacy.json")]):
+        assert history_manager.get_history() == history_manager.get_history() == []
+    assert len([line for line in caplog.messages if "couldn't be read" in line]) == 1
+
+
+def test_a_page_that_loads_waits_for_a_save(reset_history_cache):
+    """Else it renames the file that was saved just now, for the broken one it found before."""
+    reset_history_cache.write_text("[{")
+    with history_manager.HISTORY_LOCK:
+        page = threading.Thread(target=history_manager.ensure_loaded)
+        page.start()
+        page.join(0.2)
+        assert page.is_alive() and reset_history_cache.exists()
+        history_manager.HISTORY_CACHE = [{"task_id": "new"}]
+    page.join(10)
+    assert reset_history_cache.exists() and history_manager.HISTORY_CACHE == [{"task_id": "new"}]
+
+
+@pytest.mark.parametrize("broken", ['{"2026-01-01": {"asr"', "[]"])
+def test_broken_statistics_are_kept_aside(reset_history_cache, broken):
+    """They go back further than the history, so it can't bring them back."""
+    statistics = reset_history_cache.with_name("analytics_stats.json")
+    statistics.write_text(broken)
+    history_manager.ensure_analytics_loaded()
+    assert statistics.with_name("analytics_stats.json.bad").read_text() == broken and statistics.exists()
+
+
+def test_a_job_counts_once_when_the_statistics_were_broken(reset_history_cache):
+    """It ended before anybody looked at the page. The recount from the history had it, and then it was added again."""
+    reset_history_cache.with_name("analytics_stats.json").write_text("{")
+    history_manager.log_completed_task({"task_id": "1", "status": "completed", "endpoint": "/asr", "video_duration": 60.0})
+    assert history_manager.get_history_stats()[1]["all_time"] == 60.0
+
+
+def test_a_share_without_fsync_still_keeps_the_history(reset_history_cache):
+    """Some shares answer that they can't do that. A full disk is another matter: there the old file stays."""
+    with mock.patch.object(io_utils.os, "fsync", side_effect=OSError(errno.EINVAL, "Invalid argument")):
+        history_manager.log_completed_task({"task_id": "1"})
+    assert [job["task_id"] for job in json.loads(reset_history_cache.read_text())] == ["1"]
+    with mock.patch.object(io_utils.os, "fsync", side_effect=OSError(errno.ENOSPC, "No space left on device")):
+        history_manager.log_completed_task({"task_id": "2"})
+    assert [job["task_id"] for job in json.loads(reset_history_cache.read_text())] == ["1"]

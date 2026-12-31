@@ -14,6 +14,7 @@ from modules.inference.engines import (
     fw_features,
     fw_flat_redecode,
     fw_last_frame,
+    fw_no_word_times,
     fw_word_lead,
 )
 from modules.inference.engines.base import BaseASREngine
@@ -95,6 +96,7 @@ def _ensure_ct2_weights(model_id: str) -> str:
 def _init_whisper_model(model_id: str, options: LoadOptions):
     faster_whisper = importlib.import_module("faster_whisper")
     fw_last_frame.skip(faster_whisper.WhisperModel)
+    fw_no_word_times.bear(faster_whisper.WhisperModel)
     fw_early_stop.listen_on(faster_whisper.WhisperModel)
     fw_features.in_pieces(faster_whisper.WhisperModel)
     return faster_whisper.WhisperModel(
@@ -285,11 +287,10 @@ class FasterWhisperEngine(BaseASREngine):
         uses_vad = bool(params["vad_filter"]) and "clip_timestamps" not in params
         with extra_speech.faster_whisper_vad(extra if uses_vad else []):
             result = self.model.transcribe(audio_path, language=language, task=task, **params)
-        asked, device = {**params, "language": language, "task": task}, getattr(self, "device", "")
-        asked[fw_flat_redecode.ONLY_SILENCE_BETWEEN] = only_silence
+        asked = {**params, "language": language, "task": task, fw_flat_redecode.ONLY_SILENCE_BETWEEN: only_silence}
 
         def repair(lines: tuple) -> tuple:
-            return fw_flat_redecode.wrap(self.model, audio_path, lines, asked, device)
+            return fw_flat_redecode.wrap(self.model, audio_path, lines, asked)
 
         result = fw_added_lines.around(repair, result) if fw_early_stop.searches(self.model) else repair(result)
         return fw_word_lead.corrected(result, self.word_lead) if params["word_timestamps"] else result

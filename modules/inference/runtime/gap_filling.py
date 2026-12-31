@@ -164,14 +164,14 @@ def _scan_speech(processed_path):
     different conclusions, and only the first of them means there is nothing to fill.
     """
     try:
-        full_audio = vad.decode_audio(processed_path)
-        return vad.get_speech_timestamps(
-            full_audio,
-            threshold=config.LD_VAD_THRESHOLD,
+        return vad.get_speech_timestamps_from_path(
+            processed_path,
+            config.LD_VAD_THRESHOLD,
             min_silence_duration_ms=config.VAD_MIN_SILENCE_DURATION_MS,
             speech_pad_ms=config.VAD_SPEECH_PAD_MS,
+            strict=True,
         )
-    except (ImportError, RuntimeError, OSError, ValueError) as e:
+    except vad.SpeechScanError as e:
         logger.warning("[ASR] Gap-fill VAD scan failed, skipping: %s", e)
         return None
 

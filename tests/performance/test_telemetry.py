@@ -211,3 +211,16 @@ def test_record_snapshot_atomic_write_cleanup_on_dump_error(mock_telemetry_file,
 
     # Temporary files created for atomic writes must be cleaned on failure.
     assert _telemetry_leftovers(tmp_path) == []
+
+
+def test_a_disk_that_doesnt_answer_costs_no_measurements(mock_telemetry_file):
+    """The page shows none for now, and nothing is written over the file."""
+    before = '[{"timestamp": 1}]'
+    with open(mock_telemetry_file, "w", encoding="utf-8") as f:
+        f.write(before)
+    with mock.patch("modules.monitoring.io_utils.open", create=True, side_effect=OSError(5, "Input/output error")):
+        assert telemetry_manager.get_telemetry_history() == []
+        with pytest.raises(OSError):
+            telemetry_manager.record_snapshot({"system": {}, "telemetry": {}})
+    with open(mock_telemetry_file, encoding="utf-8") as f:
+        assert f.read() == before

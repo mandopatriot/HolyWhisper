@@ -25,8 +25,9 @@ A running job, the history and the charts. Click one to see it full size.
 
 - **Subtitles timed from the words.** Each cue starts on its first spoken word, and long lines
   are split where the speech pauses.
-- **Fast on a small GPU.** large-v3-turbo on an Intel Arc A380 (6 GB) transcribes a two-hour
-  film in under four minutes, with the worker at about 2 GB. With vocal isolation on, it takes about 14 minutes.
+- **Fast on a small GPU.** On an Intel Arc A380 (6 GB), large-v3-turbo takes about 14 minutes for a
+  two-hour film with vocal isolation, which the `intel` image has on by itself. Without it, it takes under
+  four minutes, with the worker at about 2 GB.
 - **Hears dialogue under music.** With vocal isolation on, the music and effects are
   separated out before decoding, so lines under a score aren't lost. Song lyrics come out
   marked with ♪.
@@ -146,7 +147,7 @@ send a key work with it set.
 | NVIDIA GPU and Intel iGPU | `nvidia-intel` | either GPU | Not yet tested on HolyWhisper. Its CUDA part is built like the one in `nvidia` |
 | AMD GPU | `cpu` | CPU | AMD GPUs aren't supported for now |
 
-Each tag above follows releases, so it moves to a new release's image when one comes out. `ghcr.io/mandopatriot/holywhisper:2.3.1-intel` and the like pin one release. `:latest` is the latest release's `full` image, with every engine in one and the largest download. Builds of `main` between releases are `main-intel` and the like.
+Each tag above follows releases, so it moves to a new release's image when one comes out. `ghcr.io/mandopatriot/holywhisper:2.4.0-intel` and the like pin one release. `:latest` is the latest release's `full` image, with every engine in one and the largest download. Builds of `main` between releases are `main-intel` and the like.
 
 ## Check that an image is genuine
 

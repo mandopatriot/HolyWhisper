@@ -246,13 +246,13 @@ FW_FLAT_REDECODE = os.environ.get("FW_FLAT_REDECODE", "true").strip().lower() no
 FW_EARLY_STOP_SEARCH = config_paths.switch_word(os.environ.get("FW_EARLY_STOP_SEARCH", ""))
 
 #: A lowercase stream whose second decode doesn't pass keeps its words and times and takes that decode's capitals
-#: and punctuation (flat_dress), instead of staying lowercase. On both engines. None, when it's unset: on where the
-#: model runs on the processor, where it was measured.
+#: and punctuation (flat_dress), instead of staying lowercase. On both engines. None, when it's unset: on for FASTER-WHISPER,
+#: and for INTEL-WHISPER on the processor. On an Intel card its measured gain was too small.
 FLAT_REDECODE_KEEP_WORDS = config_paths.switch_word(os.environ.get("FLAT_REDECODE_KEEP_WORDS", ""))
 
 
-def flat_redecode_keeps_words(device: str) -> bool:
-    """FLAT_REDECODE_KEEP_WORDS for a model that runs on ``device``: "cpu" or "CPU", or a card."""
+def intel_flat_redecode_keeps_words(device: str) -> bool:
+    """FLAT_REDECODE_KEEP_WORDS for an INTEL-WHISPER model that runs on ``device``: "CPU", or a card."""
     return str(device).upper() == "CPU" if FLAT_REDECODE_KEEP_WORDS is None else FLAT_REDECODE_KEEP_WORDS
 
 

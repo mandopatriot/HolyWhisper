@@ -207,7 +207,8 @@ services:
       # The same for FASTER-WHISPER (docs/TUNING.md, "Lowercase streams on FASTER-WHISPER").
       - FW_FLAT_REDECODE=${FW_FLAT_REDECODE:-true}
       # On either engine, when the second decode isn't good enough: keep the old words, take its capitals and punctuation.
-      # Empty: on where the model runs on the processor, off on a card. true or false counts everywhere.
+      # Empty: on for FASTER-WHISPER, and for INTEL-WHISPER on the processor, off for INTEL-WHISPER on a card.
+      # true or false counts everywhere.
       - FLAT_REDECODE_KEEP_WORDS=${FLAT_REDECODE_KEEP_WORDS:-}
       - FW_WORD_LEAD_SEC=${FW_WORD_LEAD_SEC:-}  # empty: each model its own lead (large-v3 0.15 s, turbo 0.08 s)
       # Zeros (s) added after a chunk that doesn't end on a 30 s multiple, never past the next one, so
@@ -241,7 +242,9 @@ services:
       - SUBTITLE_REPAIR_EARLY_STARTS=${SUBTITLE_REPAIR_EARLY_STARTS:-true}
       # Start a line that comes late where the voice was heard (true/false). Needs word timings.
       - SUBTITLE_REPAIR_LATE_STARTS=${SUBTITLE_REPAIR_LATE_STARTS:-true}
-      # Rules that make short lines easier to read: pauses, hold, fragments. Empty = all three; off = none;
+      # Mend bent short forms in English lines (don' t, isn'nt, don´t) and a small "i" (true/false).
+      - SUBTITLE_REPAIR_SHORT_FORMS=${SUBTITLE_REPAIR_SHORT_FORMS:-true}
+      # Rules that make lines easier to read: pauses, hold, fragments, phrases. Empty = all four; off = none;
       # a list, for example pauses,hold = just those.
       - SUBTITLE_READABILITY=${SUBTITLE_READABILITY:-}
       # --- [SUNG LINES] ---

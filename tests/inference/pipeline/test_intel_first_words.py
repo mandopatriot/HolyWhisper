@@ -5,6 +5,7 @@ import copy
 import pytest
 
 from modules.core import config_subtitles, engine_registry, utils
+from modules.core.subtitle_times import HEARD_START
 from modules.inference.pipeline import late_first_words, speech_starts
 
 SECONDS = 60.0
@@ -148,3 +149,132 @@ def test_a_line_never_moves_ahead_of_the_one_before_it(ahead):
     first, second = out["segments"]
     assert second["start"] >= first["start"]
     assert second["start"] >= (first["end"] if not first["words"] else first["start"])
+
+
+#: "Well," is said, a pause, and the decoder put the word right before the second one.
+GLUED = _segment(11.7, ("Well,", 11.7, 11.9), ("I", 11.9, 12.0), ("don't.", 12.0, 12.4))
+#: Speech before the pause without a word of ours, and the line's own speech.
+SAID_BEFORE = [(10.25, 10.6), (11.95, 12.5)]
+
+
+def _heard(*segments, voiced=(), engine=INTEL, seconds=SECONDS):
+    """The ``HEARD_START`` of each segment, rounded, or None. No segment and no word moves."""
+    speech_starts.begin(engine)
+    speech_starts.note((seconds, [], [[round(low / 0.032), round(high / 0.032)] for low, high in voiced]))
+    answer = {"segments": list(segments), "video_duration_sec": SECONDS}
+    out = late_first_words.for_layout(answer)["segments"]
+    assert [{key: value for key, value in segment.items() if key != HEARD_START} for segment in out] == list(segments)
+    return [round(segment[HEARD_START], 1) if HEARD_START in segment else None for segment in out]
+
+
+def test_a_line_starts_at_speech_that_got_no_word():
+    """The detector heard the word before the pause, 0.25 s after it began."""
+    assert _heard(GLUED, voiced=SAID_BEFORE) == [10.0]
+
+
+@pytest.mark.parametrize(
+    ("words", "voiced"),
+    [
+        pytest.param((("Well", 11.7, 11.9), ("I", 11.9, 12.4)), SAID_BEFORE, id="no mark after the word"),
+        pytest.param((("Well,", 11.7, 11.9), ("I", 12.0, 12.4)), SAID_BEFORE, id="a gap after the word"),
+        pytest.param((("Well.", 11.7, 11.9),), SAID_BEFORE, id="no second word"),
+        pytest.param((("Well,", 11.7, 11.9), ("I", 11.9, 12.4)), [(11.95, 12.5)], id="no speech before it"),
+        pytest.param((("Well,", 11.7, 11.9), ("I", 11.9, 12.4)), [(10.25, 12.5)], id="speech goes on to the word"),
+        pytest.param((("Well,", 11.7, 11.9), ("I", 11.9, 12.4)), [(8.9, 9.3), (11.95, 12.5)], id="over 3 s before it"),
+        pytest.param((("Mr.", 11.7, 11.9), ("Fox,", 11.9, 12.4)), SAID_BEFORE, id="a title"),
+        pytest.param((("-", 11.7, 11.9), ("I", 11.9, 12.4)), SAID_BEFORE, id="a mark by itself"),
+    ],
+)
+def test_a_line_stays_without_every_sign(words, voiced):
+    """One sign that's missing is enough."""
+    assert _heard(_segment(11.7, *words), voiced=voiced) == [None]
+
+
+def test_the_nearest_speech_counts():
+    """Two sounds before the word: the line goes back to the later one."""
+    assert _heard(GLUED, voiced=[(9.25, 9.5), *SAID_BEFORE]) == [10.0]
+
+
+@pytest.mark.parametrize(("heard_from", "heard"), [(9.05, 8.8), (8.85, None)])
+def test_a_line_goes_back_by_three_seconds_at_most(heard_from, heard):
+    """Counted from the word, which is at 11.7."""
+    assert _heard(GLUED, voiced=[(heard_from, 9.4), (11.95, 12.5)]) == [heard]
+
+
+def test_words_far_before_their_segment_dont_move_its_line():
+    """The line would come up by the whole distance too early."""
+    assert _heard(GLUED | {"start": 14.0}, voiced=SAID_BEFORE) == [None]
+
+
+def test_a_short_silence_is_part_of_the_speech():
+    """The voice goes on behind it, so the line starts where it began."""
+    assert _heard(GLUED, voiced=[(10.25, 10.5), (10.7, 11.0), (11.95, 12.5)]) == [10.0]
+
+
+@pytest.mark.parametrize(
+    ("segment", "right"),
+    [
+        pytest.param(ALONE, (10.0, 10.15), id="its first word went back to its start"),
+        pytest.param(_segment(11.0, ("So,", 10.2, 10.4), ("you're", 10.4, 11.4)), (10.2, 10.2), id="it starts at its first word now"),
+    ],
+)
+def test_a_line_that_was_put_right_stays(segment, right):
+    """There's another sound before it, and that isn't its first word."""
+    voiced = [(8.0, 8.5), (10.4, 11.3), (11.7, 12.3)]
+    assert _laid(segment, starts=[8.0, 10.4, 11.7], voiced=voiced) == [right]
+    laid = late_first_words.for_layout({"segments": [segment], "video_duration_sec": SECONDS})["segments"]
+    assert HEARD_START not in laid[0]
+
+
+@pytest.mark.parametrize(("last_word_ends", "heard"), [(10.0, 10.0), (10.2, None)])
+def test_a_line_isnt_heard_before_the_last_word_ahead_of_it(last_word_ends, heard):
+    """That speech is the line before's."""
+    ahead = _segment(9.0, ("Go", 9.0, 9.5), ("on.", 9.5, last_word_ends))
+    assert _heard(ahead, GLUED, voiced=[(9.2, 9.8), *SAID_BEFORE]) == [None, heard]
+
+
+@pytest.mark.parametrize(("word", "heard"), [(10.9, None), (10.2, 10.2), (9.6, 9.6), (9.4, None)])
+def test_a_line_starts_at_its_first_word(word, heard):
+    """The segment starts at 11.0 and little speech lies between. 0.1 s is no difference, and 1.6 s is too far."""
+    assert _heard(_segment(11.0, ("So", word, word + 0.1), ("you're", 11.0, 11.4)), voiced=[(10.9, 11.5)]) == [heard]
+
+
+@pytest.mark.parametrize("voiced", [[(11.2, 11.5)], [(9.6, 10.1), (11.0, 11.5)]])
+def test_a_line_stays_over_silence(voiced):
+    """Nobody was heard between its first word and its start, so the word's time is wrong."""
+    assert _heard(_segment(11.0, ("So", 10.2, 10.3), ("you're", 11.0, 11.4)), voiced=voiced) == [None]
+
+
+def test_a_line_doesnt_start_at_a_word_before_the_last_one_ahead_of_it():
+    """Somebody was heard before the segment, but its first word is timed into the line before."""
+    ahead = _segment(9.0, ("Go", 9.0, 9.5), ("on.", 9.5, 10.6))
+    line = _segment(11.0, ("So", 10.2, 10.3), ("you're", 11.0, 11.4))
+    assert _heard(ahead, line, voiced=[(10.7, 10.9)]) == [None, None]
+
+
+def test_a_line_starts_at_its_word_when_the_speech_before_isnt_its_own():
+    """The sound without a word lies before the last word ahead. The line's own first word doesn't."""
+    ahead = _segment(9.0, ("Go", 9.0, 9.5), ("on.", 9.5, 10.3))
+    line = _segment(11.7, ("Well,", 11.0, 11.2), ("I", 11.2, 12.5))
+    assert _heard(ahead, line, voiced=[(9.7, 10.2), (11.6, 12.5)]) == [None, 11.0]
+
+
+@pytest.mark.parametrize(
+    ("last_word_ends", "next_starts", "heard"),
+    [
+        pytest.param(11.5, 11.7, None, id="too short alone, the next line comes in its last word"),
+        pytest.param(11.2, 11.7, 10.5, id="its last word is over by then"),
+        pytest.param(12.0, 12.2, 10.5, id="long enough alone"),
+    ],
+)
+def test_a_line_that_needs_the_next_one_stays_with_it(last_word_ends, next_starts, heard):
+    """Alone it would go off before its last word is over."""
+    line = _segment(11.0, ("It", 10.5, 11.0), ("was.", 11.0, last_word_ends))
+    following = _segment(next_starts, ("It", next_starts, next_starts + 0.3), ("really", next_starts + 0.3, next_starts + 1.0))
+    assert _heard(line, following, voiced=[(10.8, 11.5)]) == [heard, None]
+
+
+def test_other_engines_and_a_part_of_the_audio_get_no_heard_start():
+    """The signs are INTEL-WHISPER's, and a part's times count from its own beginning."""
+    assert _heard(GLUED, voiced=SAID_BEFORE, engine=engine_registry.ENGINE_FASTER_WHISPER) == [None]
+    assert _heard(GLUED, voiced=SAID_BEFORE, seconds=SECONDS / 2) == [None]

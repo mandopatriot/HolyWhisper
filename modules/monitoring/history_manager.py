@@ -5,6 +5,7 @@ This module handles the storage and retrieval of task history, providing
 persistent storage on disk and a RAM cache for fast access.
 """
 
+import contextlib
 import json
 import logging
 import os
@@ -25,11 +26,12 @@ from modules.monitoring.history_helpers import (
     backfill_task_filenames,
     empty_history_file,
     iter_unique_legacy_paths,
+    merge_history,
     merge_legacy_analytics,
     new_stats_payload,
     truncate_large_segments,
 )
-from modules.monitoring.io_utils import load_json_list_file
+from modules.monitoring.io_utils import load_json_list_file, put_aside, tell_once, was_here, write_json_file
 
 logger = logging.getLogger(__name__)
 
@@ -57,6 +59,8 @@ ANALYTICS_LOCK = threading.RLock()
 HISTORY_LOCK = threading.Lock()
 ANALYTICS_SCHEMA_VERSION = 2
 ANALYTICS_SCHEMA_KEY = "__schema_version__"
+#: What an entry with an odd time or length raises when it's counted, for example one that somebody edited.
+_CANNOT_COUNT = (TypeError, ValueError, AttributeError, OverflowError, OSError)
 
 
 def ensure_loaded() -> None:
@@ -64,7 +68,11 @@ def ensure_loaded() -> None:
     Lazy load history from SSD into RAM cache.
     """
     module = sys.modules[__name__]
-    if not module.HISTORY_CACHE:
+    if module.HISTORY_CACHE:
+        return
+    with HISTORY_LOCK:  # a job that ends just now may put a broken file aside and save the new one
+        if module.HISTORY_CACHE:
+            return
         data, imported_from_legacy = _load_history_cache_from_disk()
         module.HISTORY_CACHE = data
         backfill_task_filenames(module.HISTORY_CACHE)
@@ -77,6 +85,14 @@ def ensure_loaded() -> None:
 
 
 def _load_history_cache_from_disk() -> tuple[List[Dict[str, Any]], bool]:
+    try:
+        return _load_primary_or_legacy_history()
+    except OSError as e:
+        tell_once(HISTORY_FILE, e)
+        return [], False
+
+
+def _load_primary_or_legacy_history() -> tuple[List[Dict[str, Any]], bool]:
     primary_entries = _load_primary_history_entries()
     if primary_entries is not None:
         return primary_entries, False
@@ -92,12 +108,7 @@ def _load_history_cache_from_disk() -> tuple[List[Dict[str, Any]], bool]:
 
 
 def _load_primary_history_entries() -> Optional[List[Dict[str, Any]]]:
-    if not os.path.exists(HISTORY_FILE):
-        return None
-    loaded = _read_history_file_entries()
-    if loaded is None:
-        return []
-    return [entry for entry in loaded if isinstance(entry, dict)]
+    return _load_disk_history() if was_here(HISTORY_FILE) else None
 
 
 def _load_legacy_history_entries() -> Optional[Tuple[str, List[Dict[str, Any]]]]:
@@ -155,6 +166,10 @@ def _read_analytics_cache_file() -> Tuple[Optional[Dict[str, Any]], Optional[str
             return _read_analytics_json_file(legacy_path), legacy_path
         return None, None
     loaded = _read_analytics_json_file(ANALYTICS_FILE)
+    if loaded is None:  # the history has the last 1000 jobs only, so it can't replace the earlier days
+        with contextlib.suppress(OSError):
+            put_aside(ANALYTICS_FILE)
+        return {}, None  # so what the history has is counted again
     return loaded, None
 
 
@@ -208,10 +223,7 @@ def _rebuild_and_persist_analytics(module: Any) -> None:
 def _persist_analytics_cache(cache: Dict[str, Any]) -> None:
     try:
         os.makedirs(os.path.dirname(ANALYTICS_FILE), exist_ok=True)
-        tmp_file = f"{ANALYTICS_FILE}.tmp"
-        with open(tmp_file, "w", encoding="utf-8") as f:
-            json.dump(cache, f, indent=2)
-        os.replace(tmp_file, ANALYTICS_FILE)
+        write_json_file(ANALYTICS_FILE, cache)
     except (IOError, OSError) as e:
         logger.exception("[Analytics] Failed to save rebuilt analytics: %s", e)
 
@@ -270,7 +282,8 @@ def rebuild_analytics_from_history() -> None:
     with ANALYTICS_LOCK:
         new_cache = {ANALYTICS_SCHEMA_KEY: ANALYTICS_SCHEMA_VERSION}
         for task in module.HISTORY_CACHE:
-            _accumulate_task_into_daily_cache(new_cache, task)
+            with contextlib.suppress(*_CANNOT_COUNT):  # one odd entry leaves the others counted, and costs no job its place
+                _accumulate_task_into_daily_cache(new_cache, task)
 
         module.ANALYTICS_CACHE = new_cache
         module.STATS_CACHE = None
@@ -358,6 +371,7 @@ def log_completed_task(task_data: Dict[str, Any]) -> None:
     try:
         if not stopping.REQUESTED.is_set():
             ensure_loaded()
+            ensure_analytics_loaded()  # before the job is in the history, or a recount from there has it already
         _ensure_completion_timestamp(task_data)
         _compute_elapsed_fields(task_data)
         backfill_single_task_filename(task_data)
@@ -475,8 +489,9 @@ def flush_history() -> None:
     try:
         os.makedirs(os.path.dirname(HISTORY_FILE), exist_ok=True)
         disk_history = _load_disk_history()
-        merged = _merge_history_cache(module.HISTORY_CACHE, disk_history)
+        merged = merge_history(module.HISTORY_CACHE, disk_history)
         _persist_history_data(merged[:MAX_HISTORY_DISK])
+        module.HISTORY_CACHE = merged[:MAX_HISTORY_DISK]  # has the old jobs too, if the disk didn't give them before
         stopped_jobs.remove(HISTORY_FILE)
 
         module.UNSAVED_COUNT = 0
@@ -494,33 +509,19 @@ def _load_disk_history() -> List[Dict[str, Any]]:
 
 def _read_history_file_entries() -> Optional[List[Any]]:
     stopped = stopped_jobs.read(HISTORY_FILE)
+    loaded = _load_or_put_aside()
+    return merge_history(stopped, [entry for entry in loaded or [] if isinstance(entry, dict)]) if stopped else loaded
+
+
+def _load_or_put_aside() -> Optional[List[Any]]:
     loaded = load_json_list_file(HISTORY_FILE)
-    return _merge_history_cache(stopped, [entry for entry in loaded or [] if isinstance(entry, dict)]) if stopped else loaded
-
-
-def _merge_history_cache(ram_history: List[Dict[str, Any]], disk_history: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
-    seen_ids = {t.get("task_id") for t in ram_history if t.get("task_id")}
-    merged = list(ram_history)
-    for task in disk_history:
-        _append_history_task_if_new(task, seen_ids, merged)
-    return merged
-
-
-def _append_history_task_if_new(task: Dict[str, Any], seen_ids: set, merged: List[Dict[str, Any]]) -> None:
-    task_id = task.get("task_id")
-    if not task_id:
-        return
-    if task_id in seen_ids:
-        return
-    merged.append(task)
-    seen_ids.add(task_id)
+    if loaded is None:
+        put_aside(HISTORY_FILE)
+    return loaded
 
 
 def _persist_history_data(data_to_save: List[Dict[str, Any]]) -> None:
-    tmp_file = f"{HISTORY_FILE}.tmp"
-    with open(tmp_file, "w", encoding="utf-8") as f:
-        json.dump(data_to_save, f, indent=2)
-    os.replace(tmp_file, HISTORY_FILE)
+    write_json_file(HISTORY_FILE, data_to_save)
 
 
 def get_history() -> List[Dict[str, Any]]:

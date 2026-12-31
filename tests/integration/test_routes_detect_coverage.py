@@ -7,11 +7,16 @@ import io
 import json
 from unittest import mock
 
+import anyio
+import pytest
 from fastapi.responses import JSONResponse
 from starlette.datastructures import UploadFile as StarletteUploadFile
 
 from modules.api.routes import detect as routes_detect
 from modules.api.routes import detect_coalescing
+from modules.core import utils
+from modules.inference import scheduler
+from modules.monitoring import history_manager
 
 
 def test_build_request_params_excludes_real_uploaded_file_objects():
@@ -164,3 +169,53 @@ def test_log_detection_result_handles_invalid_candidate_list():
 
     with mock.patch("modules.api.routes.detect.logger.info"):
         _log_detection_result(result, 0.0)
+
+
+def test_a_cancelled_wait_leaves_the_list_and_disturbs_nobody():
+    """Two requests wait for a third one's detection and one is cancelled. The other gets the answer, and no entry stays "queued"."""
+    follow = detect_coalescing.__dict__["_await_shared_result_with_dashboard_task"]
+    shared, saved = concurrent.futures.Future(), []
+    context = {"request_json": {}, "caller_info": {}, "endpoint": "/detect-language"}
+
+    async def _wait(name):
+        utils.THREAD_CONTEXT.reset()  # as the route does for each request
+        return await follow(shared, "film", name, worker_context=context)
+
+    async def _two_wait():
+        waits = [asyncio.ensure_future(_wait(name)) for name in ("a.mkv", "b.mkv")]
+        while len(scheduler.STATE.task_registry) < 2 or any(t["status"] != "queued" for t in scheduler.STATE.task_registry.values()):
+            await asyncio.sleep(0.01)
+        waits[0].cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await waits[0]
+        left = [task["filename"] for task in scheduler.STATE.task_registry.values()]
+        shared.set_result(({"language": "en"}, None))
+        return left, await waits[1]
+
+    with mock.patch.object(history_manager, "log_completed_task", side_effect=saved.append):
+        left, answer = asyncio.run(asyncio.wait_for(_two_wait(), 20))
+    assert (left, answer) == (["b.mkv"], {"language": "en"}) and not scheduler.STATE.task_registry
+    assert [(job["filename"], job["status"]) for job in saved] == [("a.mkv", "cancelled"), ("b.mkv", "completed")]
+
+
+@pytest.mark.parametrize(("ends", "status"), [("fails", "failed"), ("is cancelled", "cancelled")])
+def test_a_wait_that_ends_while_it_is_registered_leaves_the_list(ends, status):
+    """The entry is there already, and the step after it fails, or the request goes."""
+    follow, saved = detect_coalescing.__dict__["_await_shared_result_with_dashboard_task"], []
+    context = {"request_json": {}, "caller_info": {}, "endpoint": "/detect-language"}
+
+    async def _wait():
+        utils.THREAD_CONTEXT.reset()
+        with anyio.CancelScope() as scope:
+
+            def _at_the_end(_context):
+                if ends == "fails":
+                    raise RuntimeError("no room")
+                anyio.from_thread.run_sync(scope.cancel)
+
+            with mock.patch.object(detect_coalescing.routes_utils, "log_audio_source_mode", _at_the_end), contextlib.suppress(RuntimeError):
+                await follow(concurrent.futures.Future(), "film", "a.mkv", worker_context=context)
+
+    with mock.patch.object(history_manager, "log_completed_task", side_effect=saved.append):
+        asyncio.run(asyncio.wait_for(_wait(), 20))
+    assert [job["status"] for job in saved] == [status] and not scheduler.STATE.task_registry

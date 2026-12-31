@@ -341,3 +341,22 @@ def truncate_large_segments(task_data: dict) -> None:
         "segments_total_count": len(segments),
         "segments_truncated": True,
     }
+
+
+def merge_history(ram_history: list[dict[str, Any]], disk_history: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The jobs of both, those of the first one before the others. A job in both counts once."""
+    seen_ids = {t.get("task_id") for t in ram_history if t.get("task_id")}
+    merged = list(ram_history)
+    for task in disk_history:
+        _append_if_new(task, seen_ids, merged)
+    return merged
+
+
+def _append_if_new(task: dict[str, Any], seen_ids: set, merged: list[dict[str, Any]]) -> None:
+    task_id = task.get("task_id")
+    if not task_id:
+        return
+    if task_id in seen_ids:
+        return
+    merged.append(task)
+    seen_ids.add(task_id)

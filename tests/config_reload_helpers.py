@@ -13,6 +13,13 @@ import pytest
 import modules.core.config as config_module
 
 
+@pytest.fixture(autouse=True)
+def fixture_image_with_cuda_libraries() -> Generator[None, None, None]:
+    """A made-up NVIDIA card gets an image that can use it. Looking for the real libraries has tests of its own (test_cuda_libraries)."""
+    with mock.patch("modules.core.cuda_libraries.missing", return_value=False):
+        yield
+
+
 @pytest.fixture
 def restore_config_after_reload() -> Generator[None, None, None]:
     """Restore process env and reload config after env-driven importlib.reload.

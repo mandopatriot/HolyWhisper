@@ -11,7 +11,7 @@ Scripts written without spaces are broken and measured by ``unspaced_text``:
    clause end, else before a conjunction or preposition, and not right after an article or
    a preposition. Each cue is timed from its words when the segment's words spell its text,
    and from its share of the characters otherwise. With words, the first cue starts at its
-   first word, never before the segment (but for a first word that faster-whisper put after a
+   first word, never before the segment (but for a first word that the engine put after a
    pause, see :func:`_start_where_heard`), so earlier timing corrections are never undone: a
    decoder segment that begins on noise before the speech no longer shows its text seconds
    early. The last cue keeps the segment's end, so the text stays up as long as before (ending
@@ -29,7 +29,7 @@ Scripts written without spaces are broken and measured by ``unspaced_text``:
    longer than ``SUBTITLE_MAX_DURATION``, and ends ``SUBTITLE_MIN_GAP`` before the next one
    starts.
 
-Three more rules are on as well. ``SUBTITLE_READABILITY`` names the ones to keep, or is ``off``:
+Four more rules are on as well. ``SUBTITLE_READABILITY`` names the ones to keep, or is ``off``:
 
 - ``pauses``: a pause of up to 0.5 s before the next cue's gap is closed, so the text doesn't
   blink off between two lines. No start moves.
@@ -37,6 +37,8 @@ Three more rules are on as well. ``SUBTITLE_READABILITY`` names the ones to keep
   the next cue allows. Which cues are joined doesn't change.
 - ``fragments``: a cue the next one leaves under 0.4 s is joined with it also when that one has two
   lines, if both fit two lines as one text. The next one's text then comes up to 0.5 s early.
+- ``phrases``: up to three words at the end of an English segment move to the next one's first cue when the phrase goes on there
+  (``subtitle_phrases``).
 
 What ``pauses`` and ``hold`` add stops before the next speech the detector heard (``speech_starts``).
 """
@@ -44,11 +46,13 @@ What ``pauses`` and ``hold`` add stops before the next speech the detector heard
 from __future__ import annotations
 
 import functools
+import itertools
 import math
 import re
 from collections.abc import Iterator, Sequence
 
-from modules.core import config_subtitles, config_sung, subtitle_breaks, unspaced_text
+from modules.core import config_subtitles, config_sung, subtitle_breaks, subtitle_phrases, unspaced_text
+from modules.core.subtitle_phrases import TIMES, TOKENS
 from modules.core.subtitle_times import CLOSED_PAUSE_SEC, HEARD_START, LAST_WORD_END, MIN_CUE_SEC, is_on, settle, span, start_of
 
 #: How much uneven cue lengths cost against a poorer break: a squared relative deviation.
@@ -68,17 +72,19 @@ SUNG_MARK = "\u266a"
 _GOES_ON = "goes_on"
 #: Keys a split cue gets its own value for; words are dropped, the cue's times come from them.
 _PER_CUE_KEYS = ("words", "text", "start", "end", HEARD_START)
-#: A cue's key for what its text may be broken between, for a join. :func:`lay_out` removes it.
-_TOKENS = "layout_tokens"
 
 
-def lay_out(segments: list[dict], *, max_line_width: int, max_lines: int, speech_starts: Sequence[float] = ()) -> list[dict]:
+def lay_out(
+    segments: list[dict], *, max_line_width: int, max_lines: int, speech_starts: Sequence[float] = (), language: str | None = None
+) -> list[dict]:
     """The segments as cues: split to fit, broken into lines, readable, in order, never touching.
 
-    ``speech_starts`` are the seconds, in order, at which the speech detector heard somebody start to speak.
+    ``speech_starts`` are the seconds, in order, at which the speech detector heard somebody start to speak. ``language`` is
+    the answer's, for the lines that don't name their own.
     """
     ordered = sorted(segments, key=start_of)
-    cues = [cue for segment in ordered for cue in _split(segment, max_line_width, max_lines)]
+    split = [_split(segment, max_line_width, max_lines) for segment in ordered]
+    cues = _phrases_whole(split, max_line_width, max_lines, language) if is_on("phrases") else list(itertools.chain.from_iterable(split))
     cues = _without_stacked_repeats(sorted(cues, key=start_of))
     if max_lines >= 2:
         cues = _merge_short(cues, max_line_width)
@@ -86,8 +92,19 @@ def lay_out(segments: list[dict], *, max_line_width: int, max_lines: int, speech
     settle(cues, speech_starts)
     _start_where_heard(cues)
     for cue in cues:
-        cue.pop(_TOKENS, None)
+        cue.pop(TOKENS, None)
+        cue.pop(TIMES, None)
     return cues
+
+
+def _phrases_whole(segments: list[list[dict]], max_line_width: int, max_lines: int, language: str | None) -> list[dict]:
+    """The cues of all segments, with a phrase kept whole where one goes on in the next."""
+    page = subtitle_phrases.Page(
+        fits=lambda cue, tokens: _fits(tokens, _width_for(cue, max_line_width), max_lines),
+        written=lambda cue, tokens: _text_of(tokens, _width_for(cue, max_line_width), max_lines),
+        language=language,
+    )
+    return subtitle_phrases.kept_whole(segments, page)
 
 
 def _start_where_heard(cues: list[dict]) -> None:
@@ -175,7 +192,7 @@ def _is_next_piece(first: dict, second: dict) -> bool:
 def _as_one(first: dict, second: dict, max_line_width: int, max_lines: int) -> dict | None:
     """The two broken into lines as one text, or ``None`` if it's too long for a cue."""
     joined = _joined(first, second, max_line_width)
-    tokens = first.get(_TOKENS, []) + second.get(_TOKENS, [])  # not chained: a space between two pieces of one text stays
+    tokens = first.get(TOKENS, []) + second.get(TOKENS, [])  # not chained: a space between two pieces of one text stays
     max_line_width = _width_for(joined, max_line_width)
     too_long = joined[LAST_WORD_END] - start_of(joined) > config_subtitles.SUBTITLE_MAX_DURATION
     if too_long or not _fits(tokens, max_line_width, max_lines):
@@ -223,21 +240,21 @@ def _text(cue: dict) -> str:
 def _joined(first: dict, second: dict, max_line_width: int) -> dict:
     joined = {key: value for key, value in first.items() if key != "words"}
     text = _on_lines(first, second, _width_for(first, max_line_width))
-    joined.update({"text": text, "end": max(span(first)[1], span(second)[1]), _TOKENS: _tokens_of_both(first, second)})
+    joined.update({"text": text, "end": max(span(first)[1], span(second)[1]), TOKENS: _tokens_of_both(first, second)})
     joined[LAST_WORD_END] = second.get(LAST_WORD_END, span(second)[1])
     return joined
 
 
 def _on_lines(first: dict, second: dict, max_line_width: int) -> str:
     """A line each. When one of them has two lines already, or goes on inside a Japanese text, the two are broken again as one."""
-    goes_on = any(not unspaced_text.gap(token) for token in second.get(_TOKENS, [])[:1])
+    goes_on = any(not unspaced_text.gap(token) for token in second.get(TOKENS, [])[:1])
     if goes_on or "\n" in _text(first) + _text(second):
         return _format_lines(_tokens_of_both(first, second), max_line_width, 2)
     return f"{_text(first)}\n{_text(second)}"
 
 
 def _tokens_of_both(first: dict, second: dict) -> list[str]:
-    return unspaced_text.chain(first.get(_TOKENS, []), second.get(_TOKENS, []))
+    return unspaced_text.chain(first.get(TOKENS, []), second.get(TOKENS, []))
 
 
 def wrap_lines(words: list[str], max_line_width: int, measure=unspaced_text.width) -> list[str]:
@@ -274,13 +291,14 @@ def _split(segment: dict, max_line_width: int, max_lines: int) -> list[dict]:
     tokens, word_times = _tokens(segment, text, max_line_width)
     chunks = _best_chunks(tokens, word_times, max_line_width, max_lines)
     if len(chunks) == 1:
-        return [{**segment, **_word_span(segment, word_times), **_text_of(tokens, max_line_width, max_lines)}]
+        return [{**segment, **_word_span(segment, word_times), **_text_of(tokens, max_line_width, max_lines), TIMES: word_times}]
     shared = _shared_fields(segment)
     bounds = _chunk_times(segment, tokens, chunks, word_times)
     cues = [
         {**shared, "start": start, "end": end, **_text_of(_through(tokens, first, last), max_line_width, max_lines)}
         for (first, last), (start, end) in zip(chunks, bounds)
     ]
+    subtitle_phrases.keep_times(cues, word_times)
     cues[0].update(_heard_start(segment))
     cues[-1].update(_last_word_end(word_times))
     _mark_going_on(cues, chunks, tokens, word_times)
@@ -288,7 +306,7 @@ def _split(segment: dict, max_line_width: int, max_lines: int) -> list[dict]:
 
 
 def _text_of(tokens: list[str], max_line_width: int, max_lines: int) -> dict:
-    return {"text": _format_lines(tokens, max_line_width, max_lines), _TOKENS: tokens}
+    return {"text": _format_lines(tokens, max_line_width, max_lines), TOKENS: tokens}
 
 
 def _tokens(segment: dict, text: str, max_line_width: int) -> tuple[list[str], list[tuple[float, float]] | None]:

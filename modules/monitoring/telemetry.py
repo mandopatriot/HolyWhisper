@@ -3,7 +3,6 @@ Telemetry and Statistics Collection for HolyWhisper
 """
 
 import logging
-import math
 import threading
 import time
 from collections import deque
@@ -213,73 +212,15 @@ def get_service_stats() -> dict[str, Any]:
 # removes the entry via scheduler._finalize_registered_task, so any "active" entry that
 # outlives this window with no owning worker is treated as a stale ghost for display.
 _STALE_ACTIVE_TASK_TIMEOUT_SEC = 6 * 3600
-# Below this, a start_active/start_time value is assumed to be a relative/synthetic
-# offset (e.g. in tests) rather than a real wall-clock epoch timestamp, so staleness
-# is not evaluated against it. Mirrors the epoch-vs-relative guard used client-side in
-# active_tasks.js (_areComparableTimestamps).
-_EPOCH_TIMESTAMP_THRESHOLD = 100_000_000
-
-
-def _resolve_epoch_timestamp(value: Any) -> float | None:
-    """Return `value` as a float epoch timestamp, or None if it is missing,
-    non-numeric, non-finite (NaN/inf), or too small to be a real wall-clock epoch
-    (i.e. it looks like a relative/synthetic offset rather than an actual epoch
-    timestamp)."""
-    if not value:
-        return None
-    try:
-        value = float(value)
-    except (TypeError, ValueError):
-        return None
-    if not math.isfinite(value):
-        return None
-    if value < _EPOCH_TIMESTAMP_THRESHOLD:
-        return None
-    return value
-
-
-def _resolve_epoch_start_active(task: dict[str, Any], now: float) -> float | None:
-    """Return the task's start timestamp as a float epoch value, or None if
-    neither field resolves to one. `start_active` and `start_time` are resolved
-    independently (not via `or`), so an invalid/non-finite `start_active` cannot
-    mask an otherwise-valid `start_time`. A value later than `now` (clock skew,
-    a bad write) is rejected the same way `_resolve_last_liveness_signal` rejects
-    a future `last_progress_at`, since it would otherwise make `now - last_signal`
-    negative and permanently hide staleness."""
-    resolved = _resolve_epoch_timestamp(task.get("start_active"))
-    if resolved is not None and resolved <= now:
-        return resolved
-    resolved = _resolve_epoch_timestamp(task.get("start_time"))
-    if resolved is not None and resolved <= now:
-        return resolved
-    return None
-
-
-def _resolve_last_liveness_signal(task: dict[str, Any], now: float) -> float | None:
-    """Return the most recent evidence the owning worker is still alive: the last
-    progress/stage update (`last_progress_at`, written on every `update_task_progress`
-    call) if present, otherwise the task's start timestamp. A task whose worker keeps
-    making progress keeps refreshing this value and is never considered stale,
-    regardless of total elapsed run time. A `last_progress_at` later than `now`
-    (clock skew, a bad write) is rejected rather than trusted, since it would
-    otherwise make `now - last_signal` negative and permanently hide staleness;
-    the task's start timestamp is used instead in that case."""
-    last_progress_at = _resolve_epoch_timestamp(task.get("last_progress_at"))
-    if last_progress_at is not None and last_progress_at <= now:
-        return last_progress_at
-    return _resolve_epoch_start_active(task, now)
 
 
 def _is_stale_active_task(task: dict[str, Any], now: float) -> bool:
     """Return True when a task has been reported 'active' with no liveness signal
     (no progress/stage update, or none ever recorded past start) for far longer than
-    any real run should go silent -- i.e. it looks orphaned, not merely long-running."""
-    if task.get("status") != "active":
-        return False
-    last_signal = _resolve_last_liveness_signal(task, now)
-    if last_signal is None:
-        return False
-    return (now - last_signal) > _STALE_ACTIVE_TASK_TIMEOUT_SEC
+    any real run should go silent -- i.e. it looks orphaned, not merely long-running.
+    ``now`` is time.monotonic(): by the wall clock, a computer that got its time after the start wrote off a job that ran well."""
+    heard = task.get(scheduler.silence.HEARD_AT)
+    return task.get("status") == "active" and heard is not None and now - heard > _STALE_ACTIVE_TASK_TIMEOUT_SEC
 
 
 def _mark_task_copy_stale(task_copy: dict[str, Any], tid: Any) -> None:
@@ -302,8 +243,8 @@ def _build_task_copy(tid: Any, task: dict[str, Any], now: float, stale_task_ids:
     mutate the live registry entry -- that only happens in `_finalize_one_stale_task`,
     under a fresh revalidation, to avoid a TOCTOU race where a heartbeat arriving
     between this snapshot and finalization would otherwise be silently overridden."""
-    task_copy = task.copy()
-    if _is_stale_active_task(task_copy, now):
+    task_copy = {key: value for key, value in task.items() if key != scheduler.silence.HEARD_AT}
+    if _is_stale_active_task(task, now):
         stale_task_ids.append(tid)
         _mark_task_copy_stale(task_copy, tid)
     else:
@@ -328,7 +269,7 @@ def _finalize_one_stale_task(tid: Any) -> None:
         task = scheduler.STATE.task_registry.get(tid)
         if task is None:
             return  # Already finalized concurrently (e.g. the owning worker's own path).
-        if not _is_stale_active_task(task, time.time()):
+        if not _is_stale_active_task(task, time.monotonic()):
             return  # A fresh liveness signal arrived since the snapshot -- not stale anymore.
         task["status"] = "failed"
         task["stage"] = "Stale (worker did not report completion)"
@@ -355,7 +296,7 @@ def _finalize_stale_tasks(stale_task_ids: list[Any]) -> None:
 
 
 def _get_dashboard_tasks_snapshot() -> list[dict[str, Any]]:
-    now = time.time()
+    now = time.monotonic()
     stale_task_ids: list[Any] = []
     with scheduler.STATE.task_registry_lock:
         tasks = [_build_task_copy(tid, task, now, stale_task_ids) for tid, task in scheduler.STATE.task_registry.items()]

@@ -1,4 +1,4 @@
-"""FLAT_REDECODE_KEEP_WORDS: on by itself where the model runs on the processor, and how it gets on with the other repairs and a pause."""
+"""FLAT_REDECODE_KEEP_WORDS: on by itself but for INTEL-WHISPER on a card, and how it gets on with the other repairs and a pause."""
 
 import importlib
 import sys
@@ -92,17 +92,17 @@ def _on_intel(monkeypatch, device):
 
 
 @pytest.mark.parametrize(
-    ("value", "on_the_processor", "on_a_card"),
+    ("value", "on_its_own", "intel_on_a_card"),
     [(None, DRESSED, FLAT), ("", DRESSED, FLAT), ("true", DRESSED, DRESSED), ("false", FLAT, FLAT)],
     ids=["unset", "empty", "true", "false"],
 )
-def test_the_units_own_device_decides_until_somebody_sets_it(setting, monkeypatch, value, on_the_processor, on_a_card):
+def test_it_is_off_by_itself_only_for_intel_whisper_on_a_card(setting, monkeypatch, value, on_its_own, intel_on_a_card):
     """A server with a card can have processor units too, so it's the device of the engine that decodes, not the host's."""
     setting(value)
-    assert _on_faster_whisper(monkeypatch, "cpu") == on_the_processor
-    assert _on_faster_whisper(monkeypatch, "cuda") == on_a_card
-    assert _on_intel(monkeypatch, "CPU") == on_the_processor
-    assert _on_intel(monkeypatch, "GPU") == _on_intel(monkeypatch, "NPU") == on_a_card
+    assert _on_faster_whisper(monkeypatch, "cpu") == on_its_own
+    assert _on_faster_whisper(monkeypatch, "cuda") == on_its_own
+    assert _on_intel(monkeypatch, "CPU") == on_its_own
+    assert _on_intel(monkeypatch, "GPU") == _on_intel(monkeypatch, "NPU") == intel_on_a_card
 
 
 def test_compose_leaves_the_choice_to_the_server():

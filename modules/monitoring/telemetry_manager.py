@@ -12,7 +12,7 @@ import time
 from typing import Any
 
 from modules.core import config, config_paths
-from modules.monitoring.io_utils import load_json_list_file
+from modules.monitoring.io_utils import load_json_list_file, tell_once
 
 logger = logging.getLogger(__name__)
 _FILE_LOCK: threading.Lock = threading.Lock()
@@ -21,6 +21,14 @@ TELEMETRY_FILE: str = os.path.join(config.STATE_DIR, "telemetry_history.json")
 
 def get_telemetry_history() -> list[dict[str, Any]]:
     """Retrieves the list of recorded telemetry snapshots."""
+    try:
+        return _load_valid_entries()
+    except OSError as e:
+        tell_once(TELEMETRY_FILE, e)
+        return []
+
+
+def _load_valid_entries() -> list[dict[str, Any]]:
     loaded = _load_telemetry_entries()
     if loaded is None:
         return []
@@ -47,7 +55,7 @@ def record_snapshot(stats: dict[str, Any]) -> None:
     os.makedirs(config.STATE_DIR, exist_ok=True)
     with _FILE_LOCK:
         try:
-            history = get_telemetry_history()
+            history = _load_valid_entries()
             history.append(_build_snapshot(stats))
             history = _prune_history(history)
             _atomic_write_history(history)

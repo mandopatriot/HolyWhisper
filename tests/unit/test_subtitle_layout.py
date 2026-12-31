@@ -14,7 +14,7 @@ _LONG = (
 )
 
 
-_RULES = {"pauses", "hold", "fragments"}
+_RULES = {"pauses", "hold", "fragments", "phrases"}
 
 
 def _cues(segments, width=42, lines=2):

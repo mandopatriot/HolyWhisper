@@ -39,7 +39,7 @@ CPU-only (works on any host; the service auto-detects hardware and falls back to
 ```bash
 docker run -d --name holywhisper --restart unless-stopped -p 9000:9000 -e PUID="$(id -u)" -e PGID="$(id -g)" \
   -e ADMIN_API_KEY="${ADMIN_API_KEY:?set it first}" \
-  --tmpfs /tmp/whisper:size=2G --tmpfs /tmp/numba-cache:size=128M \
+  --tmpfs /tmp/whisper:size=2G,mode=1777 --tmpfs /tmp/numba-cache:size=128M \
   -v "$(pwd)/data:/app/data" -v "$(pwd)/model_cache:/app/model_cache" \
   ghcr.io/mandopatriot/holywhisper:cpu
 ```
@@ -51,7 +51,7 @@ Intel iGPU/Arc hosts (GPU-only, no NPU), only if `/dev/dri` exists on the host:
 ```bash
 docker run -d --name holywhisper --restart unless-stopped -p 9000:9000 --device /dev/dri -e PUID="$(id -u)" -e PGID="$(id -g)" \
   -e ADMIN_API_KEY="${ADMIN_API_KEY:?set it first}" \
-  --tmpfs /tmp/whisper:size=2G --tmpfs /tmp/numba-cache:size=128M \
+  --tmpfs /tmp/whisper:size=2G,mode=1777 --tmpfs /tmp/numba-cache:size=128M \
   -v "$(pwd)/data:/app/data" -v "$(pwd)/model_cache:/app/model_cache" \
   ghcr.io/mandopatriot/holywhisper:intel
 ```
@@ -61,7 +61,7 @@ Intel NPU hosts, only if `/dev/dri` and `/dev/accel` exist on the host:
 ```bash
 docker run -d --name holywhisper --restart unless-stopped -p 9000:9000 --device /dev/accel --device /dev/dri -e PUID="$(id -u)" -e PGID="$(id -g)" \
   -e ADMIN_API_KEY="${ADMIN_API_KEY:?set it first}" \
-  --tmpfs /tmp/whisper:size=2G --tmpfs /tmp/numba-cache:size=128M \
+  --tmpfs /tmp/whisper:size=2G,mode=1777 --tmpfs /tmp/numba-cache:size=128M \
   -v "$(pwd)/data:/app/data" -v "$(pwd)/model_cache:/app/model_cache" \
   ghcr.io/mandopatriot/holywhisper:intel
 ```
@@ -71,7 +71,7 @@ NVIDIA hosts, only with the NVIDIA Container Toolkit installed:
 ```bash
 docker run -d --name holywhisper --restart unless-stopped -p 9000:9000 --gpus all -e PUID="$(id -u)" -e PGID="$(id -g)" \
   -e ADMIN_API_KEY="${ADMIN_API_KEY:?set it first}" \
-  --tmpfs /tmp/whisper:size=2G --tmpfs /tmp/numba-cache:size=128M \
+  --tmpfs /tmp/whisper:size=2G,mode=1777 --tmpfs /tmp/numba-cache:size=128M \
   -v "$(pwd)/data:/app/data" -v "$(pwd)/model_cache:/app/model_cache" \
   ghcr.io/mandopatriot/holywhisper:nvidia
 ```
@@ -96,7 +96,7 @@ Variable, Label or Device** adds everything from the port on. These values are f
 ### Check that it works
 
 ```bash
-docker logs -f holywhisper
+docker logs -f holywhisper   # or the name your container has, whisper-pro-asr with docker-compose.yml
 curl http://localhost:9000/health
 ```
 
@@ -112,6 +112,8 @@ The startup log has these two lines. With `CPU` in them, `--gpus all` is missing
 ASR Runtime                   : CUDA (Compute: float16)
 Resource Pool                 : cuda:0
 ```
+
+The `cpu` and `intel` images can't use an NVIDIA card. They leave it out, and the log says so. Up to 2.3.1 every request can fail there with `libcublas.so.12 is not found`. Then set `MAX_CUDA_UNITS=0`, or use an image that supports the card, `nvidia` or `latest`.
 
 ### Check that the Intel GPU is used
 

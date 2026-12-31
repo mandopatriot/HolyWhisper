@@ -9,7 +9,7 @@ from types import SimpleNamespace
 from typing import Optional
 
 from modules.core import config, job_temp, logging_setup, utils
-from modules.inference.scheduler import abandoned
+from modules.inference.scheduler import abandoned, silence
 from modules.inference.scheduler import state_helpers as scheduler_state_helpers
 from modules.inference.scheduler import task_helpers as scheduler_task_helpers
 from modules.monitoring import history_manager, prometheus
@@ -365,6 +365,7 @@ def _register_task_in_state(task_id, display_name, task_type, stage, is_priority
             "task_id": task_id,
             "filename": display_name,
             "start_time": arrival_time,
+            silence.HEARD_AT: time.monotonic(),
             "status": initial_status,
             "progress": 0,
             "stage": initial_stage,
@@ -416,7 +417,7 @@ def _archive_registry_task(task_id: str) -> Optional[dict]:
     task["progress"] = 100
     _normalize_history_hardware_fields(task)
     scheduler_task_helpers.ensure_failed_task_payload(task)
-    res = task.copy()
+    res = {key: value for key, value in task.items() if key != silence.HEARD_AT}
     del STATE.task_registry[task_id]
     return res
 

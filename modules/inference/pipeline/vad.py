@@ -5,6 +5,7 @@ This module provides high-precision speech/silence segmentation using the
 Silero VAD model via the optimized faster-whisper backend.
 """
 
+import functools
 import logging
 import os
 import sys
@@ -15,6 +16,7 @@ from types import ModuleType
 from typing import Any
 
 from modules.core import config, config_paths, process_exec, utils
+from modules.inference.pipeline import scan_in_pieces
 
 try:
     import faster_whisper.audio as fw_audio
@@ -24,7 +26,7 @@ try:
     fw_get_ts = fw_vad.get_speech_timestamps
     fw_decode = fw_audio.decode_audio
 except ImportError:
-    FwOpts, fw_get_ts, fw_decode = None, None, None
+    fw_audio, fw_vad, FwOpts, fw_get_ts, fw_decode = None, None, None, None, None
 
 # Lazy-loaded modules for hardware coordination
 logger = logging.getLogger(__name__)
@@ -126,18 +128,34 @@ def _is_patchable_faster_whisper_module(name: str, module: ModuleType | object) 
     return bool(name.startswith("faster_whisper") and module and hasattr(module, "get_speech_timestamps"))
 
 
-def decode_audio(audio_path: str, start_offset: float | None = None, duration: float | None = None) -> AudioBuffer:
+def decode_audio(
+    audio_path: str, start_offset: float | None = None, duration: float | None = None, *, for_scan: bool = False
+) -> AudioBuffer:
     """
     Optimized audio decoding and 16kHz mono resampling using ffmpeg.
     Supports seeking to specific offsets and limiting duration.
+    ``for_scan``: only :func:`get_speech_timestamps` gets it, so the sound needn't be kept (scan_in_pieces).
     """
     _, _, fw_decode_audio = lazy_import_vad()
     if fw_decode_audio is None:
         raise ImportError("faster-whisper audio utilities not found.")
+    if for_scan:
+        fw_decode_audio = functools.partial(_heard_in_pieces, fw_decode_audio)
 
     if _should_decode_directly(start_offset, duration):
         return fw_decode_audio(audio_path, sampling_rate=16000)
     return _decode_audio_slice_with_ffmpeg(fw_decode_audio, audio_path, start_offset, duration)
+
+
+def _heard_in_pieces(fw_decode_audio: DecodeAudioCallable, audio_path: str, sampling_rate: int) -> AudioBuffer:
+    """The film as faster-whisper's scan needs it, or its whole sound as before when that fails. A broken film fails there too."""
+    try:
+        return scan_in_pieces.hear(fw_vad, fw_audio, audio_path)
+    except _ANY_EXCEPTION as exc:
+        failure = f"{type(exc).__name__}: {exc}"  # only its text: the error itself would keep the film in memory
+    audio = fw_decode_audio(audio_path, sampling_rate=sampling_rate)
+    logger.warning("[VAD] The speech scan didn't work in pieces and had the whole sound in memory for a while: %s", failure)
+    return audio
 
 
 #: Upper bound on one ffmpeg decode. process_exec.run_capture defaults to timeout=None,
@@ -279,7 +297,7 @@ def get_speech_timestamps_from_path(audio_path, threshold=0.35, **kwargs):
     strict = bool(kwargs.get("strict"))
 
     try:
-        audio = decode_audio(audio_path, start_offset=start_offset, duration=duration)
+        audio = decode_audio(audio_path, start_offset=start_offset, duration=duration, for_scan=True)
         results = get_speech_timestamps(audio, threshold, min_silence, speech_pad, strict=strict)
         # If we had an offset, we must shift the results back to the original timeline
         if start_offset:
