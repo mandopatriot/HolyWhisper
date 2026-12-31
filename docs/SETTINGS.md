@@ -233,6 +233,9 @@ Write switches as `true` or `false`. An empty value turns most of them off, even
 
 | Variable | Default | Description |
 | --- | --- | --- |
+| `HF_HOME` | `/app/model_cache/huggingface` | Folder of the Hugging Face library, set by the images. Downloaded models and a saved login are in it. |
+| `HF_TOKEN` | — | A Hugging Face access token for the model downloads. The built-in models don't need one. When it's set, a saved login isn't read. |
+| `HF_TOKEN_PATH` | `token` in `HF_HOME` | The file with a saved Hugging Face login. If the service may not read it, it says so in the log and downloads without a login. |
 | `OV_CACHE_DIR` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `WHISPER_APPROVED_ROOTS` | — | Described in [API.md, `POST /asr`](API.md#post-asr). |
 | `WHISPER_AUTO_APPROVE_MOUNTS` | — | Described in [API.md, `POST /asr`](API.md#post-asr). |
@@ -241,6 +244,7 @@ Write switches as `true` or `false`. An empty value turns most of them off, even
 | `WHISPER_STATE_DIR` | the persistent directory | Directory for runtime state, such as the task history and analytics. The first writable candidate wins. |
 | `WHISPER_TEMP_DIR` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
 | `WHISPER_TEMP_MIN_FREE_MB` | — | Described in [REFERENCE.md, Configuration Reference](REFERENCE.md#configuration-reference). |
+| `XDG_CACHE_HOME` | — | Folder for the caches of the libraries, set by `docker-compose.yml`. The Hugging Face folder is in it when `HF_HOME` isn't set. |
 
 ## History
 
