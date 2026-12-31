@@ -7,6 +7,7 @@ import pytest
 
 from modules.core import config_helpers
 from modules.core.cuda_libraries import missing
+from modules.core.process_exec import CommandExecutionError, CommandResult, CommandTimeoutError
 from tests.config_reload_helpers import reloaded_config
 
 _NOT_THERE = "{}: cannot open shared object file: No such file or directory"
@@ -19,11 +20,11 @@ def fixture_look(monkeypatch, caplog):
     def look(*ends, device=""):
         monkeypatch.setenv("ASR_DEVICE", device)
         names = ("libcublas.so.12", "libcublas.so.13")
-        problems = [end and OSError(end.format(name)) for name, end in zip(names, ends)]
-        with mock.patch("ctypes.CDLL", side_effect=problems) as opened, caplog.at_level(logging.WARNING):
+        said = [CommandResult(0, f"{end.format(name)}\n" if end else "", "") for name, end in zip(names, ends)]
+        with mock.patch("modules.core.process_exec.run_capture", side_effect=said) as opened, caplog.at_level(logging.WARNING):
             answer = missing()
         asked = names[: 1 if ends[0] is None else 2]
-        assert [call.args for call in opened.call_args_list] == [(name,) for name in asked], "the second one only without the first"
+        assert [call.args[0][-1] for call in opened.call_args_list] == list(asked), "the second one only without the first"
         return answer, [(record.levelname, record.getMessage()) for record in caplog.records]
 
     return look
@@ -60,6 +61,23 @@ def test_any_other_fault_keeps_the_card(look, other):
     assert not answer
     assert level == "WARNING"
     assert "used all the same" in line
+
+
+@pytest.mark.parametrize("fault", [OSError("no memory"), CommandTimeoutError("too long"), CommandExecutionError(["python3"], -11, "")])
+def test_a_look_that_breaks_off_keeps_the_card(fault, caplog):
+    """The other process couldn't start, hung or crashed. That says nothing about the card."""
+    with mock.patch("modules.core.process_exec.run_capture", side_effect=fault):
+        assert not missing()
+    assert "the look itself failed" in caplog.text
+
+
+def test_the_library_is_opened_in_another_process(monkeypatch, caplog):
+    """The real look, with nothing made up: the loader's own words come back from there."""
+    monkeypatch.setattr("modules.core.cuda_libraries._NAMES", ("libc.so.6",))
+    assert not missing()
+    monkeypatch.setattr("modules.core.cuda_libraries._NAMES", ("libnobody.so.1",))
+    assert missing()
+    assert "no libnobody.so.1" in caplog.text
 
 
 @pytest.mark.parametrize(("libraries", "allowed", "units"), [(True, 1, ["cuda:0"]), (True, 0, []), (False, 1, []), (False, 0, [])])
