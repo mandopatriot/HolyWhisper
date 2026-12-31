@@ -687,7 +687,7 @@ When HolyWhisper can't read a path, it uses the upload.
 
 ## Performance Notes
 
-- **VRAM/RAM Requirements**: Ensure at least **16GB of System RAM** when running both Vocal Isolation and Large-V3.
+- **Memory**: two hours of film on a processor took up to 4.7 GB, with large-v3-turbo and without vocal isolation of the film. With it on, more is needed. [TUNING.md](TUNING.md) says how this was measured.
 
 ---
 
