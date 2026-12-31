@@ -31,7 +31,7 @@ _DETECTOR_LAG_SEC = 0.3
 #: Somebody has to be heard at most this long after the second word starts. Under music the detector is late with a start.
 _HEARD_WITHIN_SEC = 2.5
 #: These end with a period and go on.
-_TITLES = frozenset({"mr.", "mrs.", "ms.", "dr."})
+TITLES = frozenset({"mr.", "mrs.", "ms.", "dr."})
 
 
 def corrected(segments: list[dict[str, Any]], voiced: Sequence[Sequence[int]]) -> list[dict[str, Any]]:
@@ -63,7 +63,7 @@ def _left_behind(words: list[dict[str, Any]], voiced: Sequence[Sequence[int]]) -
 
 def _goes_on(word: str) -> bool:
     """Whether ``word`` starts a sentence and has no mark after it."""
-    return word[:1].isupper() and (word[-1:].isalnum() or word.lower() in _TITLES)
+    return word[:1].isupper() and (word[-1:].isalnum() or word.lower() in TITLES)
 
 
 def _heard(voiced: Sequence[Sequence[int]], start: float, end: float) -> float:

@@ -13,7 +13,8 @@ further away belongs to something else more often than to the line.
 "Well, ... I don't know" is another case: the first word was said alone, and the decoder put it right before the second
 one, after the pause. The detector heard speech before the pause, and no word lies in it. The line starts there, up to 3 s
 earlier, and no word moves (``HEARD_START``). So does the line of a segment that starts after its first word with too little
-speech between for the rule above. It starts at the word.
+speech between for the rule above. It starts at the word. Over silence it stays: there the word's time is wrong. A segment
+that one of the first two rules has put right is left alone.
 The times of a JSON answer stay as they are.
 """
 
@@ -25,6 +26,7 @@ from typing import Any
 
 from modules.core import config_subtitles
 from modules.core.subtitle_times import HEARD_START
+from modules.inference.pipeline.early_first_words import TITLES
 from modules.inference.pipeline.speech_starts import STEP_SEC
 
 #: The detector hears a start this long after the voice begins.
@@ -56,8 +58,8 @@ def corrected(segments: list[dict[str, Any]], starts: Sequence[float], voiced: S
     out, before, stretches = [], _NO_WORD_YET, _joined(voiced)
     for segment, following in zip(segments, [*segments[1:], None]):
         if segment.get("words"):
-            segment = _with_its_start(_with_its_first_word(segment, before, starts), before, voiced)
-            segment = _with_a_heard_start(segment, following, before, stretches)
+            mended = _with_its_start(_with_its_first_word(segment, before, starts), before, voiced)
+            segment = mended if mended is not segment else _with_a_heard_start(segment, following, before, stretches)
         before = max(before, _earliest_after(segment))
         out.append(segment)
     return out
@@ -123,34 +125,52 @@ def _with_a_heard_start(
     segment: dict[str, Any], following: dict[str, Any] | None, before: float, stretches: Sequence[Sequence[float]]
 ) -> dict[str, Any]:
     """The segment with a ``HEARD_START`` for its line, if its first word was said earlier."""
-    start = _in_speech_without_a_word(segment["words"], stretches)
-    if start is None and not _needs_the_next_line(segment, following):
-        start = _at_its_word(segment)
-    return segment if start is None or start < before else {**segment, HEARD_START: start}
+    start = _in_speech_without_a_word(segment, stretches)
+    if _is_unusable(start, before) and not _needs_the_next_line(segment, following):
+        start = _at_its_word(segment, stretches)
+    return segment if _is_unusable(start, before) else {**segment, HEARD_START: start}
 
 
-def _in_speech_without_a_word(words: list[dict[str, Any]], stretches: Sequence[Sequence[float]]) -> float | None:
+def _is_unusable(start: float | None, before: float) -> bool:
+    """Whether the line can't start there: nothing was heard, or it's before the last word ahead."""
+    return start is None or start < before
+
+
+def _in_speech_without_a_word(segment: dict[str, Any], stretches: Sequence[Sequence[float]]) -> float | None:
     """When the speech before a first word began that was said alone but put right before the second word."""
-    if not _is_glued(words):
+    if not _is_glued(segment["words"]):
         return None
-    word = words[0]["start"]
+    word = segment["words"][0]["start"]
     heard = word + _LAG_SEC - _HOLDS_WORD_SEC
     index = bisect_left(stretches, [heard]) - 1
     if index < 0 or stretches[index][1] > heard:
         return None
     start = max(0.0, stretches[index][0] - _LAG_SEC)
-    return start if word - start <= _LONGEST_WAY_BACK_SEC else None
+    return start if max(word, segment["start"]) - start <= _LONGEST_WAY_BACK_SEC else None
 
 
 def _is_glued(words: list[dict[str, Any]]) -> bool:
     """Whether the first word was said by itself and has no pause behind it all the same."""
-    return len(words) > 1 and words[0]["word"].strip().endswith(_MARKS) and words[1]["start"] - words[0]["end"] < _GLUED_SEC
+    return len(words) > 1 and _is_said_alone(words[0]["word"].strip()) and words[1]["start"] - words[0]["end"] < _GLUED_SEC
 
 
-def _at_its_word(segment: dict[str, Any]) -> float | None:
-    """The first word's start, if the segment starts later than that."""
-    first = segment["words"][0]["start"]
-    return first if _LATE_SEGMENT_SEC < segment["start"] - first <= _LONGEST_MOVE_SEC else None
+def _is_said_alone(word: str) -> bool:
+    """Whether a mark ends it. A title's period doesn't end it, and a mark by itself is no word."""
+    return word.endswith(_MARKS) and word.lower() not in TITLES and any(map(str.isalnum, word))
+
+
+def _at_its_word(segment: dict[str, Any], stretches: Sequence[Sequence[float]]) -> float | None:
+    """The first word's start, if the segment starts later than that and somebody was heard between the two."""
+    first, start = segment["words"][0]["start"], segment["start"]
+    if not _LATE_SEGMENT_SEC < start - first <= _LONGEST_MOVE_SEC:
+        return None
+    return first if _is_heard_between(first, start, stretches) else None
+
+
+def _is_heard_between(low: float, high: float, stretches: Sequence[Sequence[float]]) -> bool:
+    """Whether any speech lies between the two times."""
+    index = bisect_left(stretches, [high]) - 1
+    return index >= 0 and stretches[index][1] > low
 
 
 def _needs_the_next_line(segment: dict[str, Any], following: dict[str, Any] | None) -> bool:
