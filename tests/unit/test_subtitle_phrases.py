@@ -22,8 +22,8 @@ def _segment(start, text, step=0.4, **more):
     return {"start": start, "end": words[-1]["end"], "text": text, "words": words, **more}
 
 
-def _cues(*segments, max_lines=2):
-    cues = subtitle_layout.lay_out([dict(segment) for segment in segments], max_line_width=42, max_lines=max_lines)
+def _cues(*segments, max_lines=2, language="en"):
+    cues = subtitle_layout.lay_out([dict(segment) for segment in segments], max_line_width=42, max_lines=max_lines, language=language)
     assert not [key for cue in cues for key in cue if key.startswith("layout_") or key in (HEARD_START, "last_word_end")]
     return [dict(cue) for cue in cues]
 
@@ -84,6 +84,14 @@ def _untouched(*segments):
         [_segment(10.0, "Listen to me"), _segment(11.2, "I must go home now.")],  # "I" can start one too, so a whole cue stays
         [_segment(10.0, _BOAT, sung=True), _segment(13.2, _REST)],
         [_segment(10.0, _BOAT, language="en"), _segment(13.2, _REST, language="de")],  # a film in two languages
+        [_segment(10.0, _BOAT, language="de"), _segment(13.2, _REST, language="de")],
+        [_segment(10.0, "They came to the \u6f22 and the"), _segment(12.9, _REST)],  # a text that breaks elsewhere than at its spaces
+        [_segment(10.0, _BOAT), _segment(13.2, "-Marta said so yesterday to him.")],
+        [_segment(10.0, _BOAT), _segment(13.2, "\u201cMarta said so\u201d yesterday to him.")],
+        [_segment(10.0, _BOAT), _segment(13.2, "- Marta said so yesterday to him.")],  # the sign is a word of its own
+        [_segment(10.0, _BOAT), _segment(13.2, "\u266a")],
+        [_segment(10.0, "Come back to me. \u266a"), _segment(12.1, "and stay with me tonight.")],  # a note belongs to its line
+        [_segment(10.0, _BOAT), _segment(13.2, _REST) | {"start": 14.0, "end": 16.0}],  # put later than its words on purpose
         [_segment(10.0, _BOAT), _segment(13.2, _REST, language="de")],
         [_segment(10.0, _BOAT), _segment(13.2, _REST, heard_start=13.0)],  # its start was put right already
         [_segment(10.0, "We went and painted"), _segment(11.6, "boats and then houses.")],  # no place is much better
@@ -122,13 +130,66 @@ def test_the_cue_that_is_left_never_ends_before_it_starts():
     assert first["start"] == 10.0 and first["end"] > 11.0 and second["start"] == 12.4
 
 
-def test_the_two_cues_never_change_places():
-    """All words of a segment can be timed before it begins, also the one that moves."""
-    before = _segment(10.0, "They came home late last night. She")
+@pytest.mark.parametrize("start", [10.0, 44.410000000000004])
+def test_the_two_cues_never_change_places(start):
+    """All words of a segment can be timed before it begins, also the one that moves. A start isn't always a round number."""
+    before = _segment(start, "They came home late last night. She")
     for at, word in enumerate(before["words"]):
-        word |= {"start": 9.0 + at / 10, "end": 9.1 + at / 10}
-    texts = _texts(before, _segment(10.2, "was already asleep by then."))
+        word |= {"start": start - 1 + at / 10, "end": start - 0.9 + at / 10}
+    texts = _texts(before, _segment(start + 0.2, "was already asleep by then."))
     assert " ".join(texts).split() == "They came home late last night. She was already asleep by then.".split()
+
+
+def test_a_whole_cue_stays_when_it_would_lose_its_heard_start():
+    """From there to the end of the next one it's over 5 s. Only its last word goes."""
+    first, second = _cues(_segment(10.0, "Listen, my", heard_start=8.6), _segment(10.9, "brother never came home.", step=1.0))
+    assert (first["text"], first["start"], second["text"]) == ("Listen,", 8.6, "my brother never came home.")
+
+
+def test_what_is_left_stays_up_long_enough():
+    """ "Yes." alone would be a flash of 0.1 s, so the whole cue goes."""
+    assert _texts(_segment(10.0, "Yes. But", step=0.2), _segment(10.5, "you never listen to me at all."))[0].startswith("Yes. But you")
+
+
+def test_a_word_timed_too_early_cuts_nothing_off():
+    """The line before would go off with "the" at 10.5, while it's still said. Together with "paint" it can go."""
+    before = _segment(10.0, _BOAT)
+    before["words"][-1] |= {"start": 10.5, "end": 12.9}
+    first, second = _cues(before, _segment(13.2, _REST))
+    assert (first["text"], first["end"], second["start"]) == ("I told him that we would", 12.316, 12.4)
+
+
+def test_a_long_segment_gives_and_takes_words():
+    """Its last cue gives the words, its first one takes them, and each keeps the times of its own."""
+    long = (
+        "we walked along the river until the sun went down behind the hills. Then we sat in the grass and told him that we would paint the"
+    )
+    cues = _cues(_segment(1.0, "He said that when the"), _segment(3.1, long, step=0.3), _segment(11.3, _REST))
+    assert (cues[0]["text"], cues[1]["start"], cues[-1]["start"]) == ("He said that", 2.2, 10.9)
+    assert cues[1]["text"].startswith("when the we walked") and cues[-1]["text"].startswith("the old boat")
+
+
+def test_a_cue_that_took_words_can_give_some():
+    """The times go with the words."""
+    river = _segment(12.1, "house and then went down to the river with my")
+    brother = _segment(16.2, "brother and his dog early this morning.", step=0.3)
+    cues = _cues(_segment(10.0, "I think he left the"), river, brother)
+    assert [cue["start"] for cue in cues] == [10.0, 11.6, 15.3]
+    assert cues[1]["text"] == "the house and then went down to the river"
+
+
+def test_three_words_go_and_four_stay():
+    """Further back it isn't the end of a phrase any more."""
+    after = _segment(13.0, "painted boats all day.")
+    three, four = (_texts(_segment(10.0, f"They came home. {end}"), after) for end in ("She and my", "She and my old"))
+    assert three[1].startswith("She and my") and not four[1].startswith("She")
+
+
+def test_a_sung_line_leaves_room_for_its_notes():
+    """The two marks are part of the line's width."""
+    before, after = "We looked at it and we will paint the", "old so comes away all and red again winter know sail tomorrow morning"
+    assert _texts(_segment(10.0, before, step=0.3), _segment(12.8, after, step=0.3))[1].startswith("the old")
+    assert _untouched(_segment(10.0, before, step=0.3, sung=True), _segment(12.8, after, step=0.3, sung=True))
 
 
 def test_the_rule_can_be_left_out(monkeypatch):

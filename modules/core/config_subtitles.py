@@ -82,7 +82,7 @@ SUBTITLE_REPAIR_SHORT_FORMS = config_paths.bool_env("SUBTITLE_REPAIR_SHORT_FORMS
 #: ``pauses`` keeps a cue up over a pause of at most 0.5 s before the next one;
 #: ``hold`` holds a short cue a fifth past ``SUBTITLE_MIN_DURATION``, and every cue 0.3 s past its last word, where there is room;
 #: ``fragments`` joins a cue left under 0.4 s with a longer next one;
-#: ``phrases`` moves up to three words over a segment's end to the phrase they belong to.
+#: ``phrases`` moves up to three words over a segment's end to the phrase they belong to, in English lines.
 READABILITY_RULES = ("pauses", "hold", "fragments", "phrases")
 #: Which of those rules are on: all of them, unless the setting names some of them or is ``off``.
 SUBTITLE_READABILITY = _readability(os.environ.get("SUBTITLE_READABILITY", ""))

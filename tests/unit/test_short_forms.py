@@ -19,6 +19,8 @@ def _mended(text, language="en"):
         ("You don´t say, it´´s late", "You don't say, it's late"),
         ("Don''t. She''ll come", "Don't. She'll come"),
         ("so i said i'm here,\ni´ll go", "so I said I'm here,\nI'll go"),
+        ('"i know," i\'ve said, "and i\'d go. i am"', '"I know," I\'ve said, "and I\'d go. I am"'),
+        ("He ain t here, i’m sure", "He ain't here, I’m sure"),
     ],
 )
 def test_a_bent_form_gets_its_right_one(written, right):
@@ -34,6 +36,9 @@ def test_a_bent_form_gets_its_right_one(written, right):
         "goin' to the rock 'n' roll",
         "i.e. the wi-fi, part i-b",
         "He said 'to go'",
+        'the letter "i", “i”, ‘i’ or (i)',
+        "the i/o part, <i>",
+        "you don t-shirts",
         "I don't know",
         "",
     ],

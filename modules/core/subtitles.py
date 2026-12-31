@@ -106,7 +106,7 @@ def _with_fixed_promo(segments: list, used_fallback: bool) -> list:
 
 
 def _laid_out_with_promo(segments: list, layout: tuple, language: str | None) -> list:
-    cues = subtitle_layout.lay_out(segments, max_line_width=layout[0], max_lines=layout[1], speech_starts=layout[2])
+    cues = subtitle_layout.lay_out(segments, max_line_width=layout[0], max_lines=layout[1], speech_starts=layout[2], language=language)
     cues = short_forms.mended(cues, language)
     if not _promo_is_enabled():
         return cues

@@ -37,7 +37,7 @@ Four more rules are on as well. ``SUBTITLE_READABILITY`` names the ones to keep,
   the next cue allows. Which cues are joined doesn't change.
 - ``fragments``: a cue the next one leaves under 0.4 s is joined with it also when that one has two
   lines, if both fit two lines as one text. The next one's text then comes up to 0.5 s early.
-- ``phrases``: up to three words at the end of a segment move to the next one's first cue when the phrase goes on there
+- ``phrases``: up to three words at the end of an English segment move to the next one's first cue when the phrase goes on there
   (``subtitle_phrases``).
 
 What ``pauses`` and ``hold`` add stops before the next speech the detector heard (``speech_starts``).
@@ -74,13 +74,17 @@ _GOES_ON = "goes_on"
 _PER_CUE_KEYS = ("words", "text", "start", "end", HEARD_START)
 
 
-def lay_out(segments: list[dict], *, max_line_width: int, max_lines: int, speech_starts: Sequence[float] = ()) -> list[dict]:
+def lay_out(
+    segments: list[dict], *, max_line_width: int, max_lines: int, speech_starts: Sequence[float] = (), language: str | None = None
+) -> list[dict]:
     """The segments as cues: split to fit, broken into lines, readable, in order, never touching.
 
-    ``speech_starts`` are the seconds, in order, at which the speech detector heard somebody start to speak.
+    ``speech_starts`` are the seconds, in order, at which the speech detector heard somebody start to speak. ``language`` is
+    the answer's, for the lines that don't name their own.
     """
     ordered = sorted(segments, key=start_of)
-    cues = _on_one_page([_split(segment, max_line_width, max_lines) for segment in ordered], max_line_width, max_lines)
+    split = [_split(segment, max_line_width, max_lines) for segment in ordered]
+    cues = _phrases_whole(split, max_line_width, max_lines, language) if is_on("phrases") else list(itertools.chain.from_iterable(split))
     cues = _without_stacked_repeats(sorted(cues, key=start_of))
     if max_lines >= 2:
         cues = _merge_short(cues, max_line_width)
@@ -93,13 +97,12 @@ def lay_out(segments: list[dict], *, max_line_width: int, max_lines: int, speech
     return cues
 
 
-def _on_one_page(segments: list[list[dict]], max_line_width: int, max_lines: int) -> list[dict]:
-    """The cues of all segments, with ``phrases`` kept whole where one goes on in the next."""
-    if not is_on("phrases"):
-        return list(itertools.chain.from_iterable(segments))
+def _phrases_whole(segments: list[list[dict]], max_line_width: int, max_lines: int, language: str | None) -> list[dict]:
+    """The cues of all segments, with a phrase kept whole where one goes on in the next."""
     page = subtitle_phrases.Page(
         fits=lambda cue, tokens: _fits(tokens, _width_for(cue, max_line_width), max_lines),
         written=lambda cue, tokens: _text_of(tokens, _width_for(cue, max_line_width), max_lines),
+        language=language,
     )
     return subtitle_phrases.kept_whole(segments, page)
 

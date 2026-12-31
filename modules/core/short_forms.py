@@ -16,13 +16,13 @@ from modules.core import config_subtitles
 _NEGATED = "don|didn|isn|wasn|couldn|wouldn|shouldn|doesn|hasn|haven|hadn|aren|weren|ain"
 _AFTER_APOSTROPHE = r"(?=(?:t|s|m|re|ve|ll|d)\b)"
 #: What is written, and what it's replaced with. "can t" and "won t" can be words of their own, so those two need their apostrophe.
-#: A capital T is a name's: "Don T. Smith".
+#: A capital T is a name's: "Don T. Smith". An "i" in quotes, in brackets or beside a stroke is the letter.
 _MENDS = (
-    (re.compile(rf"\b((?i:{_NEGATED}|can|won))' t\b"), r"\1't"),
-    (re.compile(rf"\b((?i:{_NEGATED})) t\b"), r"\1't"),
-    (re.compile(rf"\b({_NEGATED}|can|won)(?:'nt|n't)\b", re.IGNORECASE), r"\1't"),
+    (re.compile(rf"\b((?i:{_NEGATED}|can|won))' t\b(?!-)"), r"\1't"),
+    (re.compile(rf"\b((?i:{_NEGATED})) t\b(?!-)"), r"\1't"),
+    (re.compile(rf"\b((?i:{_NEGATED}|can|won))(?:'nt|n't)\b"), r"\1't"),
     (re.compile(r"(?<=\w)(?:´{1,2}|'')" + _AFTER_APOSTROPHE, re.IGNORECASE), "'"),
-    (re.compile(r"(?<![\w.'´-])i(?=(?:'(?:m|ve|ll|d))?(?![\w.'´-]))"), "I"),
+    (re.compile(r"(?<![\w.'´‘/<-])i(?=(?:'(?:m|ve|ll|d))?(?![\w.'´\"”)/>-]))"), "I"),
 )
 
 
@@ -30,10 +30,10 @@ def mended(cues: list[dict[str, Any]], language: str | None) -> list[dict[str, A
     """The finished cues of an answer in ``language``, each with its text mended. Their times and line breaks stay."""
     if not config_subtitles.SUBTITLE_REPAIR_SHORT_FORMS:
         return cues
-    return [{**cue, "text": _mended_text(cue["text"])} if _is_english(cue, language) else cue for cue in cues]
+    return [{**cue, "text": _mended_text(cue["text"])} if is_english(cue, language) else cue for cue in cues]
 
 
-def _is_english(cue: dict[str, Any], language: str | None) -> bool:
+def is_english(cue: dict[str, Any], language: str | None) -> bool:
     """By the line's own language where it has one. "i" is a word in other languages."""
     return str(cue.get("language") or language or "").lower() in ("en", "english")
 
