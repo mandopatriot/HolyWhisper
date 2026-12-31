@@ -2,12 +2,13 @@
 
 import sys
 import tracemalloc
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
+from unittest import mock
 
 import numpy as np
 import pytest
 
-from modules.inference.engines import fw_features
+from modules.inference.engines import faster_whisper_engine, fw_features
 
 RATE, HOP, SIZE, MELS = 16000, 160, 400, 80
 
@@ -21,6 +22,8 @@ class _Extractor:
         self.mel_filters = np.random.default_rng(1).random((MELS, SIZE // 2 + 1), np.float32) / 100
 
     def __call__(self, waveform, padding=160, chunk_length=None):
+        if chunk_length is not None:
+            self.n_samples, self.nb_max_frames = chunk_length * RATE, chunk_length * RATE // HOP
         sound = np.pad(np.pad(waveform.astype(np.float32), (0, padding)), SIZE // 2, mode="reflect")
         frames = np.lib.stride_tricks.sliding_window_view(sound, SIZE)[::HOP][:-1]
         spectrum = np.fft.rfft(frames * np.hanning(SIZE + 1)[:-1].astype(np.float32), axis=-1).astype(np.complex64)
@@ -72,17 +75,15 @@ def test_silence_and_other_kinds_of_numbers(extractors, sound):
     np.testing.assert_allclose(pieces, whole, rtol=0, atol=1e-6)
 
 
-def test_no_padding(extractors):
-    """A caller can ask for none."""
-    whole, pieces = (extractor(_sound(RATE), padding=0) for extractor in extractors)
+@pytest.mark.parametrize("samples", [240, 30 * RATE])
+@pytest.mark.parametrize("asked", [{"padding": 0}, {"chunk_length": 20}])
+def test_what_a_caller_can_ask_for(extractors, samples, asked):
+    """No padding, or a shorter window. The library reads its length from the extractor after the call, and cuts no sound for it."""
+    whole, pieces = (extractor(_sound(samples), **asked) for extractor in extractors)
+    assert pieces.shape == whole.shape
     np.testing.assert_allclose(pieces, whole, rtol=0, atol=1e-6)
-
-
-def test_the_window_can_be_shorter(extractors):
-    """The library reads the window's length from the extractor after the call."""
-    pieces = extractors[1]
-    pieces(_sound(RATE), chunk_length=20)
-    assert (pieces.n_samples, pieces.nb_max_frames) == (20 * RATE, 2000)
+    seconds = asked.get("chunk_length", 30)
+    assert (extractors[1].n_samples, extractors[1].nb_max_frames) == (seconds * RATE, seconds * 100)
 
 
 def test_the_sound_is_not_held_several_times(extractors):
@@ -111,3 +112,16 @@ def test_the_log_is_quiet_when_it_works(extractors, caplog):
     """Loading a model again changes nothing and says nothing."""
     fw_features.in_pieces(type("WhisperModel", (), {"__module__": "a_library"}))
     assert not caplog.records and hasattr(type(extractors[1]).__call__, "__wrapped__")
+
+
+def test_loading_a_model_puts_it_in(monkeypatch):
+    """Without it everything else still works, and only a long film would show that it's missing."""
+    library = ModuleType("a_library")
+    kind = type("FeatureExtractor", (_Extractor,), {"__call__": _Extractor.__call__})
+    setattr(library, "FeatureExtractor", kind)
+    monkeypatch.setitem(sys.modules, "a_library", library)
+    made = type("WhisperModel", (mock.MagicMock,), {"__module__": "a_library", "add_word_timestamps": _Extractor.__call__})
+    monkeypatch.setitem(sys.modules, "faster_whisper", SimpleNamespace(WhisperModel=made))
+    monkeypatch.setattr(faster_whisper_engine, "_ensure_ct2_weights", str)
+    faster_whisper_engine.FasterWhisperEngine("a-model", device="cpu")
+    assert hasattr(kind.__call__, "__wrapped__")
