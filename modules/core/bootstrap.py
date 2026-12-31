@@ -10,7 +10,7 @@ import os
 import sys
 from pathlib import Path
 
-from modules.core import amd_settings, boot_diagnostics
+from modules.core import amd_settings, boot_diagnostics, hub_login
 
 # Library roots baked into the image per accelerator, and the boot-log reason each one reports.
 _WSL_LIB_DIR = "/usr/lib/wsl/lib"
@@ -29,6 +29,7 @@ def initialize_hardware_path():
     _ensure_wsl_library_path()
     boot_logger = _get_boot_logger()
     amd_settings.drop(boot_logger)
+    hub_login.skip_unreadable(boot_logger)
     # Unset or empty is auto, as in config: the nvidia images don't set ASR_DEVICE.
     device = (os.getenv("ASR_DEVICE") or os.getenv("DEVICE") or "auto").lower()
     preprocess_device = os.getenv("ASR_PREPROCESS_DEVICE", "auto").lower()
