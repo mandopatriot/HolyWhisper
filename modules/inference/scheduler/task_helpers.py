@@ -3,10 +3,10 @@
 import contextlib
 import logging
 import threading
-import time
 from typing import Any, Iterator
 
 from modules.core import config, job_temp, logging_setup, utils
+from modules.inference.scheduler import silence
 
 
 def cleanup_failed_task(state):
@@ -61,7 +61,7 @@ def _apply_metadata_update(state: Any, target_key: str | int, kwargs: dict[str, 
     # same heartbeat used by update_task_progress so the staleness reaper
     # (telemetry._is_stale_active_task) doesn't depend on progress always
     # being reported through update_task_progress specifically.
-    state.task_registry[target_key]["last_progress_at"] = time.time()
+    silence.note_heard(state.task_registry[target_key])
     if "live_text" in kwargs:
         logger.debug("[Scheduler] Updated live_text for task %s", state.task_registry[target_key].get("task_id"))
 
@@ -218,7 +218,7 @@ def _stamp_heartbeat_if_updated(state: Any, target_key: str | int, updated_progr
     distinguishing a legitimately long-running task from an orphaned ghost whose
     worker crashed without ever reaching normal completion."""
     if updated_progress or updated_stage:
-        state.task_registry[target_key]["last_progress_at"] = time.time()
+        silence.note_heard(state.task_registry[target_key])
 
 
 def _verify_progress_not_regressing(progress: int | float, current_progress: int | float) -> bool:
