@@ -200,6 +200,27 @@ def test_a_line_isnt_heard_before_the_last_word_ahead_of_it(last_word_ends, hear
     assert _heard(ahead, GLUED, voiced=[(9.2, 9.8), *SAID_BEFORE]) == [None, heard]
 
 
+@pytest.mark.parametrize(("word", "heard"), [(10.9, None), (10.2, 10.2), (9.6, 9.6), (9.4, None)])
+def test_a_line_starts_at_its_first_word(word, heard):
+    """The segment starts at 11.0 and little speech lies between. 0.1 s is no difference, and 1.6 s is too far."""
+    assert _heard(_segment(11.0, ("So", word, word + 0.1), ("you're", 11.0, 11.4)), voiced=[(11.2, 11.5)]) == [heard]
+
+
+@pytest.mark.parametrize(
+    ("last_word_ends", "next_starts", "heard"),
+    [
+        pytest.param(11.5, 11.7, None, id="too short alone, the next line comes in its last word"),
+        pytest.param(11.2, 11.7, 10.5, id="its last word is over by then"),
+        pytest.param(12.0, 12.2, 10.5, id="long enough alone"),
+    ],
+)
+def test_a_line_that_needs_the_next_one_stays_with_it(last_word_ends, next_starts, heard):
+    """Alone it would go off before its last word is over."""
+    line = _segment(11.0, ("It", 10.5, 11.0), ("was.", 11.0, last_word_ends))
+    following = _segment(next_starts, ("It", next_starts, next_starts + 0.3), ("really", next_starts + 0.3, next_starts + 1.0))
+    assert _heard(line, following, voiced=[(11.2, 11.5)]) == [heard, None]
+
+
 def test_other_engines_and_a_part_of_the_audio_get_no_heard_start():
     """The signs are INTEL-WHISPER's, and a part's times count from its own beginning."""
     assert _heard(GLUED, voiced=SAID_BEFORE, engine=engine_registry.ENGINE_FASTER_WHISPER) == [None]
